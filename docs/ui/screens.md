@@ -1,0 +1,72 @@
+# Screens
+
+`crates/ui` (`myos-ui`): every screen of the app on the use-case layer
+(`myos-app`) and the kit (`myos-uikit`). The shell (`src/ui.rs`) feeds it
+from istmo and launches the window; the screens never call the operating
+system themselves.
+
+## Structure
+
+| Piece | File | What it does |
+| --- | --- | --- |
+| Root | `src/root.rs` | Provides the environment (istmo theme preference, safe area, keyboard), the appearance (the user's `Preferences::theme` over the system's), the data revision, the navigation; follows the shell's feeds (environment, links, system back) and the language; picks onboarding or the app; Escape and the back keys go back. |
+| Navigation | `src/nav.rs` | Four tab roots (Hoy, Mapa, Progreso, Yo), one back stack per tab, one sheet at a time, the live session's planned exercises. `Nav::encode` / `decode` keep it across a process restart (the shell stores it in the device settings); share tokens are never written down. Links (`myos://` and the public `https` host) open on Hoy. |
+| Context | `src/context.rs` | `Shell` (use cases, device services, public links), `use_data` (a read that re-runs when local data changes), `use_observable` (a use-case observable as state). |
+| Device services | `src/platform.rs` | `UiPlatform`: haptics (set logged, stepper steps and limits, sign-in), system back on/off and the default back, the rest timer's notification, the saved navigation. `Recorder` records calls for tests. |
+| Formatting | `src/format.rs` | Numbers, loads in the user's unit, dates, durations, muscle / equipment / level / kind names through istmo-i18n. |
+| Messages | `src/messages.rs`, `locales/{en,es}/{myos,screens}.ftl` | Use-case errors, empty states, notices; every screen string. The build refuses a language missing a message; `tests/catalog.rs` checks every id the sources use exists in every language. |
+
+Widths follow `docs/ui/responsive.md`: the floating tab bar under 600 px,
+the rail to 1023 px, the sidebar (with the sync status in its footer)
+from 1024 px. Pages keep a 760 px reading column on tablets and desktops;
+Hoy on desktop is the two-column DB1 grid. At text scales above 130 %
+side-by-side card content stacks. The live session and its summary take the
+whole window (no tab bar, rail or sidebar).
+
+## Map: screen → Penpot board → states
+
+Penpot file "Myos - Workout": mobile boards on `01 · Mobile (B2C)`,
+desktop on `02 · Desktop` / `02b · Desktop (vistas)`. Every state renders
+in Oscuro and Claro at compact, medium and expanded widths and on the
+phone at 200 % text (`tests/screens.rs`).
+
+| Screen | Route / sheet | Boards | States |
+| --- | --- | --- | --- |
+| Bienvenida | onboarding `Welcome` | O1, DB8 | ready; sign-in sheet over it ("Ya tengo cuenta") |
+| Objetivo | `Goal` | O2 | nothing chosen (continue disabled), chosen |
+| Qué entrenas | `Training` | O3 | kinds, days per week, level; continue needs a kind and a level |
+| Punto de partida | `StartingPoint` | O3b | chosen; calibration note (and the injury note) when it calibrates — a restart adds a two-week calibration phase |
+| Equipo | `Equipment` | O4 | pieces chosen or "sin equipo"; saved as the default equipment profile |
+| Tu cuerpo | `Body` | O5 | optional (skip); year refused under 16 with the field's error |
+| Conectar | `Connect` | O6 | health available / unavailable (its availability message), allowed; notifications asked, granted; each explained before the system asks; failures as banners |
+| Hoy | tab root | M1, DB1 | ready (week strip, muscle week with goal ring and legend, suggestion, start or resume session); first day (E1: empty map, import when the health store is available); notices (no catalog, no goal); failed |
+| Registrar | `Sheet::Register` | M2 | kinds (each opens the live session and the library for that kind), recent sessions with repeat, import from the health store when available |
+| ¿Por qué? | `Sheet::Why` | S1 | explanation, logged volume (estimated part), range, basis, confidence, dismiss reasons; answered elsewhere |
+| Mapa | tab root | M5 | week / month / three months; single view with "Girar"; deficits chip; legend; ranges; empty period (E2); failed |
+| Qué te falta | `Route::Missing` | M6 | suggestion cards with exercises, why, not for me; nothing to compare (E3) |
+| Detalle de músculo | `Route::Muscle` | MD1 | this week against the range (deficit only once the week is over), estimated part, left / right, last eight weeks, exercises behind it; failed |
+| Sesión en vivo | `Route::Live` | M3, R7 | strength (steppers, sides, RIR / RPE, superset), cardio and swimming (time, distance, stroke), set rows (previous session, edit, delete), rest timer with its notification, offline pill, finish dialog; no exercise yet; no session (finished elsewhere) |
+| Biblioteca | `Route::Library` | R3, E6 | browse, for a muscle, pick for the session (multi-select, add N); filters (muscle, my equipment, kind); no match (E6); no catalog |
+| Ficha de ejercicio | `Route::Exercise` | R4, DB3 | muscles on the body map, kind / equipment / level, your history (1RM, chart, records), variants for your equipment; never done; unknown to this device; gone |
+| Resumen | `Route::Summary` | M4 | muscles it added with status, duration / sets / tonnage, records |
+| Progreso | tab root | M7, DB5 | exercise chips, estimated 1RM and chart, records, latest sessions; no history (E4) |
+| Historial | `Route::History` | (follows M7) | by week; empty |
+| Sesión | `Route::Session` | (follows M3) | sets by exercise, edit sheet (steppers, effort, delete), delete session dialog; gone |
+| Yo | tab root | M8, E5 | weight (weigh-in sheet, trend after three weigh-ins), account (sign in / sync status), shared with (E5) |
+| Cuenta | `Sheet::SignIn` | — | providers offered by the device, mailed code (send, verify), progress, failure, another account's data (erase and continue), signed in |
+| Pesaje | `Sheet::WeighIn` | — | stepper in the user's unit; save failure |
+| Apariencia | `Sheet::Appearance` | A1 | Sistema / Claro / Oscuro |
+| Enlace | `Route::Link` | R6 | routine share preview (copy or follow, save), professional invitation (only the categories asked for, cycle as its own switch, accept), organization invitation (join); loading, offline, failed, sign-in required, done |
+
+## Tests
+
+- `tests/screens.rs`: the table above over a real SQLCipher database in a
+  temporary directory with a small catalog file, a fixed clock and
+  in-memory device services; fails on a panic or an untranslated message.
+  `MYOS_UI_SNAPSHOT=<dir> cargo test -p myos-ui --test screens` writes
+  `<screen>-<theme>-<width>.png` (and `-compact-200` at 200 % text).
+- `tests/flow.rs`: start a session from Hoy, add an exercise from the
+  library, log a set (haptic, rest alarm, rest timer), edit it, finish into
+  the summary; back closes the sheet, pops the stack, then hands back to
+  the system.
+- `tests/catalog.rs`: language parity and every id used exists.
