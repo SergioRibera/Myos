@@ -956,7 +956,7 @@ Where `crates/store` refines or departs from the sections above.
 - **Reference files (`catalog.rs`).** `catalog.db` and one `off-<cc>.db`
   attach as `catalog` / `off` through a percent-encoded
   `file:…?mode=ro&immutable=1` URI with `KEY ''`; both carry
-  `schema_version` (this build reads 1) and `version` in their meta table,
+  `schema_version` (`Reference::schema_version`: catalog 3, food facts 1) and `version` in their meta table,
   anything else is refused and left detached. Detach flushes the statement
   cache first; `replace_reference` = detach, `rename`, attach (signature
   checks belong to the downloader). Schemas ship as `CATALOG_SCHEMA` /
