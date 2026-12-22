@@ -442,8 +442,10 @@ impl Store {
     fn touched_days(&self, since: i64) -> Result<BTreeSet<i64>, Error> {
         let mut days = BTreeSet::new();
         for sql in [
-            "SELECT day FROM set_entry WHERE local_seq > ?1",
-            "SELECT day FROM workout_session WHERE local_seq > ?1",
+            // Tombstones hold no day: deleting a row records the day it
+            // was on in `derived_touched_day`.
+            "SELECT day FROM set_entry WHERE local_seq > ?1 AND deleted_at IS NULL",
+            "SELECT day FROM workout_session WHERE local_seq > ?1 AND deleted_at IS NULL",
             "SELECT s.day FROM set_entry s JOIN custom_exercise c ON c.id = s.exercise_id
              WHERE c.local_seq > ?1 AND s.deleted_at IS NULL",
             // Days a synced row moved away from.

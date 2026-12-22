@@ -57,6 +57,7 @@
 6 custom_exercise movement_mask 14
 6 custom_exercise equipment_mask 15
 6 custom_exercise level 16
+6 custom_exercise archived_at 17
 6 custom_exercise_target muscle 1000.1
 6 custom_exercise_target role 1000.2
 6 custom_exercise_target weight_bp 1000.3

@@ -152,6 +152,7 @@ pub(crate) const TABLES: &[TableSpec] = &[
             "movement_mask",
             "equipment_mask",
             "level",
+            "archived_at",
         ],
         members: Some(Members {
             table: "custom_exercise_target",
@@ -524,6 +525,46 @@ pub(crate) const TABLES: &[TableSpec] = &[
 ];
 
 /// Spec of `entity`.
+/// Columns whose values mint a natural-key row's id
+/// (`HMAC(user_key, entity ‖ parts)`). Tombstones keep them on the device:
+/// the id already says the same to anyone holding the key, and the login
+/// rewrite reads them. Payloads never carry them in a tombstone.
+pub(crate) const fn natural_key(entity: Entity) -> &'static [&'static str] {
+    match entity {
+        Entity::ProfileGoal | Entity::CycleContext => &["from_day"],
+        Entity::VolumeRangeOverride => &["muscle", "goal", "level"],
+        Entity::DailyCheckIn | Entity::CycleDay | Entity::CycleStatus => &["day"],
+        Entity::CyclePeriod => &["start_day"],
+        Entity::WeekRange => &["week_day", "muscle"],
+        Entity::BodyGoal => &["kind", "from_day"],
+        Entity::ExternalActivity => &["source", "external_id"],
+        Entity::WorkoutSession
+        | Entity::SetEntry
+        | Entity::Profile
+        | Entity::Preferences
+        | Entity::CustomExercise
+        | Entity::ImportBatch
+        | Entity::BodyMeasurement
+        | Entity::CustomFood
+        | Entity::Recipe
+        | Entity::Meal
+        | Entity::MealItem
+        | Entity::Routine
+        | Entity::RoutineVersion
+        | Entity::NutritionPlan
+        | Entity::NutritionPlanVersion
+        | Entity::PlanPhase
+        | Entity::PlanEvent
+        | Entity::CalibrationResult
+        | Entity::Suggestion
+        | Entity::SuggestionResponse
+        | Entity::EquipmentProfile
+        | Entity::CycleSettings
+        | Entity::RoutineShare
+        | Entity::ClientNote => &[],
+    }
+}
+
 pub(crate) fn of(entity: Entity) -> Option<&'static TableSpec> {
     TABLES.iter().find(|spec| spec.entity == entity)
 }

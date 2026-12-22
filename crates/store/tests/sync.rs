@@ -22,8 +22,8 @@ use myos_core::volume::DaySpan;
 use myos_store::ExerciseDraft;
 use myos_store::tlv::Tlv;
 use myos_store::{
-    DatabaseKey, Error, PullPage, PushBatch, PushOutcome, PushResponse, PushResult, RemoteRow,
-    SessionDraft, Store, Transport,
+    DatabaseKey, Entity, Error, PullPage, PushBatch, PushOutcome, PushResponse, PushResult,
+    RemoteRow, SessionDraft, Store, Transport,
 };
 use myos_sync_wire::merge::{self, Outcome, Version};
 use uuid::Uuid;
@@ -846,4 +846,111 @@ fn check_ins_and_cycle_days_merge_field_by_field() {
         phone.cycle_days(span).unwrap().rows,
         tablet.cycle_days(span).unwrap().rows
     );
+}
+
+/// Payload tags of every server row of `entity`.
+fn server_payloads(link: &Link, entity: Entity) -> Vec<Tlv> {
+    link.0
+        .borrow()
+        .rows
+        .iter()
+        .filter(|((code, _), _)| *code == entity.code())
+        .map(|(_, stored)| Tlv::decode(&stored.payload, 1 << 20).unwrap())
+        .collect()
+}
+
+/// Only `deleted_at` (and field clocks) in a tombstone.
+fn assert_scrubbed(payload: &Tlv) {
+    let tags: Vec<u16> = payload.tags().collect();
+    assert!(
+        tags.iter()
+            .all(|tag| *tag == merge::TAG_DELETED_AT || *tag == merge::TAG_FIELD_CLOCKS),
+        "tombstone carries data: {tags:?}"
+    );
+    assert!(payload.contains(merge::TAG_DELETED_AT));
+    assert!(merge::is_scrubbed(payload).unwrap());
+}
+
+#[test]
+fn deletes_reach_the_server_without_data_and_take_children_along() {
+    let (mut phone, mut tablet, mut link) = pair();
+    let id = session(&mut phone);
+    phone.log_set(id, &set(&bench(), 80.0)).unwrap();
+    phone.log_set(id, &set(&bench(), 85.0)).unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    assert_eq!(tablet.sessions_in(week()).unwrap().sessions.len(), 1);
+
+    phone.delete_session(id).unwrap();
+    phone.sync_once(&mut link).unwrap();
+    for entity in [Entity::WorkoutSession, Entity::SetEntry] {
+        let payloads = server_payloads(&link, entity);
+        assert_ne!(payloads.len(), 0);
+        payloads.iter().for_each(assert_scrubbed);
+    }
+    tablet.sync_once(&mut link).unwrap();
+    assert_eq!(tablet.sessions_in(week()).unwrap().sessions, []);
+    assert_eq!(tablet.sets_of(id).unwrap().sets, []);
+}
+
+#[test]
+fn a_concurrent_field_edit_does_not_bring_deleted_data_back() {
+    use myos_core::wellbeing::DailyCheckIn;
+    let (mut phone, mut tablet, mut link) = pair();
+    let day = date(2026, 11, 18);
+    let mut check = DailyCheckIn::new(day);
+    check.note = Some("knee hurts".to_owned());
+    phone.set_check_in(&check).unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+
+    // The tablet edits the note after the phone erased the category, without
+    // having seen the delete.
+    phone
+        .delete_category(myos_store::Category::Wellbeing)
+        .unwrap();
+    phone.sync_once(&mut link).unwrap();
+    check.note = Some("knee still hurts".to_owned());
+    tablet.set_check_in(&check).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    phone.sync_once(&mut link).unwrap();
+
+    let payloads = server_payloads(&link, Entity::DailyCheckIn);
+    assert_eq!(payloads.len(), 1);
+    payloads.iter().for_each(assert_scrubbed);
+    assert_eq!(phone.check_in(day).unwrap(), None);
+    assert_eq!(tablet.check_in(day).unwrap(), None);
+}
+
+#[test]
+fn an_unscrubbed_tombstone_from_an_older_build_is_erased_on_arrival() {
+    let (mut phone, mut tablet, mut link) = pair();
+    let id = session(&mut phone);
+    let set_id = phone.log_set(id, &set(&bench(), 80.0)).unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    {
+        // A tombstone that still carries the whole row.
+        let mut server = link.0.borrow_mut();
+        server.rev += 1;
+        let rev = server.rev;
+        let stored = server
+            .rows
+            .get_mut(&(Entity::SetEntry.code(), set_id.uuid()))
+            .unwrap();
+        let mut payload = Tlv::decode(&stored.payload, 1 << 20).unwrap();
+        payload.put_int(merge::TAG_DELETED_AT, 1_795_000_000_000);
+        stored.payload = payload.encode();
+        stored.op = myos_sync_wire::protocol::op::DELETE;
+        stored.hlc += 1 << 16;
+        stored.rev = rev;
+    }
+    tablet.sync_once(&mut link).unwrap();
+    assert_eq!(tablet.sets_of(id).unwrap().sets, []);
+    // What the tablet would send back for that row is a clean tombstone.
+    let rebuilt = tablet
+        .row_payload(Entity::SetEntry, set_id.uuid())
+        .unwrap()
+        .unwrap();
+    assert_scrubbed(&Tlv::decode(&rebuilt, 1 << 20).unwrap());
 }

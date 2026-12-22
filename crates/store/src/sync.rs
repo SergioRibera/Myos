@@ -165,12 +165,119 @@ pub(crate) fn sql_hlc(hlc: Hlc) -> Result<i64, Error> {
     i64::try_from(hlc.get()).map_err(|_| Error::OutOfRange("hlc"))
 }
 
+/// A synced row that belongs to another one: deleting the parent deletes
+/// it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Child {
+    parent: Entity,
+    entity: Entity,
+    /// Child column holding the parent id.
+    column: &'static str,
+    /// SQL condition (on the child's table) of the children that stay: a
+    /// routine version that logged sessions or a following routine still use
+    /// outlives its head.
+    keep: &'static str,
+}
+
+/// Every parent → child link.
+pub(crate) const CHILDREN: &[Child] = &[
+    Child {
+        parent: Entity::WorkoutSession,
+        entity: Entity::SetEntry,
+        column: "session_id",
+        keep: "",
+    },
+    Child {
+        parent: Entity::WorkoutSession,
+        entity: Entity::ExternalActivity,
+        column: "session_id",
+        keep: "",
+    },
+    Child {
+        parent: Entity::Meal,
+        entity: Entity::MealItem,
+        column: "meal_id",
+        keep: "",
+    },
+    Child {
+        parent: Entity::Routine,
+        entity: Entity::RoutineVersion,
+        column: "routine_id",
+        keep: "EXISTS (SELECT 1 FROM workout_session s WHERE s.routine_version_id = \
+               routine_version.id AND s.deleted_at IS NULL) \
+               OR EXISTS (SELECT 1 FROM routine r WHERE r.followed_version_id = \
+               routine_version.id AND r.deleted_at IS NULL)",
+    },
+    Child {
+        parent: Entity::Routine,
+        entity: Entity::RoutineShare,
+        column: "routine_id",
+        keep: "",
+    },
+    Child {
+        parent: Entity::NutritionPlan,
+        entity: Entity::NutritionPlanVersion,
+        column: "plan_id",
+        keep: "",
+    },
+    Child {
+        parent: Entity::Suggestion,
+        entity: Entity::SuggestionResponse,
+        column: "suggestion_id",
+        keep: "",
+    },
+];
+
+/// Erase a tombstoned row's data, its attachments and its children.
+fn erase(tx: &Transaction<'_>, entity: Entity, row_id: Uuid, stamp: Stamp) -> Result<(), Error> {
+    if let Some(spec) = crate::spec::of(entity) {
+        crate::payload::scrub_row(tx, spec, row_id)?;
+    }
+    crate::local::drop_attachments(tx, entity, row_id)?;
+    for link in CHILDREN.iter().filter(|link| link.parent == entity) {
+        let Some(spec) = crate::spec::of(link.entity) else {
+            continue;
+        };
+        let keep = if link.keep.is_empty() {
+            String::new()
+        } else {
+            format!(" AND NOT ({})", link.keep)
+        };
+        let children: Vec<[u8; 16]> = tx
+            .prepare_cached(&format!(
+                "UPDATE {table} SET deleted_at = ?2, hlc = ?3, node = ?4, local_seq = ?5
+                 WHERE {column} = ?1 AND deleted_at IS NULL{keep} RETURNING id",
+                table = spec.table,
+                column = link.column,
+            ))?
+            .query_map(
+                rusqlite::params![
+                    row_id.as_bytes().as_slice(),
+                    stamp.now_millis,
+                    sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+                |row| row.get(0),
+            )?
+            .collect::<Result<_, _>>()?;
+        for id in children {
+            enqueue(tx, link.entity, Uuid::from_bytes(id), Op::Delete, stamp)?;
+        }
+    }
+    Ok(())
+}
+
 /// Queue `row_id` for push. A pending entry for the same row is replaced by
 /// one at the end of the queue, with a fresh `op_id` (the old one may already
 /// have a server receipt from an attempt that timed out): pushing in queue
 /// order then always sends a row after what it references (a routine head
 /// after its new version). An explicit restore is not downgraded to a plain
 /// upsert: deletes win unless restored.
+///
+/// A delete erases the row's data in place (the tombstone keeps its id,
+/// natural key and clocks), drops its local attachments and tombstones the
+/// live rows that belong to it ([`CHILDREN`]).
 pub(crate) fn enqueue(
     tx: &Transaction<'_>,
     entity: Entity,
@@ -178,6 +285,9 @@ pub(crate) fn enqueue(
     op: Op,
     stamp: Stamp,
 ) -> Result<(), Error> {
+    if op == Op::Delete {
+        erase(tx, entity, row_id, stamp)?;
+    }
     if let Some(spec) = crate::spec::of(entity)
         && spec.per_field
     {
@@ -211,6 +321,14 @@ pub(crate) fn enqueue(
 }
 
 impl Store {
+    /// The payload this device would push for a row now (`None` when the row
+    /// is gone): a tombstone is only `deleted_at` and its field clocks.
+    pub fn row_payload(&self, entity: Entity, row_id: Uuid) -> Result<Option<Vec<u8>>, Error> {
+        crate::spec::of(entity).map_or(Ok(None), |spec| {
+            crate::payload::build(self.conn(), spec, row_id)
+        })
+    }
+
     /// Pending outbox entries, oldest first.
     pub fn pending_outbox(&self, limit: u32) -> Result<Vec<OutboxEntry>, Error> {
         let mut statement = self.conn().prepare_cached(
@@ -269,4 +387,67 @@ fn restamp_fields(
         ),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::Timestamp;
+    use jiff::civil::date;
+    use myos_core::id::Id;
+    use myos_core::session::{SessionOrigin, SetRecord};
+    use myos_core::units::Mass;
+
+    use crate::{DatabaseKey, SessionDraft, Store};
+
+    #[test]
+    fn a_deleted_row_keeps_no_data_on_the_device() {
+        let mut store =
+            Store::open_in_memory(&DatabaseKey::generate().expect("invariant: key generation"))
+                .expect("invariant: memory store opens");
+        let session = store
+            .start_session(SessionDraft {
+                started_at: Timestamp::from_second(1_795_000_000).expect("invariant: in range"),
+                day: date(2026, 11, 18),
+                tz_offset_min: 60,
+                origin: SessionOrigin::Manual,
+            })
+            .expect("invariant: valid session");
+        store
+            .log_set(
+                session,
+                &SetRecord::new(Id::generate())
+                    .with_lift(Mass::from_kg(80.0).expect("invariant: valid mass"), 8),
+            )
+            .expect("invariant: valid set");
+        store
+            .delete_session(session)
+            .expect("invariant: live session");
+        let (load, reps, set_day, live): (Option<i64>, Option<i64>, i64, i64) = store
+            .conn()
+            .query_row(
+                "SELECT load_g, reps, day, deleted_at IS NULL FROM set_entry",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("invariant: the set row stays as a tombstone");
+        assert_eq!((load, reps, set_day, live), (None, None, 0, 0));
+        let (started, offset): (i64, i64) = store
+            .conn()
+            .query_row(
+                "SELECT started_at, tz_offset_min FROM workout_session",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("invariant: the session row stays as a tombstone");
+        assert_eq!((started, offset), (0, 0));
+        let touched: Vec<i64> = store
+            .conn()
+            .prepare("SELECT day FROM derived_touched_day")
+            .expect("invariant: table exists")
+            .query_map([], |row| row.get(0))
+            .expect("invariant: query runs")
+            .collect::<Result<_, _>>()
+            .expect("invariant: rows read");
+        assert_eq!(touched.len(), 1, "the day the rows were on is recomputed");
+    }
 }

@@ -5,13 +5,18 @@
 //! live rows as CSV (RFC 4180; blobs in hex, codes as stored, units in the
 //! column names), one file per table and member table. Deletion tombstones
 //! every live row of the category, so the deletes sync like any other
-//! write; other categories are not touched.
+//! write, erases their data and drops their local attachments; other
+//! categories are not touched.
+//!
+//! Text that a spreadsheet would read as a formula (starting with `=`, `+`,
+//! `-`, `@`, a tab or a carriage return) is exported with a leading `'`.
 
 use std::fmt::Write as _;
 
 use myos_sync_wire::category::Category;
 use rusqlite::types::ValueRef;
 
+use crate::local::{Attachment, AttachmentOwner};
 use crate::spec::{TABLES, TableSpec};
 use crate::wellbeing::tombstone_all;
 use crate::{Error, Store};
@@ -27,13 +32,25 @@ pub struct CsvTable {
     pub rows: u32,
 }
 
+/// A file attached to an exported row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportedAttachment {
+    /// Its description (owner, type, hash).
+    pub attachment: Attachment,
+    /// Its bytes, checked against the hash.
+    pub bytes: Vec<u8>,
+}
+
 /// Everything of one category.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CategoryExport {
     /// Category exported.
     pub category: Category,
     /// Tables, in sync order; empty tables are included with their header.
+    /// The last one, `attachment`, lists the attached files.
     pub tables: Vec<CsvTable>,
+    /// Files attached to live rows of the category.
+    pub attachments: Vec<ExportedAttachment>,
 }
 
 fn tables_of(category: Category) -> impl Iterator<Item = &'static TableSpec> {
@@ -52,7 +69,11 @@ fn field(out: &mut String, value: ValueRef<'_>) {
             let _ = write!(out, "{value}");
         }
         ValueRef::Text(bytes) => {
-            let text = String::from_utf8_lossy(bytes);
+            let mut text = String::from_utf8_lossy(bytes).into_owned();
+            // Spreadsheets run cells starting with these as formulas.
+            if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+                text.insert(0, '\'');
+            }
             if text.contains([',', '"', '\n', '\r']) {
                 out.push('"');
                 out.push_str(&text.replace('"', "\"\""));
@@ -66,6 +87,38 @@ fn field(out: &mut String, value: ValueRef<'_>) {
                 let _ = write!(out, "{byte:02x}");
             }
         }
+    }
+}
+
+/// The `attachment` table of an export: one row per file, named
+/// `attachment/<id>` next to the CSV files.
+fn attachment_table(attachments: &[ExportedAttachment]) -> CsvTable {
+    let mut csv = String::from("id,owner_entity,owner_id,mime,sha256,size,created_at\r\n");
+    for exported in attachments {
+        let attachment = &exported.attachment;
+        let hex = |bytes: &[u8]| {
+            bytes.iter().fold(String::new(), |mut out, byte| {
+                let _ = write!(out, "{byte:02x}");
+                out
+            })
+        };
+        let mut mime = String::new();
+        field(&mut mime, ValueRef::Text(attachment.mime.as_bytes()));
+        let _ = write!(
+            csv,
+            "{},{},{},{mime},{},{},{}\r\n",
+            hex(attachment.id.uuid().as_bytes()),
+            myos_core::code::Code::code(attachment.owner.entity),
+            hex(attachment.owner.id.as_bytes()),
+            hex(&attachment.sha256),
+            attachment.size,
+            attachment.created_at.as_millisecond(),
+        );
+    }
+    CsvTable {
+        name: "attachment",
+        csv,
+        rows: u32::try_from(attachments.len()).unwrap_or(u32::MAX),
     }
 }
 
@@ -123,7 +176,42 @@ impl Store {
                 tables.push(self.csv(members.table, &sql, &header)?);
             }
         }
-        Ok(CategoryExport { category, tables })
+        let attachments = self.category_attachments(category)?;
+        tables.push(attachment_table(&attachments));
+        Ok(CategoryExport {
+            category,
+            tables,
+            attachments,
+        })
+    }
+
+    /// Attachments of live rows of `category`, with their bytes.
+    fn category_attachments(&self, category: Category) -> Result<Vec<ExportedAttachment>, Error> {
+        let mut out = Vec::new();
+        for spec in tables_of(category) {
+            // Table names are literals of the spec.
+            let sql = format!(
+                "SELECT DISTINCT a.owner_id FROM attachment a JOIN {} p ON p.id = a.owner_id
+                 WHERE a.owner_entity = ?1 AND p.deleted_at IS NULL ORDER BY a.owner_id",
+                spec.table
+            );
+            let owners: Vec<[u8; 16]> = self
+                .conn()
+                .prepare(&sql)?
+                .query_map([myos_core::code::Code::code(spec.entity)], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            for owner in owners {
+                let owner = AttachmentOwner {
+                    entity: spec.entity,
+                    id: uuid::Uuid::from_bytes(owner),
+                };
+                for attachment in self.attachments_of(owner)? {
+                    let bytes = self.attachment_bytes(attachment.id)?;
+                    out.push(ExportedAttachment { attachment, bytes });
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Tombstone every live row of `category` (members go with their

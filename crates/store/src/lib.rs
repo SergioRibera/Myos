@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior};
 use uuid::Uuid;
 
-pub use category::{CategoryExport, CsvTable};
+pub use category::{CategoryExport, CsvTable, ExportedAttachment};
 pub use derived::RefreshStats;
 pub use diet::{FoodId, MealsRead};
 pub use exercises::{CustomExercise, ExerciseDraft};

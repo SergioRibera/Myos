@@ -259,7 +259,7 @@ fn categories_export_and_delete_on_their_own() {
         })
         .unwrap();
     let export = store.export_category(Category::Wellbeing).unwrap();
-    assert_eq!(export.tables.len(), 1);
+    assert_eq!(export.tables.len(), 2, "daily_checkin and attachment");
     let table = &export.tables[0];
     assert_eq!((table.name, table.rows), ("daily_checkin", 1));
     assert!(
@@ -270,7 +270,10 @@ fn categories_export_and_delete_on_their_own() {
     assert!(table.csv.contains("\"tired, \"\"long\"\" day\""));
     let body = store.export_category(Category::Body).unwrap();
     let names: Vec<_> = body.tables.iter().map(|table| table.name).collect();
-    assert_eq!(names, ["profile", "body_measurement", "body_goal"]);
+    assert_eq!(
+        names,
+        ["profile", "body_measurement", "body_goal", "attachment"]
+    );
     // Cycle tables are in no other category.
     for category in [Category::Training, Category::Body, Category::Diet] {
         let export = store.export_category(category).unwrap();

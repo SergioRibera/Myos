@@ -190,7 +190,7 @@ impl Store {
             let changed = tx.execute(
                 "UPDATE custom_exercise SET name = ?2, modality = ?3, cardio_activity = ?4,
                    movement_mask = ?5, equipment_mask = ?6, level = ?7,
-                   hlc = ?8, node = ?9, local_seq = ?10
+                   hlc = ?8, node = ?9, local_seq = ?10, archived_at = NULL
                  WHERE id = ?1 AND deleted_at IS NULL",
                 params![
                     id.as_bytes().as_slice(),
@@ -213,13 +213,27 @@ impl Store {
         })
     }
 
-    /// Tombstone a user exercise; logged sets keep pointing at it.
-    pub fn delete_custom_exercise(&mut self, exercise: ExerciseId) -> Result<(), Error> {
+    /// Remove a user exercise from the pickers. While live sets use it, it is
+    /// archived (history keeps resolving its name and targets); otherwise it
+    /// is tombstoned, which erases its data. Returns whether it was erased.
+    pub fn delete_custom_exercise(&mut self, exercise: ExerciseId) -> Result<bool, Error> {
         let id = exercise.uuid();
         self.write(|tx, stamp| {
-            let changed = tx.execute(
+            let used: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM set_entry WHERE exercise_id = ?1
+                                  AND deleted_at IS NULL)",
+                [id.as_bytes().as_slice()],
+                |row| row.get(0),
+            )?;
+            let sql = if used {
+                "UPDATE custom_exercise SET archived_at = ?2, hlc = ?3, node = ?4, local_seq = ?5
+                 WHERE id = ?1 AND deleted_at IS NULL AND archived_at IS NULL"
+            } else {
                 "UPDATE custom_exercise SET deleted_at = ?2, hlc = ?3, node = ?4, local_seq = ?5
-                 WHERE id = ?1 AND deleted_at IS NULL",
+                 WHERE id = ?1 AND deleted_at IS NULL"
+            };
+            let changed = tx.execute(
+                sql,
                 params![
                     id.as_bytes().as_slice(),
                     stamp.now_millis,
@@ -231,13 +245,16 @@ impl Store {
             if changed == 0 {
                 return Err(Error::NotFound("live custom exercise"));
             }
-            sync::enqueue(tx, Entity::CustomExercise, id, Op::Delete, stamp)
+            let op = if used { Op::Upsert } else { Op::Delete };
+            sync::enqueue(tx, Entity::CustomExercise, id, op, stamp)?;
+            Ok(!used)
         })
     }
 
-    /// User exercises, deleted ones included (`include_deleted`) so history
-    /// that used them still resolves. Rows with unknown codes are skipped.
-    pub fn custom_exercises(&self, include_deleted: bool) -> Result<Vec<CustomExercise>, Error> {
+    /// Live user exercises, archived ones included (`include_archived`) so
+    /// history that used them still resolves. Rows with unknown codes are
+    /// skipped.
+    pub fn custom_exercises(&self, include_archived: bool) -> Result<Vec<CustomExercise>, Error> {
         let mut targets: HashMap<[u8; 16], Option<Vec<MuscleTarget>>> = HashMap::new();
         let mut statement = self.conn().prepare_cached(
             "SELECT exercise_id, muscle, role, weight_bp FROM custom_exercise_target
@@ -278,9 +295,10 @@ impl Store {
         let mut statement = self.conn().prepare_cached(
             "SELECT id, modality, name, cardio_activity, movement_mask, equipment_mask, level
              FROM custom_exercise
-             WHERE ?1 OR deleted_at IS NULL ORDER BY name COLLATE NOCASE, id",
+             WHERE deleted_at IS NULL AND (?1 OR archived_at IS NULL)
+             ORDER BY name COLLATE NOCASE, id",
         )?;
-        let mut rows = statement.query([include_deleted])?;
+        let mut rows = statement.query([include_archived])?;
         let mut exercises = Vec::new();
         while let Some(row) = rows.next()? {
             let id: [u8; 16] = row.get(0)?;

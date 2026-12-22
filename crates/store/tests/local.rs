@@ -12,7 +12,7 @@ use myos_core::routine::{
     BlockKind, Progression, RoutineBlock, RoutineContent, RoutineDay, RoutineItem, ShareMode,
 };
 use myos_core::units::Mass;
-use myos_store::{AttachmentOwner, DatabaseKey, Entity, Error, Store};
+use myos_store::{AttachmentOwner, Category, DatabaseKey, Entity, Error, Store};
 use uuid::Uuid;
 
 fn store() -> Store {
@@ -207,4 +207,71 @@ fn professionals_keep_notes_about_clients() {
         myos_store::Category::Practice
     );
     assert!(!myos_store::Category::Practice.shareable());
+}
+
+fn quick_meal(store: &mut Store, note: &str) -> Uuid {
+    use myos_core::diet::{Meal, MealContent, PortionSize, ProteinLevel};
+    let meal = Meal {
+        eaten_at: Timestamp::from_second(1_795_000_000).unwrap(),
+        day: jiff::civil::date(2026, 11, 18),
+        slot: None,
+        plan_meal: None,
+        content: MealContent::Quick {
+            size: PortionSize::Medium,
+            protein: ProteinLevel::High,
+        },
+        note: Some(note.to_owned()),
+    };
+    store.log_meal(&meal, 0).unwrap().uuid()
+}
+
+#[test]
+fn deleting_a_row_drops_its_attachments_and_unused_bytes() {
+    let mut store = store();
+    let lunch = quick_meal(&mut store, "lunch");
+    let dinner = quick_meal(&mut store, "dinner");
+    let photo = vec![9_u8; 2_000];
+    let shared = vec![3_u8; 500];
+    let owner = |id| AttachmentOwner {
+        entity: Entity::Meal,
+        id,
+    };
+    let lunch_photo = store
+        .add_attachment(owner(lunch), "image/jpeg", &photo)
+        .unwrap();
+    let lunch_shared = store
+        .add_attachment(owner(lunch), "image/png", &shared)
+        .unwrap();
+    let dinner_shared = store
+        .add_attachment(owner(dinner), "image/png", &shared)
+        .unwrap();
+
+    // Exported with the diet category, bytes included.
+    let export = store.export_category(Category::Diet).unwrap();
+    assert_eq!(export.attachments.len(), 3);
+    assert!(export.attachments.iter().any(|file| file.bytes == photo));
+    let table = export.tables.last().unwrap();
+    assert_eq!((table.name, table.rows), ("attachment", 3));
+
+    store.delete_meal(lunch.into()).unwrap();
+    assert_eq!(store.attachments_of(owner(lunch)).unwrap(), []);
+    assert!(matches!(
+        store.attachment_bytes(lunch_photo),
+        Err(Error::NotFound(_))
+    ));
+    assert!(store.attachment_bytes(lunch_shared).is_err());
+    // The other meal still uses the same bytes.
+    assert_eq!(store.attachment_bytes(dinner_shared).unwrap(), shared);
+
+    assert_eq!(store.delete_category(Category::Diet).unwrap(), 1);
+    assert_eq!(store.attachments_of(owner(dinner)).unwrap(), []);
+    assert!(store.attachment_bytes(dinner_shared).is_err());
+    assert_eq!(
+        store
+            .export_category(Category::Diet)
+            .unwrap()
+            .attachments
+            .len(),
+        0
+    );
 }

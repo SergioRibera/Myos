@@ -235,14 +235,41 @@ impl Store {
         let Some(hash) = hash else {
             return Err(Error::NotFound("attachment"));
         };
-        tx.execute(
-            "DELETE FROM attachment_blob WHERE sha256 = ?1
-               AND NOT EXISTS (SELECT 1 FROM attachment WHERE sha256 = ?1)",
-            [hash.as_slice()],
-        )?;
+        drop_orphan_blob(&tx, &hash)?;
         tx.commit()?;
         Ok(())
     }
+}
+
+/// Drop the bytes of `hash` when no attachment points at them.
+fn drop_orphan_blob(conn: &rusqlite::Connection, hash: &[u8; 32]) -> Result<(), Error> {
+    conn.execute(
+        "DELETE FROM attachment_blob WHERE sha256 = ?1
+           AND NOT EXISTS (SELECT 1 FROM attachment WHERE sha256 = ?1)",
+        [hash.as_slice()],
+    )?;
+    Ok(())
+}
+
+/// Delete every attachment of a row (it was deleted) and the bytes nothing
+/// else uses.
+pub(crate) fn drop_attachments(
+    conn: &rusqlite::Connection,
+    entity: Entity,
+    id: Uuid,
+) -> Result<(), Error> {
+    let hashes: Vec<[u8; 32]> = conn
+        .prepare_cached(
+            "DELETE FROM attachment WHERE owner_entity = ?1 AND owner_id = ?2 RETURNING sha256",
+        )?
+        .query_map(params![entity.code(), id.as_bytes().as_slice()], |row| {
+            row.get(0)
+        })?
+        .collect::<Result<_, _>>()?;
+    for hash in &hashes {
+        drop_orphan_blob(conn, hash)?;
+    }
+    Ok(())
 }
 
 /// Marker for client note ids.

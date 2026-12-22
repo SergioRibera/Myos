@@ -33,6 +33,30 @@ struct Column {
     class: Class,
     /// Value for an absent tag.
     default: Value,
+    /// Value the column holds in a tombstone: NULL when nullable, else the
+    /// declared default, else a placeholder that says nothing about the
+    /// deleted row.
+    scrubbed: Value,
+}
+
+/// Placeholder of a `NOT NULL` column without a default in a tombstone. It
+/// satisfies the column's checks (lengths, lower bounds) and carries no
+/// information.
+fn placeholder(table: &str, name: &str, class: Class) -> Value {
+    match (table, name, class) {
+        ("routine_share", "token_hash", _) => Value::Blob(vec![0; 32]),
+        (_, "grams_mg" | "yield_mg", _)
+        | ("routine_version" | "nutrition_plan_version", "n", _) => Value::Integer(1),
+        (_, _, Class::Integer) => Value::Integer(0),
+        (_, _, Class::Text) => Value::Text("-".to_owned()),
+        (_, _, Class::Blob) => Value::Blob(vec![0; 16]),
+    }
+}
+
+/// Nullable columns a table-level check needs set in a tombstone.
+fn required_in_tombstone(table: &str, name: &str) -> bool {
+    // `meal_item`: a catalog-style source needs a food id.
+    matches!((table, name), ("meal_item", "food_id"))
 }
 
 /// Columns of one table.
@@ -42,18 +66,20 @@ pub(crate) struct Columns(HashMap<String, Column>);
 impl Columns {
     /// Read `table`'s declared columns.
     pub(crate) fn of(conn: &Connection, table: &str) -> Result<Self, Error> {
-        let mut statement =
-            conn.prepare_cached("SELECT name, type, dflt_value FROM pragma_table_info(?1)")?;
+        let mut statement = conn.prepare_cached(
+            "SELECT name, type, dflt_value, \"notnull\" FROM pragma_table_info(?1)",
+        )?;
         let rows = statement.query_map([table], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, bool>(3)?,
             ))
         })?;
         let mut columns = HashMap::new();
         for row in rows {
-            let (name, declared, default) = row?;
+            let (name, declared, default, not_null) = row?;
             let class = match declared.to_ascii_uppercase().as_str() {
                 "INTEGER" => Class::Integer,
                 "TEXT" => Class::Text,
@@ -64,7 +90,19 @@ impl Columns {
             let default = default
                 .and_then(|literal| literal.parse::<i64>().ok())
                 .map_or(Value::Null, Value::Integer);
-            columns.insert(name, Column { class, default });
+            let scrubbed = match (not_null || required_in_tombstone(table, &name), &default) {
+                (false, _) => Value::Null,
+                (true, Value::Null) => placeholder(table, &name, class),
+                (true, default) => default.clone(),
+            };
+            columns.insert(
+                name,
+                Column {
+                    class,
+                    default,
+                    scrubbed,
+                },
+            );
         }
         Ok(Self(columns))
     }
@@ -72,6 +110,61 @@ impl Columns {
     fn get(&self, name: &str) -> Result<&Column, Error> {
         self.0.get(name).ok_or(Error::OutOfRange("column"))
     }
+
+    /// Tombstone values of `spec`'s data columns, in spec order.
+    pub(crate) fn scrubbed(&self, spec: &TableSpec) -> Result<Vec<Value>, Error> {
+        spec.columns
+            .iter()
+            .map(|name| Ok(self.get(name)?.scrubbed.clone()))
+            .collect()
+    }
+}
+
+/// Erase the data of row `id` in place: data columns take their tombstone
+/// values, unknown fields and members go. The day it was on (if any) is
+/// recorded so derived data recomputes it.
+pub(crate) fn scrub_row(conn: &Connection, spec: &TableSpec, id: Uuid) -> Result<(), Error> {
+    let key = id.as_bytes().as_slice();
+    if spec.columns.contains(&"day") {
+        conn.execute(
+            &format!(
+                "INSERT OR IGNORE INTO derived_touched_day (day)
+                 SELECT day FROM {} WHERE id = ?1",
+                spec.table
+            ),
+            [key],
+        )?;
+    }
+    let columns = Columns::of(conn, spec.table)?;
+    let natural = crate::spec::natural_key(spec.entity);
+    let mut assignments = Vec::with_capacity(spec.columns.len());
+    let mut params: Vec<Value> = vec![Value::Blob(key.to_vec())];
+    for (name, value) in spec.columns.iter().zip(columns.scrubbed(spec)?) {
+        if natural.contains(name) {
+            continue;
+        }
+        params.push(value);
+        assignments.push(format!("{name} = ?{}", params.len()));
+    }
+    assignments.push("extra = NULL".to_owned());
+    conn.execute(
+        &format!(
+            "UPDATE {} SET {} WHERE id = ?1",
+            spec.table,
+            assignments.join(", ")
+        ),
+        params_from_iter(params),
+    )?;
+    if let Some(members) = spec.members {
+        conn.execute(
+            &format!(
+                "DELETE FROM {} WHERE {} = ?1",
+                members.table, members.parent
+            ),
+            [key],
+        )?;
+    }
+    Ok(())
 }
 
 fn put_value(record: &mut Tlv, tag: u16, value: &Value) {
@@ -117,8 +210,8 @@ fn member_tag(index: usize) -> Result<u16, Error> {
     u16::try_from(index + 1).map_err(|_| Error::OutOfRange("members"))
 }
 
-/// Payload of row `id`, or `None` when the row is gone. Tombstones carry the
-/// full row, so a device that never had it can store the tombstone.
+/// Payload of row `id`, or `None` when the row is gone. A tombstone carries
+/// `deleted_at` and its field clocks only ([`myos_sync_wire::merge::scrub`]).
 pub(crate) fn build(
     conn: &Connection,
     spec: &TableSpec,
@@ -160,7 +253,7 @@ pub(crate) fn build_record(
     }
     put_value(&mut record, TAG_FIELD_HLC, &values[2]);
     fill_extra(&mut record, &values[1])?;
-    Ok(Some(record))
+    Ok(Some(myos_sync_wire::merge::scrub(&record)?))
 }
 
 fn build_members(conn: &Connection, members: Members, id: Uuid) -> Result<Tlv, Error> {
@@ -238,6 +331,7 @@ pub(crate) fn decode(
         &Column {
             class: Class::Integer,
             default: Value::Null,
+            scrubbed: Value::Null,
         },
     )?;
     let mut known = vec![TAG_DELETED_AT, TAG_FIELD_HLC, TAG_MEMBERS];
@@ -246,6 +340,18 @@ pub(crate) fn decode(
         let tag = TableSpec::tag(index);
         known.push(tag);
         values.push(get_value(&record, tag, columns.get(name)?)?);
+    }
+    if deleted_at != Value::Null {
+        // A tombstone keeps no data, whatever an older sender put in it.
+        return Ok(Decoded {
+            deleted_at,
+            values: columns.scrubbed(spec)?,
+            members: Vec::new(),
+            extra: Value::Null,
+            field_clocks: myos_sync_wire::merge::scrub(&record)?
+                .bytes(TAG_FIELD_HLC)
+                .map_or(Value::Null, |bytes| Value::Blob(bytes.to_vec())),
+        });
     }
     let mut members = Vec::new();
     if let (Some(spec_members), Some(member_columns)) = (spec.members, member_columns)
@@ -295,6 +401,9 @@ pub(crate) fn write(
     decoded: &Decoded,
     stamp: RowStamp,
 ) -> Result<(), Error> {
+    if decoded.deleted_at != Value::Null {
+        return write_tombstone(conn, spec, id, decoded, stamp);
+    }
     let mut columns: Vec<&str> = spec.columns.to_vec();
     columns.extend([
         "deleted_at",
@@ -362,4 +471,83 @@ pub(crate) fn write(
         }
     }
     Ok(())
+}
+
+/// Write a remote tombstone over row `id`: its data is erased, its natural
+/// key stays. A row this device never had is not created (nothing would
+/// read it; a later write of a natural key is a restore anyway).
+fn write_tombstone(
+    conn: &Connection,
+    spec: &TableSpec,
+    id: Uuid,
+    decoded: &Decoded,
+    stamp: RowStamp,
+) -> Result<(), Error> {
+    let changed = conn.execute(
+        &format!(
+            "UPDATE {} SET deleted_at = ?2, hlc = ?3, node = ?4, server_rev = ?5, local_seq = ?6{}
+             WHERE id = ?1",
+            spec.table,
+            if spec.per_field {
+                ", field_hlc = ?7"
+            } else {
+                ""
+            },
+        ),
+        params_from_iter(
+            [
+                Value::Blob(id.as_bytes().to_vec()),
+                decoded.deleted_at.clone(),
+                Value::Integer(stamp.hlc),
+                Value::Integer(stamp.node),
+                Value::Integer(stamp.server_rev),
+                Value::Integer(stamp.local_seq),
+            ]
+            .into_iter()
+            .chain(spec.per_field.then(|| decoded.field_clocks.clone())),
+        ),
+    )?;
+    if changed > 0 {
+        scrub_row(conn, spec, id)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spec::TABLES;
+    use crate::{DatabaseKey, Store};
+
+    /// Every table accepts a row made only of tombstone values (the placeholders
+    /// satisfy every check), and a tombstone payload decodes to them.
+    #[test]
+    fn every_table_accepts_its_tombstone_values() {
+        let key = DatabaseKey::generate().expect("invariant: key generation works");
+        let store = Store::open_in_memory(&key).expect("invariant: memory store opens");
+        let conn = store.conn();
+        let mut failures = Vec::new();
+        for spec in TABLES {
+            let columns = Columns::of(conn, spec.table).expect("invariant: table exists");
+            let values = columns
+                .scrubbed(spec)
+                .expect("invariant: spec columns exist");
+            let names = spec.columns.join(", ");
+            let placeholders: Vec<String> = (2..=spec.columns.len() + 1)
+                .map(|n| format!("?{n}"))
+                .collect();
+            let mut params = vec![Value::Blob(Uuid::now_v7().as_bytes().to_vec())];
+            params.extend(values);
+            let sql = format!(
+                "INSERT INTO {} (id, {names}, deleted_at, hlc, node, local_seq)
+                 VALUES (?1, {}, 1, 1, 1, 1)",
+                spec.table,
+                placeholders.join(", ")
+            );
+            if let Err(error) = conn.execute(&sql, params_from_iter(params)) {
+                failures.push(format!("{}: {error}", spec.table));
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
 }

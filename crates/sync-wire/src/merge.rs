@@ -16,6 +16,11 @@
 //!   and a tombstone replaces a live version unless that version is a newer
 //!   restore. A restored row keeps its restore mark through later upserts
 //!   ([`op_after`]).
+//! - **Tombstones carry no data** ([`scrub`]): only `deleted_at` and, for
+//!   rows with field clocks, the clocks with the hash of an absent value. A
+//!   per-field merge whose `deleted_at` stays set drops every other field,
+//!   so a concurrent edit of one field cannot bring deleted data back; a
+//!   restore rewrites the fields it wants live.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -138,6 +143,67 @@ pub fn restamp(
             (tag, clock)
         })
         .collect()
+}
+
+/// The tombstone form of `payload`: `deleted_at` and the field clocks
+/// (every hash but `deleted_at`'s set to that of an absent value), nothing
+/// else. A live payload is returned unchanged.
+pub fn scrub(payload: &Tlv) -> Result<Tlv, TlvError> {
+    let Some(deleted_at) = payload.bytes(TAG_DELETED_AT) else {
+        return Ok(payload.clone());
+    };
+    let mut scrubbed = Tlv::default();
+    scrubbed.put_bytes(TAG_DELETED_AT, deleted_at);
+    if payload.contains(TAG_FIELD_CLOCKS) {
+        let mut clocks = read_clocks(payload)?;
+        scrub_clocks(&mut clocks, Some(deleted_at));
+        scrubbed.put_record(TAG_FIELD_CLOCKS, &write_clocks(&clocks));
+    }
+    Ok(scrubbed)
+}
+
+/// Whether `payload` is live or already a scrubbed tombstone.
+pub fn is_scrubbed(payload: &Tlv) -> Result<bool, TlvError> {
+    Ok(scrub(payload)? == *payload)
+}
+
+/// Field clocks of a tombstone: the clocks stay, the hashes say "absent"
+/// except `deleted_at`'s.
+fn scrub_clocks(clocks: &mut BTreeMap<u16, FieldClock>, deleted_at: Option<&[u8]>) {
+    for (tag, clock) in clocks.iter_mut() {
+        clock.hash = if *tag == TAG_DELETED_AT {
+            value_hash(deleted_at)
+        } else {
+            value_hash(None)
+        };
+    }
+}
+
+/// A tombstone written now at `(hlc, node)` over `payload`, the version
+/// stored so far: rows with field clocks get a clock on every tag they had,
+/// so the tombstone beats every field written before it.
+#[must_use]
+pub fn erase(payload: &Tlv, deleted_at: i64, hlc: u64, node: i64) -> Tlv {
+    let mut tombstone = Tlv::default();
+    tombstone.put_int(TAG_DELETED_AT, deleted_at);
+    if payload.contains(TAG_FIELD_CLOCKS) {
+        let previous = read_clocks(payload).unwrap_or_default();
+        let clock = FieldClock {
+            hlc,
+            node,
+            hash: value_hash(None),
+        };
+        let mut clocks: BTreeMap<u16, FieldClock> = payload
+            .tags()
+            .chain(previous.keys().copied())
+            .chain([TAG_DELETED_AT])
+            .filter(|tag| *tag != TAG_FIELD_CLOCKS)
+            .map(|tag| (tag, clock))
+            .collect();
+        scrub_clocks(&mut clocks, tombstone.bytes(TAG_DELETED_AT));
+        tombstone.put_record(TAG_FIELD_CLOCKS, &write_clocks(&clocks));
+    }
+    tombstone
 }
 
 /// One version of a row.
@@ -281,10 +347,19 @@ pub fn resolve(stored: &Version<'_>, incoming: &Version<'_>) -> Result<Outcome, 
         }
         clocks.insert(tag, clock);
     }
-    if !incoming_won {
+    // A tombstone keeps no data, whichever side wrote the fields.
+    let deleted = merged.contains(TAG_DELETED_AT);
+    if deleted {
+        let data: Vec<u16> = merged.tags().filter(|tag| *tag != TAG_DELETED_AT).collect();
+        for tag in data {
+            merged.remove(tag);
+        }
+        scrub_clocks(&mut clocks, merged.bytes(TAG_DELETED_AT));
+    }
+    if !incoming_won && (!deleted || is_scrubbed(stored.payload)?) {
         return Ok(Outcome::KeepStored);
     }
-    if !stored_won {
+    if !stored_won && (!deleted || is_scrubbed(incoming.payload)?) {
         return Ok(Outcome::TakeIncoming);
     }
     let (hlc, node) = clocks
@@ -480,6 +555,66 @@ mod tests {
         let edited = edit(&base, 10, 5, 300, 2);
         assert!(apply(&deleted, &edited).contains(TAG_DELETED_AT));
         assert!(apply(&edited, &deleted).contains(TAG_DELETED_AT));
+    }
+
+    #[test]
+    fn a_newer_field_edit_never_brings_data_back_into_a_tombstone() {
+        let base = row(&[(10, 1), (11, 1)], 100, 1);
+        let deleted = local(&base, 200, 1, |next| {
+            next.put_uint(TAG_DELETED_AT, 1);
+        });
+        // Edited on another device after the delete, without seeing it.
+        let edited = edit(&base, 10, 5, 300, 2);
+        for merged in [apply(&deleted, &edited), apply(&edited, &deleted)] {
+            assert!(merged.contains(TAG_DELETED_AT));
+            assert_eq!(values(&merged), vec![(TAG_DELETED_AT, Some(1))]);
+            let clocks = read_clocks(&merged).unwrap_or_default();
+            assert!(
+                clocks
+                    .iter()
+                    .filter(|(tag, _)| **tag != TAG_DELETED_AT)
+                    .all(|(_, clock)| clock.hash == value_hash(None)),
+                "no hash of a deleted value survives"
+            );
+        }
+        assert_eq!(apply(&deleted, &edited), apply(&edited, &deleted));
+    }
+
+    #[test]
+    fn scrub_keeps_only_the_tombstone() {
+        let base = row(&[(10, 1), (11, 2)], 100, 1);
+        let deleted = local(&base, 200, 1, |next| {
+            next.put_uint(TAG_DELETED_AT, 7);
+        });
+        let scrubbed = scrub(&deleted).unwrap_or_default();
+        assert_eq!(values(&scrubbed), vec![(TAG_DELETED_AT, Some(7))]);
+        assert_eq!(is_scrubbed(&scrubbed), Ok(true));
+        assert_eq!(is_scrubbed(&deleted), Ok(false));
+        assert_eq!(scrub(&base), Ok(base), "live rows are untouched");
+        let mut whole = Tlv::default();
+        whole.put_uint(TAG_DELETED_AT, 7).put_uint(10, 3);
+        assert_eq!(
+            values(&scrub(&whole).unwrap_or_default()),
+            vec![(TAG_DELETED_AT, Some(7))]
+        );
+    }
+
+    #[test]
+    fn erase_beats_every_earlier_field() {
+        let base = row(&[(10, 1), (11, 2)], 100, 1);
+        let edited = edit(&base, 11, 9, 400, 2);
+        let erased = erase(&edited, 1234, 500, 0);
+        assert_eq!(erased.int(TAG_DELETED_AT), Ok(Some(1234)));
+        assert_eq!(
+            erased.tags().collect::<Vec<_>>(),
+            [TAG_DELETED_AT, TAG_FIELD_CLOCKS]
+        );
+        // A device that only saw the base version loses everywhere.
+        assert_eq!(values(&apply(&erased, &base)), values(&erased));
+        assert_eq!(values(&apply(&base, &erased)), values(&erased));
+        let mut row_level = Tlv::default();
+        row_level.put_uint(10, 1);
+        assert!(!erase(&row_level, 1, 2, 0).contains(TAG_FIELD_CLOCKS));
     }
 
     #[test]

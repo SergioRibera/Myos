@@ -863,6 +863,9 @@ fn after_apply(
             [old_day],
         )?;
     }
+    if decoded.deleted_at != Value::Null {
+        return Ok(());
+    }
     if let Some(Value::Blob(exercise)) = match spec.entity {
         Entity::SetEntry => decoded.value(spec, "exercise_id").cloned(),
         Entity::CustomExercise => Some(Value::Blob(row.row_id.as_bytes().to_vec())),
