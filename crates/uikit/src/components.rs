@@ -4,6 +4,7 @@
 mod alert_card;
 mod badge;
 mod button;
+mod charts;
 mod chip;
 mod icon_button;
 mod inputs;
@@ -15,6 +16,8 @@ mod navigation;
 mod overlay;
 mod pickers;
 mod press;
+mod progress;
+mod qr;
 mod select_option;
 mod set_row;
 mod states;
@@ -28,6 +31,9 @@ mod theme_card;
 pub use alert_card::{AlertCard, AlertKind};
 pub use badge::{Avatar, AvatarSize, Badge, Signal, Tag};
 pub use button::{Button, ButtonKind, ButtonSize};
+pub use charts::{
+    Bar, BarChart, HeatCell, Heatmap, LineChart, Projected, RangeBars, RangeRow, Span,
+};
 pub use chip::{Chip, ChipKind, Status};
 pub use icon_button::{IconButton, IconButtonKind};
 pub use inputs::{
@@ -45,6 +51,8 @@ pub use navigation::{
 };
 pub use overlay::{Dialog, DialogKind, Presentation, Reason, Sheet, Toast, WhySheet};
 pub use pickers::{DatePicker, PickerField, TimePicker};
+pub use progress::{DayState, Meter, ProgressBar, ProgressRing, StepProgress, WeekDay, WeekStrip};
+pub use qr::QrCode;
 pub use select_option::SelectOption;
 pub use set_row::{SetRow, SetState};
 pub use states::{Banner, BannerStyle, EmptyArt, EmptyState, ErrorState, Skeleton, Spinner};

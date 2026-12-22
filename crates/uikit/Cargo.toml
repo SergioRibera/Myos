@@ -25,6 +25,8 @@ accesskit = "0.25"
 # Without the `istmo` feature: the app follows the system, the kit only
 # reads the global language. Resolved through the workspace's istmo patch.
 istmo-i18n = { version = "0.1.1-alpha.14", default-features = false }
+# Module matrix of share links (no image or SVG renderers: the kit draws it).
+qrcode = { version = "0.15", default-features = false }
 
 [build-dependencies]
 # Checks `locales/` (every language has every message of `en`) and embeds it.

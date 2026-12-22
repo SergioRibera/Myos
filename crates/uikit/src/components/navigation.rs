@@ -23,6 +23,7 @@ use crate::tokens::{Dimen, Radius, Space, Stroke, TextRole, TextRoleExt};
 pub struct Logo {
     height: f32,
     symbol_only: bool,
+    on: Option<Appearance>,
 }
 
 impl Logo {
@@ -32,7 +33,16 @@ impl Logo {
         Self {
             height,
             symbol_only: false,
+            on: None,
         }
+    }
+
+    /// Draw for a ground of `appearance` whatever the theme (the logo on
+    /// the carbón badge of a QR code).
+    #[must_use]
+    pub const fn on(mut self, appearance: Appearance) -> Self {
+        self.on = Some(appearance);
+        self
     }
 
     /// The symbol alone (rail, collapsed headers).
@@ -45,7 +55,8 @@ impl Logo {
 
 impl Component for Logo {
     fn render(&self) -> impl IntoElement {
-        let appearance = use_theme().appearance;
+        let theme = use_theme().appearance;
+        let appearance = self.on.unwrap_or(theme);
         macro_rules! brand {
             ($file:literal) => {
                 include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/brand/", $file))

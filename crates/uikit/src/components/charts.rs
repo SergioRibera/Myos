@@ -1,0 +1,870 @@
+//! Charts drawn the proposal's way: one accent series on quiet grids,
+//! labels in 11 px overline type, estimates as dashed lines inside a band.
+//!
+//! - [`LineChart`]: a trend (estimated 1RM, body weight), with highlighted
+//!   records, shaded spans (deload weeks), a value tooltip, and an optional
+//!   projection band (N5 "Proyección").
+//! - [`BarChart`]: one value per period (sets per week of a muscle).
+//! - [`RangeBars`]: volume per muscle against its range (M5).
+//! - [`Heatmap`]: a grid of intensities (retention cohorts, training
+//!   calendar).
+//!
+//! Every chart takes an accessible summary: screen readers get the
+//! sentence, not the pixels.
+
+use std::borrow::Cow;
+
+use freya::engine::prelude::{
+    Paint, PaintCap, PaintStyle, PathBuilder, PathEffect, Rect as SkRect,
+};
+use freya::prelude::*;
+
+use super::badge::Signal;
+use crate::theme::use_theme;
+use crate::tokens::{Space, Stroke, TextRole, TextRoleExt};
+
+/// Projected value at one future step: the likely value and the band
+/// around it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Projected {
+    /// Low edge of the band.
+    pub low: f32,
+    /// Most likely value.
+    pub mid: f32,
+    /// High edge of the band.
+    pub high: f32,
+}
+
+/// A shaded span of the timeline ("descarga").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    /// First index covered.
+    pub from: usize,
+    /// Last index covered.
+    pub to: usize,
+    /// Label at the top of the span.
+    pub label: Cow<'static, str>,
+}
+
+/// Trend line over time.
+#[derive(Clone, PartialEq)]
+pub struct LineChart {
+    values: Vec<f32>,
+    projection: Vec<Projected>,
+    highlights: Vec<usize>,
+    spans: Vec<Span>,
+    x_labels: Vec<(usize, Cow<'static, str>)>,
+    tooltip: Option<(usize, Cow<'static, str>)>,
+    summary: Cow<'static, str>,
+    height: f32,
+}
+
+/// Room above the plot for the tooltip, and below it for the x labels.
+const PLOT_TOP: f32 = 40.;
+const PLOT_BOTTOM: f32 = 30.;
+const PLOT_SIDE: f32 = 14.;
+
+impl LineChart {
+    /// Chart of `values` (oldest first), summarized for screen readers by
+    /// `summary` ("1RM estimado de sentadilla: de 104 a 112 kg en 8
+    /// semanas").
+    #[must_use]
+    pub fn new(values: Vec<f32>, summary: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            values,
+            projection: Vec::new(),
+            highlights: Vec::new(),
+            spans: Vec::new(),
+            x_labels: Vec::new(),
+            tooltip: None,
+            summary: summary.into(),
+            height: 196.,
+        }
+    }
+
+    /// Future steps after the last value: drawn dashed in a band, and the
+    /// history line turns ink so the estimate reads as the accent.
+    #[must_use]
+    pub fn projection(mut self, projection: Vec<Projected>) -> Self {
+        self.projection = projection;
+        self
+    }
+
+    /// Indexes drawn as open rings (records).
+    #[must_use]
+    pub fn highlights(mut self, highlights: Vec<usize>) -> Self {
+        self.highlights = highlights;
+        self
+    }
+
+    /// Shaded spans.
+    #[must_use]
+    pub fn spans(mut self, spans: Vec<Span>) -> Self {
+        self.spans = spans;
+        self
+    }
+
+    /// Labels under the timeline at the given indexes ("sep", "oct",
+    /// "hoy").
+    #[must_use]
+    pub fn x_labels(mut self, labels: Vec<(usize, Cow<'static, str>)>) -> Self {
+        self.x_labels = labels;
+        self
+    }
+
+    /// Value pill above the point at `index` ("112 kg · hoy").
+    #[must_use]
+    pub fn tooltip(mut self, index: usize, text: impl Into<Cow<'static, str>>) -> Self {
+        self.tooltip = Some((index, text.into()));
+        self
+    }
+
+    /// Total height (default 196).
+    #[must_use]
+    pub const fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+
+    /// Lowest and highest value drawn, padded so lines do not touch the
+    /// plot edges.
+    fn y_range(&self) -> (f32, f32) {
+        let all = self.values.iter().copied().chain(
+            self.projection
+                .iter()
+                .flat_map(|step| [step.low, step.mid, step.high]),
+        );
+        let (low, high) = all
+            .filter(|value| value.is_finite())
+            .fold((f32::MAX, f32::MIN), |(low, high), value| {
+                (low.min(value), high.max(value))
+            });
+        if low > high {
+            return (0., 1.);
+        }
+        let pad = ((high - low) * 0.12).max(0.5);
+        (low - pad, high + pad)
+    }
+}
+
+/// Maps timeline indexes and values to points of the plot area.
+#[derive(Debug, Clone, Copy)]
+struct Plot {
+    width: f32,
+    height: f32,
+    steps: usize,
+    low: f32,
+    high: f32,
+}
+
+impl Plot {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a chart has a few hundred points at most"
+    )]
+    fn x(&self, index: usize) -> f32 {
+        let inner = PLOT_SIDE.mul_add(-2., self.width);
+        let steps = self.steps.saturating_sub(1).max(1) as f32;
+        (index as f32 / steps).mul_add(inner, PLOT_SIDE)
+    }
+
+    fn y(&self, value: f32) -> f32 {
+        let inner = self.height - PLOT_TOP - PLOT_BOTTOM;
+        let t = (value - self.low) / (self.high - self.low).max(f32::EPSILON);
+        (1. - t).mul_add(inner, PLOT_TOP)
+    }
+}
+
+/// Colors of a [`LineChart`] drawing.
+#[derive(Debug, Clone, Copy)]
+struct LineColors {
+    grid: Color,
+    line: Color,
+    accent: Color,
+    ground: Color,
+    shade: Color,
+}
+
+/// Paint spans, grid, projection band, line and points of a [`LineChart`].
+fn draw_line_chart(
+    canvas: &freya::engine::prelude::Canvas,
+    plot: Plot,
+    values: &[f32],
+    projection: &[Projected],
+    highlights: &[usize],
+    spans: &[(usize, usize)],
+    colors: LineColors,
+) {
+    let LineColors {
+        grid,
+        line,
+        accent,
+        ground,
+        shade,
+    } = colors;
+    let projecting = !projection.is_empty();
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+
+    paint.set_style(PaintStyle::Fill);
+    paint.set_color(shade);
+    for (from, to) in spans {
+        let rect = SkRect::new(
+            plot.x(*from),
+            PLOT_TOP - 8.,
+            plot.x(*to),
+            plot.height - PLOT_BOTTOM,
+        );
+        canvas.draw_rect(rect, &paint);
+    }
+
+    paint.set_style(PaintStyle::Stroke);
+    paint.set_stroke_width(Stroke::HAIRLINE);
+    paint.set_color(grid);
+    for step in 1..=3u8 {
+        let y = (plot.height - PLOT_TOP - PLOT_BOTTOM).mul_add(f32::from(step) / 4., PLOT_TOP);
+        canvas.draw_line((PLOT_SIDE, y), (plot.width - PLOT_SIDE, y), &paint);
+    }
+
+    let last = values.len().saturating_sub(1);
+    if projecting && let Some(last_value) = values.last().copied() {
+        paint.set_color(grid);
+        canvas.draw_line(
+            (plot.x(last), PLOT_TOP - 8.),
+            (plot.x(last), plot.height - PLOT_BOTTOM),
+            &paint,
+        );
+        let mut band = PathBuilder::new();
+        band.move_to((plot.x(last), plot.y(last_value)));
+        for (offset, step) in projection.iter().enumerate() {
+            band.line_to((plot.x(last + offset + 1), plot.y(step.high)));
+        }
+        for (offset, step) in projection.iter().enumerate().rev() {
+            band.line_to((plot.x(last + offset + 1), plot.y(step.low)));
+        }
+        band.close();
+        paint.set_style(PaintStyle::Fill);
+        paint.set_color(accent.with_a(41));
+        canvas.draw_path(&band.detach(), &paint);
+
+        let mut mid = PathBuilder::new();
+        mid.move_to((plot.x(last), plot.y(last_value)));
+        for (offset, step) in projection.iter().enumerate() {
+            mid.line_to((plot.x(last + offset + 1), plot.y(step.mid)));
+        }
+        paint.set_style(PaintStyle::Stroke);
+        paint.set_stroke_width(Stroke::STRONG);
+        paint.set_color(accent);
+        paint.set_path_effect(PathEffect::dash(&[6., 5.], 0.));
+        canvas.draw_path(&mid.detach(), &paint);
+        paint.set_path_effect(None);
+    }
+
+    if let Some(first) = values.first() {
+        let mut path = PathBuilder::new();
+        path.move_to((plot.x(0), plot.y(*first)));
+        for (index, value) in values.iter().enumerate().skip(1) {
+            path.line_to((plot.x(index), plot.y(*value)));
+        }
+        paint.set_style(PaintStyle::Stroke);
+        paint.set_stroke_cap(PaintCap::Round);
+        paint.set_stroke_width(if projecting { 2.5 } else { 3. });
+        paint.set_color(line);
+        canvas.draw_path(&path.detach(), &paint);
+    }
+
+    for (index, value) in values.iter().enumerate() {
+        let center = (plot.x(index), plot.y(*value));
+        if highlights.contains(&index) {
+            paint.set_style(PaintStyle::Fill);
+            paint.set_color(ground);
+            canvas.draw_circle(center, 6., &paint);
+            paint.set_style(PaintStyle::Stroke);
+            paint.set_stroke_width(2.5);
+            paint.set_color(accent);
+            canvas.draw_circle(center, 6., &paint);
+        } else if index == last && projecting {
+            paint.set_style(PaintStyle::Fill);
+            paint.set_color(accent);
+            canvas.draw_circle(center, 5., &paint);
+        } else if !projecting {
+            paint.set_style(PaintStyle::Fill);
+            paint.set_color(accent);
+            canvas.draw_circle(center, 2.5, &paint);
+        }
+    }
+}
+
+impl LineChart {
+    /// The value pill above the point at `index`, kept inside the chart.
+    fn tooltip_pill(&self, plot: Plot, width: f32, index: usize, text: Cow<'static, str>) -> Rect {
+        let palette = use_theme().palette;
+        let value = self.values.get(index).copied().unwrap_or(plot.low);
+        let x = plot.x(index).clamp(70., (width - 70.).max(70.));
+        rect()
+            .position(
+                Position::new_absolute()
+                    .top((plot.y(value) - 46.).max(2.))
+                    .left(x - 70.),
+            )
+            .width(Size::px(140.))
+            .center()
+            .child(
+                rect()
+                    .height(Size::px(30.))
+                    .padding((0., Space::MD))
+                    .center()
+                    .corner_radius(15.)
+                    .background(palette.cta)
+                    .child(
+                        label()
+                            .text(text)
+                            .text_role(TextRole::Caption)
+                            .font_weight(800)
+                            .color(palette.on_cta)
+                            .max_lines(1),
+                    ),
+            )
+    }
+}
+
+impl Component for LineChart {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let mut size = use_state(|| Size2D::new(0., 0.));
+        let (low, high) = self.y_range();
+        let measured = *size.read();
+        let plot = Plot {
+            width: measured.width,
+            height: self.height,
+            steps: self.values.len() + self.projection.len(),
+            low,
+            high,
+        };
+        let values = self.values.clone();
+        let projection = self.projection.clone();
+        let highlights = self.highlights.clone();
+        let spans: Vec<(usize, usize)> =
+            self.spans.iter().map(|span| (span.from, span.to)).collect();
+        let colors = LineColors {
+            grid: palette.surface_sunken,
+            line: if projection.is_empty() {
+                palette.accent
+            } else {
+                palette.ink
+            },
+            accent: palette.accent,
+            ground: palette.surface,
+            shade: palette.surface_raised,
+        };
+        let painter = RenderCallback::new(move |ctx: &mut FillRenderContext| {
+            if let RenderTarget::Background { canvas, .. } = &ctx.target {
+                let plot = Plot {
+                    width: ctx.size.width,
+                    ..plot
+                };
+                draw_line_chart(
+                    canvas,
+                    plot,
+                    &values,
+                    &projection,
+                    &highlights,
+                    &spans,
+                    colors,
+                );
+            }
+        });
+        let label_at = |index: usize, text: Cow<'static, str>, top: f32, color: Color| {
+            let x = plot.x(index);
+            rect()
+                .position(Position::new_absolute().top(top).left(x - 40.))
+                .width(Size::px(80.))
+                .center()
+                .child(
+                    label()
+                        .text(text)
+                        .text_role(TextRole::Label)
+                        .letter_spacing(0.)
+                        .font_weight(700)
+                        .color(color)
+                        .max_lines(1),
+                )
+                .into_element()
+        };
+        let ready = measured.width > 0.;
+        let x_labels = self.x_labels.iter().filter(|_| ready).map(|(index, text)| {
+            label_at(*index, text.clone(), self.height - 22., palette.ink_subtle)
+        });
+        let span_labels = self.spans.iter().filter(|_| ready).map(|span| {
+            label_at(
+                usize::midpoint(span.from, span.to),
+                span.label.clone(),
+                PLOT_TOP - 6.,
+                palette.deficit,
+            )
+        });
+        let tooltip = self
+            .tooltip
+            .clone()
+            .filter(|_| ready)
+            .map(|(index, text)| self.tooltip_pill(plot, measured.width, index, text));
+        rect()
+            .width(Size::fill())
+            .height(Size::px(self.height))
+            .background(painter)
+            .on_sized(move |e: Event<SizedEventData>| size.set_if_modified(e.area.size))
+            .a11y_role(AccessibilityRole::Figure)
+            .a11y_alt(self.summary.to_string())
+            .children(span_labels)
+            .children(x_labels)
+            .maybe_child(tooltip)
+    }
+}
+
+/// One bar of a [`BarChart`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bar {
+    /// Value; bars scale to the largest.
+    pub value: f32,
+    /// Color meaning.
+    pub signal: Signal,
+    /// Label under the bar ("S1"), or empty.
+    pub label: Cow<'static, str>,
+}
+
+/// One bar per period (MD1 "Últimas 8 semanas"), optionally against a
+/// target band.
+#[derive(Clone, PartialEq)]
+pub struct BarChart {
+    bars: Vec<Bar>,
+    band: Option<(f32, f32)>,
+    summary: Cow<'static, str>,
+    height: f32,
+}
+
+impl BarChart {
+    /// Chart of `bars`, oldest first, summarized by `summary`.
+    #[must_use]
+    pub fn new(bars: Vec<Bar>, summary: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            bars,
+            band: None,
+            summary: summary.into(),
+            height: 56.,
+        }
+    }
+
+    /// Target range drawn as a dashed band behind the bars.
+    #[must_use]
+    pub const fn band(mut self, low: f32, high: f32) -> Self {
+        self.band = Some((low, high));
+        self
+    }
+
+    /// Height of the tallest bar (default 56).
+    #[must_use]
+    pub const fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+}
+
+impl Component for BarChart {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let top = self
+            .bars
+            .iter()
+            .map(|bar| bar.value)
+            .chain(self.band.map(|(_, high)| high))
+            .fold(0_f32, f32::max)
+            .max(f32::EPSILON);
+        let height = self.height;
+        let labelled = self.bars.iter().any(|bar| !bar.label.is_empty());
+        let band = self.band.map(|(low, high)| {
+            let line = palette.ink_subtle;
+            let painter = RenderCallback::new(move |ctx: &mut FillRenderContext| {
+                if let RenderTarget::Background { canvas, .. } = &ctx.target {
+                    let mut paint = Paint::default();
+                    paint.set_anti_alias(true);
+                    paint.set_style(PaintStyle::Stroke);
+                    paint.set_stroke_width(Stroke::HAIRLINE);
+                    paint.set_color(line);
+                    paint.set_path_effect(PathEffect::dash(&[4., 4.], 0.));
+                    for value in <[f32; 2]>::from((low, high)) {
+                        let y = height - height * value / top;
+                        canvas.draw_line((0., y), (ctx.size.width, y), &paint);
+                    }
+                }
+            });
+            rect()
+                .position(Position::new_absolute().top(0.).left(0.))
+                .width(Size::fill())
+                .height(Size::px(height))
+                .background(painter)
+        });
+        let bars = self.bars.iter().map(|bar| {
+            let value = if bar.value.is_finite() {
+                bar.value.max(0.)
+            } else {
+                0.
+            };
+            let color = match bar.signal {
+                Signal::Neutral => palette.ink_subtle,
+                Signal::Positive | Signal::Deficit | Signal::Excess => bar.signal.ink(palette),
+            };
+            rect()
+                .width(Size::flex(1.))
+                .cross_align(Alignment::Center)
+                .spacing(Space::XS)
+                .child(
+                    rect()
+                        .width(Size::fill())
+                        .height(Size::px(height))
+                        .main_align(Alignment::End)
+                        .child(
+                            rect()
+                                .width(Size::fill())
+                                .height(Size::px((height * value / top).max(4.)))
+                                .corner_radius(6.)
+                                .background(color),
+                        ),
+                )
+                .maybe_child(labelled.then(|| {
+                    label()
+                        .text(bar.label.clone())
+                        .text_role(TextRole::Label)
+                        .letter_spacing(0.)
+                        .color(palette.ink_subtle)
+                        .max_lines(1)
+                }))
+                .into_element()
+        });
+        rect()
+            .width(Size::fill())
+            .a11y_role(AccessibilityRole::Figure)
+            .a11y_alt(self.summary.to_string())
+            .maybe_child(band)
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .spacing(Space::MD)
+                    .children(bars),
+            )
+    }
+}
+
+/// One muscle of [`RangeBars`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RangeRow {
+    /// Muscle name.
+    pub name: Cow<'static, str>,
+    /// Sets this period.
+    pub value: f32,
+    /// Value text ("14").
+    pub value_text: Cow<'static, str>,
+    /// Target range, low and high.
+    pub range: (f32, f32),
+    /// Status against the range.
+    pub signal: Signal,
+    /// Status text ("en rango", "−6", "+3").
+    pub status: Cow<'static, str>,
+}
+
+/// Volume per muscle against its range (M5): name, a bar with the range
+/// outlined on it, the value and the status.
+#[derive(Clone, PartialEq)]
+pub struct RangeBars {
+    rows: Vec<RangeRow>,
+    scale: Option<f32>,
+}
+
+impl RangeBars {
+    /// Bars for `rows`.
+    #[must_use]
+    pub const fn new(rows: Vec<RangeRow>) -> Self {
+        Self { rows, scale: None }
+    }
+
+    /// Value at the right end of every bar (default: the largest value or
+    /// range end, plus a fifth).
+    #[must_use]
+    pub const fn scale(mut self, scale: f32) -> Self {
+        self.scale = Some(scale);
+        self
+    }
+}
+
+/// One muscle line of [`RangeBars`].
+fn range_row(row: &RangeRow, scale: f32, palette: &crate::tokens::Palette) -> Element {
+    let share = |value: f32| (value / scale).clamp(0., 1.);
+    let fill = match row.signal {
+        Signal::Neutral => palette.ink_subtle,
+        Signal::Positive | Signal::Deficit | Signal::Excess => row.signal.ink(palette),
+    };
+    let (low, high) = (share(row.range.0), share(row.range.1));
+    let track = rect()
+        .width(Size::flex(1.))
+        .height(Size::px(14.))
+        .main_align(Alignment::Center)
+        .child(
+            rect()
+                .width(Size::fill())
+                .height(Size::px(6.))
+                .corner_radius(3.)
+                .background(palette.surface_raised)
+                .child(
+                    rect()
+                        .width(Size::percent(share(row.value) * 100.))
+                        .height(Size::fill())
+                        .corner_radius(3.)
+                        .background(fill),
+                ),
+        )
+        .child(
+            rect()
+                .position(Position::new_absolute().top(0.).left(0.))
+                .width(Size::fill())
+                .height(Size::px(14.))
+                .horizontal()
+                .content(Content::flex())
+                .child(rect().width(Size::flex(low.max(0.0001))))
+                .child(
+                    rect()
+                        .width(Size::flex((high - low).max(0.0001)))
+                        .height(Size::fill())
+                        .corner_radius(7.)
+                        .border(
+                            Border::new()
+                                .fill(palette.ink_muted.with_a(204))
+                                .width(Stroke::REGULAR)
+                                .alignment(BorderAlignment::Inner),
+                        ),
+                )
+                .child(rect().width(Size::flex((1. - high).max(0.0001)))),
+        );
+    rect()
+        .width(Size::fill())
+        .height(Size::px(26.))
+        .horizontal()
+        .content(Content::flex())
+        .cross_align(Alignment::Center)
+        .spacing(Space::MD)
+        .a11y_role(AccessibilityRole::Row)
+        .a11y_alt(format!("{} {} {}", row.name, row.value_text, row.status))
+        .child(
+            label()
+                .width(Size::px(80.))
+                .text(row.name.clone())
+                .text_role(TextRole::Detail)
+                .font_weight(600)
+                .color(palette.ink)
+                .max_lines(1)
+                .text_overflow(TextOverflow::Ellipsis),
+        )
+        .child(track)
+        .child(
+            label()
+                .width(Size::px(28.))
+                .text(row.value_text.clone())
+                .text_role(TextRole::Detail)
+                .font_weight(800)
+                .font_tabular()
+                .text_align(TextAlign::End)
+                .color(palette.ink),
+        )
+        .child(
+            label()
+                .width(Size::px(64.))
+                .text(row.status.clone())
+                .text_role(TextRole::Detail)
+                .font_weight(800)
+                .text_align(TextAlign::End)
+                .color(fill)
+                .max_lines(1),
+        )
+        .into_element()
+}
+
+impl Component for RangeBars {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let scale = self.scale.unwrap_or_else(|| {
+            self.rows
+                .iter()
+                .flat_map(|row| [row.value, row.range.1])
+                .fold(0_f32, f32::max)
+                * 1.2
+        });
+        let scale = scale.max(f32::EPSILON);
+        let rows = self.rows.iter().map(|row| range_row(row, scale, palette));
+        rect()
+            .width(Size::fill())
+            .spacing(Space::XS)
+            .a11y_role(AccessibilityRole::Table)
+            .children(rows)
+    }
+}
+
+/// One cell of a [`Heatmap`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeatCell {
+    /// Intensity, `0.0..=1.0`.
+    pub level: f32,
+    /// Text inside the cell ("86 %"), or empty.
+    pub text: Cow<'static, str>,
+}
+
+/// Grid of intensities in the accent ramp: cohort retention (DP5) with
+/// text in the cells, or a compact training calendar without.
+#[derive(Clone, PartialEq)]
+pub struct Heatmap {
+    columns: Vec<Cow<'static, str>>,
+    rows: Vec<(Cow<'static, str>, Vec<Option<HeatCell>>)>,
+    compact: bool,
+    summary: Cow<'static, str>,
+}
+
+impl Heatmap {
+    /// Grid with `columns` headers, summarized by `summary`.
+    #[must_use]
+    pub fn new(columns: Vec<Cow<'static, str>>, summary: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            columns,
+            rows: Vec::new(),
+            compact: false,
+            summary: summary.into(),
+        }
+    }
+
+    /// A row named `label`; `None` cells are empty (cohort not old
+    /// enough).
+    #[must_use]
+    pub fn row(
+        mut self,
+        label: impl Into<Cow<'static, str>>,
+        cells: Vec<Option<HeatCell>>,
+    ) -> Self {
+        self.rows.push((label.into(), cells));
+        self
+    }
+
+    /// Small square cells without text (calendar).
+    #[must_use]
+    pub const fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+}
+
+/// One cell of a [`Heatmap`]: an empty slot, or the accent at 35–90 %
+/// with its text.
+fn heat_cell(
+    cell: Option<HeatCell>,
+    palette: &crate::tokens::Palette,
+    (height, radius): (f32, f32),
+    compact: bool,
+) -> Element {
+    let Some(cell) = cell else {
+        return rect()
+            .width(Size::flex(1.))
+            .height(Size::px(height))
+            .into_element();
+    };
+    let level = if cell.level.is_finite() {
+        cell.level.clamp(0., 1.)
+    } else {
+        0.
+    };
+    let alpha = level.mul_add(0.55, 0.35);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "alpha is in 0..=255"
+    )]
+    let fill = palette.accent.with_a((alpha * 255.).round() as u8);
+    let ink = if alpha > 0.6 {
+        palette.on_cta
+    } else {
+        palette.ink
+    };
+    rect()
+        .width(Size::flex(1.))
+        .height(Size::px(height))
+        .center()
+        .corner_radius(radius)
+        .background(fill)
+        .maybe_child((!compact && !cell.text.is_empty()).then(|| {
+            label()
+                .text(cell.text.clone())
+                .text_role(TextRole::Caption)
+                .font_weight(800)
+                .color(ink)
+                .max_lines(1)
+        }))
+        .into_element()
+}
+
+impl Component for Heatmap {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let (cell_height, radius, gap, label_width) = if self.compact {
+            (16., 4., 4., 28.)
+        } else {
+            (42., 8., 10., 72.)
+        };
+        let header = rect()
+            .width(Size::fill())
+            .horizontal()
+            .content(Content::flex())
+            .spacing(gap)
+            .child(rect().width(Size::px(label_width)))
+            .children(self.columns.iter().map(|column| {
+                label()
+                    .width(Size::flex(1.))
+                    .text(column.clone())
+                    .text_role(TextRole::Label)
+                    .letter_spacing(0.)
+                    .text_align(TextAlign::Center)
+                    .color(palette.ink_subtle)
+                    .max_lines(1)
+                    .into_element()
+            }));
+        let columns = self.columns.len();
+        let rows = self.rows.iter().map(|(name, cells)| {
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::flex())
+                .cross_align(Alignment::Center)
+                .spacing(gap)
+                .child(
+                    label()
+                        .width(Size::px(label_width))
+                        .text(name.clone())
+                        .text_role(TextRole::Caption)
+                        .font_weight(700)
+                        .color(palette.ink)
+                        .max_lines(1),
+                )
+                .children((0..columns).map(|index| {
+                    heat_cell(
+                        cells.get(index).cloned().flatten(),
+                        palette,
+                        (cell_height, radius),
+                        self.compact,
+                    )
+                }))
+                .into_element()
+        });
+        rect()
+            .width(Size::fill())
+            .spacing(gap)
+            .a11y_role(AccessibilityRole::Figure)
+            .a11y_alt(self.summary.to_string())
+            .child(header)
+            .children(rows)
+    }
+}
