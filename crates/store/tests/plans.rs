@@ -258,6 +258,7 @@ fn suggestions_keep_every_answer_and_show_the_latest() {
         kind: SuggestionKind::Deficit,
         confidence: Share::from_basis_points(7_500).unwrap(),
         inputs: vec![1, 2, 3],
+        context: None,
     };
     let id = store.record_suggestion(&suggestion).unwrap();
     let since = Timestamp::from_second(1_794_000_000).unwrap();

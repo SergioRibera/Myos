@@ -148,6 +148,54 @@ fn requeue_in_flight(tx: &Transaction<'_>, delay: Option<i64>) -> Result<(), Err
     Ok(())
 }
 
+/// Move natural-key rows of `table` to the ids `account_key` mints for
+/// their key parts. When the new id is already taken, the newer row by
+/// `(hlc, node)` stays. `table` is a literal of this module.
+fn rewrite_natural_ids(
+    tx: &rusqlite::Transaction<'_>,
+    account_key: &[u8; 32],
+    table: &'static str,
+    entity: Entity,
+    rows: Vec<([u8; 16], Vec<Vec<u8>>)>,
+) -> Result<(), Error> {
+    for (old, parts) in rows {
+        let parts: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+        let new = ids::natural(account_key, entity, &parts);
+        if new.as_bytes() == &old {
+            continue;
+        }
+        // Another row may already hold the new id: keep the newer.
+        tx.execute(
+            &format!(
+                "DELETE FROM {table} WHERE id = ?1 AND (hlc, node) < (
+                   SELECT hlc, node FROM {table} WHERE id = ?2)"
+            ),
+            params![new.as_bytes().as_slice(), old.as_slice()],
+        )?;
+        let taken: bool = tx.query_row(
+            &format!("SELECT count(*) > 0 FROM {table} WHERE id = ?1"),
+            [new.as_bytes().as_slice()],
+            |row| row.get(0),
+        )?;
+        if taken {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE id = ?1"),
+                [old.as_slice()],
+            )?;
+        } else {
+            tx.execute(
+                &format!("UPDATE {table} SET id = ?2 WHERE id = ?1"),
+                params![old.as_slice(), new.as_bytes().as_slice()],
+            )?;
+        }
+        tx.execute(
+            "UPDATE sync_outbox SET row_id = ?2 WHERE entity = ?3 AND row_id = ?1",
+            params![old.as_slice(), new.as_bytes().as_slice(), entity.code()],
+        )?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// Return entries a crash left in flight to the queue (run at open).
     pub(crate) fn recover_in_flight(conn: &mut Connection) -> Result<(), Error> {
@@ -176,45 +224,37 @@ impl Store {
         let tx = self
             .conn_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let rows: Vec<([u8; 16], i64)> = tx
+        let goals: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
             .prepare("SELECT id, from_day FROM profile_goal")?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    vec![row.get::<_, i64>(1)?.to_be_bytes().to_vec()],
+                ))
+            })?
             .collect::<Result<_, _>>()?;
-        for (old, from_day) in rows {
-            let new = ids::natural(account_key, Entity::ProfileGoal, &[&from_day.to_be_bytes()]);
-            if new.as_bytes() == &old {
-                continue;
-            }
-            // Another row may already hold the new id: keep the newer.
-            tx.execute(
-                "DELETE FROM profile_goal WHERE id = ?1 AND (hlc, node) < (
-                   SELECT hlc, node FROM profile_goal WHERE id = ?2)",
-                params![new.as_bytes().as_slice(), old.as_slice()],
-            )?;
-            let taken: bool = tx.query_row(
-                "SELECT count(*) > 0 FROM profile_goal WHERE id = ?1",
-                [new.as_bytes().as_slice()],
-                |row| row.get(0),
-            )?;
-            if taken {
-                tx.execute("DELETE FROM profile_goal WHERE id = ?1", [old.as_slice()])?;
-            } else {
-                tx.execute(
-                    "UPDATE profile_goal SET id = ?2 WHERE id = ?1",
-                    params![old.as_slice(), new.as_bytes().as_slice()],
-                )?;
-            }
-            tx.execute(
-                "UPDATE sync_outbox SET row_id = ?2 WHERE entity = ?3 AND row_id = ?1",
-                params![
-                    old.as_slice(),
-                    new.as_bytes().as_slice(),
-                    Entity::ProfileGoal.code()
-                ],
-            )?;
-        }
-        // External activities and range overrides have no writer yet; their
-        // rewrite lands with their APIs.
+        rewrite_natural_ids(&tx, account_key, "profile_goal", Entity::ProfileGoal, goals)?;
+        let overrides: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
+            .prepare("SELECT id, muscle, goal, level FROM volume_range_override")?
+            .query_map([], |row| {
+                let code = |at| -> rusqlite::Result<Vec<u8>> {
+                    Ok(u16::try_from(row.get::<_, i64>(at)?)
+                        .unwrap_or(0)
+                        .to_be_bytes()
+                        .to_vec())
+                };
+                Ok((row.get(0)?, vec![code(1)?, code(2)?, code(3)?]))
+            })?
+            .collect::<Result<_, _>>()?;
+        rewrite_natural_ids(
+            &tx,
+            account_key,
+            "volume_range_override",
+            Entity::VolumeRangeOverride,
+            overrides,
+        )?;
+        // External activities have no writer yet; their rewrite lands with
+        // their API.
         tx.execute(
             "UPDATE sync_state SET user_id = ?1, user_key = ?2, id_epoch = id_epoch + 1
              WHERE k = 1",

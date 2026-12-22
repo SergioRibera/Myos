@@ -3,15 +3,18 @@
 use std::time::Duration;
 
 use jiff::Timestamp;
+use myos_core::analysis::{BalancePair, Subject};
 use myos_core::code::Code;
 use myos_core::id::Id;
 use myos_core::load::LoadModel;
 use myos_core::muscle::{Muscle, Share};
 use myos_core::plan::{
     Answer, CalibrationId, CalibrationMeasure, CalibrationProtocol, CalibrationResult, Event,
-    EventId, EventKind, EventPriority, Multiplier, Phase, PhaseId, PhaseKind, Response,
-    ResponseReason, Suggestion, SuggestionId, SuggestionKind,
+    EventId, EventKind, EventPriority, FindingContext, Multiplier, Phase, PhaseId, PhaseKind,
+    Response, ResponseReason, Suggestion, SuggestionId, SuggestionKind,
 };
+use myos_core::profile::{Goal, Level};
+use myos_core::ranges::RangeModel;
 use myos_core::session::Rir;
 use myos_core::units::{Distance, Mass};
 use myos_core::volume::DaySpan;
@@ -84,6 +87,68 @@ fn measure_from(value: i64, unit: i64) -> Option<CalibrationMeasure> {
             .map(|meters| CalibrationMeasure::Distance(Distance::from_meters(meters))),
         _ => None,
     }
+}
+
+/// Bytes of a finding subject (`suggestion.subject`): a kind byte, then
+/// the muscle or pair code (u16 BE), the exercise id, or nothing.
+pub(crate) fn subject_key(subject: Subject) -> Vec<u8> {
+    match subject {
+        Subject::Muscle(muscle) => [&[1_u8][..], &muscle.code().to_be_bytes()].concat(),
+        Subject::Pair(pair) => [&[2_u8][..], &pair.code().to_be_bytes()].concat(),
+        Subject::Exercise(exercise) => [&[3_u8][..], exercise.uuid().as_bytes()].concat(),
+        Subject::Week => vec![4],
+    }
+}
+
+/// Inverse of [`subject_key`]; `None` for unknown kinds or codes.
+pub(crate) fn subject_from(bytes: &[u8]) -> Option<Subject> {
+    let (&kind, rest) = bytes.split_first()?;
+    let code = || <[u8; 2]>::try_from(rest).ok().map(u16::from_be_bytes);
+    match kind {
+        1 => code().and_then(Muscle::from_code).map(Subject::Muscle),
+        2 => code().and_then(BalancePair::from_code).map(Subject::Pair),
+        3 => <[u8; 16]>::try_from(rest)
+            .ok()
+            .map(|id| Subject::Exercise(Id::from(Uuid::from_bytes(id)))),
+        4 if rest.is_empty() => Some(Subject::Week),
+        _ => None,
+    }
+}
+
+/// The analysis context of a suggestion row (columns 13 to 21): `Ok(None)`
+/// for rows written without one, `Err(())` for one this build cannot read.
+fn context_from(row: &Row<'_>) -> Result<Result<Option<FindingContext>, ()>, Error> {
+    let subject: Option<Vec<u8>> = row.get(13)?;
+    let Some(subject) = subject else {
+        return Ok(Ok(None));
+    };
+    let decoded = (
+        subject_from(&subject),
+        row.get::<_, Option<i64>>(14)?
+            .and_then(|day| day_from_number(day).ok()),
+        optional_code::<Goal>(row.get(15)?).ok().flatten(),
+        optional_code::<Level>(row.get(16)?).ok().flatten(),
+        optional_code::<PhaseKind>(row.get(17)?).ok().flatten(),
+        row.get::<_, Option<i64>>(18)?
+            .and_then(|band| u8::try_from(band).ok()),
+        optional_code::<RangeModel>(row.get(19)?).ok().flatten(),
+    );
+    let (Some(subject), Some(week), Some(goal), Some(level), Some(phase), Some(band), Some(ranges)) =
+        decoded
+    else {
+        return Ok(Err(()));
+    };
+    Ok(Ok(Some(FindingContext {
+        week,
+        subject,
+        goal,
+        level,
+        phase,
+        band,
+        ranges,
+        notify: row.get(20)?,
+        estimated: row.get(21)?,
+    })))
 }
 
 fn decode_phase(row: &Row<'_>) -> Result<Option<(PhaseId, Phase)>, Error> {
@@ -314,13 +379,19 @@ impl Store {
         if suggestion.inputs.len() > MAX_INPUTS {
             return Err(Error::OutOfRange("suggestion inputs"));
         }
+        let context = suggestion.context.as_ref();
+        let week_day = context
+            .map(|context| day_number(context.week))
+            .transpose()?;
         let id = Uuid::now_v7();
         self.write(|tx, stamp| {
             tx.execute(
                 "INSERT INTO suggestion
                    (id, created_at, rule, rule_version, model, muscle, kind, confidence_bp,
-                    inputs, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    inputs, subject, week_day, goal, level, phase, band, range_model, notify,
+                    estimated, hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                         ?17, ?18, ?19, ?20, ?21)",
                 params![
                     id.as_bytes().as_slice(),
                     suggestion.created_at.as_millisecond(),
@@ -331,6 +402,15 @@ impl Store {
                     suggestion.kind.code(),
                     suggestion.confidence.basis_points(),
                     suggestion.inputs,
+                    context.map(|context| subject_key(context.subject)),
+                    week_day,
+                    context.map(|context| context.goal.code()),
+                    context.map(|context| context.level.code()),
+                    context.map(|context| context.phase.code()),
+                    context.map(|context| context.band),
+                    context.map(|context| context.ranges.code()),
+                    context.is_some_and(|context| context.notify),
+                    context.is_some_and(|context| context.estimated),
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
@@ -342,13 +422,35 @@ impl Store {
     }
 
     /// Answer a suggestion. Answers are appended: the latest one is current
-    /// and earlier ones stay as history.
+    /// and earlier ones stay as history. A snooze needs its end, other
+    /// answers have none. The week, goal, level, phase and the muscle's
+    /// volume at the time are kept with the answer for the dataset.
     pub fn answer_suggestion(
         &mut self,
         suggestion: SuggestionId,
         answer: Answer,
     ) -> Result<(), Error> {
+        if (answer.response == Response::Snoozed) != answer.snooze_until.is_some() {
+            return Err(Error::OutOfRange("snooze end"));
+        }
         let suggestion_id = suggestion.uuid();
+        let muscle: Option<Option<i64>> = self
+            .conn()
+            .query_row(
+                "SELECT muscle FROM suggestion WHERE id = ?1 AND deleted_at IS NULL",
+                [suggestion_id.as_bytes().as_slice()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(muscle) = muscle else {
+            return Err(Error::NotFound("live suggestion"));
+        };
+        let context = self.answer_context(
+            muscle
+                .and_then(|code| u16::try_from(code).ok())
+                .and_then(Muscle::from_code),
+            answer.at,
+        )?;
         let id = Uuid::now_v7();
         self.write(|tx, stamp| {
             let exists: Option<i64> = tx
@@ -363,8 +465,9 @@ impl Store {
             }
             tx.execute(
                 "INSERT INTO suggestion_response
-                   (id, suggestion_id, response, reason, at, snooze_until, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                   (id, suggestion_id, response, reason, at, snooze_until, context,
+                    hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     id.as_bytes().as_slice(),
                     suggestion_id.as_bytes().as_slice(),
@@ -372,6 +475,7 @@ impl Store {
                     answer.reason.map(ResponseReason::code),
                     answer.at.as_millisecond(),
                     answer.snooze_until.map(Timestamp::as_millisecond),
+                    context,
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
@@ -389,7 +493,9 @@ impl Store {
     ) -> Result<Read<(SuggestionId, Suggestion, Option<Answer>)>, Error> {
         let mut statement = self.conn().prepare_cached(
             "SELECT s.id, s.created_at, s.rule, s.rule_version, s.model, s.muscle, s.kind,
-                    s.confidence_bp, s.inputs, r.response, r.reason, r.at, r.snooze_until
+                    s.confidence_bp, s.inputs, r.response, r.reason, r.at, r.snooze_until,
+                    s.subject, s.week_day, s.goal, s.level, s.phase, s.band, s.range_model,
+                    s.notify, s.estimated
              FROM suggestion s
              LEFT JOIN suggestion_response r ON r.id = (
                SELECT id FROM suggestion_response
@@ -438,6 +544,7 @@ impl Store {
                     .ok()
                     .and_then(Share::from_basis_points),
                 answer,
+                context_from(row)?,
             );
             let (
                 Ok(created_at),
@@ -448,6 +555,7 @@ impl Store {
                 Some(kind),
                 Some(confidence),
                 Some(answer),
+                Ok(context),
             ) = decoded
             else {
                 read.undecodable += 1;
@@ -464,6 +572,7 @@ impl Store {
                     kind,
                     confidence,
                     inputs: row.get(8)?,
+                    context,
                 },
                 answer,
             ));

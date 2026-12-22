@@ -710,3 +710,86 @@ fn a_note_edit_does_not_undo_a_concurrent_item_replacement() {
     assert_eq!(items[0].name, "Pollo");
     assert_eq!(on_phone.meals[0].1.note.as_deref(), Some("sin sal"));
 }
+
+#[test]
+fn range_overrides_rewrite_their_ids_and_reach_other_devices() {
+    use myos_core::ranges::{OverrideAuthor, RangeOverride, VolumeRange};
+    let entry = RangeOverride {
+        muscle: Muscle::Chest,
+        goal: Goal::Strength,
+        level: Level::Advanced,
+        range: VolumeRange::from_milli(6_000, 9_000, 15_000).unwrap(),
+        author: OverrideAuthor::Professional(Uuid::from_u128(5)),
+    };
+    let mut store = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
+    store.set_range_override(&entry).unwrap();
+    let before = store.pending_outbox(10).unwrap()[0].row_id;
+    let account = Uuid::now_v7();
+    store.attach_account(account, &ACCOUNT_KEY).unwrap();
+    let after = store.pending_outbox(10).unwrap()[0].row_id;
+    assert_ne!(before, after);
+    assert_eq!(store.range_overrides().unwrap(), [entry]);
+    // Another device of the account writes the same id.
+    let mut other = device(account);
+    other.set_range_override(&entry).unwrap();
+    assert_eq!(other.pending_outbox(10).unwrap()[0].row_id, after);
+
+    let mut link = Link(Rc::new(RefCell::new(Server::default())));
+    store.sync_once(&mut link).unwrap();
+    let mut tablet = device(account);
+    tablet.sync_once(&mut link).unwrap();
+    assert_eq!(tablet.range_overrides().unwrap(), [entry]);
+}
+
+#[test]
+fn suggestions_carry_their_context_and_answers_to_other_devices() {
+    use myos_core::analysis::{BalancePair, Subject};
+    use myos_core::load::LoadModel;
+    use myos_core::muscle::Share;
+    use myos_core::plan::{
+        Answer, FindingContext, PhaseKind, Response, Suggestion, SuggestionKind,
+    };
+    use myos_core::ranges::RangeModel;
+
+    let (mut phone, mut tablet, mut link) = pair();
+    let suggestion = Suggestion {
+        created_at: Timestamp::from_second(1_795_000_000).unwrap(),
+        rule: 6,
+        rule_version: 1,
+        model: LoadModel::WeightedV3,
+        muscle: None,
+        kind: SuggestionKind::Imbalance,
+        confidence: Share::from_basis_points(4_000).unwrap(),
+        inputs: vec![8, 1],
+        context: Some(FindingContext {
+            week: date(2026, 11, 16),
+            subject: Subject::Pair(BalancePair::HorizontalPushPull),
+            goal: Goal::Hypertrophy,
+            level: Level::Intermediate,
+            phase: PhaseKind::Accumulation,
+            band: 2,
+            ranges: RangeModel::ReferenceV1,
+            notify: false,
+            estimated: true,
+        }),
+    };
+    let id = phone.record_suggestion(&suggestion).unwrap();
+    let snooze = Answer {
+        response: Response::Snoozed,
+        reason: None,
+        at: Timestamp::from_second(1_795_000_100).unwrap(),
+        snooze_until: Some(Timestamp::from_second(1_795_300_000).unwrap()),
+    };
+    phone.answer_suggestion(id, snooze).unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    let since = Timestamp::from_second(1_794_000_000).unwrap();
+    assert_eq!(
+        tablet.suggestions_since(since).unwrap().rows,
+        [(id, suggestion, Some(snooze))]
+    );
+    let answers = tablet.suggestion_answers(id).unwrap();
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0].0, snooze);
+    assert_eq!(answers[0].1.unwrap().week, Some(date(2026, 11, 16)));
+}

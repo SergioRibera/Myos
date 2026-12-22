@@ -97,6 +97,7 @@ pub fn analyze<L: ExerciseLookup + ?Sized>(input: &AnalysisInput<'_, L>) -> Anal
         complete: input.today > span.last(),
         model: input.week.model,
         ranges_model: input.model,
+        goal: input.goal,
         phase,
         status: Status::Ready,
         ranges: Vec::new(),
@@ -190,6 +191,9 @@ impl Draft {
     fn finish(self) -> Finding {
         let (estimated, total) = self.estimated;
         let is_estimated = estimated > 0.0;
+        // Key order: the order storage keeps them in.
+        let mut inputs = self.inputs;
+        inputs.sort_by_key(|input| input.key);
         let confidence = if is_estimated && estimated * 2.0 >= total {
             self.confidence.lowered()
         } else {
@@ -206,7 +210,7 @@ impl Draft {
             notify: may_notify(self.rule, self.basis, confidence),
             band: self.band,
             explanation: self.explanation,
-            inputs: self.inputs,
+            inputs,
         }
     }
 }

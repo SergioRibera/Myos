@@ -14,6 +14,7 @@ mod exercises;
 mod export;
 mod hlc;
 mod ids;
+pub mod insights;
 mod key;
 mod migrate;
 mod payload;

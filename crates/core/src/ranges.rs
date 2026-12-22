@@ -94,6 +94,20 @@ crate::codes!(Confidence {
 });
 
 impl Confidence {
+    /// As a share, for stored suggestions: high 0.8, moderate 0.6, low 0.4.
+    #[must_use]
+    pub const fn share(self) -> crate::muscle::Share {
+        let basis_points = match self {
+            Self::High => 8_000,
+            Self::Moderate => 6_000,
+            Self::Low => 4_000,
+        };
+        match crate::muscle::Share::from_basis_points(basis_points) {
+            Some(share) => share,
+            None => crate::muscle::Share::HALF,
+        }
+    }
+
     /// One level lower (estimates are less certain); `Low` stays `Low`.
     #[must_use]
     pub const fn lowered(self) -> Self {

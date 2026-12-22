@@ -171,9 +171,9 @@ fn attach_once(conn: &Connection, location: &str, key: KeySource<'_>) -> Result<
 
 /// Catalog first, then the user's exercises (deleted ones too: history still
 /// points at them).
-struct Layered<'a, C: ?Sized> {
-    catalog: &'a C,
-    custom: HashMap<ExerciseId, Exercise>,
+pub(crate) struct Layered<'a, C: ?Sized> {
+    pub(crate) catalog: &'a C,
+    pub(crate) custom: HashMap<ExerciseId, Exercise>,
 }
 
 impl<C: ExerciseLookup + ?Sized> ExerciseLookup for Layered<'_, C> {

@@ -5,10 +5,14 @@ use std::time::Duration;
 use jiff::Timestamp;
 use jiff::civil::Date;
 
+use crate::analysis::{Analysis, Finding, Subject};
+use crate::code::Code as _;
 use crate::exercise::ExerciseId;
 use crate::id::Id;
 use crate::load::LoadModel;
 use crate::muscle::{Muscle, Share};
+use crate::profile::{Goal, Level};
+use crate::ranges::RangeModel;
 use crate::session::{Rir, SetId};
 use crate::units::{Distance, Mass};
 
@@ -250,6 +254,72 @@ pub struct Suggestion {
     pub confidence: Share,
     /// Encoded inputs (TLV) used to produce it.
     pub inputs: Vec<u8>,
+    /// What the analysis knew when it fired; `None` for suggestions not
+    /// produced by the weekly analysis.
+    pub context: Option<FindingContext>,
+}
+
+impl Suggestion {
+    /// The suggestion `finding` of `analysis` becomes, created at
+    /// `created_at`, with `inputs` already encoded by the storage layer;
+    /// `None` when the analysis ran without a goal.
+    #[must_use]
+    pub fn from_finding(
+        analysis: &Analysis,
+        finding: &Finding,
+        created_at: Timestamp,
+        inputs: Vec<u8>,
+    ) -> Option<Self> {
+        let (goal, level) = analysis.goal?;
+        Some(Self {
+            created_at,
+            rule: finding.rule.code(),
+            rule_version: finding.rule_version,
+            model: analysis.model,
+            muscle: match finding.subject {
+                Subject::Muscle(muscle) => Some(muscle),
+                Subject::Pair(_) | Subject::Exercise(_) | Subject::Week => None,
+            },
+            kind: finding.kind,
+            confidence: finding.confidence.share(),
+            inputs,
+            context: Some(FindingContext {
+                week: analysis.week.first(),
+                subject: finding.subject,
+                goal,
+                level,
+                phase: analysis.phase.kind,
+                band: finding.band,
+                ranges: analysis.ranges_model,
+                notify: finding.notify,
+                estimated: finding.estimated,
+            }),
+        })
+    }
+}
+
+/// The analysis context of a suggestion: what keeps the same finding from
+/// being suggested twice, and what the dataset needs to read it later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FindingContext {
+    /// Monday of the evaluated week.
+    pub week: Date,
+    /// What the finding is about.
+    pub subject: Subject,
+    /// Goal in force.
+    pub goal: Goal,
+    /// Level in force.
+    pub level: Level,
+    /// Phase in force.
+    pub phase: PhaseKind,
+    /// Severity band (0 = mildest).
+    pub band: u8,
+    /// Range model.
+    pub ranges: RangeModel,
+    /// Whether it may notify.
+    pub notify: bool,
+    /// Whether estimated volume drives it.
+    pub estimated: bool,
 }
 
 /// How the user answered.

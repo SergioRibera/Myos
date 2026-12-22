@@ -33,7 +33,7 @@ const MAX_NOTE: usize = 500;
 /// Longest locale tag, in bytes.
 const MAX_LOCALE: usize = 35;
 
-fn user_key(tx: &Transaction<'_>) -> Result<Zeroizing<[u8; 32]>, Error> {
+pub(crate) fn user_key(tx: &Transaction<'_>) -> Result<Zeroizing<[u8; 32]>, Error> {
     let key: [u8; 32] = tx.query_row("SELECT user_key FROM sync_state WHERE k = 1", [], |row| {
         row.get(0)
     })?;
@@ -43,7 +43,7 @@ fn user_key(tx: &Transaction<'_>) -> Result<Zeroizing<[u8; 32]>, Error> {
 /// Op for an explicit local write to a natural-key row: a tombstoned or new row is
 /// restored on purpose (deletes otherwise win on merge). `table` is one of
 /// this module's literals, never user input.
-fn upsert_op(tx: &Transaction<'_>, table: &'static str, id: Uuid) -> Result<Op, Error> {
+pub(crate) fn upsert_op(tx: &Transaction<'_>, table: &'static str, id: Uuid) -> Result<Op, Error> {
     let deleted: Option<bool> = tx
         .query_row(
             &format!("SELECT deleted_at IS NOT NULL FROM {table} WHERE id = ?1"),

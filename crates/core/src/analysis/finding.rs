@@ -6,7 +6,7 @@ use crate::exercise::ExerciseId;
 use crate::load::{LoadModel, SetEquivalents};
 use crate::muscle::Muscle;
 use crate::plan::{PhaseKind, SuggestionKind};
-use crate::profile::Goal;
+use crate::profile::{Goal, Level};
 use crate::ranges::{ActivePhase, Basis, Confidence, RangeModel, ResolvedRange};
 use crate::volume::DaySpan;
 
@@ -677,7 +677,8 @@ pub struct Finding {
     pub band: u8,
     /// Why, as a template with parameters.
     pub explanation: Explanation,
-    /// Every number that produced it, explanation parameters included.
+    /// Every number that produced it, explanation parameters included, in
+    /// key order.
     pub inputs: Vec<Input>,
 }
 
@@ -721,6 +722,8 @@ pub struct Analysis {
     pub model: LoadModel,
     /// Range model.
     pub ranges_model: RangeModel,
+    /// Goal and level in force.
+    pub goal: Option<(Goal, Level)>,
     /// Phase in force.
     pub phase: ActivePhase,
     /// Whether findings were evaluated.
