@@ -4,11 +4,17 @@ the runner).
 
     translate.py NAMES.tsv translations/es.tsv [--model-cache DIR]
 
-NAMES.tsv comes from `catalog-build names`. Rows already in the target file
-are kept when they are `human` (hand-written or corrected: never touched) or
-`machine` with an unchanged English source; every other name is translated
-with the Argos Translate en→es model (OPUS data, CTranslate2 runtime) and
-written as `machine`. Rows whose id left the catalog are dropped.
+    translate.py check OLD.tsv NEW.tsv
+
+NAMES.tsv comes from `catalog-build names`. `human` rows (hand-written or
+corrected) are never touched: not by a rerun, not by a glossary change, not
+when their English source changes. Every other row is composed again on
+each run: exercises from glossary-<lang>.tsv (`glossary`), foods segment
+by segment from glossary-food-<lang>.tsv (`glossary` when it covers every
+segment, `machine` otherwise). Food segments the glossary lacks go through
+the Argos Translate en→es model (OPUS data, CTranslate2 runtime), or reuse
+what an earlier run made of them. Rows whose id left the catalog are
+dropped. `check` fails when NEW lost or changed a human row of OLD.
 
 Dependencies: ctranslate2, sentencepiece.
 """
@@ -174,31 +180,209 @@ def translate(names: list, lang: str, cache: Path) -> list:
     return out
 
 
+FOOD_ROLES = ("noun", "adj", "fix", "drop", "pattern")
+
+
 def load_food_glossary(path: Path) -> dict:
-    glossary = {}
+    """Food vocabulary: `role, english, spanish, gender` rows.
+
+    noun: names what the segments after it describe and sets the agreement
+    (gender m/f, plural mp/fp). adj: masculine singular form whose first
+    word is inflected for the latest noun ("cocido a fuego lento" →
+    "cocidas a fuego lento"). fix: never inflected ("sin sal", brands).
+    drop: left out of the Spanish name. pattern: `english` is a regular
+    expression for a whole segment, `spanish` its replacement (`\\1`…).
+    Keys are lowercase; a key with ", " spans several segments."""
+    glossary = {"phrases": {}, "patterns": []}
     if not path.exists():
         return glossary
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line or line.startswith("#"):
             continue
         fields = line.split("\t")
-        if len(fields) != 2:
+        role = fields[0]
+        english = fields[1].strip() if len(fields) > 1 else ""
+        spanish = fields[2] if len(fields) > 2 else ""
+        gender = fields[3] if len(fields) > 3 else ""
+        if (
+            role not in FOOD_ROLES
+            or not english
+            or len(fields) > 4
+            or (role == "noun") != (gender in ("m", "f", "mp", "fp"))
+            or (role != "drop" and not spanish)
+        ):
             sys.exit(f"{path}:{number}: malformed glossary row")
-        glossary[fields[0].lower()] = fields[1]
+        if role == "pattern":
+            try:
+                glossary["patterns"].append((re.compile(english, re.IGNORECASE), spanish))
+            except re.error:
+                sys.exit(f"{path}:{number}: bad pattern")
+            continue
+        key = english.lower()
+        if key in glossary["phrases"]:
+            sys.exit(f"{path}:{number}: {english} listed twice")
+        glossary["phrases"][key] = (role, spanish, gender)
     return glossary
 
 
-def translate_foods(names: list, glossary: dict, lang: str, cache: Path) -> list:
-    """Each comma-separated segment: glossary, kept as is when written in
-    capitals (brands), machine translation otherwise (each distinct segment
-    once)."""
-    split = [[segment.strip() for segment in name.split(",") if segment.strip()] for name in names]
+ACCENTED = str.maketrans("áéíóú", "aeiou")
+ADVERBS = {"muy", "más", "menos", "poco", "bien", "mal", "recién", "ligeramente", "parcialmente", "totalmente", "extra"}
+INVARIABLE_LEADS = {"a", "al", "con", "de", "del", "en", "para", "por", "sin", "tipo", "estilo"}
+
+
+def inflect_food(phrase: str, gender: str) -> str:
+    """First word of a masculine singular adjective phrase → `gender`.
+    Leading adverbs stay ("muy maduro" → "muy maduras"); a phrase that
+    starts with a preposition does not agree at all."""
+    lead, _, tail = phrase.partition(" ")
+    if lead in INVARIABLE_LEADS:
+        return phrase
+    if lead in ADVERBS and tail:
+        return f"{lead} {inflect_food(tail, gender)}"
+    word, rest = lead, tail
+    if gender.startswith("f"):
+        if word.endswith("o"):
+            word = word[:-1] + "a"
+        elif word.endswith(("és", "án", "ón")) and word != "marrón":
+            word = word[:-2] + word[-2].translate(ACCENTED) + word[-1] + "a"
+    if gender.endswith("p"):
+        if word[-1] in "aeiouáéó":
+            word += "s"
+        elif word.endswith("z"):
+            word = word[:-1] + "ces"
+        else:
+            # The plural moves the stress off an accented last syllable
+            # ("marrón" → "marrones").
+            if len(word) > 1 and word[-2] in "áéíóú":
+                word = word[:-2] + word[-2].translate(ACCENTED) + word[-1]
+            word += "es"
+    return f"{word} {rest}" if rest else word
+
+
+def segments_of(name: str) -> list:
+    """Comma-separated segments; commas inside balanced parentheses stay
+    ("composite of trimmed retail cuts (leg, loin, and shoulder)")."""
+    parts, depth, start = [], 0, 0
+    for at, char in enumerate(name):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif char == "," and depth == 0:
+            parts.append(name[start:at])
+            start = at + 1
+    parts.append(name[start:])
+    if depth:
+        parts = name.split(",")
+    return [segment.strip() for segment in parts if segment.strip()]
+
+
+def is_brand(segment: str) -> bool:
+    letters = [char for char in segment if char.isalpha()]
+    return len(letters) > 1 and all(char.isupper() for char in letters)
+
+
+def food_segment(segment: str, glossary: dict):
+    """(role, spanish, gender) of one segment, or None. A trailing
+    parenthetical is looked up on its own ("raw (Alaska Native)")."""
+    key = " ".join(segment.lower().split())
+    entry = glossary["phrases"].get(key)
+    if entry:
+        return entry
+    for pattern, replacement in glossary["patterns"]:
+        match = pattern.fullmatch(key)
+        if match:
+            # Spanish decimal comma ("3.25 %" → "3,25 %").
+            return ("fix", re.sub(r"(\d)\.(\d)", r"\1,\2", match.expand(replacement)), "")
+    found = re.fullmatch(r"(.*\S)\s*\(([^()]*)\)", key)
+    if found:
+        head = food_segment(found.group(1), glossary)
+        note = food_segment(found.group(2), glossary)
+        if head and note:
+            role, spanish, gender = head
+            if note[0] == "drop" or role == "drop":
+                return head if note[0] == "drop" else ("fix", f"({note[1]})", "")
+            return (role, f"{spanish} ({note[1]})", gender)
+    return None
+
+
+def compose_food(name: str, glossary: dict, machine: dict | None = None) -> tuple:
+    """(Spanish name, every segment from the glossary?). Segments in
+    capitals (brands) stay as written; the rest come from `machine`
+    (segment → Spanish) when the glossary lacks them, or stay English."""
+    machine = machine or {}
+    segments = segments_of(name)
+    parts, gender, covered = [], "m", True
+    at = 0
+    while at < len(segments):
+        entry, length = None, 1
+        # Longest run of segments listed together ("cheese, cottage").
+        for span in range(min(4, len(segments) - at), 1, -1):
+            key = ", ".join(" ".join(s.lower().split()) for s in segments[at : at + span])
+            if key in glossary["phrases"]:
+                entry, length = glossary["phrases"][key], span
+                break
+        if entry is None:
+            entry = food_segment(segments[at], glossary)
+        segment = segments[at]
+        at += length
+        if entry is None:
+            if is_brand(segment):
+                parts.append(segment)
+            else:
+                covered = False
+                parts.append(machine.get(segment, segment))
+            continue
+        role, spanish, kind = entry
+        if role == "drop":
+            continue
+        if role == "noun":
+            gender = kind
+        elif role == "adj":
+            spanish = inflect_food(spanish, gender)
+        if spanish in parts:
+            continue
+        # "Cheese, cottage" with "cottage" = "queso cottage": one part.
+        if parts and role == "noun" and spanish.startswith(parts[-1] + " "):
+            parts[-1] = spanish
+        else:
+            parts.append(spanish)
+    text = ", ".join(parts)
+    return text[:1].upper() + text[1:], covered
+
+
+def segment_memory(rows: dict, glossary: dict) -> dict:
+    """English segment → Spanish, from earlier `machine` food rows whose
+    segments line up one to one: the model already translated them, so a
+    rerun reuses that output instead of translating again."""
+    memory = {}
+    for _, source, text, origin in rows.values():
+        if origin != "machine":
+            continue
+        english, spanish = segments_of(source), segments_of(text)
+        if len(english) != len(spanish):
+            continue
+        for segment, translated in zip(english, spanish):
+            if food_segment(segment, glossary) is None and not is_brand(segment):
+                memory.setdefault(segment, translated)
+    return memory
+
+
+def translate_foods(
+    names: list, glossary: dict, lang: str, cache: Path, memory: dict | None = None
+) -> list:
+    """(Spanish name, origin) per name: `glossary` when every segment is
+    covered, `machine` otherwise (each distinct uncovered segment goes
+    through the model once, unless `memory` already has it)."""
+    memory = dict(memory or {})
     unknown = sorted(
         {
             segment
-            for segments in split
-            for segment in segments
-            if segment.lower() not in glossary and not segment.isupper()
+            for name in names
+            for segment in segments_of(name)
+            if segment not in memory
+            and not is_brand(segment)
+            and food_segment(segment, glossary) is None
         }
     )
     machine = dict(zip(unknown, translate(unknown, lang, cache))) if unknown else {}
@@ -207,19 +391,81 @@ def translate_foods(names: list, glossary: dict, lang: str, cache: Path) -> list
     for segment, text in machine.items():
         if segment[:1].islower():
             machine[segment] = text[:1].lower() + text[1:]
+    memory.update(machine)
     out = []
-    for segments in split:
-        parts = [
-            glossary.get(segment.lower()) or (segment if segment.isupper() else machine[segment])
-            for segment in segments
-        ]
-        text = ", ".join(parts)
-        out.append(text[:1].upper() + text[1:])
+    for name in names:
+        text, covered = compose_food(name, glossary, memory)
+        out.append((text, "glossary" if covered else "machine"))
     print(f"{len(unknown)} distinct segments machine-translated", file=sys.stderr)
     return out
 
 
+def check(old: dict, new: dict) -> list:
+    """Human rows of `old` that `new` lost or changed (a row whose id left
+    the catalog is not a loss): the merge guard of the workflow."""
+    problems = []
+    for identifier, row in old.items():
+        if row[3] != "human":
+            continue
+        other = new.get(identifier)
+        if other is None:
+            continue
+        if other != row:
+            problems.append(f"{identifier}: {row[1]!r} human {row[2]!r} became {other[3]} {other[2]!r}")
+    return problems
+
+
+def write_table(path: Path, rows) -> None:
+    ordered = sorted(rows, key=lambda row: (row[1].lower(), row[0]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as out:
+        out.write(HEADER)
+        for row in ordered:
+            out.write("\t".join(row) + "\n")
+
+
+def merge(current: dict, kinds: dict, existing: dict, glossary: dict, food_glossary: dict, translate_names):
+    """New table rows: `human` rows as they are, exercises and foods
+    composed again. `translate_names(sources) -> [(name, origin)]` covers
+    the foods."""
+    keep, todo = {}, []
+    for identifier, source in current.items():
+        row = existing.get(identifier)
+        if row and row[3] == "human":
+            # Never rewritten, not even when the English source changed
+            # (the build then skips it until someone updates it).
+            keep[identifier] = row
+        elif kinds[identifier] == "exercise":
+            # Exercises: glossary only (general machine translation mangles
+            # gym jargon), recomputed every run so glossary fixes apply.
+            name = compose(source, glossary)
+            if name:
+                keep[identifier] = [identifier, source, name, "glossary"]
+        else:
+            todo.append(identifier)
+    # Foods: segment by segment, glossary first; recomputed every run so
+    # glossary fixes apply (the model only sees what the glossary lacks).
+    for identifier, (name, origin) in zip(todo, translate_names([current[i] for i in todo])):
+        keep[identifier] = [identifier, current[identifier], name, origin]
+    problems = check(existing, keep)
+    if problems:
+        sys.exit("human rows would change:\n" + "\n".join(problems))
+    return keep
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["check"]:
+        # translate.py check OLD.tsv NEW.tsv: fails when NEW lost or changed
+        # a human row of OLD.
+        parser = argparse.ArgumentParser(prog="translate.py check")
+        parser.add_argument("old", type=Path)
+        parser.add_argument("new", type=Path)
+        args = parser.parse_args(sys.argv[2:])
+        problems = check(read_table(args.old), read_table(args.new))
+        if problems:
+            sys.exit("human rows changed:\n" + "\n".join(problems))
+        return
+
     parser = argparse.ArgumentParser()
     parser.add_argument("names", type=Path)
     parser.add_argument("table", type=Path)
@@ -231,45 +477,32 @@ def main() -> None:
         sys.exit(f"no model for {lang}")
     existing = read_table(args.table)
     glossary = load_glossary(args.table.with_name(f"glossary-{lang}.tsv"))
+    food_glossary = load_food_glossary(args.table.with_name(f"glossary-food-{lang}.tsv"))
     current, kinds = {}, {}
     for line in args.names.read_text(encoding="utf-8").splitlines():
         identifier, kind, source = line.split("\t")
         current[identifier] = source
         kinds[identifier] = kind
 
-    keep, todo = {}, []
-    composed = 0
-    for identifier, source in current.items():
-        row = existing.get(identifier)
-        if row and row[3] == "human":
-            keep[identifier] = row
-        elif kinds[identifier] == "exercise":
-            # Exercises: glossary only (general machine translation mangles
-            # gym jargon), recomputed every run so glossary fixes apply.
-            name = compose(source, glossary)
-            if name:
-                keep[identifier] = [identifier, source, name, "glossary"]
-                composed += 1
-        else:
-            todo.append(identifier)
-    # Foods: segment by segment, glossary first; recomputed every run so
-    # glossary fixes apply (the model only sees what the glossary lacks).
-    food_glossary = load_food_glossary(args.table.with_name(f"glossary-food-{lang}.tsv"))
-    translated = translate_foods([current[i] for i in todo], food_glossary, lang, args.model_cache)
-    for identifier, name in zip(todo, translated):
-        keep[identifier] = [identifier, current[identifier], name, "machine"]
-
-    ordered = sorted(keep.values(), key=lambda row: (row[1].lower(), row[0]))
-    args.table.parent.mkdir(parents=True, exist_ok=True)
-    with args.table.open("w", encoding="utf-8") as out:
-        out.write(HEADER)
-        for row in ordered:
-            out.write("\t".join(row) + "\n")
+    memory = segment_memory(existing, food_glossary)
+    keep = merge(
+        current,
+        kinds,
+        existing,
+        glossary,
+        food_glossary,
+        lambda names: translate_foods(names, food_glossary, lang, args.model_cache, memory),
+    )
+    write_table(args.table, keep.values())
+    origins = {}
+    for row in keep.values():
+        origins[row[3]] = origins.get(row[3], 0) + 1
+    stale = [row[0] for row in keep.values() if row[3] == "human" and row[1] != current[row[0]]]
     dropped = len(set(existing) - set(current))
     exercises = sum(1 for kind in kinds.values() if kind == "exercise")
     print(
-        f"{lang}: {composed}/{exercises} exercises from the glossary, {len(todo)} foods translated, "
-        f"{len(keep) - len(todo) - composed} kept, {dropped} dropped",
+        f"{lang}: {origins} ({exercises} exercises), {dropped} dropped, "
+        f"{len(stale)} human rows with a changed English source: {stale[:20]}",
         file=sys.stderr,
     )
 
