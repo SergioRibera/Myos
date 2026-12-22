@@ -25,7 +25,7 @@ the keyboard ring.
 
 | Component | Notes |
 | --- | --- |
-| `TabBar`, `TabItem` (Ítem de tab) | floating rounded bar with the register action in the middle; active / inactive / pressed / focus |
+| `TabBar`, `TabItem` (Ítem de tab) | floating rounded bar with the register action in the middle; active / inactive / pressed / focus. Penpot's 68 px bar with 72 × 64 items at the default text size; above it items size to their labels (one or two lines, never cut), spread evenly, and the bar grows with them (`tests/tab_bar.rs`) |
 | `NavBar` | back + title on one row, trailing elements; secondary screens |
 | `LargeTitle` | overline (date), title, subtitle, trailing; tab roots and desktop pages |
 | `Sidebar`, `NavRail`, `Destination` | desktop and medium navigation; badge counts, destructive item |

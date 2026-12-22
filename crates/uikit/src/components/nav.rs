@@ -52,6 +52,7 @@ impl Component for TabItem {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
         let press = use_press();
+        let large = large_text();
         let (icon, ink, weight) = if self.active {
             (palette.accent, palette.ink, 700)
         } else if press.active() {
@@ -59,30 +60,41 @@ impl Component for TabItem {
         } else {
             (palette.ink_subtle, palette.ink_subtle, 600)
         };
-        let body = rect()
-            .width(Size::fill())
-            .max_width(Size::px(72.))
-            .height(Size::px(64.))
-            .center()
-            .spacing(Space::XS)
-            .corner_radius(Space::LG)
-            .border(press.focus_border(palette.accent, true))
-            .child(Icon::new(self.icon).color(icon))
-            .child(
-                label()
-                    .width(Size::fill())
-                    .text(self.label.clone())
-                    .text_role(TextRole::Label)
-                    .letter_spacing(0.)
-                    .font_weight(weight)
-                    .text_align(TextAlign::Center)
-                    .color(ink)
-                    .max_lines(1),
-            )
-            .a11y_builder({
-                let active = self.active;
-                move |node| node.set_selected(active)
-            });
+        let text = label()
+            .text(self.label.clone())
+            .text_role(TextRole::Label)
+            .letter_spacing(0.)
+            .font_weight(weight)
+            .text_align(TextAlign::Center)
+            .color(ink);
+        // At the default size the item is Penpot's 72 x 64 box. Larger text
+        // sizes it to its label, which may take a second line, so the label
+        // is never cut.
+        let body = if large {
+            rect()
+                .padding((Space::XS, Space::XS))
+                .min_width(Size::px(Dimen::TOUCH))
+                .min_height(Size::px(64.))
+        } else {
+            rect()
+                .width(Size::fill())
+                .max_width(Size::px(72.))
+                .height(Size::px(64.))
+        }
+        .center()
+        .spacing(Space::XS)
+        .corner_radius(Space::LG)
+        .border(press.focus_border(palette.accent, true))
+        .child(Icon::new(self.icon).color(icon))
+        .child(if large {
+            text.max_lines(2)
+        } else {
+            text.width(Size::fill()).max_lines(1)
+        })
+        .a11y_builder({
+            let active = self.active;
+            move |node| node.set_selected(active)
+        });
         press.wire(body, AccessibilityRole::Tab, true, self.on_press.as_ref())
     }
 }
@@ -130,28 +142,39 @@ impl Component for TabBar {
         let bottom = use_environment().safe_area.bottom.max(Space::LG) - 2.;
         let half = self.tabs.len().div_ceil(2);
         let (leading, trailing) = self.tabs.split_at(half);
-        let bar = rect()
-            .width(Size::fill())
-            .height(Size::px(Dimen::TAB_BAR))
-            .horizontal()
-            .content(Content::flex())
-            .cross_align(Alignment::Center)
-            .corner_radius(Dimen::TAB_BAR / 2.)
-            .background(palette.surface)
-            .border(
-                Border::new()
-                    .fill(palette.line)
-                    .width(Stroke::HAIRLINE)
-                    .alignment(BorderAlignment::Inner),
-            )
-            .a11y_role(AccessibilityRole::TabList)
-            .children(leading.iter().cloned().map(slot))
-            .maybe_child(
-                self.center
-                    .clone()
-                    .map(|(name, on_press)| CenterAction { name, on_press }),
-            )
-            .children(trailing.iter().cloned().map(slot));
+        let large = large_text();
+        let slot = if large { hugging_slot } else { even_slot };
+        let bar = if large {
+            // Items sized to their labels, spread over the bar; the bar
+            // grows with them.
+            rect()
+                .min_height(Size::px(Dimen::TAB_BAR))
+                .padding((Space::XS, Space::SM))
+                .main_align(Alignment::SpaceEvenly)
+        } else {
+            rect()
+                .height(Size::px(Dimen::TAB_BAR))
+                .content(Content::flex())
+        }
+        .width(Size::fill())
+        .horizontal()
+        .cross_align(Alignment::Center)
+        .corner_radius(Dimen::TAB_BAR / 2.)
+        .background(palette.surface)
+        .border(
+            Border::new()
+                .fill(palette.line)
+                .width(Stroke::HAIRLINE)
+                .alignment(BorderAlignment::Inner),
+        )
+        .a11y_role(AccessibilityRole::TabList)
+        .children(leading.iter().cloned().map(slot))
+        .maybe_child(
+            self.center
+                .clone()
+                .map(|(name, on_press)| CenterAction { name, on_press }),
+        )
+        .children(trailing.iter().cloned().map(slot));
         rect()
             .width(Size::fill())
             .padding((0., Space::LG, bottom, Space::LG))
@@ -160,12 +183,24 @@ impl Component for TabBar {
 }
 
 /// A tab sharing the bar's width with its siblings, centered in its share.
-fn slot(tab: TabItem) -> Element {
+fn even_slot(tab: TabItem) -> Element {
     rect()
         .width(Size::flex(1.))
         .center()
         .child(tab)
         .into_element()
+}
+
+/// A tab as wide as its label (text larger than the default).
+fn hugging_slot(tab: TabItem) -> Element {
+    rect().center().child(tab).into_element()
+}
+
+/// Whether the user's text size is above the default: tab items then size
+/// to their labels instead of Penpot's fixed 72 x 64 box, so no label is
+/// cut. Call it while rendering.
+fn large_text() -> bool {
+    use_environment().clamped_text_scale() > 1.
 }
 
 /// The round call-to-action in the middle of the [`TabBar`] and at the top
