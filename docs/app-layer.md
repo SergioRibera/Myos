@@ -79,6 +79,12 @@ App<B: Backend>
   (`Store::attach_account` rewrites natural-key ids under the account key
   once). A database holding another account's data stops at
   `AccountMismatch`; `erase_and_continue` erases it and attaches.
+- Signing in (provider or mailed code) stops the sync thread before the
+  session's tokens change; a failed attempt with the previous account still
+  stored starts its sync again. Each sync thread is bound to the account it
+  started for and ends, without sending anything, at the first round where
+  the session or the database (`Store::attached_account`) belongs to
+  another account.
 - Sign-out ends this session (or every one) on the server; offline it
   simply expires. `erase_local` also erases the device's data.
 

@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use myos_store::Store;
+use uuid::Uuid;
 
 use crate::auth::{AuthState, Session};
 use crate::backend::{Backend, SyncFailure};
@@ -82,15 +83,33 @@ pub(crate) enum Round {
     SignInRequired,
     /// The account is gone (local data erased by the session hook).
     AccountDeleted,
+    /// The session or the database no longer belongs to the account the
+    /// round was started for: nothing was sent.
+    AccountChanged,
     /// Anything else.
     Failed(UserError),
 }
 
-/// One sync round of `store` through `api`, refreshing the access token once
-/// when the server refuses it.
-pub(crate) fn run_round<B: Backend>(session: &Session<B>, api: &mut B, store: &mut Store) -> Round {
+/// One sync round of `store` through `api` for `account`, refreshing the
+/// access token once when the server refuses it. Nothing is sent unless both
+/// the session and the database belong to `account`: one account's rows
+/// never travel with another account's tokens.
+pub(crate) fn run_round<B: Backend>(
+    session: &Session<B>,
+    api: &mut B,
+    store: &mut Store,
+    account: Uuid,
+) -> Round {
     let mut retried = false;
     loop {
+        if session.user() != Some(account) {
+            return Round::AccountChanged;
+        }
+        match store.attached_account() {
+            Ok(Some(attached)) if attached == account => {}
+            Ok(_) => return Round::AccountChanged,
+            Err(error) => return Round::Failed(AppError::store("sync", error).user_error()),
+        }
         if let Err(error) = session.authorize(api, retried) {
             return match error {
                 AppError::SignedOut | AppError::SignInRequired => Round::SignInRequired,
@@ -134,6 +153,7 @@ pub(crate) fn next_delay(round: &Round, failures: u32, foreground: bool) -> Opti
         }
         | Round::SignInRequired
         | Round::AccountDeleted
+        | Round::AccountChanged
         | Round::Offline => None,
         Round::Synced { .. } => foreground.then_some(IDLE),
         Round::Failed(_) => {
@@ -165,6 +185,7 @@ pub struct Syncer {
 }
 
 struct Worker<B> {
+    account: Uuid,
     session: Arc<Session<B>>,
     db: Arc<Database>,
     clock: Arc<dyn Clock>,
@@ -173,8 +194,10 @@ struct Worker<B> {
 }
 
 impl Syncer {
-    /// Start syncing the signed-in account.
+    /// Start syncing `account`; the thread stops at its first round once
+    /// the session or the database belongs to another account.
     pub(crate) fn start<B: Backend>(
+        account: Uuid,
         session: Arc<Session<B>>,
         db: Arc<Database>,
         clock: Arc<dyn Clock>,
@@ -182,6 +205,7 @@ impl Syncer {
     ) -> Result<Self, AppError> {
         let (commands, received) = flume::unbounded();
         let worker = Worker {
+            account,
             session,
             db,
             clock,
@@ -322,7 +346,13 @@ impl<B: Backend> Worker<B> {
                 continue;
             }
             self.set_phase(SyncPhase::Syncing);
-            let round = run_round(&self.session, &mut api, &mut store);
+            let round = run_round(&self.session, &mut api, &mut store, self.account);
+            if matches!(round, Round::AccountChanged) {
+                // The status belongs to whichever sync runs for the new
+                // account.
+                log::warn!("sync stopped: the account changed");
+                return;
+            }
             failures = if matches!(round, Round::Failed(_)) {
                 failures.saturating_add(1)
             } else {
@@ -358,7 +388,7 @@ impl<B: Backend> Worker<B> {
                 }
                 SyncPhase::SignInRequired
             }
-            Round::AccountDeleted => SyncPhase::NotSignedIn,
+            Round::AccountDeleted | Round::AccountChanged => SyncPhase::NotSignedIn,
             Round::Failed(error) => SyncPhase::Failing {
                 error: error.clone(),
                 retry_at_ms: wait.map_or(i64::MAX, |delay| {

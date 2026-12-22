@@ -253,7 +253,12 @@ fn sync_rounds_refresh_once_and_report_offline_and_deletion() {
 
     harness.server.lock().unwrap().sync_script = vec![SyncScript::Unauthorized];
     assert!(matches!(
-        run_round(&core.session, &mut api, &mut store),
+        run_round(
+            &core.session,
+            &mut api,
+            &mut store,
+            core.session.user().unwrap()
+        ),
         Round::Synced { .. }
     ));
     assert_eq!(
@@ -264,13 +269,23 @@ fn sync_rounds_refresh_once_and_report_offline_and_deletion() {
 
     harness.server.lock().unwrap().sync_script = vec![SyncScript::Offline];
     assert_eq!(
-        run_round(&core.session, &mut api, &mut store),
+        run_round(
+            &core.session,
+            &mut api,
+            &mut store,
+            core.session.user().unwrap()
+        ),
         Round::Offline
     );
 
     harness.server.lock().unwrap().sync_script = vec![SyncScript::Deleted];
     assert_eq!(
-        run_round(&core.session, &mut api, &mut store),
+        run_round(
+            &core.session,
+            &mut api,
+            &mut store,
+            core.session.user().unwrap()
+        ),
         Round::AccountDeleted
     );
     assert_eq!(harness.app.auth_state().get(), AuthState::AccountDeleted);
@@ -283,6 +298,7 @@ fn the_sync_thread_syncs_on_start_and_after_writes() {
     let core = &harness.app.core;
     let status = harness.app.sync_status();
     let syncer = crate::Syncer::start(
+        core.session.user().unwrap(),
         std::sync::Arc::clone(&core.session),
         std::sync::Arc::clone(&core.db),
         std::sync::Arc::clone(&core.platform.clock),
@@ -305,6 +321,90 @@ fn the_sync_thread_syncs_on_start_and_after_writes() {
     }
     assert_eq!(harness.server.lock().unwrap().rows.len(), 1);
     syncer.stop();
+}
+
+#[test]
+fn a_round_refuses_to_run_for_another_account() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let core = &harness.app.core;
+    let mut store = core.db.open_secondary().unwrap();
+    let mut api = core.session.fork().unwrap();
+    let today = core.clock().today();
+    harness.app.body().record(&weigh_in(81_000, today)).unwrap();
+    harness.server.lock().unwrap().calls.clear();
+
+    let other = Uuid::from_u128(2);
+    assert_eq!(
+        run_round(&core.session, &mut api, &mut store, other),
+        Round::AccountChanged,
+        "the session belongs to another account"
+    );
+
+    // Another account signs in: the database still holds the first one's
+    // rows, so its tokens must not carry them.
+    *harness.provider.subject.lock().unwrap() = other.to_string();
+    let action = Observable::new(Action::Idle);
+    harness.app.sign_in(SignInMethod::Google, &action);
+    assert!(
+        matches!(action.get(), Action::Failed(_)),
+        "account mismatch"
+    );
+    assert_eq!(core.session.user(), Some(other));
+    assert_eq!(
+        run_round(&core.session, &mut api, &mut store, other),
+        Round::AccountChanged,
+        "the database belongs to another account"
+    );
+    let (calls, rows) = {
+        let server = harness.server.lock().unwrap();
+        (server.calls.clone(), server.rows.len())
+    };
+    assert!(!calls.contains(&"sync"), "nothing was sent");
+    assert_eq!(rows, 0);
+}
+
+#[test]
+fn signing_in_stops_the_running_sync_first_and_restarts_it_on_failure() {
+    let parts = Parts::new();
+    let harness = parts.start_with(true);
+    let action = Observable::new(Action::Idle);
+    harness.app.sign_in(SignInMethod::Google, &action);
+    assert_eq!(action.get(), Action::Done);
+    let core = std::sync::Arc::clone(&harness.app.core);
+    assert!(core.syncer.lock().unwrap().is_some(), "sync runs");
+
+    let syncing_during_sign_in = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = std::sync::Arc::clone(&syncing_during_sign_in);
+    let weak = std::sync::Arc::downgrade(&core);
+    *harness.provider.during.lock().unwrap() = Some(Box::new(move || {
+        if let Some(core) = weak.upgrade() {
+            seen.lock()
+                .unwrap()
+                .push(core.syncer.lock().unwrap().is_some());
+        }
+    }));
+
+    // A failed attempt: the previous account syncs again.
+    *harness.provider.refuse.lock().unwrap() = Some(SignInError::Cancelled);
+    harness.app.sign_in(SignInMethod::Google, &action);
+    assert!(matches!(action.get(), Action::Failed(_)));
+    assert!(core.syncer.lock().unwrap().is_some(), "sync restarted");
+
+    // Another account: sync stays stopped (its data would mix).
+    *harness.provider.subject.lock().unwrap() = Uuid::from_u128(2).to_string();
+    harness.app.sign_in(SignInMethod::Google, &action);
+    assert!(
+        matches!(action.get(), Action::Failed(_)),
+        "account mismatch"
+    );
+    assert!(core.syncer.lock().unwrap().is_none());
+
+    assert_eq!(
+        *syncing_during_sign_in.lock().unwrap(),
+        vec![false, false],
+        "no sync thread while the session changes"
+    );
 }
 
 #[test]
@@ -565,7 +665,12 @@ fn the_professional_reads_a_clients_rows_through_an_in_memory_copy() {
     let mut store = core.db.open_secondary().unwrap();
     let mut api = core.session.fork().unwrap();
     assert!(matches!(
-        run_round(&core.session, &mut api, &mut store),
+        run_round(
+            &core.session,
+            &mut api,
+            &mut store,
+            core.session.user().unwrap()
+        ),
         Round::Synced { .. }
     ));
     let client_id = core.session.user().unwrap();

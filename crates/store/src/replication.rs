@@ -316,6 +316,16 @@ impl Store {
         Ok(())
     }
 
+    /// The account this database is attached to, if any.
+    pub fn attached_account(&self) -> Result<Option<Uuid>, Error> {
+        let current: Option<[u8; 16]> =
+            self.conn()
+                .query_row("SELECT user_id FROM sync_state WHERE k = 1", [], |row| {
+                    row.get(0)
+                })?;
+        Ok(current.map(Uuid::from_bytes))
+    }
+
     /// Attach the account: natural-key ids minted under the device key are
     /// rewritten with `account_key` (so every device of the account mints
     /// the same ids), then sync is allowed.

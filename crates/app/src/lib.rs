@@ -221,15 +221,41 @@ impl<B: Backend> Core<B> {
             }
             Err(error) => return Err(error),
         }
-        self.start_sync()
+        self.start_sync(attach.user)
     }
 
-    fn start_sync(self: &Arc<Self>) -> Result<(), AppError> {
+    /// Change the session's account through `sign_in`. The running sync
+    /// stops first, so no round pushes or pulls one account's rows with
+    /// another account's tokens; when the attempt fails and the previous
+    /// account is still signed in, its sync starts again.
+    pub(crate) fn switch_account<T>(
+        self: &Arc<Self>,
+        sign_in: impl FnOnce(&Session<B>) -> Result<T, AppError>,
+    ) -> Result<(), AppError> {
+        let previous = self.session.user();
+        self.stop_sync();
+        match sign_in(&self.session) {
+            Ok(_) => self.connect(),
+            Err(error) => {
+                if previous.is_some()
+                    && self.session.user() == previous
+                    && self.db.is_open()
+                    && let Err(restart) = self.connect()
+                {
+                    log::warn!("sync not restarted: {restart}");
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn start_sync(self: &Arc<Self>, account: uuid::Uuid) -> Result<(), AppError> {
         self.stop_sync();
         if !self.autosync {
             return Ok(());
         }
         let syncer = Syncer::start(
+            account,
             Arc::clone(&self.session),
             Arc::clone(&self.db),
             Arc::clone(&self.platform.clock),
@@ -399,8 +425,7 @@ impl<B: Backend> App<B> {
     /// arrive through [`App::auth_state`] and `action`.
     pub fn sign_in(&self, method: SignInMethod, action: &Observable<Action>) {
         self.core.act(action, move |core| {
-            core.session.sign_in(method)?;
-            core.connect()
+            core.switch_account(|session| session.sign_in(method))
         });
     }
 
@@ -414,8 +439,7 @@ impl<B: Backend> App<B> {
     /// Sign in with the mailed code.
     pub fn verify_email_code(&self, email: String, code: String, action: &Observable<Action>) {
         self.core.act(action, move |core| {
-            core.session.verify_email(&email, &code)?;
-            core.connect()
+            core.switch_account(|session| session.verify_email(&email, &code))
         });
     }
 

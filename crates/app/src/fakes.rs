@@ -96,6 +96,8 @@ impl KeyValue for MemorySettings {
 /// A provider that answers with an ID token for the nonce it was given.
 #[derive(Default)]
 pub(crate) struct FakeProvider {
+    /// Runs while the provider's dialog would be open.
+    pub(crate) during: Mutex<Option<Box<dyn Fn() + Send>>>,
     pub(crate) refuse: Mutex<Option<SignInError>>,
     pub(crate) seen: Mutex<Vec<CredentialRequest>>,
     pub(crate) subject: Mutex<String>,
@@ -107,6 +109,9 @@ impl SignInProvider for FakeProvider {
     }
     fn credential(&self, request: &CredentialRequest) -> Result<Credential, SignInError> {
         self.seen.lock().unwrap().push(request.clone());
+        if let Some(during) = self.during.lock().unwrap().as_ref() {
+            during();
+        }
         if let Some(error) = self.refuse.lock().unwrap().take() {
             return Err(error);
         }
@@ -634,8 +639,14 @@ impl Parts {
         }
     }
 
-    /// Start (or restart) the app over these parts.
+    /// Start (or restart) the app over these parts; tests drive sync
+    /// rounds by hand.
     pub(crate) fn start(&self) -> Harness {
+        self.start_with(false)
+    }
+
+    /// Start the app, with the sync thread when `autosync`.
+    pub(crate) fn start_with(&self, autosync: bool) -> Harness {
         let provider = Arc::new(FakeProvider::default());
         *provider.subject.lock().unwrap() = self.server.state.lock().unwrap().user.to_string();
         let notifier = Arc::new(FakeNotifier::default());
@@ -663,7 +674,7 @@ impl Parts {
             Some(self.stores.open()),
             platform,
             "en",
-            false,
+            autosync,
         );
         Harness {
             app,
