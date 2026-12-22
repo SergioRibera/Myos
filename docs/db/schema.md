@@ -654,8 +654,16 @@ table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
   (curated, see §10 "Catalog translations").
 - `exercise_target(exercise_id, muscle, role)`: `Muscle` / `MuscleRole`
   codes (curation in §10 "Catalog targets"), `exercise_alternative`,
-  `exercise_text(lang, kind, position)`, `exercise_media`,
-  `exercise_provenance(exercise_id, source_id, external_id)`.
+  `exercise_media`, `exercise_provenance(exercise_id, source_id,
+  external_id)`.
+- `exercise_step(exercise_id, lang, position 1–255, text, origin, source →
+  source.id, PRIMARY KEY (exercise_id, lang, position))` (schema 4): how
+  the exercise is done, step by step. `en` rows are the source's own text
+  (`origin` `source`); other languages are translations of them,
+  `human` (by hand) or `machine` (offline machine translation: allowed by
+  the schema, not built, see §10 "Catalog steps"). A language is there for
+  an exercise with every step or not at all. No images: the source's are
+  not licensed for this use.
 - `measurement_kind(code, unit, lateral, min, max, scale)`. Reference
   volume ranges are not a catalog table: they are versioned in code
   (`RangeModel`, `docs/science/volume-ranges.md`) so a catalog update never
@@ -1249,8 +1257,9 @@ Where `crates/store` refines or departs from the sections above.
 - **Reference files (`catalog.rs`).** `catalog.db` and one `off-<cc>.db`
   attach as `catalog` / `off` through a percent-encoded
   `file:…?mode=ro&immutable=1` URI with `KEY ''`; both carry
-  `schema_version` (`Reference::schema_version`: catalog 3, food facts 1) and `version` in their meta table,
-  anything else is refused and left detached. Detach flushes the statement
+  `schema_version` and `version` in their meta table; a file whose schema
+  this build does not read (`Reference::reads`: catalog 3–4, food facts 1)
+  is refused and left detached. Detach flushes the statement
   cache first; `replace_reference` = detach, `rename`, attach (signature
   checks belong to the downloader). Schemas ship as `CATALOG_SCHEMA` /
   `FOOD_FACTS_SCHEMA` for the pipeline. `Store::catalog()` loads every
@@ -1335,6 +1344,48 @@ Where `crates/store` refines or departs from the sections above.
   back), and `translate.py check` refuses a table that drops or rewrites a
   human row of main as it is at push time; merging it rebuilds the
   catalog.
+- **Catalog steps (schema 4).** `CATALOG_SCHEMA_VERSION` 4 appends the
+  `exercise_step` table and nothing else, so `CATALOG_MIN_SCHEMA_VERSION`
+  stays 3: a schema 3 file (the published one before this change, or a
+  bundled one) still attaches and `Store::exercise_steps` answers `None`
+  for it (the UI says the steps come with an update); the updater
+  (`src/reference.rs`) takes any readable schema that is newer by version.
+  `exercise_steps(id, lang)` returns the steps in `lang` or, when it has
+  none for that exercise, in English (`Instructions { lang, steps }`,
+  empty steps = none for the exercise; steps of an origin this build does
+  not know are left out). The pipeline reads free-exercise-db
+  `instructions` (never its images): whitespace collapsed, a typed-in
+  step number ("6. ") removed, the only image reference ("as pictured",
+  `Side_Wrist_Pull`) edited out, and steps that only say to repeat for the
+  prescribed repetitions dropped (they carry no technique; "switch arms
+  and repeat" stays). Myos' own rows (`myos-running`…) have no steps: the
+  pipeline writes none rather than invent them. 3112 English steps for 748
+  of the 757 exercises (the rest have no source steps); the source has no separate cues or common-error fields, so
+  steps are the only content (no cue is derived).
+  Spanish: `translations/steps-es.tsv` rows `exercise id, position, English
+  source, translation, human`; the build gives an exercise its Spanish
+  steps only when every English step has a row with its current text (a
+  changed or grown source shows English until the rows are updated). 81
+  exercises (326 steps) are written by hand, tuteo and imperative, faithful
+  to the source including its tips: the staple lifts of common beginner
+  and intermediate programs (barbell, dumbbell, machine and body-weight
+  squats, lunges, step-ups, leg press and hack squat, leg extension and
+  curls, calf raises, deadlift variants, hip thrust and bridges, back
+  extension, flat / incline / close-grip presses, flyes, pec deck,
+  push-ups, dips, overhead presses, lateral / front / rear raises, face
+  pull, upright row, shrugs, pull-ups, chin-ups, pulldowns, barbell /
+  dumbbell / cable / T-bar / inverted rows, straight-arm pulldown, curls,
+  triceps pushdowns and extensions, kickbacks, plank, crunches, hanging
+  leg raise, cable crunch, ab wheel, Russian twist, Pallof press,
+  mountain climbers) and every exercise the Penpot screens name. Treadmill
+  and machine cardio entries are left in English: their source text is
+  mostly calorie claims, not technique. The pinned offline model (Argos
+  en→es, the one foods use) was tried on every remaining step and
+  rejected: it mixed usted and tú and mistranslated gym terms into wrong
+  or offensive Spanish ("shoulder blades" → "cuchillas del hombro",
+  "jerking" → an obscenity, "kettlebell" → "hervidor"), so no `machine`
+  step is built and the rest stays English with a note in the app. Smoke
+  test `steps_come_in_english_and_by_hand_in_spanish`.
 - **Resumable downloads.** `Source::download` keeps received bytes in
   `<dest>.download` with `<dest>.download-sha256` naming the entry; the
   next call sends `Range` (a `206` with the matching `Content-Range`

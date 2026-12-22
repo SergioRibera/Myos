@@ -11,3 +11,11 @@ Not committed.
 On start the app installs the bundled copy when its manifest verifies, the
 file matches it and it is newer than the installed one; later versions
 arrive through the signed update channel (`src/reference.rs`).
+
+Contents: exercises from free-exercise-db (Unlicense) with their muscles
+and step-by-step instructions (Spanish steps of the most common lifts
+written by hand, `tools/catalog-build/translations/steps-es.tsv`); foods
+from USDA FoodData Central (CC0). free-exercise-db's images are never
+included: they are not licensed for this use. Schema 4 added the steps;
+the app still reads schema 3 files (no steps). Details:
+`docs/db/schema.md` §6 and §10.

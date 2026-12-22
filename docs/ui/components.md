@@ -40,7 +40,7 @@ the keyboard ring.
 | --- | --- |
 | `TextField` | label, placeholder, helper, error, leading icon, secret with show / hide, focused (accent outline), disabled |
 | `SearchField` | placeholder, shortcut hint while empty (inset like the magnifier), clear button once typed, outlined, focused |
-| `SegmentedControl` | Soft (mobile) and Strong (B2B site filter) |
+| `SegmentedControl` | Soft (mobile) and Strong (B2B site filter); three or more options stack one a row above 150 % text |
 | `NumberStepper` | set logging (PESO / REPS): value, unit, at min / at max |
 | `Stepper` (Stepper) | compact − value +, at min / max |
 | `ScaleSelector` | how a session felt, RIR; none or one selected. One row of equal pills (Penpot `sensacion / …`, 82 px at 390 px); it measures its width and its widest label (an invisible probe) and flows into the fewest balanced rows where every label fits its pill, never an ellipsis (`tests/scale_selector.rs`) |

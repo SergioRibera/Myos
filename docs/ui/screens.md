@@ -47,7 +47,8 @@ phone at 200 % text (`tests/screens.rs`).
 | Detalle de músculo | `Route::Muscle` | MD1 | this week against the range (deficit only once the week is over), estimated part, left / right, last eight weeks, exercises behind it; failed |
 | Sesión en vivo | `Route::Live` | M3, R7 | strength (steppers, sides, RIR / RPE, superset), cardio and swimming (time, distance, stroke), set rows (previous session, edit, delete), rest timer with its notification, offline pill, finish dialog; no exercise yet; no session (finished elsewhere) |
 | Biblioteca | `Route::Library` | R3, E6 | browse, for a muscle, pick for the session (multi-select, add N); filters (muscle, my equipment, kind); no match (E6); no catalog |
-| Ficha de ejercicio | `Route::Exercise` | R4, DB3 | muscles on the body map, kind / equipment / level, your history (1RM, chart, records), variants for your equipment; never done; unknown to this device; gone |
+| Ficha de ejercicio | `Route::Exercise` | R4 (Cómo se hace), DB3 | tabs Cómo se hace / Músculos / Tu historial (stacked one a row above 150 % text); how: numbered steps in the interface language, steps only in English (note above them), no steps for the exercise, catalog from before steps (they come with an update), unknown exercise; the source line says when the steps are translated by Myos; muscles on the body map, kind / equipment / level, your history (1RM, chart, records), variants for your equipment; never done; gone |
+| Técnica | `Sheet::Technique` | R7 | opened by "Cómo" on the live session: body map, steps as dotted lines (same states as R4), your last time, Cambiar (variants for your equipment in place of the steps; the chosen one takes a planned exercise's place, or comes next after one with sets) and Ver ficha (R4); unknown exercise (no body map) |
 | Resumen | `Route::Summary` | M4 | muscles it added with status, duration / sets / tonnage, records, "¿Cómo te sentiste?" (Liviano / Bien / Duro / Al límite: saved on press, the same answer again clears it; unanswered, answered; a failed save as a toast) |
 | Progreso | tab root | M7, DB5 | exercise chips, estimated 1RM and chart, records, latest sessions; no history (E4) |
 | Historial | `Route::History` | (follows M7) | by week, each session with how it felt once answered; empty |
@@ -65,11 +66,19 @@ phone at 200 % text (`tests/screens.rs`).
   in-memory device services; fails on a panic or an untranslated message.
   `MYOS_UI_SNAPSHOT=<dir> cargo test -p myos-ui --test screens` writes
   `<screen>-<theme>-<width>.png` (and `-compact-200` at 200 % text).
+  Sheets that rise are drawn at rest (reduced motion). The harness picks
+  the catalog language (`support::start_in`) and the catalog flavor
+  (`CatalogFile::Current` with steps, `WithoutSteps` = schema 3).
+- `tests/screens_es.rs`: the interface in Spanish (process-wide, so a
+  binary of its own, `support::interface_language`): R4 with Spanish
+  steps, R4 with English-only steps, R7, phone width in both themes and
+  200 % text, as `<screen>-es-<theme>-compact[-200].png`.
 - `tests/flow.rs`: start a session from Hoy, add an exercise from the
   library, log a set (haptic, rest alarm, rest timer), edit it, finish into
   the summary, answer how it felt (saved, changed, cleared by pressing the
   same answer); back closes the sheet, pops the stack, then hands back to
-  the system.
+  the system; the technique sheet opens from the live session, closes,
+  logging goes on, and a swap from it adds the variant to the session.
 - `tests/links.rs`: a link delivered while another link's screen is open
   (shared routine, professional invitation, organization invitation)
   replaces the whole body; a loopback HTTP server answers the previews per
