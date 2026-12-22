@@ -71,3 +71,33 @@ fn received_routines_remember_and_advance_the_followed_version() {
         Some(second)
     );
 }
+
+#[test]
+fn phases_round_trip_and_refuse_unknown_fields() {
+    use myos_core::plan::{Multiplier, Phase, PhaseKind};
+    use myos_store::tlv::Tlv;
+    use myos_store::transfer::{phases_from_bytes, phases_to_bytes};
+
+    let phase = Phase {
+        starts_on: jiff::civil::date(2027, 1, 4),
+        ends_on: jiff::civil::date(2027, 1, 31),
+        kind: PhaseKind::Deload,
+        volume: Multiplier::from_basis_points(6_000).unwrap(),
+        intensity: Multiplier::NEUTRAL,
+    };
+    let bytes = phases_to_bytes(std::slice::from_ref(&phase)).unwrap();
+    assert_eq!(phases_from_bytes(&bytes).unwrap(), vec![phase]);
+    assert!(phases_to_bytes(&[]).is_err());
+
+    let mut member = Tlv::default();
+    member
+        .put_int(1, 1)
+        .put_int(2, 2)
+        .put_uint(3, 1)
+        .put_uint(4, 1)
+        .put_uint(5, 1)
+        .put_uint(6, 9);
+    let mut record = Tlv::default();
+    record.put_record(1, &member);
+    assert!(phases_from_bytes(&record.encode()).is_err());
+}
