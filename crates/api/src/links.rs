@@ -1,0 +1,301 @@
+//! Client ↔ professional links and the consent grants that ride on them.
+//!
+//! A professional creates a client invitation (link or QR). The client
+//! previews it, then accepts it choosing what to share: the link becomes
+//! live together with one grant per chosen category. The client can add,
+//! narrow (cycle level) or revoke grants at any time; either side can end
+//! the link, which revokes every grant at once. Every professional read of
+//! client data is logged and the client can list those reads.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::common::{CycleLevel, ErrorCode, GrantCategory, check};
+use crate::orgs::{INVITE_HOURS_MAX, ProfessionalKind};
+
+/// `POST /v1/pro/client-invites`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateClientInvite {
+    /// Organization the link belongs to (the caller must be a member).
+    pub org_id: Option<Uuid>,
+    /// Categories the professional asks for (the client decides).
+    pub categories: Vec<GrantCategory>,
+    /// Cycle level asked for, when cycle is among the categories.
+    pub cycle_level: Option<CycleLevel>,
+    /// Hours it stays valid.
+    pub expires_in_hours: u32,
+}
+
+impl CreateClientInvite {
+    /// Check the limits.
+    pub fn validate(&self) -> Result<(), ErrorCode> {
+        let mut seen = self.categories.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        check(
+            seen.len() == self.categories.len()
+                && !self.categories.is_empty()
+                && self.categories.contains(&GrantCategory::Cycle) == self.cycle_level.is_some()
+                && (1..=INVITE_HOURS_MAX).contains(&self.expires_in_hours),
+        )
+    }
+}
+
+/// What the client sees before accepting an invitation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkPreview {
+    /// Who invites.
+    pub professional_id: Uuid,
+    /// Their name.
+    pub professional_name: String,
+    /// What they do.
+    pub professional_kind: ProfessionalKind,
+    /// Organization, if the link belongs to one.
+    pub org_name: Option<String>,
+    /// Categories asked for.
+    pub categories: Vec<GrantCategory>,
+    /// Cycle level asked for.
+    pub cycle_level: Option<CycleLevel>,
+    /// Invitation expiry.
+    pub expires_at_ms: i64,
+}
+
+/// One grant the client gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantRequest {
+    /// Category.
+    pub category: GrantCategory,
+    /// Level, exactly for cycle.
+    pub cycle_level: Option<CycleLevel>,
+    /// Rows dated before this day stay hidden.
+    pub data_from_day: Option<i32>,
+    /// The grant ends at this instant.
+    pub expires_at_ms: Option<i64>,
+}
+
+impl GrantRequest {
+    /// Check the shape.
+    pub fn validate(&self) -> Result<(), ErrorCode> {
+        check(
+            (self.category == GrantCategory::Cycle) == self.cycle_level.is_some()
+                && self
+                    .data_from_day
+                    .is_none_or(|day| (0..=73_000).contains(&day)),
+        )
+    }
+}
+
+/// `POST /v1/links/accept`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcceptLink {
+    /// The invitation token.
+    pub token: crate::common::Secret,
+    /// What to share (may be empty: a link without data).
+    pub grants: Vec<GrantRequest>,
+    /// Version of the consent terms the client accepted.
+    pub terms_version: u32,
+}
+
+impl AcceptLink {
+    /// Check the shape.
+    pub fn validate(&self) -> Result<(), ErrorCode> {
+        let mut categories: Vec<_> = self.grants.iter().map(|grant| grant.category).collect();
+        categories.sort_unstable();
+        categories.dedup();
+        check(categories.len() == self.grants.len() && self.terms_version > 0)?;
+        self.grants.iter().try_for_each(GrantRequest::validate)
+    }
+}
+
+/// `POST /v1/links/{id}/grants`: share one more category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddGrant {
+    /// The grant.
+    pub grant: GrantRequest,
+    /// Version of the consent terms accepted.
+    pub terms_version: u32,
+}
+
+/// `PATCH /v1/grants/{id}`: change the level of a cycle grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetCycleLevel {
+    /// New level.
+    pub cycle_level: CycleLevel,
+}
+
+/// A consent grant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantInfo {
+    /// Id.
+    pub id: Uuid,
+    /// Category.
+    pub category: GrantCategory,
+    /// Cycle level.
+    pub cycle_level: Option<CycleLevel>,
+    /// Hidden before this day.
+    pub data_from_day: Option<i32>,
+    /// Ends at.
+    pub expires_at_ms: Option<i64>,
+    /// Given at.
+    pub granted_at_ms: i64,
+    /// Revoked at.
+    pub revoked_at_ms: Option<i64>,
+}
+
+/// A link between a client and a professional.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkInfo {
+    /// Id.
+    pub id: Uuid,
+    /// The client.
+    pub client_id: Uuid,
+    /// The professional.
+    pub professional_id: Uuid,
+    /// The professional's name.
+    pub professional_name: Option<String>,
+    /// Organization.
+    pub org_id: Option<Uuid>,
+    /// Its name.
+    pub org_name: Option<String>,
+    /// Since.
+    pub created_at_ms: i64,
+    /// Ended at.
+    pub ended_at_ms: Option<i64>,
+    /// Grants of the link, live and past.
+    pub grants: Vec<GrantInfo>,
+}
+
+/// What a consent event records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsentEventKind {
+    /// Granted.
+    Granted,
+    /// Cycle level changed.
+    LevelChanged,
+    /// Revoked by the client or the professional.
+    Revoked,
+    /// Reached its expiry.
+    Expired,
+}
+
+impl ConsentEventKind {
+    /// Kind of a stored code.
+    #[must_use]
+    pub const fn from_code(code: i16) -> Option<Self> {
+        match code {
+            1 => Some(Self::Granted),
+            2 => Some(Self::LevelChanged),
+            3 => Some(Self::Revoked),
+            4 => Some(Self::Expired),
+            _ => None,
+        }
+    }
+}
+
+/// An entry of the consent history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsentEvent {
+    /// Grant.
+    pub grant_id: Uuid,
+    /// What happened.
+    pub kind: ConsentEventKind,
+    /// Cycle level set.
+    pub cycle_level: Option<CycleLevel>,
+    /// Who did it.
+    pub actor_id: Uuid,
+    /// When.
+    pub at_ms: i64,
+}
+
+/// What a professional read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditAction {
+    /// Synced rows.
+    Rows,
+    /// The published summary and alerts.
+    Summary,
+}
+
+impl AuditAction {
+    /// Stable code.
+    #[must_use]
+    pub const fn code(self) -> i16 {
+        match self {
+            Self::Rows => 1,
+            Self::Summary => 2,
+        }
+    }
+
+    /// Action of `code`.
+    #[must_use]
+    pub const fn from_code(code: i16) -> Option<Self> {
+        match code {
+            1 => Some(Self::Rows),
+            2 => Some(Self::Summary),
+            _ => None,
+        }
+    }
+}
+
+/// One professional read of a client's data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditEntry {
+    /// Who read.
+    pub actor_id: Uuid,
+    /// Whose data.
+    pub client_id: Uuid,
+    /// Categories the read could cover (live grants at that moment).
+    pub categories: Vec<GrantCategory>,
+    /// What was read.
+    pub action: AuditAction,
+    /// Rows returned.
+    pub rows: i32,
+    /// When.
+    pub at_ms: i64,
+}
+
+/// A client as a professional sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientEntry {
+    /// The link.
+    pub link: LinkInfo,
+    /// What the client publishes, filtered by the live grants.
+    pub summary: Option<crate::summary::ClientSummary>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cycle_needs_a_level_and_only_cycle() {
+        let grant = |category, cycle_level| GrantRequest {
+            category,
+            cycle_level,
+            data_from_day: None,
+            expires_at_ms: None,
+        };
+        assert!(grant(GrantCategory::Cycle, None).validate().is_err());
+        assert!(
+            grant(GrantCategory::Training, Some(CycleLevel::Full))
+                .validate()
+                .is_err()
+        );
+        assert!(
+            grant(GrantCategory::Cycle, Some(CycleLevel::Limited))
+                .validate()
+                .is_ok()
+        );
+        let twice = AcceptLink {
+            token: crate::common::Secret("t".into()),
+            grants: vec![
+                grant(GrantCategory::Body, None),
+                grant(GrantCategory::Body, None),
+            ],
+            terms_version: 1,
+        };
+        assert!(twice.validate().is_err());
+    }
+}
