@@ -142,6 +142,7 @@ pub const ENTITY_CATEGORIES: &[(u16, Category)] = &[
     (29, Category::Cycle),     // cycle_day
     (30, Category::Cycle),     // cycle_status
     (31, Category::Body),      // body_goal
+    (32, Category::Training),  // routine_share
 ];
 
 /// Category of entity `code`; `None` for codes this build does not know

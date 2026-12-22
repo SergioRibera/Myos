@@ -1,0 +1,181 @@
+//! Preferences, share links, reminders and attachments.
+#![expect(clippy::unwrap_used, reason = "tests: a panic is the failure report")]
+
+use jiff::Timestamp;
+use jiff::civil::{Time, Weekday};
+use myos_core::id::Id;
+use myos_core::profile::Preferences;
+use myos_core::reminder::{
+    NotificationKind, NotificationSet, Reminder, ReminderKind, Schedule, all_notifications,
+};
+use myos_core::routine::{
+    BlockKind, Progression, RoutineBlock, RoutineContent, RoutineDay, RoutineItem, ShareMode,
+};
+use myos_core::units::Mass;
+use myos_store::{AttachmentOwner, DatabaseKey, Entity, Error, Store};
+use uuid::Uuid;
+
+fn store() -> Store {
+    Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap()
+}
+
+#[test]
+fn notifications_default_to_all_and_round_trip() {
+    let mut store = store();
+    let preferences = store.preferences().unwrap();
+    assert_eq!(preferences.notifications, all_notifications());
+    assert!(!preferences.gym_mode);
+    let quiet = Preferences {
+        notifications: NotificationSet::EMPTY.with(NotificationKind::SyncProblems),
+        gym_mode: true,
+        ..Preferences::default()
+    };
+    store.set_preferences(&quiet).unwrap();
+    assert_eq!(store.preferences().unwrap(), quiet);
+}
+
+fn content() -> RoutineContent {
+    RoutineContent {
+        days: vec![RoutineDay {
+            name: "A".to_owned(),
+            blocks: vec![RoutineBlock {
+                kind: BlockKind::Single,
+                rest: None,
+                items: vec![RoutineItem {
+                    id: Id::generate(),
+                    exercise: Id::generate(),
+                    sets: 3,
+                    reps: Some((6, 8)),
+                    effort: None,
+                    rest: None,
+                    load: Mass::from_kg(80.0),
+                    progression: Progression::LinearLoad,
+                    step: Mass::from_kg(2.5),
+                }],
+            }],
+        }],
+    }
+}
+
+#[test]
+fn share_links_hand_out_the_routine_and_can_be_revoked() {
+    let mut store = store();
+    let routine = store.create_routine("Fuerza", &content()).unwrap();
+    let (link, token) = store
+        .share_routine(routine, ShareMode::Follow, false, None)
+        .unwrap();
+    assert_eq!(format!("{token:?}"), "ShareToken(..)");
+    let now = Timestamp::now();
+    let shared = store.shared_content(link, now).unwrap();
+    let item = &shared.days[0].blocks[0].items[0];
+    assert_eq!((item.load, item.step, item.sets), (None, None, 3));
+    let (with_loads, _) = store
+        .share_routine(routine, ShareMode::Copy, true, None)
+        .unwrap();
+    assert_eq!(
+        store.shared_content(with_loads, now).unwrap(),
+        content_of(&store, routine)
+    );
+    let links = store.routine_shares(routine).unwrap();
+    assert_eq!(links.len(), 2);
+    assert!(links.iter().all(|(_, share)| share.is_active(now)));
+    store.revoke_share(link).unwrap();
+    assert!(matches!(
+        store.shared_content(link, now),
+        Err(Error::NotFound(_))
+    ));
+    assert!(store.revoke_share(link).is_err());
+    // Expiry in the past is refused.
+    assert!(
+        store
+            .share_routine(routine, ShareMode::Copy, true, Some(Timestamp::UNIX_EPOCH))
+            .is_err()
+    );
+    assert!(
+        store
+            .pending_outbox(100)
+            .unwrap()
+            .iter()
+            .any(|entry| entry.entity == Some(Entity::RoutineShare))
+    );
+}
+
+fn content_of(store: &Store, routine: myos_core::routine::RoutineId) -> RoutineContent {
+    store.routine(routine).unwrap().content
+}
+
+#[test]
+fn reminders_store_their_schedule_as_a_rule() {
+    let mut store = store();
+    let at = Time::new(7, 30, 0, 0).unwrap();
+    let weekly = Reminder {
+        kind: ReminderKind::Workout,
+        schedule: Schedule::Weekly {
+            days: vec![Weekday::Monday, Weekday::Thursday],
+            at,
+        },
+        enabled: true,
+    };
+    assert_eq!(
+        weekly.schedule.to_rule().unwrap(),
+        "FREQ=WEEKLY;BYDAY=MO,TH;BYHOUR=7;BYMINUTE=30"
+    );
+    let id = store.add_reminder(&weekly).unwrap();
+    let period = Reminder {
+        kind: ReminderKind::PeriodSoon,
+        schedule: Schedule::BeforePeriod { days: 2, at },
+        enabled: false,
+    };
+    store.add_reminder(&period).unwrap();
+    assert_eq!(
+        store
+            .reminders()
+            .unwrap()
+            .into_iter()
+            .map(|(_, r)| r)
+            .collect::<Vec<_>>(),
+        [weekly.clone(), period]
+    );
+    let daily = Reminder {
+        schedule: Schedule::Daily(at),
+        ..weekly
+    };
+    store.update_reminder(id, &daily).unwrap();
+    assert_eq!(store.reminders().unwrap()[0].1, daily);
+    store.delete_reminder(id).unwrap();
+    assert_eq!(store.reminders().unwrap().len(), 1);
+    // Reminders are local: nothing queued.
+    assert_eq!(store.pending_outbox(10).unwrap(), []);
+    let empty = Reminder {
+        kind: ReminderKind::Workout,
+        schedule: Schedule::Weekly { days: vec![], at },
+        enabled: true,
+    };
+    assert!(matches!(
+        store.add_reminder(&empty),
+        Err(Error::Schedule(_))
+    ));
+}
+
+#[test]
+fn attachments_are_stored_once_and_checked() {
+    let mut store = store();
+    let owner = AttachmentOwner {
+        entity: Entity::Meal,
+        id: Uuid::now_v7(),
+    };
+    let photo = vec![7_u8; 1_000];
+    let first = store.add_attachment(owner, "image/jpeg", &photo).unwrap();
+    let second = store.add_attachment(owner, "image/jpeg", &photo).unwrap();
+    let listed = store.attachments_of(owner).unwrap();
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0].size, 1_000);
+    assert_eq!(store.attachment_bytes(first).unwrap(), photo);
+    store.delete_attachment(first).unwrap();
+    // Still referenced by the second.
+    assert_eq!(store.attachment_bytes(second).unwrap(), photo);
+    store.delete_attachment(second).unwrap();
+    assert!(store.attachment_bytes(second).is_err());
+    assert!(store.add_attachment(owner, "jpeg", &photo).is_err());
+    assert!(store.add_attachment(owner, "image/jpeg", &[]).is_err());
+}

@@ -150,3 +150,65 @@ impl RoutineContent {
             .flat_map(|block| &block.items)
     }
 }
+
+impl RoutineContent {
+    /// The content without loads and load steps: what a share link that
+    /// does not include weights hands out.
+    #[must_use]
+    pub fn without_loads(&self) -> Self {
+        let mut content = self.clone();
+        for day in &mut content.days {
+            for block in &mut day.blocks {
+                for item in &mut block.items {
+                    item.load = None;
+                    item.step = None;
+                }
+            }
+        }
+        content
+    }
+}
+
+/// Marker for share link ids.
+#[derive(Debug, Clone, Copy)]
+pub struct RoutineShareMarker(std::convert::Infallible);
+
+/// Identifier of a share link.
+pub type RoutineShareId = Id<RoutineShareMarker>;
+
+/// What the receiver of a share link gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShareMode {
+    /// A copy: later changes are not offered.
+    Copy,
+    /// Follows: new versions are offered.
+    Follow,
+}
+
+crate::codes!(ShareMode { Copy = 1, Follow = 2 });
+
+/// A share link (link or QR). Shares only the routine: never history or
+/// body data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoutineShare {
+    /// Routine shared.
+    pub routine: RoutineId,
+    /// Copy or follow.
+    pub mode: ShareMode,
+    /// Whether loads travel with it.
+    pub include_loads: bool,
+    /// When it was created.
+    pub created_at: jiff::Timestamp,
+    /// When it stops working, if ever.
+    pub expires_at: Option<jiff::Timestamp>,
+    /// When it was revoked.
+    pub revoked_at: Option<jiff::Timestamp>,
+}
+
+impl RoutineShare {
+    /// Whether the link works at `now`.
+    #[must_use]
+    pub fn is_active(&self, now: jiff::Timestamp) -> bool {
+        self.revoked_at.is_none() && self.expires_at.is_none_or(|expires| now < expires)
+    }
+}

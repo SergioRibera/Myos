@@ -17,6 +17,7 @@ mod hlc;
 mod ids;
 pub mod insights;
 mod key;
+mod local;
 mod migrate;
 mod nutrition;
 mod payload;
@@ -42,6 +43,7 @@ pub use exercises::{CustomExercise, ExerciseDraft};
 pub use export::EXPORT_KDF_ITER;
 pub use hlc::Hlc;
 pub use key::{DatabaseKey, KeySource, MIN_PASSPHRASE_CHARS};
+pub use local::{Attachment, AttachmentId, AttachmentOwner, MAX_ATTACHMENT_BYTES, ReminderId};
 pub use myos_sync_wire::category::{Category, CycleAccess};
 pub use nutrition::{RecipeId, StoredPlan};
 pub use plan::Read;
@@ -50,7 +52,7 @@ pub use replication::{
     PAYLOAD_VERSION, PROTO, PullPage, PushBatch, PushOp, PushOutcome, PushResponse, PushResult,
     RemoteRow, STREAM_OWN, SyncReport, Transport,
 };
-pub use routines::{RoutineSummary, StoredRoutine};
+pub use routines::{RoutineSummary, ShareToken, StoredRoutine};
 pub use sync::{Entity, Op, OutboxEntry};
 pub use training::{SessionDraft, SessionsRead, SetsRead, StoredSet};
 pub use wellbeing::{CycleUnavailable, MAX_STATUS_DAYS, Rows};
@@ -103,6 +105,9 @@ pub enum Error {
     /// Cycle settings, a period or a day log are implausible.
     #[error(transparent)]
     Cycle(#[from] myos_core::cycle::CycleError),
+    /// A reminder schedule cannot be stored.
+    #[error(transparent)]
+    Schedule(#[from] myos_core::reminder::ScheduleError),
     /// Nutrition plan content is inconsistent.
     #[error(transparent)]
     Plan(#[from] myos_core::nutrition::PlanError),

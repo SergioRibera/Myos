@@ -286,7 +286,7 @@ crate::codes!(DietMode {
 });
 
 /// App preferences.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preferences {
     /// Colour theme.
     pub theme: Theme,
@@ -302,4 +302,25 @@ pub struct Preferences {
     pub diet_mode: DietMode,
     /// BCP 47 locale override; `None` follows the system.
     pub locale: Option<String>,
+    /// Notifications the user allows (all by default).
+    pub notifications: crate::reminder::NotificationSet,
+    /// Gym mode: bigger controls and the screen kept on while logging.
+    pub gym_mode: bool,
+}
+
+// Manual: every notification is on by default, which a derive cannot say.
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            theme: Theme::default(),
+            mass_unit: MassUnit::default(),
+            distance_unit: DistanceUnit::default(),
+            energy_unit: EnergyUnit::default(),
+            effort_scale: EffortScale::default(),
+            diet_mode: DietMode::default(),
+            locale: None,
+            notifications: crate::reminder::all_notifications(),
+            gym_mode: false,
+        }
+    }
 }

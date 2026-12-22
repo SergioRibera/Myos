@@ -374,3 +374,173 @@ mod tests {
         Ok(())
     }
 }
+
+/// The secret of a share link: shown once, only its SHA-256 is stored.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ShareToken([u8; 16]);
+
+impl ShareToken {
+    /// The token bytes, for the link.
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+
+    /// SHA-256 of the token: what the store keeps and a server looks up.
+    #[must_use]
+    pub fn hash(&self) -> [u8; 32] {
+        use sha2::Digest as _;
+        sha2::Sha256::digest(self.0).into()
+    }
+}
+
+// Manual: the token is a secret and never printed.
+impl std::fmt::Debug for ShareToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ShareToken(..)")
+    }
+}
+
+impl Store {
+    /// Create a share link for a live routine; the token is returned once.
+    pub fn share_routine(
+        &mut self,
+        routine: RoutineId,
+        mode: myos_core::routine::ShareMode,
+        include_loads: bool,
+        expires_at: Option<jiff::Timestamp>,
+    ) -> Result<(myos_core::routine::RoutineShareId, ShareToken), Error> {
+        let mut secret = [0_u8; 16];
+        getrandom::fill(&mut secret).map_err(Error::Random)?;
+        let token = ShareToken(secret);
+        let hash = token.hash();
+        let routine = routine.uuid();
+        let id = Uuid::now_v7();
+        self.write(|tx, stamp| {
+            let live: bool = tx.query_row(
+                "SELECT count(*) > 0 FROM routine WHERE id = ?1 AND deleted_at IS NULL",
+                [routine.as_bytes().as_slice()],
+                |row| row.get(0),
+            )?;
+            if !live {
+                return Err(Error::NotFound("live routine"));
+            }
+            if expires_at.is_some_and(|expires| expires.as_millisecond() <= stamp.now_millis) {
+                return Err(Error::OutOfRange("share expiry"));
+            }
+            tx.execute(
+                "INSERT INTO routine_share
+                   (id, routine_id, mode, include_loads, token_hash, created_at, expires_at,
+                    hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    id.as_bytes().as_slice(),
+                    routine.as_bytes().as_slice(),
+                    mode.code(),
+                    include_loads,
+                    hash.as_slice(),
+                    stamp.now_millis,
+                    expires_at.map(jiff::Timestamp::as_millisecond),
+                    sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            sync::enqueue(tx, Entity::RoutineShare, id, Op::Upsert, stamp)
+        })?;
+        Ok((Id::from(id), token))
+    }
+
+    /// Revoke a share link at once.
+    pub fn revoke_share(&mut self, share: myos_core::routine::RoutineShareId) -> Result<(), Error> {
+        let id = share.uuid();
+        self.write(|tx, stamp| {
+            let changed = tx.execute(
+                "UPDATE routine_share SET revoked_at = ?2, hlc = ?3, node = ?4, local_seq = ?5
+                 WHERE id = ?1 AND deleted_at IS NULL AND revoked_at IS NULL",
+                params![
+                    id.as_bytes().as_slice(),
+                    stamp.now_millis,
+                    sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            if changed == 0 {
+                return Err(Error::NotFound("active share"));
+            }
+            sync::enqueue(tx, Entity::RoutineShare, id, Op::Upsert, stamp)
+        })
+    }
+
+    /// Share links of a routine, newest first.
+    pub fn routine_shares(
+        &self,
+        routine: RoutineId,
+    ) -> Result<
+        Vec<(
+            myos_core::routine::RoutineShareId,
+            myos_core::routine::RoutineShare,
+        )>,
+        Error,
+    > {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT id, mode, include_loads, created_at, expires_at, revoked_at
+             FROM routine_share WHERE routine_id = ?1 AND deleted_at IS NULL
+             ORDER BY created_at DESC, id DESC",
+        )?;
+        let mut rows = statement.query([routine.uuid().as_bytes().as_slice()])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let instant = |at: Option<i64>| at.map(jiff::Timestamp::from_millisecond).transpose();
+            let (Some(mode), Ok(created_at), Ok(expires_at), Ok(revoked_at)) = (
+                u16::try_from(row.get::<_, i64>(1)?)
+                    .ok()
+                    .and_then(myos_core::routine::ShareMode::from_code),
+                jiff::Timestamp::from_millisecond(row.get(3)?),
+                instant(row.get(4)?),
+                instant(row.get(5)?),
+            ) else {
+                continue;
+            };
+            out.push((
+                Id::from(Uuid::from_bytes(row.get(0)?)),
+                myos_core::routine::RoutineShare {
+                    routine,
+                    mode,
+                    include_loads: row.get(2)?,
+                    created_at,
+                    expires_at,
+                    revoked_at,
+                },
+            ));
+        }
+        Ok(out)
+    }
+
+    /// What a share link hands out: the routine's current content, without
+    /// loads unless the link includes them. Never history or body data.
+    pub fn shared_content(
+        &self,
+        share: myos_core::routine::RoutineShareId,
+        now: jiff::Timestamp,
+    ) -> Result<RoutineContent, Error> {
+        let (routine, include_loads): ([u8; 16], bool) = self
+            .conn()
+            .query_row(
+                "SELECT routine_id, include_loads FROM routine_share
+                 WHERE id = ?1 AND deleted_at IS NULL AND revoked_at IS NULL
+                   AND (expires_at IS NULL OR expires_at > ?2)",
+                params![share.uuid().as_bytes().as_slice(), now.as_millisecond()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or(Error::NotFound("active share"))?;
+        let content = self.routine(Id::from(Uuid::from_bytes(routine)))?.content;
+        Ok(if include_loads {
+            content
+        } else {
+            content.without_loads()
+        })
+    }
+}

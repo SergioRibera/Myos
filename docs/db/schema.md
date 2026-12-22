@@ -1003,6 +1003,27 @@ Where `crates/store` refines or departs from the sections above.
   (`docs/science/nutrition-adherence.md`). Recipes: `create_recipe`,
   `update_recipe`, `recipe`, `delete_recipe`; `RecipeContent::density` =
   ingredient totals over the cooked yield.
+- **Migration 0005 (`0005_shares_local.sql`).** `preferences.notifications`
+  (`NotificationKind` bits, NULL = every kind, unknown bits kept) and
+  `preferences.gym_mode`; `routine_share` (entity 32, training category):
+  routine, mode (copy / follow), whether loads travel, SHA-256 of the
+  token, created / expires / revoked instants. `share_routine` returns the
+  16-byte token once (`ShareToken`, never printed), `revoke_share`,
+  `routine_shares`, `shared_content` (current content, loads and load steps
+  stripped unless included; never history or body data). Redeeming a token
+  is server work.
+- **Reminders (local).** `reminder.rrule` holds an RFC 5545 `RRULE` subset
+  written by `myos_core::reminder::Schedule` (`FREQ=DAILY` or
+  `FREQ=WEEKLY;BYDAY=…`, with `BYHOUR` / `BYMINUTE`; period reminders as
+  the extension part `X-MYOS-BEFORE-PERIOD=<days>`). `add_reminder`,
+  `update_reminder`, `delete_reminder`, `reminders`. Never synced.
+- **Attachments (local).** Departs from §4.10: the bytes are not separate
+  files but `attachment_blob(sha256, bytes)` inside `user.db` (one
+  encrypted container under the same key, excluded from backups, carried by
+  `.myos` exports; no second key or cipher to manage). ≤ 8 MiB each,
+  deduplicated by hash, verified on read. `add_attachment(owner, mime,
+  bytes)`, `attachments_of`, `attachment_bytes`, `delete_attachment` (bytes
+  dropped with the last reference). Meal photos attach to `meal` rows.
 - **Reads.** Multi-statement reads (`sessions_in`, `meals_in`) run in one
   read transaction. Rows with unknown codes, out-of-range values or invalid
   instants are counted as undecodable, never fatal; body measurements are

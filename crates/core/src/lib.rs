@@ -18,6 +18,7 @@
 //! - [`cycle`]: menstrual cycle tracking and the next-period forecast.
 //! - [`records`]: personal records over the logged sets (versioned).
 //! - [`projection`]: body-weight trend and projection.
+//! - [`reminder`]: local reminders and notification preferences.
 //! - [`code`]: stable storage codes for the enums above.
 //! - [`load`]: weighted load (versioned), the per-set metric behind the map.
 //! - [`strength`]: estimated one-rep max.
@@ -44,6 +45,7 @@ pub mod profile;
 pub mod projection;
 pub mod ranges;
 pub mod records;
+pub mod reminder;
 pub mod routine;
 pub mod session;
 pub mod strength;

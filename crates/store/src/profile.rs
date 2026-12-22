@@ -9,6 +9,7 @@ use myos_core::code::Code;
 use myos_core::id::Id;
 use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Profile, Sex, Somatotype};
 use myos_core::projection::{Intake, TrendModel, WeightOutlook, WeightSample, WeightTarget};
+use myos_core::reminder::{NotificationSet, all_notifications};
 use myos_core::session::Side;
 use myos_core::units::{HeartRate, Length};
 use myos_core::volume::DaySpan;
@@ -196,11 +197,11 @@ impl Store {
     /// read as their default.
     pub fn preferences(&self) -> Result<Preferences, Error> {
         type Codes = [Option<i64>; 6];
-        let read: Option<(Codes, Option<String>)> = self
+        let read: Option<(Codes, Option<String>, Option<i64>, bool)> = self
             .conn()
             .query_row(
                 "SELECT theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
-                        locale
+                        locale, notifications, gym_mode
                  FROM preferences WHERE id = ?1 AND deleted_at IS NULL",
                 [ids::PREFERENCES.as_bytes().as_slice()],
                 |row| {
@@ -208,12 +209,13 @@ impl Store {
                     for (at, code) in codes.iter_mut().enumerate() {
                         *code = row.get(at)?;
                     }
-                    Ok((codes, row.get(6)?))
+                    Ok((codes, row.get(6)?, row.get(7)?, row.get(8)?))
                 },
             )
             .optional()?;
-        Ok(
-            read.map_or_else(Preferences::default, |(codes, locale)| Preferences {
+        Ok(read.map_or_else(
+            Preferences::default,
+            |(codes, locale, notifications, gym_mode)| Preferences {
                 theme: decode_code(codes[0]).unwrap_or_default(),
                 mass_unit: decode_code(codes[1]).unwrap_or_default(),
                 distance_unit: decode_code(codes[2]).unwrap_or_default(),
@@ -221,8 +223,13 @@ impl Store {
                 effort_scale: decode_code(codes[4]).unwrap_or_default(),
                 diet_mode: decode_code(codes[5]).unwrap_or_default(),
                 locale,
-            }),
-        )
+                // Stored bits are kept whole (unknown kinds included).
+                notifications: notifications.map_or_else(all_notifications, |bits| {
+                    NotificationSet::from_bits(u64::from_ne_bytes(bits.to_ne_bytes()))
+                }),
+                gym_mode,
+            },
+        ))
     }
 
     /// Replace the preferences.
@@ -240,14 +247,15 @@ impl Store {
             tx.execute(
                 "INSERT INTO preferences
                    (id, theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
-                    locale, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                    locale, hlc, node, local_seq, notifications, gym_mode)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT (id) DO UPDATE SET
                    theme = excluded.theme, unit_mass = excluded.unit_mass,
                    unit_distance = excluded.unit_distance, unit_energy = excluded.unit_energy,
                    effort_scale = excluded.effort_scale, diet_mode = excluded.diet_mode,
                    locale = excluded.locale, hlc = excluded.hlc, node = excluded.node,
-                   local_seq = excluded.local_seq, deleted_at = NULL",
+                   local_seq = excluded.local_seq, notifications = excluded.notifications,
+                   gym_mode = excluded.gym_mode, deleted_at = NULL",
                 params![
                     id.as_bytes().as_slice(),
                     preferences.theme.code(),
@@ -260,6 +268,8 @@ impl Store {
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
+                    i64::from_ne_bytes(preferences.notifications.bits().to_ne_bytes()),
+                    preferences.gym_mode,
                 ],
             )?;
             sync::enqueue(tx, Entity::Preferences, id, op, stamp)

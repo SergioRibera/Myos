@@ -71,6 +71,8 @@ pub enum Entity {
     CycleStatus,
     /// `body_goal`.
     BodyGoal,
+    /// `routine_share`.
+    RoutineShare,
 }
 
 myos_core::codes!(Entity {
@@ -105,6 +107,7 @@ myos_core::codes!(Entity {
     CycleDay = 29,
     CycleStatus = 30,
     BodyGoal = 31,
+    RoutineShare = 32,
 });
 
 impl Entity {
