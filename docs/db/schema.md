@@ -455,6 +455,105 @@ CREATE TABLE suggestion_response (    -- append-only; latest wins for display
 created_at)` — blobs stored as files encrypted with a key derived from the DB
 key, excluded from backup. `reminder(id, kind, rrule, enabled)` local only.
 
+### 4.11 Daily check-in and menstrual cycle
+
+Two separate groups, because they fall under different consent categories and
+are exported and deleted separately:
+
+- `daily_checkin` is for every user: how the day feels. It feeds the daily
+  availability used by suggestions.
+- `cycle_*` exists only when `profile.sex` is female and
+  `cycle_settings.tracking` is on. The app never writes these tables otherwise.
+
+The tables hold everything the learned personal pattern (cycle day × real
+performance) needs, so that stage adds only derived tables. Sessions and sets
+join by `day`; they carry no cycle column.
+
+```sql
+CREATE TABLE daily_checkin (          -- sync root, per-field LWW; id from day
+  id            BLOB PRIMARY KEY CHECK (length(id) = 16),
+  day           INTEGER NOT NULL UNIQUE CHECK (day BETWEEN 0 AND 73000),
+  energy        INTEGER CHECK (energy BETWEEN 1 AND 5),
+  mood          INTEGER CHECK (mood BETWEEN 1 AND 5),
+  stress        INTEGER CHECK (stress BETWEEN 1 AND 5),
+  soreness      INTEGER CHECK (soreness BETWEEN 1 AND 5),
+  sleep_quality INTEGER CHECK (sleep_quality BETWEEN 1 AND 5),
+  sleep_min     INTEGER CHECK (sleep_min BETWEEN 0 AND 1440),
+  source        INTEGER NOT NULL DEFAULT 0 CHECK (source BETWEEN 0 AND 255),
+  note          TEXT CHECK (length(note) <= 500)
+  -- sync columns + field_hlc
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE cycle_settings (         -- singleton, per-field LWW
+  id                  BLOB PRIMARY KEY CHECK (length(id) = 16),
+  tracking            INTEGER NOT NULL DEFAULT 0 CHECK (tracking BETWEEN 0 AND 255),  -- unset / on / off
+  typical_cycle_days  INTEGER CHECK (typical_cycle_days BETWEEN 10 AND 120),  -- declared at setup; seeds the forecast
+  typical_period_days INTEGER CHECK (typical_period_days BETWEEN 1 AND 30),
+  notify_lead_days    INTEGER CHECK (notify_lead_days BETWEEN 0 AND 14),      -- NULL = no notice
+  adjust_training     INTEGER NOT NULL DEFAULT 0 CHECK (adjust_training BETWEEN 0 AND 255)  -- unset / on / off
+  -- sync columns + field_hlc
+) STRICT;
+
+CREATE TABLE cycle_context (          -- time series like profile_goal; id from from_day
+  id            BLOB PRIMARY KEY CHECK (length(id) = 16),
+  from_day      INTEGER NOT NULL CHECK (from_day BETWEEN 0 AND 73000),
+  contraception INTEGER NOT NULL DEFAULT 0 CHECK (contraception BETWEEN 0 AND 255),  -- none, pill, hormonal IUD, copper IUD, implant, ...
+  regularity    INTEGER NOT NULL DEFAULT 0 CHECK (regularity BETWEEN 0 AND 255),     -- regular, irregular, absent
+  life_stage    INTEGER NOT NULL DEFAULT 0 CHECK (life_stage BETWEEN 0 AND 255)      -- none, pregnant, postpartum, perimenopause, menopause
+  -- sync columns
+) STRICT;
+
+CREATE TABLE cycle_period (           -- sync root, per-row LWW; id from start_day
+  id         BLOB PRIMARY KEY CHECK (length(id) = 16),
+  start_day  INTEGER NOT NULL CHECK (start_day BETWEEN 0 AND 73000),
+  end_day    INTEGER CHECK (end_day BETWEEN start_day AND start_day + 60),  -- NULL while ongoing
+  source     INTEGER NOT NULL DEFAULT 0 CHECK (source BETWEEN 0 AND 255),   -- manual, backfilled at setup, imported
+  external_ref TEXT CHECK (length(external_ref) <= 200),
+  note       TEXT CHECK (length(note) <= 500)
+  -- sync columns
+) STRICT, WITHOUT ROWID;
+CREATE INDEX cycle_period_start ON cycle_period(start_day) WHERE deleted_at IS NULL;
+
+CREATE TABLE cycle_day (              -- sync root, per-field LWW; id from day
+  id        BLOB PRIMARY KEY CHECK (length(id) = 16),
+  day       INTEGER NOT NULL UNIQUE CHECK (day BETWEEN 0 AND 73000),
+  flow      INTEGER CHECK (flow BETWEEN 0 AND 255),       -- none, spotting, light, medium, heavy
+  pain      INTEGER CHECK (pain BETWEEN 1 AND 5),
+  symptoms  BLOB CHECK (length(symptoms) <= 256),         -- TLV list of symptom codes
+  note      TEXT CHECK (length(note) <= 500)
+  -- sync columns + field_hlc
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE cycle_status (           -- sync root, per-row LWW; id from day; written by the device
+  id        BLOB PRIMARY KEY CHECK (length(id) = 16),
+  day       INTEGER NOT NULL UNIQUE CHECK (day BETWEEN 0 AND 73000),
+  state     INTEGER NOT NULL CHECK (state BETWEEN 0 AND 255),     -- usual, period, period expected
+  capacity  INTEGER NOT NULL CHECK (capacity BETWEEN 0 AND 255),  -- usual, reduced, low
+  rule_version INTEGER NOT NULL
+  -- sync columns
+) STRICT, WITHOUT ROWID;
+```
+
+- `cycle_context` is a series, not a flag set: each cycle is read with the
+  context that applied on its days (a cycle on the pill is not compared with
+  one without it).
+- `cycle_period` keeps one row per bleed; cycle length is the distance between
+  consecutive `start_day`s and is never stored.
+- `cycle_status` is the only cycle table a professional with *limited*
+  consent can read: the state of the day and how much it weighs on training,
+  nothing about flow, symptoms or dates. The device writes it for today and
+  the forecast window only while a cycle grant exists, and tombstones the rows
+  when the last grant ends.
+- What the engine showed and what the user did with it is already in
+  `suggestion` (`inputs` carries cycle day, context and check-in values) and
+  `suggestion_response`.
+- Symptom codes are a `Code` domain; new symptoms are appended, unknown ones
+  survive in the TLV.
+- Reminders for the coming period are local (`reminder`), with neutral text on
+  the lock screen.
+- "Delete my cycle data" tombstones every `cycle_*` row and clears the derived
+  tables; it does not touch `daily_checkin`.
+
 ## 5. `derived.db`
 
 ```sql
@@ -469,7 +568,14 @@ CREATE TABLE week_volume (week_day INTEGER, model INTEGER, muscle INTEGER, left_
 CREATE TABLE personal_record (exercise_id BLOB, kind INTEGER, formula INTEGER, value INTEGER, set_id BLOB, achieved_at INTEGER,
   PRIMARY KEY (exercise_id, kind, formula)) STRICT, WITHOUT ROWID;
 CREATE TABLE routine_item_index (version_id BLOB, item_id BLOB, exercise_id BLOB, PRIMARY KEY (version_id, item_id)) STRICT, WITHOUT ROWID;
+CREATE TABLE cycle_index (day INTEGER PRIMARY KEY, start_day INTEGER, cycle_day INTEGER, context_id BLOB) STRICT, WITHOUT ROWID;
+CREATE TABLE cycle_forecast (rule_version INTEGER PRIMARY KEY, cycles INTEGER, median_days INTEGER, spread_days INTEGER,
+  next_from_day INTEGER, next_to_day INTEGER, confidence_bp INTEGER) STRICT, WITHOUT ROWID;
 ```
+
+`cycle_index` maps each day to its cycle and position, so performance by
+cycle day is a join on `day`. The learned personal pattern will be one more
+table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
 
 `dirty` is filled from `user.db`'s `local_seq` watermark, never from HLC.
 
@@ -536,6 +642,11 @@ CREATE TABLE routine_item_index (version_id BLOB, item_id BLOB, exercise_id BLOB
   professional_id, org_id, category, access, data_from, expires_at,
   terms_version, granted_at, revoked_at)` + append-only `consent_event`;
   static category → table map, default deny; read from the primary.
+  Categories: training, body, diet, wellbeing (`daily_checkin`), cycle.
+  `access` on a cycle grant is *limited* (`cycle_status` only) or *full*
+  (every `cycle_*` table); the other categories have a single level.
+  Cycle is never included in a "share everything" grant: it is asked on its
+  own screen.
   Professional client data is read server-side only, never synced to the
   professional's device.
 - `client_summary(user_id PK, last_session_at, week_adherence_bp,
@@ -549,6 +660,8 @@ CREATE TABLE routine_item_index (version_id BLOB, item_id BLOB, exercise_id BLOB
 - Analytics: separate cluster fed by an export job; random per-user
   pseudonym in a deletable `analytics_subject` table; dates shifted per
   subject, coarsened, free text and external ids dropped; k ≥ 10 per release.
+  `cycle_*` tables and cycle fields inside `suggestion.inputs` are never
+  exported.
 
 ## 8. Sync protocol
 
