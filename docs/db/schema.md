@@ -564,6 +564,7 @@ CREATE TABLE set_load (set_id BLOB, model INTEGER, muscle INTEGER, value_milli I
 CREATE TABLE e1rm (exercise_id BLOB, day INTEGER, formula INTEGER, value_g INTEGER, set_id BLOB, flags INTEGER,
   PRIMARY KEY (exercise_id, day, formula)) STRICT, WITHOUT ROWID;
 CREATE TABLE week_volume (week_day INTEGER, model INTEGER, muscle INTEGER, left_milli INTEGER, right_milli INTEGER,
+  est_left_milli INTEGER, est_right_milli INTEGER,           -- part estimated from cardio / swimming
   PRIMARY KEY (week_day, model, muscle)) STRICT, WITHOUT ROWID;
 CREATE TABLE personal_record (exercise_id BLOB, kind INTEGER, formula INTEGER, value INTEGER, set_id BLOB, achieved_at INTEGER,
   PRIMARY KEY (exercise_id, kind, formula)) STRICT, WITHOUT ROWID;
@@ -587,7 +588,8 @@ table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
   the Rust array index; subzones are children.
 - `exercise(id PK = UUIDv5(slug), slug UNIQUE, modality, cardio_activity,
   level, mechanic, force, unilateral, status, replaced_by)`; never deleted,
-  retired rows point to `replaced_by` (acyclic).
+  retired rows point to `replaced_by` (acyclic). `cardio_activity` is a
+  `CardioActivity` code, set on cardio rows only.
 - `exercise_name(rid INTEGER PRIMARY KEY, exercise_id, lang, name, aliases,
   UNIQUE(exercise_id, lang))` + `exercise_search` FTS5
   (`content_rowid='rid'`, `unicode61 remove_diacritics 2`, `prefix='2 3'`,
@@ -595,8 +597,7 @@ table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
 - `exercise_target`, `exercise_equipment`, `exercise_alternative`,
   `exercise_text(lang, kind, position)`, `exercise_media`,
   `exercise_provenance(exercise_id, source_id, external_id)`.
-- `cardio_factor(activity, muscle, factor_bp, version)`,
-  `volume_range(goal, level, muscle, min_milli, max_milli, version)`,
+- `volume_range(goal, level, muscle, min_milli, max_milli, version)`,
   `measurement_kind(code, unit, lateral, min, max, scale)`.
 - `food(id, kind, status, replaced_by)` + `food_nutrient(food_id, nutrient,
   amount_100g)` as the only nutrient source; `nutrient(code, unit, name)`;
@@ -747,15 +748,46 @@ Where `crates/store` refines or departs from the sections above.
   `followed_version_id`; only `Follow` tracks the upstream version.
 - **Calibration.** `calibration_result` stores `protocol`, `value` and
   `unit` (grams, reps, ms, meters); there is no separate `kind`.
-- **`derived.db` (schema 1).** `derived_meta` (schema, watermark on
+- **`derived.db` (schema 2).** `derived_meta` (schema, watermark on
   `local_seq`, load model, catalog version), `e1rm(exercise_id, day,
   formula, value_g, session_id, flags)`, `week_volume(week_day, model,
-  muscle, left_milli, right_milli)` and `week_summary` (counted, assumed and
-  skipped set counts). Refresh recomputes the days touched since the
+  muscle, left_milli, right_milli, est_left_milli, est_right_milli)` (the
+  `est_*` part comes from cardio and swimming, which the UI labels
+  "≈ estimado") and `week_summary` (counted and estimated sets; sets with
+  assumed effort, unknown 1RM, distance-only timing or no stroke; sets
+  skipped as warm-up, cardio, swimming, no volume or unknown exercise). Refresh recomputes the days touched since the
   watermark (sets, sessions, and every day using a changed user exercise)
   and every week from the earliest of them on, since a new estimate moves
   later intensity references. A different load model or catalog version, or
   an unreadable file, rebuilds everything.
+- **Weighted load v2 (`LoadModel::WeightedV2`, code 2, the default).**
+  Sets of reps and holds are counted exactly as v1 (code 1). Cardio and
+  swimming, skipped by v1, get an estimated load:
+  `minutes × intensity / 15 × share(activity or stroke, muscle)`.
+  Minutes come from `duration_ms`, else the time in `hr_zones`, else
+  `distance_m` at the activity's reference pace; intensity from the
+  zone weights (0.15, 0.25, 0.35, 0.8, 1.0), else the effort rating
+  banded into zones, else 0.3. Muscle shares come from fixed tables per
+  `CardioActivity` (`custom_exercise.cardio_activity` and
+  `catalog.exercise.cardio_activity`, codes 1 walking … 9 skating) or per
+  `stroke` (no stroke = freestyle); a cardio exercise without an activity
+  uses its targets. Warm-ups and sets with nothing to measure are
+  skipped. Every number is cited and derived in
+  `docs/science/cardio-load.md`; changing one is a new model version, and
+  the cache rebuilds on a model change. The factors live in code
+  (`myos_core::cardio`), versioned with the model, not in a catalog
+  `cardio_factor` table: a catalog update must never change history. `SetLoad::is_estimate` and
+  `VolumeReport::estimated` carry the "estimate" flag to the UI.
+- **Catalog schema 2.** `catalog.db` `schema_version` 2 adds
+  `exercise.cardio_activity`; the food-facts files stay at 1 (each file has
+  its own `Reference::schema_version`). The pipeline maps the
+  free-exercise-db cardio entries to activities (the prowler sprint keeps
+  its targets) and adds Myos rows the source lacks: `myos-running`,
+  `myos-walking`, `myos-hiking`, `myos-swimming` (Spanish names as
+  `human` rows in `es.tsv`).
+- **User exercises.** `create_custom_exercise` / `update_custom_exercise`
+  take the cardio activity (refused on non-cardio modalities) and write
+  `cardio_activity`; an unknown code reads as none.
 - **Reads.** Multi-statement reads (`sessions_in`, `meals_in`) run in one
   read transaction. Rows with unknown codes, out-of-range values or invalid
   instants are counted as undecodable, never fatal; body measurements are
