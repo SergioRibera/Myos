@@ -54,3 +54,12 @@ matrix:
 site:
     cd site && pnpm install && pnpm dev
 
+
+# Build the reference catalog from the pinned sources into assets/catalog/
+# for development (`cargo run` bundles it). The manifest is unsigned, which
+# only debug builds accept; release builds bundle the signed published
+# catalog (.github/scripts/fetch-catalog.sh).
+catalog:
+    cargo run --locked -p catalog-build -- catalog --out assets/catalog --version "$(date -u +%Y%m%d%H)"
+    rm -f assets/catalog/manifest.sig
+    cargo run --locked -p catalog-build -- manifest --dir assets/catalog

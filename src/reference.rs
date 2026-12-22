@@ -2,8 +2,10 @@
 //! products of one country.
 //!
 //! Release builds bundle the newest `catalog.db` and its manifest as app
-//! assets (`assets/catalog/`, filled by CI); on start the bundled copy is
-//! installed when it is newer than the one on disk. Newer versions are
+//! assets (`assets/catalog/`, filled by CI from the newest published
+//! catalog this build reads); on start the bundled copy is installed when
+//! its signed manifest verifies, its size and SHA-256 match, and it is
+//! newer than the one on disk. Newer versions are
 //! published by the catalog pipeline with a signed manifest: a background
 //! thread downloads them, checks size and SHA-256 against the manifest and
 //! hands them to the app, which swaps them in.
@@ -80,20 +82,72 @@ fn io(path: &Path) -> impl FnOnce(std::io::Error) -> ReferenceError + '_ {
     }
 }
 
-/// The manifest bundled with the app, if this build carries one.
-fn bundled_manifest() -> Option<Manifest> {
+/// Text of a bundled asset, `None` when this build lacks it.
+fn bundled_text(path: &str) -> Option<String> {
     let mut text = String::new();
-    istmo::assets::open("catalog/manifest")
+    istmo::assets::open(path)
         .ok()?
         .read_to_string(&mut text)
         .ok()?;
-    match Manifest::parse(&text) {
-        Ok(manifest) => Some(manifest),
-        Err(err) => {
-            log::warn!("bundled catalog manifest is malformed: {err}");
-            None
+    Some(text)
+}
+
+/// How far a bundled manifest is trusted when its signature is missing or
+/// does not verify: release builds refuse it; debug builds accept it, so
+/// `just catalog` (an unsigned local build) works in development.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unsigned {
+    Refuse,
+    Accept,
+}
+
+impl Unsigned {
+    const fn for_build() -> Self {
+        if cfg!(debug_assertions) {
+            Self::Accept
+        } else {
+            Self::Refuse
         }
     }
+}
+
+/// Parse a bundled manifest, checking its signature like an update's.
+fn trusted_manifest(
+    text: &str,
+    signature: Option<&str>,
+    key: &str,
+    unsigned: Unsigned,
+) -> Option<Manifest> {
+    let verified = match (myos_catalog_update::verifying_key(key), signature) {
+        (Ok(key), Some(signature)) => Manifest::verify(text, signature.trim(), &key),
+        (Ok(_), None) => Err(myos_catalog_update::UpdateError::Signature),
+        (Err(err), _) => Err(err),
+    };
+    match (verified, unsigned) {
+        (Ok(manifest), _) => Some(manifest),
+        (Err(err), Unsigned::Refuse) => {
+            log::warn!("bundled catalog manifest refused: {err}");
+            None
+        }
+        (Err(err), Unsigned::Accept) => {
+            log::warn!("bundled catalog manifest is not signed ({err}): accepted in a debug build");
+            Manifest::parse(text)
+                .inspect_err(|err| log::warn!("bundled catalog manifest is malformed: {err}"))
+                .ok()
+        }
+    }
+}
+
+/// The manifest bundled with the app, if this build carries a trusted one.
+fn bundled_manifest() -> Option<Manifest> {
+    let text = bundled_text("catalog/manifest")?;
+    let signature = bundled_text("catalog/manifest.sig");
+    trusted_manifest(
+        &text,
+        signature.as_deref(),
+        PUBLIC_KEY,
+        Unsigned::for_build(),
+    )
 }
 
 /// Attach `catalog.db`, installing the bundled copy first when it is newer
@@ -121,8 +175,7 @@ pub fn install_catalog(store: &mut Store) -> Result<Option<ReferenceInfo>, Refer
             let next = dir.join("catalog.next.db");
             let asset = istmo::assets::open(format!("catalog/{}", entry.file))
                 .map_err(io(Path::new("catalog.db (asset)")))?;
-            // The bundled file must match the bundled manifest (CI verified
-            // the manifest signature before bundling).
+            // The bundled file must match the signed bundled manifest.
             myos_catalog_update::install(asset, &entry, &next)?;
             Ok(Some(store.replace_reference(
                 Reference::Catalog,
@@ -254,4 +307,34 @@ pub fn check_for_updates(installed: &Installed) -> Option<Checked> {
         }
     }
     Some(Checked { ready, retry })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SEED: &str = "0101010101010101010101010101010101010101010101010101010101010101";
+    const TEXT: &str = "myos-catalog-manifest 1\ncatalog catalog.db 3 7 10 \
+        0000000000000000000000000000000000000000000000000000000000000000\n";
+
+    fn key() -> String {
+        myos_catalog_update::public_key(SEED).expect("invariant: valid seed")
+    }
+
+    #[test]
+    fn signed_bundled_manifests_are_trusted() {
+        let signature = myos_catalog_update::sign(TEXT, SEED).expect("invariant: valid seed");
+        let manifest = trusted_manifest(TEXT, Some(&signature), &key(), Unsigned::Refuse)
+            .expect("signed manifest");
+        assert_eq!(manifest.catalog().map(|entry| entry.version), Some(7));
+    }
+
+    #[test]
+    fn unsigned_or_forged_manifests_are_refused_in_release_builds() {
+        let other = "0202020202020202020202020202020202020202020202020202020202020202";
+        let forged = myos_catalog_update::sign(TEXT, other).expect("invariant: valid seed");
+        assert!(trusted_manifest(TEXT, None, &key(), Unsigned::Refuse).is_none());
+        assert!(trusted_manifest(TEXT, Some(&forged), &key(), Unsigned::Refuse).is_none());
+        assert!(trusted_manifest(TEXT, Some(&forged), &key(), Unsigned::Accept).is_some());
+    }
 }
