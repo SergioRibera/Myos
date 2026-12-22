@@ -44,6 +44,9 @@ migration run and the runtime check.
 | `MYOS_ORG_SEATS`, `MYOS_ORG_CLIENTS` | no | members and client links of new organizations, default 10 and 200 |
 | `MYOS_TOMBSTONE_DAYS` | no | days tombstones are kept before they are purged, default 400 |
 | `MYOS_JOB_INTERVAL_S` | no | seconds between job runs, default 600 (at least 60) |
+| `MYOS_APP_ID` | no | bundle id and Android package named by the `.well-known` files, default `rs.sergioribera.myos` |
+| `MYOS_APPLE_TEAM_ID` | no | also enables `/.well-known/apple-app-site-association` (universal links for `/r/`, `/i/`, `/o/`, `/auth/apple/callback`) |
+| `MYOS_ANDROID_CERT_SHA256` | no | comma-separated SHA-256 fingerprints of the Android signing certificates (`:` optional); enables `/.well-known/assetlinks.json` (App Links) |
 | `RUST_LOG` | no | log filter (`tracing`), e.g. `info` |
 
 A database on another host is always reached over verified TLS (rustls with

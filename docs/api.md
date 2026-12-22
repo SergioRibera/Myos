@@ -58,6 +58,8 @@ Every route of `crates/server`. Request and response types are in
 |---|---|---|
 | `GET /health` | none | `200 ok` while the process runs |
 | `GET /ready` | none | `200` when the database answers, else `503` |
+| `GET /.well-known/apple-app-site-association` | none | universal links of the app (`MYOS_APPLE_TEAM_ID`), else `404` |
+| `GET /.well-known/assetlinks.json` | none | Android App Links of the app (`MYOS_ANDROID_CERT_SHA256`), else `404` |
 
 ## Sign-in (`/v1/auth`)
 

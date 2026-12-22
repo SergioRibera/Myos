@@ -12,7 +12,10 @@ mod account;
 mod auth;
 mod pro;
 mod shares;
+mod site;
 mod sync;
+
+pub use site::{APP_PATHS, SiteAssociation, SiteError};
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -55,6 +58,8 @@ pub struct HttpConfig {
     pub trusted_proxies: Vec<IpAddr>,
     /// Request rates.
     pub rates: Rates,
+    /// The `.well-known` files of the public host.
+    pub site: SiteAssociation,
 }
 
 impl Default for HttpConfig {
@@ -64,6 +69,7 @@ impl Default for HttpConfig {
             org_defaults: OrgDefaults::default(),
             trusted_proxies: Vec::new(),
             rates: Rates::default(),
+            site: SiteAssociation::default(),
         }
     }
 }
@@ -419,6 +425,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/ready", get(ready))
+        .merge(site::routes())
         .merge(public)
         .merge(authenticated)
         .layer(middleware::from_fn_with_state(state.clone(), limit_address))

@@ -7,7 +7,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
 use crate::db::OrgDefaults;
+use crate::http::SiteAssociation;
 use crate::oidc::{AppleClient, GoogleClient};
+
+/// Bundle id and Android package of the app when `MYOS_APP_ID` is unset.
+pub const DEFAULT_APP_ID: &str = "rs.sergioribera.myos";
 
 /// A setting is missing or malformed.
 #[derive(Debug, thiserror::Error)]
@@ -64,6 +68,9 @@ pub struct Config {
     pub tombstone_days: i32,
     /// Seconds between job runs (`MYOS_JOB_INTERVAL_S`).
     pub job_interval_s: u64,
+    /// Who opens the public host's links (`MYOS_APP_ID`,
+    /// `MYOS_APPLE_TEAM_ID`, `MYOS_ANDROID_CERT_SHA256`).
+    pub site: SiteAssociation,
 }
 
 impl std::fmt::Debug for Config {
@@ -181,6 +188,20 @@ impl Config {
             .collect::<Result<_, _>>()
             .map_err(|_| ConfigError::Invalid("MYOS_TRUSTED_PROXIES"))?;
         let defaults = OrgDefaults::default();
+        let site = SiteAssociation::new(
+            &source
+                .get("MYOS_APP_ID")
+                .unwrap_or_else(|| DEFAULT_APP_ID.to_owned()),
+            source.get("MYOS_APPLE_TEAM_ID").as_deref(),
+            &list(source, "MYOS_ANDROID_CERT_SHA256"),
+        )
+        .map_err(|error| match error {
+            crate::http::SiteError::TeamId(_) => ConfigError::Invalid("MYOS_APPLE_TEAM_ID"),
+            crate::http::SiteError::Fingerprint(_) => {
+                ConfigError::Invalid("MYOS_ANDROID_CERT_SHA256")
+            }
+            crate::http::SiteError::AppId(_) => ConfigError::Invalid("MYOS_APP_ID"),
+        })?;
         Ok(Self {
             database_url: source
                 .get("MYOS_DATABASE_URL")
@@ -204,6 +225,7 @@ impl Config {
             },
             tombstone_days: number(source, "MYOS_TOMBSTONE_DAYS", 400)?,
             job_interval_s: number(source, "MYOS_JOB_INTERVAL_S", 600)?,
+            site,
         })
     }
 }

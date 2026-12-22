@@ -98,6 +98,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             org_defaults: config.org_defaults,
             trusted_proxies: config.trusted_proxies.clone(),
             rates: myos_server::limit::Rates::default(),
+            site: config.site.clone(),
         },
     );
 
