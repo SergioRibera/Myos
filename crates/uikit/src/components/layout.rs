@@ -120,9 +120,51 @@ impl ContainerWithContentExt for Card {}
 impl Component for Card {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
+        if let Some(on_press) = &self.on_press {
+            // Its own component: the press hooks exist only on pressable
+            // cards.
+            return PressCard {
+                children: self.children.clone(),
+                layout: self.layout.clone(),
+                outlined: self.outlined,
+                on_press: on_press.clone(),
+            }
+            .into_element();
+        }
+        rect()
+            .layout(self.layout.clone())
+            .corner_radius(Radius::CARD)
+            .map(
+                (!self.outlined).then_some(palette.surface),
+                BackgroundExt::background,
+            )
+            .maybe(self.outlined, |el| {
+                el.border(
+                    Border::new()
+                        .fill(palette.line)
+                        .width(Stroke::REGULAR)
+                        .alignment(BorderAlignment::Inner),
+                )
+            })
+            .children(self.children.clone())
+            .into_element()
+    }
+}
+
+/// A [`Card`] with [`Card::on_press`].
+#[derive(Clone, PartialEq)]
+struct PressCard {
+    children: Vec<Element>,
+    layout: LayoutData,
+    outlined: bool,
+    on_press: super::Action,
+}
+
+impl Component for PressCard {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
         let press = super::press::use_press();
-        let pressed = self.on_press.is_some() && press.active();
-        let fill = if pressed {
+        let fill = if press.active() {
             palette.surface_raised
         } else {
             palette.surface
@@ -137,7 +179,7 @@ impl Component for Card {
             .layout(self.layout.clone())
             .corner_radius(Radius::CARD)
             .map(
-                (!self.outlined || pressed).then_some(fill),
+                (!self.outlined || press.active()).then_some(fill),
                 BackgroundExt::background,
             )
             .map(
@@ -145,16 +187,7 @@ impl Component for Card {
                 Rect::border,
             )
             .children(self.children.clone());
-        if self.on_press.is_some() {
-            press.wire(
-                card,
-                AccessibilityRole::Button,
-                true,
-                self.on_press.as_ref(),
-            )
-        } else {
-            card
-        }
+        press.wire(card, AccessibilityRole::Button, true, Some(&self.on_press))
     }
 }
 
