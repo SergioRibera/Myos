@@ -29,6 +29,7 @@ pub mod error;
 mod fakes;
 pub mod health;
 pub mod insights;
+pub mod links;
 pub mod observe;
 pub mod orgs;
 pub mod plan;
