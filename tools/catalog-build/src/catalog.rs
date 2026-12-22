@@ -8,8 +8,11 @@ use std::path::Path;
 use myos_core::cardio::CardioActivity;
 use myos_core::code::Code;
 use myos_core::diet::{JOULES_PER_KCAL, Nutrient};
+use myos_core::equipment::{Equipment, EquipmentSet};
 use myos_core::exercise::Modality;
+use myos_core::movement::{MovementPattern, MovementSet};
 use myos_core::muscle::{Muscle, MuscleRole};
+use myos_core::profile::Level;
 use myos_store::catalog::{CATALOG_SCHEMA, CATALOG_SCHEMA_VERSION};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Deserialize;
@@ -17,6 +20,7 @@ use uuid::Uuid;
 
 use crate::BuildError;
 use crate::fetch::{self, FDC_FOUNDATION, FDC_SR_LEGACY, FREE_EXERCISE_DB};
+use crate::tags;
 
 /// Language of the source names. Translations come from curation later.
 const LANG: &str = "en";
@@ -176,6 +180,9 @@ struct FreeExercise {
     name: String,
     category: String,
     equipment: Option<String>,
+    force: Option<String>,
+    mechanic: Option<String>,
+    level: Option<String>,
     primary_muscles: Vec<String>,
     secondary_muscles: Vec<String>,
 }
@@ -253,6 +260,7 @@ struct OwnExercise {
     modality: Modality,
     activity: Option<CardioActivity>,
     targets: &'static [(Muscle, MuscleRole)],
+    equipment: &'static [Equipment],
 }
 
 /// Swimming's load splits by the stroke of each set; its targets only
@@ -270,6 +278,7 @@ const OWN_EXERCISES: [OwnExercise; 4] = [
             (Muscle::Glutes, MuscleRole::Secondary),
             (Muscle::Hamstrings, MuscleRole::Secondary),
         ],
+        equipment: &[],
     },
     OwnExercise {
         slug: "myos-walking",
@@ -282,6 +291,7 @@ const OWN_EXERCISES: [OwnExercise; 4] = [
             (Muscle::Glutes, MuscleRole::Secondary),
             (Muscle::Quadriceps, MuscleRole::Secondary),
         ],
+        equipment: &[],
     },
     OwnExercise {
         slug: "myos-hiking",
@@ -294,6 +304,7 @@ const OWN_EXERCISES: [OwnExercise; 4] = [
             (Muscle::Hamstrings, MuscleRole::Secondary),
             (Muscle::Calves, MuscleRole::Secondary),
         ],
+        equipment: &[],
     },
     OwnExercise {
         slug: "myos-swimming",
@@ -306,8 +317,16 @@ const OWN_EXERCISES: [OwnExercise; 4] = [
             (Muscle::Triceps, MuscleRole::Secondary),
             (Muscle::Quadriceps, MuscleRole::Secondary),
         ],
+        equipment: &[Equipment::Pool],
     },
 ];
+
+/// What a catalog row says beyond its muscles.
+struct Tags {
+    movement: MovementSet,
+    equipment: EquipmentSet,
+    level: Option<Level>,
+}
 
 fn insert_exercise(
     tx: &Transaction<'_>,
@@ -316,15 +335,21 @@ fn insert_exercise(
     modality: Modality,
     activity: Option<CardioActivity>,
     targets: &BTreeMap<Muscle, MuscleRole>,
+    tags: &Tags,
 ) -> Result<(), BuildError> {
     let id = catalog_id(&format!("exercise:{slug}"));
     tx.execute(
-        "INSERT INTO exercise (id, slug, modality, cardio_activity) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO exercise
+           (id, slug, modality, cardio_activity, movement_mask, equipment_mask, level)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             id.as_bytes().as_slice(),
             slug,
             modality.code(),
-            activity.map(CardioActivity::code)
+            activity.map(CardioActivity::code),
+            tags.movement.bits().cast_signed(),
+            tags.equipment.bits().cast_signed(),
+            tags.level.map(Level::code),
         ],
     )?;
     for (muscle, role) in targets {
@@ -368,7 +393,30 @@ fn insert_exercises(tx: &Transaction<'_>, exercises: &[FreeExercise]) -> Result<
         let activity = (modality == Modality::Cardio)
             .then(|| cardio_activity(exercise))
             .flatten();
-        insert_exercise(tx, &slug, &exercise.name, modality, activity, &targets)?;
+        let source = tags::Source {
+            id: &exercise.id,
+            name: &exercise.name,
+            category: &exercise.category,
+            force: exercise.force.as_deref(),
+            mechanic: exercise.mechanic.as_deref(),
+            equipment: exercise.equipment.as_deref(),
+            level: exercise.level.as_deref(),
+            primary: &exercise.primary_muscles,
+        };
+        let tags = Tags {
+            movement: tags::movement(&source),
+            equipment: tags::equipment(&source),
+            level: tags::level(&source),
+        };
+        insert_exercise(
+            tx,
+            &slug,
+            &exercise.name,
+            modality,
+            activity,
+            &targets,
+            &tags,
+        )?;
         count += 1;
     }
     for own in &OWN_EXERCISES {
@@ -379,7 +427,20 @@ fn insert_exercises(tx: &Transaction<'_>, exercises: &[FreeExercise]) -> Result<
             )));
         }
         let targets = own.targets.iter().copied().collect();
-        insert_exercise(tx, own.slug, own.name, own.modality, own.activity, &targets)?;
+        let tags = Tags {
+            movement: MovementSet::EMPTY.with(MovementPattern::Locomotion),
+            equipment: own.equipment.iter().copied().collect(),
+            level: Some(Level::Beginner),
+        };
+        insert_exercise(
+            tx,
+            own.slug,
+            own.name,
+            own.modality,
+            own.activity,
+            &targets,
+            &tags,
+        )?;
         count += 1;
     }
     Ok(count)
@@ -562,6 +623,9 @@ mod tests {
             name: id.replace('_', " "),
             category: category.to_owned(),
             equipment: Some("machine".to_owned()),
+            force: None,
+            mechanic: None,
+            level: None,
             primary_muscles: vec!["quadriceps".to_owned()],
             secondary_muscles: Vec::new(),
         }

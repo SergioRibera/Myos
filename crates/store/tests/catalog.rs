@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 use myos_core::cardio::CardioActivity;
 use myos_core::code::Code;
 use myos_core::diet::{Nutrient, Nutrients};
+use myos_core::equipment::{Equipment, EquipmentSet};
 use myos_core::exercise::{ExerciseLookup, Modality};
 use myos_core::id::Id;
+use myos_core::movement::{MovementPattern, MovementSet};
 use myos_core::muscle::{Muscle, MuscleRole};
+use myos_core::profile::Level;
 use myos_store::catalog::{
     CATALOG_SCHEMA, CATALOG_SCHEMA_VERSION, FOOD_FACTS_SCHEMA, FOOD_FACTS_SCHEMA_VERSION, Reference,
 };
@@ -41,6 +44,29 @@ const BENCH: Uuid = Uuid::from_u128(0x5a7e_0000_0000_5000_8000_0000_0000_0001);
 const SQUAT: Uuid = Uuid::from_u128(0x5a7e_0000_0000_5000_8000_0000_0000_0002);
 const OATS: Uuid = Uuid::from_u128(0x5a7e_0000_0000_5000_8000_0000_0000_0003);
 const RUN: Uuid = Uuid::from_u128(0x5a7e_0000_0000_5000_8000_0000_0000_0004);
+
+/// Movement, equipment and level of the bench press row.
+fn tag_bench(conn: &Connection) {
+    conn.execute(
+        "UPDATE exercise SET movement_mask = ?2, equipment_mask = ?3, level = ?4 WHERE id = ?1",
+        params![
+            BENCH.as_bytes().as_slice(),
+            MovementSet::EMPTY
+                .with(MovementPattern::HorizontalPush)
+                .bits()
+                .cast_signed(),
+            // Bit 63: equipment from a newer catalog, kept as is.
+            EquipmentSet::EMPTY
+                .with(Equipment::Barbell)
+                .with(Equipment::Bench)
+                .bits()
+                .cast_signed()
+                | i64::MIN,
+            Level::Beginner.code(),
+        ],
+    )
+    .unwrap();
+}
 
 fn build_catalog(path: &Path, version: u32) {
     let conn = Connection::open(path).unwrap();
@@ -99,6 +125,7 @@ fn build_catalog(path: &Path, version: u32) {
             .unwrap();
         }
     }
+    tag_bench(&conn);
     conn.execute(
         "INSERT INTO exercise_target (exercise_id, muscle, role) VALUES (?1, ?2, ?3)",
         params![
@@ -182,6 +209,19 @@ fn catalog_exercises_and_foods_are_found() {
     let bench = catalog.exercise(Id::from(BENCH)).unwrap();
     assert_eq!(bench.targets[0].muscle, Muscle::Chest);
     assert_eq!(bench.activity, None);
+    assert_eq!(
+        bench.movement.iter().collect::<Vec<_>>(),
+        [MovementPattern::HorizontalPush]
+    );
+    assert_eq!(
+        bench.equipment.iter().collect::<Vec<_>>(),
+        [Equipment::Barbell, Equipment::Bench]
+    );
+    assert_eq!(bench.equipment.bits() >> 63, 1);
+    assert_eq!(bench.level, Some(Level::Beginner));
+    let active: Vec<_> = catalog.active().map(|exercise| exercise.id).collect();
+    assert_eq!(active.len(), 2);
+    assert!(!active.contains(&Id::from(SQUAT)));
     let run = catalog.exercise(Id::from(RUN)).unwrap();
     assert_eq!(
         (run.modality, run.activity),
@@ -244,8 +284,9 @@ fn catalog_files_are_never_written_and_can_be_replaced() {
 #[test]
 fn files_of_another_schema_are_refused() {
     let dir = Dir::new();
-    // 1: catalogs from before exercises carried a cardio activity.
-    for schema in ["99", "1"] {
+    // 1, 2: catalogs from before exercises carried a cardio activity and
+    // movement patterns, equipment and level.
+    for schema in ["99", "1", "2"] {
         let path = dir.path(&format!("other-{schema}.db"));
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch(CATALOG_SCHEMA).unwrap();

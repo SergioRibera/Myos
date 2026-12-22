@@ -12,6 +12,7 @@
 mod catalog;
 mod fetch;
 mod food_facts;
+mod tags;
 mod translations;
 
 use std::collections::HashMap;

@@ -21,6 +21,9 @@ CREATE TABLE exercise (
   slug        TEXT NOT NULL UNIQUE,
   modality    INTEGER NOT NULL CHECK (modality BETWEEN 1 AND 65535),
   cardio_activity INTEGER CHECK (cardio_activity BETWEEN 1 AND 65535),  -- cardio only
+  movement_mask  INTEGER NOT NULL DEFAULT 0,  -- MovementPattern codes, bit code - 1
+  equipment_mask INTEGER NOT NULL DEFAULT 0,  -- Equipment codes needed (all); 0 body weight
+  level       INTEGER CHECK (level BETWEEN 1 AND 255),             -- Level code
   status      INTEGER NOT NULL DEFAULT 1 CHECK (status IN (1, 2)),  -- active, retired
   replaced_by BLOB REFERENCES exercise (id)
 ) STRICT, WITHOUT ROWID;

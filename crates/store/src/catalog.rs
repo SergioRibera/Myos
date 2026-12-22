@@ -5,7 +5,7 @@
 //! nothing the user does is ever written to them. An update replaces the
 //! whole file ([`Store::replace_catalog`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -17,19 +17,24 @@ use myos_core::exercise::{Exercise, ExerciseId, ExerciseLookup, Modality};
 use myos_core::id::Id;
 use myos_core::movement::MovementSet;
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget, Share};
+use myos_core::profile::Level;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use crate::content::decode_nutrients;
 use crate::{Error, FoodId, Store};
 
+/// `catalog.exercise.status` of rows still offered (2 = retired).
+const STATUS_ACTIVE: i64 = 1;
+
 /// Schema of `catalog.db`, for the catalog pipeline and tests.
 pub const CATALOG_SCHEMA: &str = include_str!("../migrations/catalog/catalog.sql");
 /// Schema of `off-<cc>.db`.
 pub const FOOD_FACTS_SCHEMA: &str = include_str!("../migrations/catalog/food_facts.sql");
 /// `schema_version` of `catalog.db` this build reads (2 added
-/// `exercise.cardio_activity`).
-pub const CATALOG_SCHEMA_VERSION: u32 = 2;
+/// `exercise.cardio_activity`; 3 added `movement_mask`, `equipment_mask`
+/// and `level`).
+pub const CATALOG_SCHEMA_VERSION: u32 = 3;
 /// `schema_version` of `off-<cc>.db` this build reads.
 pub const FOOD_FACTS_SCHEMA_VERSION: u32 = 1;
 
@@ -87,6 +92,7 @@ pub struct Catalog {
     /// Data version of `catalog.db` (0 when none is attached).
     pub version: u32,
     exercises: HashMap<ExerciseId, Exercise>,
+    retired: HashSet<ExerciseId>,
 }
 
 impl Catalog {
@@ -100,6 +106,14 @@ impl Catalog {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.exercises.is_empty()
+    }
+
+    /// Exercises still offered (retired ones only resolve history), in no
+    /// particular order.
+    pub fn active(&self) -> impl Iterator<Item = &Exercise> {
+        self.exercises
+            .values()
+            .filter(|exercise| !self.retired.contains(&exercise.id))
     }
 }
 
@@ -343,10 +357,13 @@ impl Store {
                 _ => *slot = None,
             }
         }
-        let mut statement =
-            conn.prepare("SELECT id, modality, cardio_activity FROM catalog.exercise")?;
+        let mut statement = conn.prepare(
+            "SELECT id, modality, cardio_activity, movement_mask, equipment_mask, level, status
+             FROM catalog.exercise",
+        )?;
         let mut rows = statement.query([])?;
         let mut exercises = HashMap::new();
+        let mut retired = HashSet::new();
         while let Some(row) = rows.next()? {
             let raw: Vec<u8> = row.get(0)?;
             let modality = u16::try_from(row.get::<_, i64>(1)?)
@@ -357,6 +374,9 @@ impl Store {
                 (uuid(&raw), modality, exercise_targets)
             {
                 let id = Id::from(id);
+                if row.get::<_, i64>(6)? != STATUS_ACTIVE {
+                    retired.insert(id);
+                }
                 exercises.insert(
                     id,
                     Exercise {
@@ -367,14 +387,21 @@ impl Store {
                             .and_then(|code| u16::try_from(code).ok())
                             .and_then(CardioActivity::from_code),
                         targets,
-                        movement: MovementSet::EMPTY,
-                        equipment: EquipmentSet::EMPTY,
-                        level: None,
+                        movement: MovementSet::from_bits(row.get::<_, i64>(3)?.cast_unsigned()),
+                        equipment: EquipmentSet::from_bits(row.get::<_, i64>(4)?.cast_unsigned()),
+                        level: row
+                            .get::<_, Option<i64>>(5)?
+                            .and_then(|code| u16::try_from(code).ok())
+                            .and_then(Level::from_code),
                     },
                 );
             }
         }
-        Ok(Catalog { version, exercises })
+        Ok(Catalog {
+            version,
+            exercises,
+            retired,
+        })
     }
 
     /// Active catalog exercises whose name or aliases in `lang` match every
