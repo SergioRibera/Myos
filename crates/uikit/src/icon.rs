@@ -103,6 +103,46 @@ icons! {
     Filter => "filter",
     /// Share by link.
     Link => "link",
+    /// Close a sheet, dialog or toast; clear a field.
+    Close => "close",
+    /// Collapse a sheet, open a menu.
+    ChevronDown => "chevron_down",
+    /// Previous month or page.
+    ChevronLeft => "chevron_left",
+    /// Expand upwards.
+    ChevronUp => "chevron_up",
+    /// Data not shared, locked section.
+    Lock => "lock",
+    /// Reports.
+    Document => "document",
+    /// Delete.
+    Trash => "trash",
+    /// Edit.
+    Edit => "edit",
+    /// Time of day.
+    Clock => "clock",
+    /// Show a secret value.
+    Eye => "eye",
+    /// Hide a secret value.
+    EyeOff => "eye_off",
+    /// More actions.
+    More => "more",
+    /// Navigation menu.
+    Menu => "menu",
+    /// Appearance.
+    Sun => "sun",
+    /// Language.
+    Globe => "globe",
+    /// Export, download.
+    Download => "download",
+    /// Invite.
+    UserPlus => "user_plus",
+    /// Sign out.
+    Logout => "logout",
+    /// Professional's notes.
+    Note => "note",
+    /// Health data.
+    Heart => "heart",
 }
 
 /// One icon at a given size and color.

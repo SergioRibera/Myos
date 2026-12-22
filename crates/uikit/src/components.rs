@@ -2,11 +2,14 @@
 //! its Penpot component set (type × state × theme) from the props alone.
 
 mod alert_card;
+mod badge;
 mod button;
 mod chip;
+mod icon_button;
 mod layout;
 mod muscle_map;
 mod nav;
+mod navigation;
 mod press;
 mod select_option;
 mod set_row;
@@ -18,13 +21,19 @@ mod text;
 mod theme_card;
 
 pub use alert_card::{AlertCard, AlertKind};
+pub use badge::{Avatar, AvatarSize, Badge, Signal, Tag};
 pub use button::{Button, ButtonKind, ButtonSize};
 pub use chip::{Chip, ChipKind, Status};
+pub use icon_button::{IconButton, IconButtonKind};
 pub use layout::{Card, Screen, ThemeScope};
 pub use muscle_map::{
     BodyRegion, BodyView, MuscleHit, MuscleMap, MuscleMapState, RegionState, Side,
 };
-pub use nav::{NavBar, TabBar, TabItem};
+pub use nav::{LargeTitle, NavBar, TabBar, TabItem};
+pub use navigation::{
+    AppShell, Destination, Logo, NavRail, PaneFocus, Sidebar, SplitView, UnderlineTab,
+    UnderlineTabs,
+};
 pub use select_option::SelectOption;
 pub use set_row::{SetRow, SetState};
 pub use stepper::Stepper;

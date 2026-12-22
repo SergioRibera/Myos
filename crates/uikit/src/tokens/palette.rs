@@ -50,6 +50,8 @@ pub struct Palette {
     pub accent_surface: Color,
     /// Desktop sidebar ground.
     pub sidebar: Color,
+    /// Selected item of the sidebar, rail and settings index.
+    pub nav_selected: Color,
     /// Dims the screen under sheets and dialogs.
     pub scrim: Color,
     /// Muscle map fill ramp, from untrained (`0`) to on target (`3`)
@@ -81,6 +83,7 @@ impl Palette {
         deficit_surface: rgb(0x1A_2A38),
         accent_surface: rgb(0x2A_3418),
         sidebar: rgb(0x11_1317),
+        nav_selected: rgb(0x26_2A33),
         scrim: Color::new(0x9E00_0000),
         map_levels: [
             rgb(0x36_3C48),
@@ -112,6 +115,7 @@ impl Palette {
         deficit_surface: rgb(0xE3_F0FA),
         accent_surface: rgb(0xEE_F5D6),
         sidebar: rgb(0xFF_FFFF),
+        nav_selected: rgb(0xF4_F5F0),
         scrim: Color::new(0x9E00_0000),
         map_levels: [
             rgb(0xE1_E3DB),
