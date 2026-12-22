@@ -1,7 +1,7 @@
 //! The platform services the use cases need, as this shell provides them.
 //!
-//! - Secrets live in the platform credential store ([`myos_vault`]), next to
-//!   the database key: istmo has no general secure-storage plugin.
+//! - Secrets live in the platform's secret store (`istmo-secure-storage`,
+//!   [`secrets`]), next to the database key.
 //! - Device settings live in the platform key-value store
 //!   (`istmo-data-store`, [`settings`]).
 //! - Sign-in goes through `istmo-google-sign-in` and `istmo-web-auth`
@@ -12,53 +12,19 @@
 
 pub mod health;
 pub mod notifier;
+pub mod secrets;
 pub mod settings;
 pub mod sign_in;
 
-use myos_app::PlatformError;
-use myos_app::platform::{SecretStore, StoreOpener};
+use myos_app::platform::StoreOpener;
 use myos_store::Store;
 use myos_store::catalog::Reference;
-use myos_vault::Vault;
-use zeroize::Zeroizing;
 
 use crate::storage;
-
-/// Secrets in the platform credential store.
-#[derive(Debug, Default)]
-pub struct VaultSecrets;
-
-fn vault() -> Result<Vault, PlatformError> {
-    Vault::open(storage::APP_ID).map_err(|err| PlatformError::Failed {
-        service: "credential store",
-        message: err.to_string(),
-    })
-}
 
 /// A plugin call made from the blocking platform traits.
 pub(crate) fn block_on<F: std::future::Future>(future: F) -> F::Output {
     pollster::block_on(future)
-}
-
-fn failed(err: &impl std::fmt::Display) -> PlatformError {
-    PlatformError::Failed {
-        service: "credential store",
-        message: err.to_string(),
-    }
-}
-
-impl SecretStore for VaultSecrets {
-    fn get(&self, key: &str) -> Result<Option<Zeroizing<String>>, PlatformError> {
-        vault()?.secret(key).map_err(|err| failed(&err))
-    }
-
-    fn set(&self, key: &str, value: &str) -> Result<(), PlatformError> {
-        vault()?.set_secret(key, value).map_err(|err| failed(&err))
-    }
-
-    fn remove(&self, key: &str) -> Result<(), PlatformError> {
-        vault()?.forget_secret(key).map_err(|err| failed(&err))
-    }
 }
 
 /// The user database files of this shell.

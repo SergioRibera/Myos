@@ -95,3 +95,19 @@ ios     = "14.0"                  # IPHONEOS_DEPLOYMENT_TARGET
 [[app.url_scheme]]
 scheme = "myos"
 name   = "Myos link"
+
+# The same links over `https`: Android App Links and Apple universal links
+# for the public host (`MYOS_PUBLIC_HOST`, the same variable
+# `src/config.rs` reads), plus the Sign in with Apple return path. The
+# server answers the `.well-known` files for these paths from its own
+# environment (`MYOS_APP_ID`, `MYOS_APPLE_TEAM_ID`,
+# `MYOS_ANDROID_CERT_SHA256`, `docs/server.md`); a build with
+# `MYOS_ANDROID_CERT_SHA256` also writes `assetlinks.json` under
+# `.istmo/site-association/<host>/`. `apple_team_id` is not listed here:
+# without a default it would fail every build that does not set it.
+[[app.associated_domain]]
+host  = { env = "MYOS_PUBLIC_HOST", default = "myos.sergioribera.rs" }
+paths = ["/r/", "/i/", "/o/", "/auth/apple/callback"]
+
+[app.site_association]
+android_sha256 = { env = "MYOS_ANDROID_CERT_SHA256" }

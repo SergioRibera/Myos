@@ -38,7 +38,7 @@ ids come from the build environment; debug builds also read them at run
 time. See `src/config.rs`:
 
 ```sh
-MYOS_PUBLIC_URL=https://myos.example cargo build   # default https://myos.sergioribera.rs
+MYOS_PUBLIC_HOST=myos.example cargo build   # default myos.sergioribera.rs
 MYOS_SERVER_URL=http://127.0.0.1:8080 just run     # debug build against a local server
 ```
 

@@ -8,15 +8,18 @@
 //!
 //! | Variable | Meaning |
 //! |---|---|
-//! | `MYOS_PUBLIC_URL` | Public base, `https://host`: shared links (`<base>/r/…`, `<base>/i/…`, `<base>/o/…`) and the server, unless `MYOS_SERVER_URL` is set. Default [`DEFAULT_PUBLIC_URL`]. |
+//! | `MYOS_PUBLIC_HOST` | Public host: the base `https://<host>` of shared links (`<base>/r/…`, `<base>/i/…`, `<base>/o/…`) and the server, unless `MYOS_SERVER_URL` is set. Default [`DEFAULT_PUBLIC_HOST`]. `istmo.toml` reads the same variable for the App Links / universal links of the host. |
 //! | `MYOS_SERVER_URL` | The sync server when it is not at the public base (`http://127.0.0.1:8080` for a local one). |
 //! | `MYOS_GOOGLE_SERVER_CLIENT_ID` | Google **Web** OAuth client id: the audience native Google sign-in (Android, iOS) asks for. One of the server's `MYOS_GOOGLE_CLIENT_IDS`. Without it native Google sign-in is not offered. |
 //! | `MYOS_GOOGLE_BROWSER_CLIENT_ID` | Google OAuth client for the desktop browser flow (loopback redirect); the server's `MYOS_GOOGLE_WEB_CLIENT_ID`. Without it the desktop offers no Google sign-in. |
-//! | `MYOS_APPLE_SERVICES_ID` | Sign in with Apple services id for the browser flow; the server's `MYOS_APPLE_SERVICES_ID`. Its return URL is `<public base>/auth/apple/callback`. Without it Apple sign-in is not offered. |
+//! | `MYOS_APPLE_SERVICES_ID` | Sign in with Apple services id for the browser flow (Android); the server's `MYOS_APPLE_SERVICES_ID`. Its return URL is `<public base>/auth/apple/callback`. Without it the browser flow is not offered. Native Sign in with Apple (iOS, macOS) needs no setting. |
 
 use myos_app::links::{BaseUrlError, PublicLinks};
 
-/// Public base used when the build names none.
+/// Public host used when the build names none.
+pub const DEFAULT_PUBLIC_HOST: &str = "myos.sergioribera.rs";
+
+/// Public base used when the build names no host.
 pub const DEFAULT_PUBLIC_URL: &str = "https://myos.sergioribera.rs";
 
 /// Path of the Sign in with Apple return URL under the public base.
@@ -55,7 +58,7 @@ pub struct Config {
 
 /// Why the configured public base was not used.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("MYOS_PUBLIC_URL {value:?} is not usable ({source}); using {DEFAULT_PUBLIC_URL}")]
+#[error("MYOS_PUBLIC_HOST {value:?} is not usable ({source}); using {DEFAULT_PUBLIC_HOST}")]
 pub struct ConfigWarning {
     /// What was configured.
     pub value: String,
@@ -71,7 +74,7 @@ impl Config {
     #[must_use]
     pub fn load() -> (Self, Option<ConfigWarning>) {
         Self::from_values(
-            setting!("MYOS_PUBLIC_URL"),
+            setting!("MYOS_PUBLIC_HOST"),
             setting!("MYOS_SERVER_URL"),
             setting!("MYOS_GOOGLE_SERVER_CLIENT_ID"),
             setting!("MYOS_GOOGLE_BROWSER_CLIENT_ID"),
@@ -80,7 +83,7 @@ impl Config {
     }
 
     fn from_values(
-        public: Option<String>,
+        host: Option<String>,
         server: Option<String>,
         google_server_client_id: Option<String>,
         google_browser_client_id: Option<String>,
@@ -88,9 +91,9 @@ impl Config {
     ) -> (Self, Option<ConfigWarning>) {
         let default =
             || PublicLinks::new(DEFAULT_PUBLIC_URL).expect("invariant: the default base is valid");
-        let (links, warning) = public.map_or_else(
+        let (links, warning) = host.map_or_else(
             || (default(), None),
-            |value| match PublicLinks::new(&value) {
+            |value| match PublicLinks::new(&format!("https://{value}")) {
                 Ok(links) => (links, None),
                 Err(source) => (default(), Some(ConfigWarning { value, source })),
             },
@@ -127,7 +130,7 @@ mod tests {
         assert_eq!(config.server_url, DEFAULT_PUBLIC_URL);
 
         let (config, _) = Config::from_values(
-            Some("https://fit.example/".into()),
+            Some("fit.example".into()),
             None,
             None,
             None,
@@ -140,7 +143,7 @@ mod tests {
         );
 
         let (config, _) = Config::from_values(
-            Some("https://fit.example".into()),
+            Some("fit.example".into()),
             Some("http://127.0.0.1:8080".into()),
             None,
             None,
@@ -153,11 +156,11 @@ mod tests {
     #[test]
     fn an_unusable_base_falls_back_and_is_reported() {
         let (config, warning) =
-            Config::from_values(Some("http://fit.example".into()), None, None, None, None);
+            Config::from_values(Some("fit.example/path".into()), None, None, None, None);
         assert_eq!(config.links.origin(), DEFAULT_PUBLIC_URL);
         assert_eq!(
             warning.map(|warning| warning.source),
-            Some(BaseUrlError::Scheme)
+            Some(BaseUrlError::Shape)
         );
     }
 }

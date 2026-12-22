@@ -47,9 +47,9 @@ App<B: Backend>
 
 | Trait | Purpose | Shell implementation |
 |---|---|---|
-| `SecretStore` | refresh token, account key, follow tokens | `myos_vault` credential store (`src/shell.rs`) |
+| `SecretStore` | refresh token, account key, follow tokens | istmo-secure-storage, namespace `myos` (`src/shell/secrets.rs`); secrets of earlier builds are moved over from the `myos_vault` credential store on first read |
 | `KeyValue` | onboarding progress, health anchors, followed routines, device id | istmo-data-store, namespace `myos` (`src/shell/settings.rs`; the `settings.tsv` of earlier builds is moved in once) |
-| `SignInProvider` | Google / Apple ID token or a browser flow's code bound to the server nonce | istmo-google-sign-in (Google, Android and iOS) and istmo-web-auth (Google on desktop, Sign in with Apple on Android and iOS) (`src/shell/sign_in.rs`) |
+| `SignInProvider` | Google / Apple ID token or a browser flow's code bound to the server nonce | istmo-google-sign-in (Google, Android and iOS), istmo-apple-sign-in (Sign in with Apple, iOS and signed macOS bundles) and istmo-web-auth (Google on desktop, Sign in with Apple on Android over the App Link callback) (`src/shell/sign_in.rs`) |
 | `Notifier` | reminders | istmo-notifications, channel `reminders` with translated texts (`src/shell/notifier.rs`) |
 | `health::HealthSource` | Health Connect / `HealthKit` records and change anchors | istmo-health, features `read-activity`, `read-body`, `write-body`, `read-sleep`, `read-cycle` (`src/shell/health.rs`) |
 | `StoreOpener` | second connection for sync, erase-and-reopen, catalog attach for client copies | `src/storage.rs` + `src/reference.rs` |
@@ -59,9 +59,12 @@ App<B: Backend>
 
 ## Shell wiring (`src/`)
 
-- **Configuration** (`src/config.rs`): `MYOS_PUBLIC_URL` (default
-  `https://myos.sergioribera.rs`) is the public base of shared links and,
-  unless `MYOS_SERVER_URL` is set, the server. `MYOS_GOOGLE_SERVER_CLIENT_ID`,
+- **Configuration** (`src/config.rs`): `MYOS_PUBLIC_HOST` (default
+  `myos.sergioribera.rs`) gives the public base `https://<host>` of shared
+  links and, unless `MYOS_SERVER_URL` is set, the server. `istmo.toml`
+  reads the same variable for `[[app.associated_domain]]` (App Links and
+  universal links for `/r/`, `/i/`, `/o/` and the Apple return path); the
+  server serves the `.well-known` files (`docs/server.md`). `MYOS_GOOGLE_SERVER_CLIENT_ID`,
   `MYOS_GOOGLE_BROWSER_CLIENT_ID` and `MYOS_APPLE_SERVICES_ID` enable the
   sign-in methods. Values are read at build time (`option_env!`, `build.rs`
   rebuilds when one changes); debug builds read the same names at run time
@@ -74,8 +77,8 @@ App<B: Backend>
   token }`. The shell routes istmo deep links (`[[app.url_scheme]] myos`;
   desktop launch arguments and single-instance forwarding through
   `DocumentsPublisher`) and the UI takes them with `App::next_link`.
-  Public `https` links open the app only once App Links / associated
-  domains can be declared (not in istmo-build yet).
+  Public `https` links open the app through App Links and universal links
+  of the public host.
 - **Translations** (`locales/en`, `locales/es`, `myos.ftl`): `build.rs`
   runs `istmo_i18n::build::emit()` (every language has exactly the
   messages of `en`); `src/messages.rs` maps every `ErrorId`, `Empty`,
@@ -93,7 +96,7 @@ App<B: Backend>
   web-auth, haptics (`DesktopHaptics`), health (`UnavailableHealth`) and
   share run in-process; anything else (native Google sign-in) is answered
   with an error by the emulator.
-- Secrets stay in `myos_vault`: istmo has no general secure-storage plugin.
+- Secrets and the database key live in istmo-secure-storage; where it reports itself unavailable (an unsigned macOS build, a Linux session without a Secret Service collection) the `myos_vault` credential store keeps serving.
 
 ## Session (`auth`)
 

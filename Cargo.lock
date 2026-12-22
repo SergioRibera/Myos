@@ -2369,7 +2369,7 @@ dependencies = [
 [[package]]
 name = "istmo"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "istmo-android",
  "istmo-core",
@@ -2381,7 +2381,7 @@ dependencies = [
 [[package]]
 name = "istmo-android"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "android-activity",
  "flume",
@@ -2393,9 +2393,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "istmo-apple-sign-in"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
+dependencies = [
+ "block2",
+ "dispatch2",
+ "flume",
+ "istmo-build",
+ "istmo-core",
+ "istmo-macros",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-authentication-services",
+ "objc2-foundation",
+ "oneshot",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "istmo-back"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
+dependencies = [
+ "flume",
+ "istmo-build",
+ "istmo-core",
+ "istmo-macros",
+]
+
+[[package]]
 name = "istmo-build"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "embed-resource",
  "globset",
@@ -2413,7 +2443,7 @@ dependencies = [
 [[package]]
 name = "istmo-core"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "flume",
  "futures-core",
@@ -2428,7 +2458,7 @@ dependencies = [
 [[package]]
 name = "istmo-data-store"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "istmo-build",
  "istmo-core",
@@ -2441,7 +2471,7 @@ dependencies = [
 [[package]]
 name = "istmo-google-sign-in"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "istmo-build",
  "istmo-core",
@@ -2452,7 +2482,7 @@ dependencies = [
 [[package]]
 name = "istmo-haptics"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "istmo-build",
  "istmo-core",
@@ -2464,7 +2494,7 @@ dependencies = [
 [[package]]
 name = "istmo-health"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "istmo-build",
  "istmo-core",
@@ -2474,7 +2504,7 @@ dependencies = [
 [[package]]
 name = "istmo-i18n"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "fluent-bundle",
  "fluent-langneg",
@@ -2491,7 +2521,7 @@ dependencies = [
 [[package]]
 name = "istmo-ios"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "flume",
  "istmo-core",
@@ -2503,7 +2533,7 @@ dependencies = [
 [[package]]
 name = "istmo-macros"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2513,7 +2543,7 @@ dependencies = [
 [[package]]
 name = "istmo-notifications"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "block2",
  "flume",
@@ -2545,7 +2575,7 @@ dependencies = [
 [[package]]
 name = "istmo-opener"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "flume",
  "istmo-build",
@@ -2556,7 +2586,7 @@ dependencies = [
 [[package]]
 name = "istmo-plugins"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "block2",
  "flume",
@@ -2578,15 +2608,30 @@ dependencies = [
 [[package]]
 name = "istmo-plugins-schema"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "istmo-build",
 ]
 
 [[package]]
+name = "istmo-secure-storage"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
+dependencies = [
+ "core-foundation",
+ "istmo-build",
+ "istmo-core",
+ "istmo-macros",
+ "security-framework-sys",
+ "tracing",
+ "windows-sys 0.60.2",
+ "zbus",
+]
+
+[[package]]
 name = "istmo-share"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "dispatch2",
  "flume",
@@ -2606,7 +2651,7 @@ dependencies = [
 [[package]]
 name = "istmo-web-auth"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "flume",
  "getrandom 0.3.4",
@@ -2623,7 +2668,7 @@ dependencies = [
 [[package]]
 name = "istmo-window"
 version = "0.1.1-alpha.14"
-source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
 dependencies = [
  "raw-window-handle",
 ]
@@ -3127,6 +3172,8 @@ version = "0.1.0"
 dependencies = [
  "android_logger",
  "istmo",
+ "istmo-apple-sign-in",
+ "istmo-back",
  "istmo-build",
  "istmo-data-store",
  "istmo-google-sign-in",
@@ -3134,6 +3181,7 @@ dependencies = [
  "istmo-health",
  "istmo-i18n",
  "istmo-notifications",
+ "istmo-secure-storage",
  "istmo-share",
  "istmo-web-auth",
  "jiff",
@@ -3527,6 +3575,19 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation",
  "objc2-quartz-core",
+]
+
+[[package]]
+name = "objc2-authentication-services"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee6d6f7dab884a28adaec1012eb3889257a49cc145724e35f93ece2d209f8b25"
+dependencies = [
+ "bitflags",
+ "block2",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
 ]
 
 [[package]]

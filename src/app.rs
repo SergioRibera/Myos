@@ -26,11 +26,12 @@ use uuid::Uuid;
 
 use crate::config::{Config, DEFAULT_PUBLIC_URL};
 use crate::reference::{self, Checked, Installed, Ready};
+use crate::shell::DatabaseFiles;
 use crate::shell::health::IstmoHealth;
 use crate::shell::notifier::IstmoNotifier;
+use crate::shell::secrets::PlatformSecrets;
 use crate::shell::settings::DataStoreSettings;
 use crate::shell::sign_in::IstmoSignIn;
-use crate::shell::{DatabaseFiles, VaultSecrets};
 use crate::storage::{self, Opened, Reset, StorageError};
 
 /// How often a long-running app looks for newer reference files.
@@ -288,7 +289,7 @@ impl App {
         let clock = Arc::new(SystemClock::with_offset(offset_min(system.as_ref())));
         let settings = Arc::new(DataStoreSettings::open(&runtime));
         let platform = Platform {
-            secrets: Arc::new(VaultSecrets),
+            secrets: Arc::new(PlatformSecrets::new(&runtime)),
             device: DeviceInfo {
                 device_id: device_id(settings.as_ref()),
                 name: device_name(&runtime),

@@ -14,6 +14,18 @@ targets:
       - package: "GoogleSignIn-iOS"
         product: "GoogleSignIn"
     sources:
+      - path: "../.istmo/plugins/ISTMO_APPLE_SIGN_IN"
+        name: ISTMO_APPLE_SIGN_IN
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_BACK"
+        name: ISTMO_BACK
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
       - path: "../.istmo/plugins/ISTMO_DATA_STORE"
         name: ISTMO_DATA_STORE
         type: group
@@ -40,6 +52,12 @@ targets:
           - "*.fragment"
       - path: "../.istmo/plugins/ISTMO_NOTIFICATIONS"
         name: ISTMO_NOTIFICATIONS
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_SECURE_STORAGE"
+        name: ISTMO_SECURE_STORAGE
         type: group
         createIntermediateGroups: true
         excludes:

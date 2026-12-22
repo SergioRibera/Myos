@@ -23,7 +23,7 @@ packages:
   # Swift runtime and the Rust crates are one version.
   IstmoRuntime:
     url: https://github.com/SergioRibera/istmo
-    revision: 0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44
+    revision: e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae
 
 settings:
   base:

@@ -33,11 +33,23 @@
     <category android:name="android.intent.category.BROWSABLE"/>
     <data android:scheme="myos"/>
 </intent-filter>
+<intent-filter android:autoVerify="true">
+    <action android:name="android.intent.action.VIEW"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <category android:name="android.intent.category.BROWSABLE"/>
+    <data android:scheme="http"/>
+    <data android:scheme="https"/>
+    <data android:host="myos.sergioribera.rs"/>
+    <data android:pathPrefix="/r/"/>
+    <data android:pathPrefix="/i/"/>
+    <data android:pathPrefix="/o/"/>
+    <data android:pathPrefix="/auth/apple/callback"/>
+</intent-filter>
 <!-- istmo:documents:end -->
         </activity>
         <!-- build.rs fills this block with the services plugins declare
              (`android_service` in their istmo.toml). -->
         <!-- istmo:services:start -->
-        <!-- istmo:services:end -->
+<!-- istmo:services:end -->
     </application>
 </manifest>

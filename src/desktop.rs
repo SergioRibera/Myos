@@ -65,6 +65,24 @@ pub fn start() -> Result<Option<Desktop>, IstmoError> {
     runtime.register_host(istmo_haptics::HapticsHost::new(
         istmo_haptics::DesktopHaptics,
     ));
+    // Secrets in the Secret Service, the data-protection keychain or DPAPI.
+    runtime.register_host(istmo_secure_storage::SecureStorageHost::new(
+        istmo_secure_storage::DesktopSecureStorage::default(),
+    ));
+    // Native Sign in with Apple in a signed macOS bundle; elsewhere it
+    // reports itself unavailable and is not offered.
+    #[cfg(target_os = "macos")]
+    runtime.register_host(istmo_apple_sign_in::AppleSignInHost::new(
+        istmo_apple_sign_in::DesktopAppleSignIn,
+    ));
+    #[cfg(not(target_os = "macos"))]
+    runtime.register_host(istmo_apple_sign_in::AppleSignInHost::new(
+        istmo_apple_sign_in::UnavailableAppleSignIn,
+    ));
+    // No system back on desktop: Escape and the mouse back button go back.
+    runtime.register_host(istmo_back::BackNavigationHost::new(
+        istmo_back::NoSystemBack,
+    ));
     // No health store on desktop: every call reports it.
     runtime.register_host(istmo_health::HealthHost::new(
         istmo_health::UnavailableHealth,

@@ -4,17 +4,21 @@
 //!   token bound to the server's nonce.
 //! - **Google on desktop**: the system browser and a loopback redirect
 //!   (`istmo-web-auth`), an authorization code the server exchanges.
-//! - **Sign in with Apple**: istmo has no native Sign in with Apple, so it
-//!   runs in the browser (`istmo-web-auth`). Apple only returns to `https`
-//!   URLs, so it needs an `https` callback the app claims (App Link,
-//!   associated domain) at `<public base>/auth/apple/callback`: offered on
-//!   Android and iOS, checked against the platform's capabilities when
-//!   used, never on desktop (loopback and app-scheme callbacks only).
+//! - **Sign in with Apple on iOS and macOS**: native
+//!   (`istmo-apple-sign-in`), an identity token whose `nonce` claim is the
+//!   SHA-256 of the server's nonce (the plugin hashes it). Offered when the
+//!   platform reports it available (macOS: a signed bundle with the
+//!   capability).
+//! - **Sign in with Apple on Android**: the browser (`istmo-web-auth`).
+//!   Apple only returns to `https` URLs, so the callback is the App Link
+//!   `<public base>/auth/apple/callback` (`[[app.associated_domain]]`),
+//!   checked against the platform's capabilities when used. Never on
+//!   Linux or Windows desktops (loopback and app-scheme callbacks only).
 //!
-//! A method is offered only when its client id is configured
-//! ([`crate::config`]).
+//! Google and the Apple browser flow are offered only when their client id
+//! is configured ([`crate::config`]).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use istmo::Runtime;
@@ -116,29 +120,81 @@ fn web_auth_error(error: WebAuthError) -> SignInError {
 pub struct IstmoSignIn {
     runtime: Arc<Runtime>,
     config: Config,
+    /// Whether native Sign in with Apple works here, asked once.
+    apple_native: OnceLock<bool>,
 }
 
 impl IstmoSignIn {
     /// Providers for `config`'s client ids.
     #[must_use]
     pub const fn new(runtime: Arc<Runtime>, config: Config) -> Self {
-        Self { runtime, config }
+        Self {
+            runtime,
+            config,
+            apple_native: OnceLock::new(),
+        }
     }
 
-    /// The methods `config` enables on this target.
-    fn offered(config: &Config) -> Vec<SignInMethod> {
+    /// The methods `config` enables on this target; `apple_native` says
+    /// whether the platform has native Sign in with Apple.
+    fn offered(config: &Config, apple_native: bool) -> Vec<SignInMethod> {
         let mobile = cfg!(any(target_os = "android", target_os = "ios"));
         let mut methods = Vec::new();
+        if apple_native {
+            methods.push(SignInMethod::Apple);
+        }
         if mobile && config.google_server_client_id.is_some() {
             methods.push(SignInMethod::Google);
         }
         if !mobile && config.google_browser_client_id.is_some() {
             methods.push(SignInMethod::GoogleBrowser);
         }
-        if mobile && config.apple_services_id.is_some() {
+        if cfg!(target_os = "android") && config.apple_services_id.is_some() {
             methods.push(SignInMethod::AppleBrowser);
         }
         methods
+    }
+
+    /// Whether native Sign in with Apple is available (iOS, a signed macOS
+    /// bundle).
+    fn apple_native(&self) -> bool {
+        *self.apple_native.get_or_init(|| {
+            if !cfg!(any(target_os = "ios", target_os = "macos")) {
+                return false;
+            }
+            istmo_apple_sign_in::AppleSignInClient::from_runtime(&self.runtime).is_ok_and(
+                |client| {
+                    matches!(
+                        block_on(client.availability()),
+                        Ok(istmo_apple_sign_in::AppleSignInAvailability::Available)
+                    )
+                },
+            )
+        })
+    }
+
+    fn apple(&self, request: &CredentialRequest) -> Result<Credential, SignInError> {
+        use istmo_apple_sign_in::{
+            AppleIdRequest, AppleIdScope, AppleSignInClient, AppleSignInError as Apple,
+        };
+
+        let client =
+            AppleSignInClient::from_runtime(&self.runtime).map_err(|_| SignInError::Unavailable)?;
+        // The plugin sends the SHA-256 of the server's nonce; the token's
+        // `nonce` claim echoes it and the server compares it with the
+        // hash of the nonce it issued.
+        let apple_request = AppleIdRequest::default()
+            .with_scope(AppleIdScope::Email)
+            .with_nonce(request.nonce.expose());
+        let credential =
+            block_on(client.sign_in_checked(apple_request)).map_err(|error| match error {
+                Apple::Cancelled => SignInError::Cancelled,
+                Apple::Unavailable(_) | Apple::NotHandled | Apple::NotInteractive => {
+                    SignInError::Unavailable
+                }
+                other => SignInError::Failed(other.to_string()),
+            })?;
+        Ok(Credential::IdToken(Secret(credential.identity_token)))
     }
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -245,19 +301,18 @@ impl IstmoSignIn {
 
 impl SignInProvider for IstmoSignIn {
     fn methods(&self) -> Vec<SignInMethod> {
-        Self::offered(&self.config)
+        Self::offered(&self.config, self.apple_native())
     }
 
     fn credential(&self, request: &CredentialRequest) -> Result<Credential, SignInError> {
-        if !Self::offered(&self.config).contains(&request.method) {
+        if !self.methods().contains(&request.method) {
             return Err(SignInError::Unavailable);
         }
         match request.method {
             SignInMethod::Google => self.google_native(request),
             SignInMethod::GoogleBrowser => self.browser(BrowserProvider::Google, request),
             SignInMethod::AppleBrowser => self.browser(BrowserProvider::Apple, request),
-            // No native Sign in with Apple plugin in istmo.
-            SignInMethod::Apple => Err(SignInError::Unavailable),
+            SignInMethod::Apple => self.apple(request),
         }
     }
 }
@@ -302,13 +357,16 @@ mod tests {
         config.google_server_client_id = None;
         config.google_browser_client_id = None;
         config.apple_services_id = None;
-        assert_eq!(IstmoSignIn::offered(&config), Vec::new());
+        assert_eq!(IstmoSignIn::offered(&config, false), Vec::new());
+        assert_eq!(IstmoSignIn::offered(&config, true), [SignInMethod::Apple]);
         config.google_server_client_id = Some("server".into());
         config.google_browser_client_id = Some("browser".into());
         config.apple_services_id = Some("services".into());
-        let offered = IstmoSignIn::offered(&config);
-        if cfg!(any(target_os = "android", target_os = "ios")) {
+        let offered = IstmoSignIn::offered(&config, false);
+        if cfg!(target_os = "android") {
             assert_eq!(offered, [SignInMethod::Google, SignInMethod::AppleBrowser]);
+        } else if cfg!(target_os = "ios") {
+            assert_eq!(offered, [SignInMethod::Google]);
         } else {
             assert_eq!(offered, [SignInMethod::GoogleBrowser]);
         }

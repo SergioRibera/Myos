@@ -3,8 +3,16 @@
 <plist version="1.0">
 <dict>
 	<!-- istmo:plugins:start -->
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
 	<key>com.apple.developer.healthkit</key>
 	<true/>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:myos.sergioribera.rs</string>
+	</array>
 <!-- istmo:plugins:end -->
 </dict>
 </plist>

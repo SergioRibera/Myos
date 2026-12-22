@@ -1216,7 +1216,17 @@ Where `crates/store` refines or departs from the sections above.
   - Transport failures requeue in-flight entries with exponential backoff and
     jitter (an explicit restore survives the requeue); entries left in flight
     by a crash are requeued at open.
-- **Key storage (`crates/vault`).** `keyring-core` with one store per target:
+- **Key storage.** The app keeps the 32 raw key bytes in istmo-secure-storage
+  (namespace `myos`, key `database-key`: Android Keystore AES-GCM files under
+  `noBackupFilesDir`, iOS / macOS data-protection keychain
+  `after-first-unlock-this-device-only`, DPAPI files on Windows, Secret
+  Service on Linux; `src/shell/secrets.rs`). A key found only in the
+  credential store of earlier builds (`crates/vault`, below) is moved on
+  the first open: stored, read back, then deleted there. A value that
+  cannot be decrypted (`Corrupted`) or is not 32 bytes counts as lost. Where
+  the plugin reports itself unavailable (unsigned macOS build, no Secret
+  Service collection) the vault keeps serving.
+- **Earlier key storage (`crates/vault`).** `keyring-core` with one store per target:
   Secret Service (zbus) on Linux/BSD, legacy Keychain on macOS (needs a
   stable signing identity, or each update prompts), data-protection Keychain
   with `after-first-unlock-this-device-only` on iOS, Credential Manager with

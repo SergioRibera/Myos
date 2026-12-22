@@ -1,6 +1,8 @@
 //! Opening the user's encrypted database.
 //!
-//! The key lives in the platform credential store ([`myos_vault`]); the
+//! The key lives in the platform's secret store
+//! ([`crate::shell::secrets`], moved there from the credential store of
+//! earlier builds on first use); the
 //! files live in a private app directory: on Android `noBackupFilesDir`
 //! (the key is never in a backup, so the database must not be either), on
 //! the other platforms the local data directory, flagged as excluded from
@@ -9,10 +11,12 @@
 use std::path::{Path, PathBuf};
 
 use myos_store::Store;
-use myos_vault::{Stored, Vault, VaultError};
+use myos_vault::VaultError;
 
-/// App identity, as in `istmo.toml` (`[app] id`): the credential-store
-/// service name.
+use crate::shell::secrets::{Secrets, SecretsError, StoredKey};
+
+/// App identity, as in `istmo.toml` (`[app] id`): the service name of the
+/// credential store of earlier builds.
 pub const APP_ID: &str = "rs.sergioribera.myos";
 
 /// File name of the user database inside the data directory.
@@ -50,9 +54,9 @@ pub enum StorageError {
         #[source]
         source: std::io::Error,
     },
-    /// The credential store failed or is missing.
+    /// The secret store failed or is missing.
     #[error(transparent)]
-    Vault(#[from] VaultError),
+    Secrets(#[from] SecretsError),
     /// The database failed to open.
     #[error(transparent)]
     Store(#[from] myos_store::Error),
@@ -110,13 +114,13 @@ fn prepare_dir() -> Result<PathBuf, StorageError> {
 pub fn open() -> Result<Opened, StorageError> {
     let dir = prepare_dir()?;
     let path = dir.join(DATABASE_FILE);
-    let vault = Vault::open(APP_ID)?;
-    let (key, mut reset) = match vault.load()? {
-        Stored::Key(key) => (key, None),
-        Stored::Missing if !path.exists() => (vault.create()?, None),
-        Stored::Missing | Stored::Lost => {
+    let secrets = Secrets::global()?;
+    let (key, mut reset) = match secrets.database_key()? {
+        StoredKey::Key(key) => (key, None),
+        StoredKey::Missing if !path.exists() => (secrets.create_database_key()?, None),
+        StoredKey::Missing | StoredKey::Lost => {
             remove_database(&dir)?;
-            (vault.create()?, Some(Reset::KeyLost))
+            (secrets.create_database_key()?, Some(Reset::KeyLost))
         }
     };
     let store = match Store::open(&path, &key) {
@@ -135,11 +139,11 @@ pub fn open() -> Result<Opened, StorageError> {
 /// Never creates or discards anything: a missing key is an error here.
 pub fn open_secondary() -> Result<Store, StorageError> {
     let path = database_dir().join(DATABASE_FILE);
-    match Vault::open(APP_ID)?.load()? {
-        Stored::Key(key) => Ok(Store::open(&path, &key)?),
-        Stored::Missing | Stored::Lost => Err(StorageError::Store(myos_store::Error::NotFound(
-            "database key",
-        ))),
+    match Secrets::global()?.database_key()? {
+        StoredKey::Key(key) => Ok(Store::open(&path, &key)?),
+        StoredKey::Missing | StoredKey::Lost => Err(StorageError::Store(
+            myos_store::Error::NotFound("database key"),
+        )),
     }
 }
 
@@ -158,8 +162,8 @@ fn remove_database(dir: &Path) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// Open the database with a passphrase, for systems without a credential
-/// store ([`VaultError::Unavailable`] from [`open`]): the UI asks for it.
+/// Open the database with a passphrase, for systems without a secret
+/// store (an unavailable store from [`open`]): the UI asks for it.
 pub fn open_with_passphrase(passphrase: &str) -> Result<Opened, StorageError> {
     let dir = prepare_dir()?;
     let store = Store::open(
@@ -174,10 +178,9 @@ pub fn open_with_passphrase(passphrase: &str) -> Result<Opened, StorageError> {
 pub fn logout(store: Store) -> Result<(), StorageError> {
     // Key first: if deleting the files fails, the next start finds a
     // database without key and discards it.
-    match Vault::open(APP_ID) {
-        Ok(vault) => vault.forget()?,
+    match Secrets::global()?.forget_database_key() {
         // Passphrase-unlocked database: no stored key to drop.
-        Err(VaultError::Unavailable(_)) => {}
+        Ok(()) | Err(SecretsError::Vault(VaultError::Unavailable(_))) => {}
         Err(other) => return Err(other.into()),
     }
     store.wipe()?;
