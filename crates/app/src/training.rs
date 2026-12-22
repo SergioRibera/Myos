@@ -167,6 +167,39 @@ pub struct SessionView {
     pub plan: Option<PlannedDay>,
 }
 
+/// How an exercise is done, for its "Cómo se hace" tab and the technique
+/// sheet of the live session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Technique {
+    /// The installed catalog predates step-by-step instructions, or none is
+    /// installed: an update brings them.
+    CatalogWithoutSteps,
+    /// The catalog has no steps for this exercise (the user's own exercises
+    /// included).
+    NoSteps,
+    /// Steps in order, in the interface language or, when it has none for
+    /// this exercise, in English.
+    Steps {
+        /// What to do, step by step.
+        steps: Vec<myos_store::catalog::Step>,
+        /// The steps are the English ones: the interface language has none.
+        in_english: bool,
+    },
+}
+
+impl Technique {
+    fn of(instructions: Option<myos_store::catalog::Instructions>, language: &str) -> Self {
+        match instructions {
+            None => Self::CatalogWithoutSteps,
+            Some(instructions) if instructions.steps.is_empty() => Self::NoSteps,
+            Some(instructions) => Self::Steps {
+                in_english: instructions.lang != language,
+                steps: instructions.steps,
+            },
+        }
+    }
+}
+
 /// An exercise's detail screen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExerciseDetail {
@@ -182,6 +215,8 @@ pub struct ExerciseDetail {
     pub progress: Vec<Record>,
     /// Alternatives with the user's equipment.
     pub substitutes: Vec<NamedExercise>,
+    /// How it is done.
+    pub technique: Technique,
 }
 
 /// A routine with names.
@@ -515,7 +550,10 @@ impl<B: Backend> Training<B> {
             let mut ids = substitutes.clone();
             ids.push(id);
             let names = self.names(store, &ids)?;
+            let language = self.core.language();
+            let technique = Technique::of(store.exercise_steps(id, &language)?, &language);
             Ok(ExerciseDetail {
+                technique,
                 exercise: named(&names, id),
                 definition,
                 best: store.best_one_rep_max(id)?,
@@ -1021,5 +1059,58 @@ impl<B: Backend> Training<B> {
         Screen::from_result_or_empty(result, |view: &MapView| {
             (view.counted_sets == 0).then_some(Empty::NothingInPeriod)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use myos_store::catalog::{Instructions, Step, StepOrigin};
+
+    use super::Technique;
+
+    fn step(text: &str, origin: StepOrigin) -> Step {
+        Step {
+            text: text.to_owned(),
+            origin,
+        }
+    }
+
+    #[test]
+    fn technique_tells_the_three_states_apart() {
+        assert_eq!(Technique::of(None, "es"), Technique::CatalogWithoutSteps);
+        let none = Instructions {
+            lang: "en".to_owned(),
+            steps: Vec::new(),
+        };
+        assert_eq!(Technique::of(Some(none), "es"), Technique::NoSteps);
+        let english = Instructions {
+            lang: "en".to_owned(),
+            steps: vec![step("Stand.", StepOrigin::Source)],
+        };
+        assert_eq!(
+            Technique::of(Some(english.clone()), "es"),
+            Technique::Steps {
+                steps: english.steps.clone(),
+                in_english: true,
+            }
+        );
+        assert_eq!(
+            Technique::of(Some(english.clone()), "en"),
+            Technique::Steps {
+                steps: english.steps,
+                in_english: false,
+            }
+        );
+        let spanish = Instructions {
+            lang: "es".to_owned(),
+            steps: vec![step("Párate.", StepOrigin::Human)],
+        };
+        assert!(matches!(
+            Technique::of(Some(spanish), "es"),
+            Technique::Steps {
+                in_english: false,
+                ..
+            }
+        ));
     }
 }
