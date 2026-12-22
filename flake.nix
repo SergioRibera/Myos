@@ -172,6 +172,9 @@
           packages = with pkgs; [
             just
             pkg-config
+            # Freya (skia) links fontconfig + freetype in the UI test binaries.
+            fontconfig
+            freetype
             libGL
             wayland
             libxkbcommon
