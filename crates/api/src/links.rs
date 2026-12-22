@@ -60,6 +60,31 @@ pub struct LinkPreview {
     pub expires_at_ms: i64,
 }
 
+impl LinkPreview {
+    /// Whether the invitation asked for `grant`: its category is among the
+    /// requested ones and, for cycle data, its level is no wider than the
+    /// level asked for. Accepting may grant less than asked, never more.
+    #[must_use]
+    pub fn offers(&self, grant: &GrantRequest) -> bool {
+        if !self.categories.contains(&grant.category) {
+            return false;
+        }
+        match grant.category {
+            GrantCategory::Cycle => match (grant.cycle_level, self.cycle_level) {
+                (Some(CycleLevel::Limited), Some(_))
+                | (Some(CycleLevel::Full), Some(CycleLevel::Full)) => true,
+                (Some(CycleLevel::Full), Some(CycleLevel::Limited)) | (None, _) | (_, None) => {
+                    false
+                }
+            },
+            GrantCategory::Training
+            | GrantCategory::Body
+            | GrantCategory::Diet
+            | GrantCategory::Wellbeing => grant.cycle_level.is_none(),
+        }
+    }
+}
+
 /// One grant the client gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantRequest {
@@ -297,5 +322,48 @@ mod tests {
             terms_version: 1,
         };
         assert!(twice.validate().is_err());
+    }
+}
+
+#[cfg(test)]
+mod offer_tests {
+    use super::*;
+
+    fn preview(categories: Vec<GrantCategory>, cycle_level: Option<CycleLevel>) -> LinkPreview {
+        LinkPreview {
+            professional_id: Uuid::from_u128(1),
+            professional_name: "Ana".into(),
+            professional_kind: ProfessionalKind::Trainer,
+            org_name: None,
+            categories,
+            cycle_level,
+            expires_at_ms: 0,
+        }
+    }
+
+    const fn grant(category: GrantCategory, cycle_level: Option<CycleLevel>) -> GrantRequest {
+        GrantRequest {
+            category,
+            cycle_level,
+            data_from_day: None,
+            expires_at_ms: None,
+        }
+    }
+
+    #[test]
+    fn an_invitation_offers_only_what_it_asked_for() {
+        let asked = preview(vec![GrantCategory::Training], None);
+        assert!(asked.offers(&grant(GrantCategory::Training, None)));
+        assert!(!asked.offers(&grant(GrantCategory::Body, None)));
+        assert!(!asked.offers(&grant(GrantCategory::Cycle, Some(CycleLevel::Limited))));
+        let cycle = preview(
+            vec![GrantCategory::Training, GrantCategory::Cycle],
+            Some(CycleLevel::Limited),
+        );
+        assert!(cycle.offers(&grant(GrantCategory::Cycle, Some(CycleLevel::Limited))));
+        assert!(!cycle.offers(&grant(GrantCategory::Cycle, Some(CycleLevel::Full))));
+        let full = preview(vec![GrantCategory::Cycle], Some(CycleLevel::Full));
+        assert!(full.offers(&grant(GrantCategory::Cycle, Some(CycleLevel::Limited))));
+        assert!(full.offers(&grant(GrantCategory::Cycle, Some(CycleLevel::Full))));
     }
 }

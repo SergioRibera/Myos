@@ -497,6 +497,7 @@ fn a_client_signs_in_syncs_and_shares_and_the_professional_reads_and_sends() {
         .consent()
         .accept(
             &invite.url,
+            &preview,
             &[
                 GrantChoice::of(GrantCategory::Body),
                 GrantChoice::of(GrantCategory::Training),

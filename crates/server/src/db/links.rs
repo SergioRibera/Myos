@@ -342,12 +342,45 @@ impl Db {
         request: &AcceptLink,
     ) -> Result<LinkInfo, DbError> {
         let mut client = self.client().await?;
-        let tx = client.transaction().await?;
+        let mut tx = client.transaction().await?;
         act_as(&tx, user).await?;
+        // What the invitation asked for, read before accepting consumes it,
+        // under a savepoint so a refusal leaves the transaction usable: the
+        // acceptance's own refusals (expired, own invitation) answer first.
+        let asked = {
+            let savepoint = tx.savepoint("invite_preview").await?;
+            let read = savepoint
+                .query_one(
+                    "SELECT categories, cycle_access FROM client_invite_preview($1)",
+                    &[&hash.as_slice()],
+                )
+                .await;
+            if read.is_ok() {
+                savepoint.commit().await?;
+            } else {
+                savepoint.rollback().await?;
+            }
+            read
+        };
         let link: Uuid = tx
             .query_one("SELECT client_invite_accept($1)", &[&hash.as_slice()])
             .await?
             .get(0);
+        let asked = asked?;
+        let codes: Vec<i16> = asked.get(0);
+        let offer = LinkPreview {
+            professional_id: Uuid::nil(),
+            professional_name: String::new(),
+            professional_kind: ProfessionalKind::Other,
+            org_name: None,
+            categories: categories(&codes),
+            cycle_level: cycle_level(asked.get(1)),
+            expires_at_ms: 0,
+        };
+        // Granting more than was asked for is refused; nothing is kept.
+        if !request.grants.iter().all(|grant| offer.offers(grant)) {
+            return Err(DbError::Refused(ErrorCode::InvalidRequest));
+        }
         for grant in &request.grants {
             add_grant(&tx, link, grant, request.terms_version).await?;
         }

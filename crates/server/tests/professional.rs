@@ -442,6 +442,59 @@ fn summaries_show_only_granted_parts_and_expired_grants_stop() {
 }
 
 #[test]
+fn an_acceptance_cannot_grant_more_than_the_invitation_asked_for() {
+    // The server lives as long as its binding.
+    let Some(People {
+        server: _server,
+        client,
+        coach,
+        ..
+    }) = people()
+    else {
+        return;
+    };
+    let token = invite(&coach, None, vec![GrantCategory::Training]);
+    // A category never asked for, then cycle data never asked for: refused,
+    // and the invitation stays usable.
+    for extra in [
+        grant(GrantCategory::Body, None),
+        grant(GrantCategory::Cycle, Some(CycleLevel::Full)),
+    ] {
+        assert_eq!(
+            code(client.accept_link(&AcceptLink {
+                token: token.clone(),
+                grants: vec![grant(GrantCategory::Training, None), extra],
+                terms_version: 1,
+            })),
+            ErrorCode::InvalidRequest
+        );
+    }
+    // Wider cycle access than asked: refused too.
+    let cycle = invite(
+        &coach,
+        None,
+        vec![GrantCategory::Training, GrantCategory::Cycle],
+    );
+    assert_eq!(
+        code(client.accept_link(&AcceptLink {
+            token: cycle,
+            grants: vec![grant(GrantCategory::Cycle, Some(CycleLevel::Full))],
+            terms_version: 1,
+        })),
+        ErrorCode::InvalidRequest
+    );
+    let link = client
+        .accept_link(&AcceptLink {
+            token,
+            grants: vec![grant(GrantCategory::Training, None)],
+            terms_version: 1,
+        })
+        .unwrap();
+    assert_eq!(link.grants.len(), 1);
+    assert_eq!(link.grants[0].category, GrantCategory::Training);
+}
+
+#[test]
 fn invitations_expire_and_cannot_be_self_accepted() {
     let Some(People {
         server,

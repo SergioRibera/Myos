@@ -73,7 +73,8 @@ impl GrantChoice {
             .collect()
     }
 
-    fn request(self) -> Result<GrantRequest, AppError> {
+    /// The grant this choice asks the server for.
+    pub fn request(self) -> Result<GrantRequest, AppError> {
         if (self.category == GrantCategory::Cycle) != self.cycle_level.is_some() {
             return Err(AppError::Invalid {
                 field: "cycle_level",
@@ -150,8 +151,15 @@ impl<B: Backend> Consent<B> {
             .call("preview invitation", |api| api.preview_link(&token))
     }
 
-    /// Accept an invitation sharing `choices` (all or nothing).
-    pub fn accept(&self, link: &str, choices: &[GrantChoice]) -> Result<LinkInfo, AppError> {
+    /// Accept an invitation sharing `choices` (all or nothing). Every
+    /// choice must be one `preview` (the invitation's own preview) asked
+    /// for: accepting grants less than asked, never more.
+    pub fn accept(
+        &self,
+        link: &str,
+        preview: &LinkPreview,
+        choices: &[GrantChoice],
+    ) -> Result<LinkInfo, AppError> {
         if choices.is_empty() {
             return Err(AppError::Invalid { field: "grants" });
         }
@@ -160,6 +168,9 @@ impl<B: Backend> Consent<B> {
             .iter()
             .map(|choice| choice.request())
             .collect::<Result<Vec<_>, _>>()?;
+        if !grants.iter().all(|grant| preview.offers(grant)) {
+            return Err(AppError::Invalid { field: "grants" });
+        }
         let request = AcceptLink {
             token,
             grants,
