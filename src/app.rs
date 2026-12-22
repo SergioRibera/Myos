@@ -1,31 +1,42 @@
 //! Shared UI shell — the same code drives desktop and mobile.
 //!
-//! [`App`] owns the runtime handle, the user's database with its reference
-//! files attached, and the background workers (sync, catalog updates). The
-//! UI reads from it and calls [`App::poll`] on each frame or tick.
+//! [`App`] owns the runtime handle, the use cases ([`myos_app::App`]: every
+//! screen's reads, intents and observable state, the account session and
+//! the sync thread) and the reference-file updater. The UI renders what the
+//! use cases return and calls [`App::poll`] on each frame or tick.
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use istmo::Runtime;
-use myos_store::Store;
-use myos_store::catalog::{Catalog, ReferenceInfo};
+use myos_api::auth::{DeviceInfo, Platform as Os};
+use myos_app::health::NoHealth;
+use myos_app::platform::{SystemClock, ThreadExecutor};
+use myos_app::{HttpBackend, Platform};
+use myos_store::catalog::ReferenceInfo;
+use uuid::Uuid;
 
 use crate::reference::{self, Checked, Installed, Ready};
+use crate::shell::{DatabaseFiles, FileSettings, NoNotifications, NoProviders, VaultSecrets};
 use crate::storage::{self, Opened, Reset, StorageError};
-use crate::sync::{Account, SyncState, Syncer};
 
 /// How often a long-running app looks for newer reference files.
 const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 /// Retry delay after a failed check or an interrupted download.
 const RETRY_INTERVAL: Duration = Duration::from_secs(15 * 60);
+/// Server used when the build names none (a local development server).
+const DEVELOPMENT_SERVER: &str = "http://127.0.0.1:8080";
+/// Device setting holding this installation's id (sessions list it).
+const DEVICE_KEY: &str = "device-id";
 
 /// Application state shared by every shell.
 #[derive(Debug)]
 pub struct App {
     runtime: Arc<Runtime>,
-    store: Result<Store, StorageError>,
+    core: myos_app::App<HttpBackend>,
+    /// Why the database could not be opened (every screen reports it).
+    storage_error: Option<StorageError>,
     reset: Option<Reset>,
     catalog: Option<ReferenceInfo>,
     food_facts: Option<(String, Option<ReferenceInfo>)>,
@@ -33,7 +44,6 @@ pub struct App {
     /// Inputs changed while a check ran: check again when it ends.
     recheck: bool,
     next_check: Option<Instant>,
-    syncer: Option<Syncer>,
 }
 
 fn chain(error: &dyn std::error::Error) -> String {
@@ -47,121 +57,122 @@ fn chain(error: &dyn std::error::Error) -> String {
     text
 }
 
+/// The server this build talks to: `MYOS_SERVER_URL` at build time; debug
+/// builds also read it at run time.
+fn server_url() -> String {
+    if cfg!(debug_assertions)
+        && let Ok(url) = std::env::var("MYOS_SERVER_URL")
+    {
+        return url;
+    }
+    option_env!("MYOS_SERVER_URL").map_or_else(
+        || {
+            log::warn!("no MYOS_SERVER_URL in this build: using {DEVELOPMENT_SERVER}");
+            DEVELOPMENT_SERVER.to_owned()
+        },
+        str::to_owned,
+    )
+}
+
+const fn platform() -> Os {
+    if cfg!(target_os = "android") {
+        Os::Android
+    } else if cfg!(target_os = "ios") {
+        Os::Ios
+    } else if cfg!(target_os = "macos") {
+        Os::Macos
+    } else if cfg!(windows) {
+        Os::Windows
+    } else if cfg!(target_os = "linux") {
+        Os::Linux
+    } else {
+        Os::Other
+    }
+}
+
+/// This installation's id, created once.
+fn device_id(settings: &FileSettings) -> Uuid {
+    use myos_app::platform::KeyValue as _;
+    if let Ok(Some(text)) = settings.get(DEVICE_KEY)
+        && let Ok(id) = text.parse()
+    {
+        return id;
+    }
+    let id = Uuid::now_v7();
+    if let Err(err) = settings.set(DEVICE_KEY, &id.to_string()) {
+        log::warn!("cannot keep the device id: {err}");
+    }
+    id
+}
+
 impl App {
     /// Build the app state: open the user's database, install and attach
-    /// the catalog, start sync when an account is signed in and look for
-    /// catalog updates. A database that cannot be opened (no credential
-    /// store, disk failure) is kept as the error so the UI can explain it
-    /// instead of crashing.
+    /// the catalog, start the use cases (a signed-in account resumes
+    /// syncing) and look for catalog updates. A database that cannot be
+    /// opened (no credential store, disk failure) is kept as the error so
+    /// the UI can explain it instead of crashing.
     #[must_use]
     pub fn new(runtime: Arc<Runtime>) -> Self {
-        let mut app = match storage::open() {
-            Ok(Opened { store, reset }) => Self {
-                runtime,
-                store: Ok(store),
-                reset,
-                catalog: None,
-                food_facts: None,
-                updates: None,
-                recheck: false,
-                next_check: None,
-                syncer: None,
-            },
+        let (store, reset, storage_error) = match storage::open() {
+            Ok(Opened { store, reset }) => (Some(store), reset, None),
             Err(err) => {
                 log::error!("cannot open the database: {}", chain(&err));
-                return Self {
-                    runtime,
-                    store: Err(err),
-                    reset: None,
-                    catalog: None,
-                    food_facts: None,
-                    updates: None,
-                    recheck: false,
-                    next_check: None,
-                    syncer: None,
-                };
+                (None, None, Some(err))
             }
         };
-        if let Ok(store) = &mut app.store {
-            match reference::install_catalog(store) {
-                Ok(info) => app.catalog = info,
+        let mut catalog = None;
+        let store = store.map(|mut store| {
+            match reference::install_catalog(&mut store) {
+                Ok(info) => catalog = info,
                 Err(err) => log::warn!("catalog unavailable: {}", chain(&err)),
             }
-        }
-        app.resume_sync();
+            store
+        });
+        let settings = Arc::new(FileSettings::default());
+        let platform = Platform {
+            secrets: Arc::new(VaultSecrets),
+            device: DeviceInfo {
+                device_id: device_id(&settings),
+                name: None,
+                platform: platform(),
+            },
+            settings,
+            sign_in: Arc::new(NoProviders),
+            notifier: Arc::new(NoNotifications),
+            health: Arc::new(NoHealth),
+            stores: Arc::new(DatabaseFiles),
+            clock: Arc::new(SystemClock::default()),
+            executor: Arc::new(ThreadExecutor),
+        };
+        let url = server_url();
+        let backend = match HttpBackend::new(&url) {
+            Ok(backend) => backend,
+            Err(err) => {
+                log::error!("server {url} refused ({err}); using {DEVELOPMENT_SERVER}");
+                HttpBackend::new(DEVELOPMENT_SERVER)
+                    .expect("invariant: the loopback development URL is valid")
+            }
+        };
+        let core = myos_app::App::start(backend, store, platform, "en");
+        let mut app = Self {
+            runtime,
+            core,
+            storage_error,
+            reset,
+            catalog,
+            food_facts: None,
+            updates: None,
+            recheck: false,
+            next_check: None,
+        };
         app.check_for_updates();
         app
     }
 
-    /// Start syncing the stored (or development) account, if any.
-    fn resume_sync(&mut self) {
-        let account = match Account::load() {
-            Ok(Some(account)) => Some(account),
-            Ok(None) => Account::from_env(),
-            Err(err) => {
-                log::warn!("cannot read the sync account: {}", chain(&err));
-                None
-            }
-        };
-        if let Some(account) = account
-            && let Err(err) = self.start_sync(&account)
-        {
-            log::warn!("sync not started: {}", chain(&err));
-        }
-    }
-
-    fn start_sync(&mut self, account: &Account) -> Result<(), StorageError> {
-        let store = self
-            .store
-            .as_mut()
-            .map_err(|_| StorageError::Store(myos_store::Error::NotFound("database")))?;
-        store.attach_account(account.user, &account.key)?;
-        // One sync thread at a time: the old one finishes its round first.
-        if let Some(old) = self.syncer.take() {
-            old.stop();
-        }
-        self.syncer = Some(
-            Syncer::start(account).map_err(|source| StorageError::Directory {
-                path: "myos-sync thread".into(),
-                source,
-            })?,
-        );
-        Ok(())
-    }
-
-    /// Sign in to sync: attach the account to the database, remember it and
-    /// start syncing. Fails with `AccountMismatch` when the database belongs
-    /// to another account (log out first).
-    pub fn sign_in(&mut self, account: &Account) -> Result<(), StorageError> {
-        account.save()?;
-        if let Err(err) = self.start_sync(account) {
-            if let Err(forget) = Account::forget() {
-                log::warn!("cannot forget the account: {}", chain(&forget));
-            }
-            return Err(err);
-        }
-        Ok(())
-    }
-
-    /// Stop syncing and forget the account (local data stays).
-    pub fn stop_sync(&mut self) -> Result<(), StorageError> {
-        if let Some(syncer) = self.syncer.take() {
-            syncer.stop();
-        }
-        Account::forget()
-    }
-
-    /// Sync now (after a write, on resume).
-    pub fn request_sync(&self) {
-        if let Some(syncer) = &self.syncer {
-            syncer.request();
-        }
-    }
-
-    /// Sync status; `None` when no account is signed in.
+    /// Every use case: screens read and act through it.
     #[must_use]
-    pub fn sync_state(&self) -> Option<SyncState> {
-        self.syncer.as_ref().map(Syncer::state)
+    pub const fn core(&self) -> &myos_app::App<HttpBackend> {
+        &self.core
     }
 
     /// Use Open Food Facts products of `country` (ISO 3166-1 alpha-2,
@@ -172,19 +183,24 @@ impl App {
             log::warn!("not a country code: {country:?}");
             return;
         }
-        let info = self.store.as_mut().ok().and_then(|store| {
-            reference::attach_food_facts(store, country).unwrap_or_else(|err| {
-                log::warn!("food facts of {country} unavailable: {}", chain(&err));
-                None
-            })
-        });
+        let info = self
+            .core
+            .catalog()
+            .update(|store| reference::attach_food_facts(store, country))
+            .ok()
+            .and_then(|attached| {
+                attached.unwrap_or_else(|err| {
+                    log::warn!("food facts of {country} unavailable: {}", chain(&err));
+                    None
+                })
+            });
         self.food_facts = Some((country.to_owned(), info));
         self.check_for_updates();
     }
 
     /// Look for newer reference files in the background.
     pub fn check_for_updates(&mut self) {
-        if self.store.is_err() {
+        if self.storage_error.is_some() {
             return;
         }
         if self.updates.is_some() {
@@ -234,49 +250,39 @@ impl App {
             self.next_check = Some(Instant::now() + RETRY_INTERVAL);
         }
         self.updates = None;
-        if let Ok(store) = &mut self.store {
-            Self::apply_ready(store, ready, &mut self.catalog, &mut self.food_facts);
-        }
+        self.apply_ready(ready);
         if std::mem::take(&mut self.recheck) {
             self.check_for_updates();
         }
     }
 
-    fn apply_ready(
-        store: &mut Store,
-        ready: Vec<Ready>,
-        catalog: &mut Option<ReferenceInfo>,
-        food_facts: &mut Option<(String, Option<ReferenceInfo>)>,
-    ) {
+    fn apply_ready(&mut self, ready: Vec<Ready>) {
         for file in ready {
             // The country changed while it downloaded: drop it.
             if file.country.is_some()
                 && file.country.as_deref()
-                    != food_facts.as_ref().map(|(country, _)| country.as_str())
+                    != self
+                        .food_facts
+                        .as_ref()
+                        .map(|(country, _)| country.as_str())
             {
                 let _removed = std::fs::remove_file(&file.next);
                 continue;
             }
             let reference = file.reference;
-            match file.apply(store) {
-                Ok(info) => match reference {
-                    myos_store::catalog::Reference::Catalog => *catalog = Some(info),
+            match self.core.catalog().update(|store| file.apply(store)) {
+                Ok(Ok(info)) => match reference {
+                    myos_store::catalog::Reference::Catalog => self.catalog = Some(info),
                     myos_store::catalog::Reference::FoodFacts => {
-                        if let Some((_, slot)) = food_facts {
+                        if let Some((_, slot)) = &mut self.food_facts {
                             *slot = Some(info);
                         }
                     }
                 },
-                Err(err) => log::warn!("reference update failed: {}", chain(&err)),
+                Ok(Err(err)) => log::warn!("reference update failed: {}", chain(&err)),
+                Err(err) => log::warn!("reference update failed: {err}"),
             }
         }
-    }
-
-    /// Catalog exercises for the load engine (empty without a catalog).
-    pub fn catalog(&self) -> Result<Catalog, myos_store::Error> {
-        self.store
-            .as_ref()
-            .map_or_else(|_| Ok(Catalog::default()), Store::catalog)
     }
 
     /// Runtime the plugin clients are acquired from.
@@ -285,9 +291,10 @@ impl App {
         &self.runtime
     }
 
-    /// The user's database, or why it could not be opened.
-    pub const fn store(&self) -> &Result<Store, StorageError> {
-        &self.store
+    /// Why the database could not be opened, if it could not.
+    #[must_use]
+    pub const fn storage_error(&self) -> Option<&StorageError> {
+        self.storage_error.as_ref()
     }
 
     /// Set when the previous database had to be discarded (lost key): the UI
@@ -295,11 +302,6 @@ impl App {
     #[must_use]
     pub const fn reset(&self) -> Option<Reset> {
         self.reset
-    }
-
-    /// Mutable access for writes.
-    pub const fn store_mut(&mut self) -> &mut Result<Store, StorageError> {
-        &mut self.store
     }
 
     /// Desktop entry point of the `freya` shell.

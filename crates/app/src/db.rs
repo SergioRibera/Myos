@@ -105,6 +105,18 @@ impl Database {
         result.map_err(|source| AppError::store(operation, source))
     }
 
+    /// Run `change` on the store for work that is not a user write
+    /// (attaching or replacing reference files), then tell screens to
+    /// re-read.
+    pub fn with_store<T>(&self, change: impl FnOnce(&mut Store) -> T) -> Result<T, AppError> {
+        let mut guard = self.lock();
+        let store = guard.as_mut().ok_or(AppError::DatabaseUnavailable)?;
+        let result = change(store);
+        drop(guard);
+        self.touched();
+        Ok(result)
+    }
+
     /// Local data changed outside [`Database::write`] (sync applied rows).
     pub fn touched(&self) {
         self.changes

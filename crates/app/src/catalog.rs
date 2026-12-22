@@ -1,8 +1,8 @@
 //! The exercise and food catalog: what is installed, and search.
 //!
 //! The shell installs the bundled catalog and downloads signed updates
-//! (its reference files live in its own directories); after applying one
-//! it calls [`CatalogInfo::reference_updated`] so screens re-read.
+//! (its reference files live in its own directories) and applies them
+//! through [`CatalogInfo::update`], so screens re-read.
 
 use std::sync::Arc;
 
@@ -53,9 +53,13 @@ impl<B: Backend> CatalogInfo<B> {
         })
     }
 
-    /// The shell applied a reference file.
-    pub fn reference_updated(&self) {
-        self.core.db.touched();
+    /// Attach or replace reference files (the shell's catalog installer
+    /// and updater); screens re-read afterwards.
+    pub fn update<T>(
+        &self,
+        change: impl FnOnce(&mut myos_store::Store) -> T,
+    ) -> Result<T, AppError> {
+        self.core.db.with_store(change)
     }
 
     /// Exercises matching `query` in the app language.

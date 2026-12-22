@@ -8,8 +8,8 @@
 
 pub mod app;
 pub mod reference;
+pub mod shell;
 pub mod storage;
-pub mod sync;
 
 #[cfg(not(any(
     target_os = "android",
