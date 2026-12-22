@@ -29,8 +29,14 @@ pub enum TextRole {
     Display,
     /// Tab root titles (30/800).
     Title1,
+    /// Desktop page titles (28/800).
+    PageTitle,
+    /// Sheet and dialog titles (24/800).
+    Headline,
     /// Section and secondary-screen titles, stepper values (20/800).
     Title2,
+    /// Card headings ("Tu semana muscular", 17/800).
+    CardTitle,
     /// Button labels (17/700).
     Action,
     /// Small inline button labels (12/700).
@@ -70,7 +76,10 @@ impl TextRole {
             },
             Self::Display => s(40., 800, 1.05, -1.2),
             Self::Title1 => s(30., 800, 1.15, -0.6),
+            Self::PageTitle => s(28., 800, 1.15, -0.5),
+            Self::Headline => s(24., 800, 1.2, -0.4),
             Self::Title2 => s(20., 800, 1.2, -0.3),
+            Self::CardTitle => s(17., 800, 1.25, -0.1),
             Self::Action => s(17., 700, 1.2, 0.),
             Self::ActionSmall => s(12., 700, 1.25, 0.),
             Self::BodyStrong => s(15., 700, 1.3, 0.),
@@ -84,15 +93,21 @@ impl TextRole {
 }
 
 /// Applies a [`TextRole`] (family, size, weight, tracking) to any Freya text
-/// element. Line height is element-specific; [`crate::Text`] sets it too.
+/// element.
+///
+/// Sizes scale with the user's text size
+/// ([`crate::Environment::text_scale`]). Line height is element-specific;
+/// [`crate::Text`] sets it too. Call it while rendering: it reads the
+/// environment of the component being rendered.
 pub trait TextRoleExt: TextStyleExt {
     /// Style this text with `role`.
     #[must_use]
     fn text_role(self, role: TextRole) -> Self {
         let style = role.style();
+        let scale = crate::environment::use_environment().clamped_text_scale();
         let text = self
             .font_family(FONT_FAMILY)
-            .font_size(style.size)
+            .font_size(style.size * scale)
             .font_weight(style.weight)
             .letter_spacing(style.letter_spacing);
         if style.tabular {

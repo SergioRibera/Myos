@@ -40,10 +40,18 @@ pub struct Palette {
     pub deficit: Color,
     /// Excess and destructive marks (`color.estado.exceso`).
     pub excess: Color,
-    /// Destructive button fill.
-    pub danger_surface: Color,
-    /// [`Self::danger_surface`] while pressed or hovered.
-    pub danger_surface_pressed: Color,
+    /// Excess tint: excess pills, destructive button fill.
+    pub excess_surface: Color,
+    /// [`Self::excess_surface`] while pressed or hovered.
+    pub excess_surface_pressed: Color,
+    /// Deficit tint: deficit pills and badges.
+    pub deficit_surface: Color,
+    /// Accent tint: "in range" and "shared" pills.
+    pub accent_surface: Color,
+    /// Desktop sidebar ground.
+    pub sidebar: Color,
+    /// Dims the screen under sheets and dialogs.
+    pub scrim: Color,
     /// Muscle map fill ramp, from untrained (`0`) to on target (`3`)
     /// (`color.mapa.0` … `color.mapa.3`).
     pub map_levels: [Color; 4],
@@ -68,8 +76,12 @@ impl Palette {
         cta_pressed: rgb(0xD9_DBD3),
         deficit: rgb(0x6E_C8FF),
         excess: rgb(0xFF_8A5B),
-        danger_surface: rgb(0x3A_241A),
-        danger_surface_pressed: rgb(0x4A_2C1F),
+        excess_surface: rgb(0x3A_241A),
+        excess_surface_pressed: rgb(0x4A_2C1F),
+        deficit_surface: rgb(0x1A_2A38),
+        accent_surface: rgb(0x2A_3418),
+        sidebar: rgb(0x11_1317),
+        scrim: Color::new(0x9E00_0000),
         map_levels: [
             rgb(0x36_3C48),
             rgb(0x46_552A),
@@ -95,8 +107,12 @@ impl Palette {
         cta_pressed: rgb(0x3A_3F4A),
         deficit: rgb(0x2E_7FB8),
         excess: rgb(0xD2_561F),
-        danger_surface: rgb(0xFC_E9DF),
-        danger_surface_pressed: rgb(0xF6_D5C4),
+        excess_surface: rgb(0xFC_E9DF),
+        excess_surface_pressed: rgb(0xF6_D5C4),
+        deficit_surface: rgb(0xE3_F0FA),
+        accent_surface: rgb(0xEE_F5D6),
+        sidebar: rgb(0xFF_FFFF),
+        scrim: Color::new(0x9E00_0000),
         map_levels: [
             rgb(0xE1_E3DB),
             rgb(0xD6_E8A4),
@@ -116,6 +132,8 @@ impl Brand {
     pub const CARBON: Color = rgb(0x15_171C);
     /// Lima. Only on dark grounds, never as a background.
     pub const LIME: Color = rgb(0xC6_F432);
+    /// Lima profundo: the logo's head dot on light grounds.
+    pub const LIME_DEEP: Color = rgb(0x86_B300);
     /// Tiza.
     pub const CHALK: Color = rgb(0xF4_F5F0);
 }

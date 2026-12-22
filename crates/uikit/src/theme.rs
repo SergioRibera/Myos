@@ -82,12 +82,19 @@ pub fn use_provide_theme_mode(initial: ThemeMode) -> State<ThemeMode> {
 }
 
 /// The theme for the current window. Re-renders the caller when the user's
-/// mode or the system appearance changes. Without a provider it follows the
-/// system.
+/// mode or the system appearance changes.
+///
+/// The system appearance is the one the app read from istmo and put in the
+/// [`crate::Environment`]; until it has, the window's own preference
+/// stands in. Without a mode provider the theme follows the system.
 #[must_use]
 pub fn use_theme() -> Theme {
     let mode =
         try_consume_context::<State<ThemeMode>>().map_or(ThemeMode::System, |mode| *mode.read());
-    let system = Appearance::from(*Platform::get().current_window().preferred_theme.read());
+    let system = crate::environment::use_environment()
+        .system_appearance
+        .unwrap_or_else(|| {
+            Appearance::from(*Platform::get().current_window().preferred_theme.read())
+        });
     Theme::from(mode.resolve(system))
 }

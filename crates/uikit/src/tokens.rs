@@ -53,6 +53,12 @@ impl Radius {
     pub const CARD: f32 = 24.;
     /// Buttons and steppers: half their 56 px height.
     pub const BUTTON: f32 = 28.;
+    /// Top corners of bottom sheets.
+    pub const SHEET: f32 = 32.;
+    /// Text fields.
+    pub const FIELD: f32 = 16.;
+    /// Desktop navigation items.
+    pub const NAV_ITEM: f32 = 12.;
 }
 
 /// Fixed sizes shared by several components.
@@ -64,6 +70,26 @@ impl Dimen {
     pub const TOUCH: f32 = 48.;
     /// Regular button and stepper height.
     pub const BUTTON: f32 = 56.;
+    /// Bottom-of-screen call to action.
+    pub const BUTTON_LARGE: f32 = 60.;
+    /// Medium button: desktop headers and card actions.
+    pub const BUTTON_MEDIUM: f32 = 40.;
+    /// Round icon buttons in headers.
+    pub const ICON_BUTTON: f32 = 44.;
+    /// Text field height.
+    pub const FIELD: f32 = 52.;
+    /// Search field and segmented control height.
+    pub const SEARCH: f32 = 44.;
+    /// Segmented control height.
+    pub const SEGMENTED: f32 = 40.;
+    /// Floating tab bar height.
+    pub const TAB_BAR: f32 = 68.;
+    /// Desktop sidebar width.
+    pub const SIDEBAR: f32 = 248.;
+    /// Navigation rail width.
+    pub const RAIL: f32 = 88.;
+    /// Desktop navigation item height.
+    pub const NAV_ITEM: f32 = 40.;
     /// Small (inline) button height.
     pub const BUTTON_SMALL: f32 = 28.;
     /// Chip height.

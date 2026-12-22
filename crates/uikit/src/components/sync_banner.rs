@@ -43,12 +43,12 @@ impl SyncBanner {
         Self {
             status,
             message: message.into(),
-            retry_label: Cow::Borrowed("Reintentar"),
+            retry_label: Cow::Owned(istmo_i18n::t!("uikit-retry")),
             on_retry: None,
         }
     }
 
-    /// Retry button copy (default "Reintentar").
+    /// Retry button copy (default: the kit's "Retry").
     #[must_use]
     pub fn retry_label(mut self, retry_label: impl Into<Cow<'static, str>>) -> Self {
         self.retry_label = retry_label.into();

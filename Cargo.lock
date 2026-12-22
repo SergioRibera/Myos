@@ -3289,6 +3289,7 @@ version = "0.1.0"
 dependencies = [
  "freya",
  "freya-testing",
+ "istmo-i18n",
 ]
 
 [[package]]

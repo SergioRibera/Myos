@@ -17,6 +17,15 @@ winit = ["freya/winit"]
 # No default features: the app decides gpu / accessibility / text gamma.
 # `engine`: Skia paths for the muscle map.
 freya = { version = "0.6.0-alpha.5", default-features = false, features = ["engine"] }
+# The kit's own strings (accessible names, weekday and month names, the
+# gallery's sample copy) in the interface language the app negotiated.
+# Without the `istmo` feature: the app follows the system, the kit only
+# reads the global language. Resolved through the workspace's istmo patch.
+istmo-i18n = { version = "0.1.1-alpha.14", default-features = false }
+
+[build-dependencies]
+# Checks `locales/` (every language has every message of `en`) and embeds it.
+istmo-i18n = { version = "0.1.1-alpha.14", default-features = false }
 
 [lints.rust]
 missing_docs = "warn"

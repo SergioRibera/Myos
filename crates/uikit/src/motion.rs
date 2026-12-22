@@ -10,32 +10,18 @@ use freya::animation::{
     AnimColor, AnimNum, Ease, Function, OnChange, OnCreation, use_animation_transition,
     use_animation_with_dependencies,
 };
-use freya::prelude::{Color, State, try_consume_context, use_provide_context};
+use freya::prelude::Color;
 
 use crate::tokens::Motion;
 
-/// The user's "reduce motion" setting (Ajustes → Accesibilidad).
+/// Whether motion is reduced ([`crate::Environment::reduced_motion`]).
 ///
-/// Freya does not read the operating system's, so the app owns it. When on,
-/// things stop sliding; fades stay, because an instant change is more jarring than a
-/// short fade.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct ReducedMotion(pub bool);
-
-/// Provide the [`ReducedMotion`] setting to every component below. Call it
-/// once in the root, next to [`crate::use_provide_theme_mode`].
-#[expect(
-    clippy::must_use_candidate,
-    reason = "a root that never changes the setting at runtime ignores the state"
-)]
-pub fn use_provide_reduced_motion(initial: ReducedMotion) -> State<ReducedMotion> {
-    use_provide_context(|| State::create(initial))
-}
-
-/// Whether motion is reduced. Off without a provider.
+/// It is the system setting istmo reports, or the app's own override. When on,
+/// things stop sliding and counting; fades stay, because an instant change
+/// is more jarring than a short fade.
 #[must_use]
 pub fn use_reduced_motion() -> bool {
-    try_consume_context::<State<ReducedMotion>>().is_some_and(|setting| setting.read().0)
+    crate::environment::use_environment().reduced_motion
 }
 
 /// Milliseconds of a [`Motion`] duration, as the animation API takes them.

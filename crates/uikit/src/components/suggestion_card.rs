@@ -21,8 +21,8 @@ pub enum SuggestionState {
     Dismissed,
 }
 
-/// Fixed copy of a [`SuggestionCard`]. Defaults are the Spanish (tuteo) UI
-/// copy of the proposal.
+/// Fixed copy of a [`SuggestionCard`]. Defaults come from the kit's
+/// catalog in the interface language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SuggestionLabels {
     /// Tag above the title.
@@ -40,11 +40,11 @@ pub struct SuggestionLabels {
 impl Default for SuggestionLabels {
     fn default() -> Self {
         Self {
-            tag: Cow::Borrowed("Sugerencia"),
-            accept: Cow::Borrowed("Agregar"),
-            explain: Cow::Borrowed("¿Por qué?"),
-            dismiss: Cow::Borrowed("No aplica"),
-            undo: Cow::Borrowed("Deshacer"),
+            tag: Cow::Owned(istmo_i18n::t!("uikit-suggestion-tag")),
+            accept: Cow::Owned(istmo_i18n::t!("uikit-suggestion-accept")),
+            explain: Cow::Owned(istmo_i18n::t!("uikit-suggestion-explain")),
+            dismiss: Cow::Owned(istmo_i18n::t!("uikit-suggestion-dismiss")),
+            undo: Cow::Owned(istmo_i18n::t!("uikit-undo")),
         }
     }
 }

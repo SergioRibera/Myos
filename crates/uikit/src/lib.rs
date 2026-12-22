@@ -17,7 +17,7 @@
 //!
 //! fn app() -> impl IntoElement {
 //!     ui::use_provide_theme_mode(ThemeMode::System);
-//!     ui::use_provide_reduced_motion(ui::ReducedMotion(false));
+//!     ui::use_provide_environment(ui::Environment::default());
 //!     ui::Screen::new().child(ui::Button::primary("Empezar sesión"))
 //! }
 //! ```
@@ -26,19 +26,28 @@
 //! the crate as `ui` and qualify, instead of glob-importing both.
 
 pub mod components;
+pub mod environment;
 pub mod fonts;
 pub mod icon;
 pub mod motion;
+pub mod responsive;
 pub mod theme;
 pub mod tokens;
 
 pub use components::*;
+pub use environment::{
+    Density, Edges, Environment, Insets, Pointer, SafeArea, use_environment,
+    use_provide_environment,
+};
 #[cfg(feature = "winit")]
 pub use fonts::LaunchConfigExt;
 pub use icon::{Icon, IconName};
-pub use motion::{ReducedMotion, use_provide_reduced_motion, use_reduced_motion};
+pub use motion::use_reduced_motion;
+pub use responsive::{WidthClass, WidthScope, use_width_class};
 pub use theme::{Appearance, Theme, ThemeMode, use_provide_theme_mode, use_theme};
 pub use tokens::{
     Brand, DISABLED_OPACITY, Dimen, FONT_FAMILY, Motion, Palette, Radius, Space, Stroke, TextRole,
     TextRoleExt, TextStyle,
 };
+
+istmo_i18n::catalog!();

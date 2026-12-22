@@ -53,7 +53,10 @@ fn switch_knob_slides_on_toggle() {
 }
 
 fn reduced_app() -> impl IntoElement {
-    ui::use_provide_reduced_motion(ui::ReducedMotion(true));
+    ui::use_provide_environment(ui::Environment {
+        reduced_motion: true,
+        ..ui::Environment::default()
+    });
     app()
 }
 

@@ -195,7 +195,7 @@ impl NavBar {
     pub fn new(title: impl Into<Cow<'static, str>>) -> Self {
         Self {
             title: title.into(),
-            back_label: Cow::Borrowed("Volver"),
+            back_label: Cow::Owned(istmo_i18n::t!("uikit-back")),
             on_back: None,
             trailing: None,
         }
@@ -208,7 +208,7 @@ impl NavBar {
         self
     }
 
-    /// Accessible name of the back button (default "Volver").
+    /// Accessible name of the back button (default: the kit's "Back").
     #[must_use]
     pub fn back_label(mut self, back_label: impl Into<Cow<'static, str>>) -> Self {
         self.back_label = back_label.into();

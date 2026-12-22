@@ -67,8 +67,8 @@ impl ButtonKind {
                 },
             },
             Self::Destructive => Colors {
-                fill: Some(palette.danger_surface),
-                pressed: palette.danger_surface_pressed,
+                fill: Some(palette.excess_surface),
+                pressed: palette.excess_surface_pressed,
                 border: None,
                 ink: palette.excess,
             },

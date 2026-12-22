@@ -21,17 +21,18 @@ pub struct ThemeCard {
 }
 
 impl ThemeCard {
-    /// Card for `mode`, labelled in Spanish ("Sistema", "Claro", "Oscuro").
+    /// Card for `mode`, labelled from the kit's catalog ("System",
+    /// "Light", "Dark").
     #[must_use]
-    pub const fn new(mode: ThemeMode) -> Self {
+    pub fn new(mode: ThemeMode) -> Self {
         let label = match mode {
-            ThemeMode::System => "Sistema",
-            ThemeMode::Light => "Claro",
-            ThemeMode::Dark => "Oscuro",
+            ThemeMode::System => istmo_i18n::t!("uikit-theme-system"),
+            ThemeMode::Light => istmo_i18n::t!("uikit-theme-light"),
+            ThemeMode::Dark => istmo_i18n::t!("uikit-theme-dark"),
         };
         Self {
             mode,
-            label: Cow::Borrowed(label),
+            label: Cow::Owned(label),
             selected: false,
             on_press: None,
         }
