@@ -32,8 +32,10 @@ impl Onboarding {
     }
 }
 
-/// Goals offered, with their icon and detail.
-pub const GOALS: [(Goal, IconName, &str); 6] = [
+/// Goals offered, with their icon and detail, in Penpot O2's order (Ganar
+/// músculo, Perder grasa, Recomposición, Rendimiento, Salud general) with
+/// strength and endurance next to their closest goal.
+pub const GOALS: [(Goal, IconName, &str); 7] = [
     (
         Goal::Hypertrophy,
         IconName::Dumbbell,
@@ -41,6 +43,11 @@ pub const GOALS: [(Goal, IconName, &str); 6] = [
     ),
     (Goal::Strength, IconName::Bolt, "goal-strength-detail"),
     (Goal::FatLoss, IconName::Flame, "goal-fat-loss-detail"),
+    (
+        Goal::Recomposition,
+        IconName::Swap,
+        "goal-recomposition-detail",
+    ),
     (Goal::Endurance, IconName::Heart, "goal-endurance-detail"),
     (Goal::Performance, IconName::Run, "goal-performance-detail"),
     (Goal::Health, IconName::Profile, "goal-health-detail"),
@@ -326,7 +333,7 @@ impl Component for GoalStep {
         let current = self.0;
         let saved = use_data(|core| core.settings().view().data().and_then(|view| view.goal));
         let mut chosen = use_state(move || saved().map(|goal| goal.goal));
-        let options = GOALS
+        let mut options: Vec<Element> = GOALS
             .iter()
             .map(|(goal, icon, detail)| {
                 let goal = *goal;
@@ -337,6 +344,11 @@ impl Component for GoalStep {
                     .into_element()
             })
             .collect();
+        if let Some(goal) = chosen()
+            && let Some(text) = super::suggestion::goal_guidance(goal)
+        {
+            options.push(ui::Banner::new(ui::Signal::Neutral, IconName::Info, text).into_element());
+        }
         let save = shell;
         frame(
             OnboardingStep::Goal,

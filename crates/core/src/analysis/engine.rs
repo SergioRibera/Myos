@@ -508,7 +508,11 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
             (RangeSource::Reference(_), Tier::A) => match self.goal {
                 Goal::Health => (Basis::Evidence, Confidence::High),
                 Goal::Hypertrophy | Goal::Strength => (Basis::Evidence, Confidence::Moderate),
-                Goal::FatLoss | Goal::Endurance => (Basis::Derived, Confidence::Low),
+                // Recomposition borrows the hypertrophy rows in a deficit:
+                // derived, and as uncertain as fat loss.
+                Goal::FatLoss | Goal::Endurance | Goal::Recomposition => {
+                    (Basis::Derived, Confidence::Low)
+                }
                 Goal::Performance => (Basis::Conventional, Confidence::Low),
             },
         }
@@ -1131,7 +1135,10 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
                 .finish(),
             );
         }
-        if self.goal == Goal::Hypertrophy && complete && kind == PhaseKind::Accumulation {
+        if matches!(self.goal, Goal::Hypertrophy | Goal::Recomposition)
+            && complete
+            && kind == PhaseKind::Accumulation
+        {
             self.sessions_for_target(&sessions_per_muscle, out);
         }
     }
@@ -1232,7 +1239,8 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
         }
     }
 
-    /// Hypertrophy: `ceil(target / 11)` sessions needed, fewer trained it,
+    /// Hypertrophy and recomposition (same rows): `ceil(target / 11)`
+    /// sessions needed, fewer trained it,
     /// and the muscle stayed below target.
     fn sessions_for_target(
         &self,

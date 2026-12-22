@@ -25,6 +25,7 @@
 //! - [`load`]: weighted load (versioned), the per-set metric behind the map.
 //! - [`strength`]: estimated one-rep max.
 //! - [`volume`]: per-muscle, per-side totals over a period.
+//! - [`guidance`]: energy and protein guidance per goal (versioned).
 //! - [`ranges`]: weekly reference volume ranges per muscle (versioned).
 //! - [`analysis`]: weekly findings (deficits, excess, imbalances, hints).
 //! - [`suggest`]: exercises for a deficit or an imbalance.
@@ -38,6 +39,7 @@ pub mod cycle;
 pub mod diet;
 pub mod equipment;
 pub mod exercise;
+pub mod guidance;
 pub mod id;
 pub mod import;
 pub mod load;

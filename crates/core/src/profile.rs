@@ -59,6 +59,8 @@ pub enum Goal {
     Health,
     /// Sport performance.
     Performance,
+    /// Losing fat while building muscle (body recomposition).
+    Recomposition,
 }
 
 crate::codes!(Goal {
@@ -68,6 +70,7 @@ crate::codes!(Goal {
     FatLoss = 4,
     Health = 5,
     Performance = 6,
+    Recomposition = 7,
 });
 
 /// Training experience.

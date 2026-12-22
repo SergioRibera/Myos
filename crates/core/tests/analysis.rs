@@ -510,6 +510,29 @@ fn below_min_fires_under_the_minimum_once_the_week_ends() {
 }
 
 #[test]
+fn recomposition_compares_against_the_hypertrophy_minimum_as_a_derived_estimate() {
+    let mut scenario = Scenario::new();
+    scenario.goal = Some((Goal::Recomposition, Level::Intermediate));
+    scenario.history(4);
+    let sets = hard(&scenario.gym.bench, 7);
+    scenario.session(0, 0, sets);
+    let analysis = scenario.analyze();
+    let deficit = chest_deficit(&analysis).unwrap();
+    assert_eq!(deficit.input(InputKey::RangeMin), Some(8_000));
+    assert_eq!(
+        (deficit.basis, deficit.confidence, deficit.notify),
+        (Basis::Derived, Confidence::Low, false)
+    );
+    assert!(matches!(
+        deficit.explanation,
+        Explanation::BelowMin {
+            goal: Goal::Recomposition,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn intensification_keeps_only_tier_a_minimums() {
     let mut scenario = Scenario::new();
     scenario.history(4);

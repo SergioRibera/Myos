@@ -7,10 +7,10 @@
 //! tend to add little. The upper bound is an efficiency line, never a
 //! danger line.
 //!
-//! Every number is version 1 of the range model ([`RangeModel::ReferenceV1`]),
+//! Every number belongs to a version of the range model ([`RangeModel`]),
 //! derived and cited in `docs/science/volume-ranges.md`. Changing one needs
-//! a new [`RangeModel`] version so earlier findings can be explained with
-//! the numbers that produced them.
+//! a new version so earlier findings can be explained with the numbers that
+//! produced them.
 //!
 //! Resolution order: the base table (goal × level, tier A), scaled by the
 //! muscle's [`Tier`]; age ≥ 65 lowers the upper bound; a user or
@@ -31,12 +31,20 @@ use crate::volume::DaySpan;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum RangeModel {
     /// Goal × level table, four muscle tiers, phase multipliers, age ≥ 65
-    /// upper × 0.8 (`docs/science/volume-ranges.md`).
-    #[default]
+    /// upper × 0.8 (`docs/science/volume-ranges.md` §3). It predates
+    /// [`Goal::Recomposition`]: no finding was produced for that goal with
+    /// it, so it reads the goal the way [`Self::ReferenceV2`] does.
     ReferenceV1,
+    /// Version 1 plus [`Goal::Recomposition`], which takes the Hypertrophy
+    /// rows (`docs/science/volume-ranges.md` §3.6).
+    #[default]
+    ReferenceV2,
 }
 
-crate::codes!(RangeModel { ReferenceV1 = 1 });
+crate::codes!(RangeModel {
+    ReferenceV1 = 1,
+    ReferenceV2 = 2,
+});
 
 /// How directly the volume literature measured a muscle, which decides how
 /// much of the base table applies to it.
@@ -407,6 +415,9 @@ pub enum RangeNote {
     SetByUser,
     /// Set by a professional.
     SetByProfessional,
+    /// Recomposition: the muscle-gain sets, with a small energy deficit and
+    /// a high protein intake.
+    Recomposition,
 }
 
 crate::codes!(RangeNote {
@@ -425,6 +436,7 @@ crate::codes!(RangeNote {
     Cycle = 13,
     SetByUser = 14,
     SetByProfessional = 15,
+    Recomposition = 16,
 });
 
 /// A muscle's range for one week, with its provenance.
@@ -452,7 +464,9 @@ pub const OLDER_ADULT_AGE: u16 = 65;
 /// Base table (tier A, thousandths): `[min, target, upper]` per level.
 const fn base_milli(goal: Goal, level: Level) -> [u32; 3] {
     let row: [[u32; 3]; 3] = match goal {
-        Goal::Hypertrophy => [[6, 10, 16], [8, 14, 22], [10, 16, 26]],
+        // Recomposition trains for muscle gain; the deficit limits the
+        // gain, not the sets that drive it (volume-ranges.md §3.6).
+        Goal::Hypertrophy | Goal::Recomposition => [[6, 10, 16], [8, 14, 22], [10, 16, 26]],
         Goal::Strength => [[4, 6, 12], [5, 8, 14], [6, 10, 16]],
         Goal::FatLoss => [[6, 10, 14], [8, 12, 18], [10, 14, 20]],
         Goal::Health => [[4, 6, 14], [4, 6, 14], [4, 6, 14]],
@@ -497,11 +511,22 @@ const MAINTENANCE_SHARE: u32 = 3_300;
 const MAINTENANCE_FLOOR: u32 = 2_000;
 
 impl RangeModel {
+    /// The oldest model with the same numbers for every goal both know.
+    /// A version that only adds a goal keeps its predecessor's numbers, so
+    /// suggestion dedupe compares this instead of the version: updating the
+    /// app alone never brings back an answered suggestion.
+    #[must_use]
+    pub const fn numbers(self) -> Self {
+        match self {
+            Self::ReferenceV1 | Self::ReferenceV2 => Self::ReferenceV1,
+        }
+    }
+
     /// Tier of `muscle`.
     #[must_use]
     pub const fn tier(self, muscle: Muscle) -> Tier {
         match self {
-            Self::ReferenceV1 => match muscle {
+            Self::ReferenceV1 | Self::ReferenceV2 => match muscle {
                 Muscle::Chest
                 | Muscle::UpperBack
                 | Muscle::Quadriceps
@@ -528,7 +553,7 @@ impl RangeModel {
     #[must_use]
     pub fn reference(self, muscle: Muscle, inputs: &RangeInputs) -> VolumeRange {
         match self {
-            Self::ReferenceV1 => {
+            Self::ReferenceV1 | Self::ReferenceV2 => {
                 // Endurance: only the lower body takes the strength-like
                 // row; the upper body sits at the health floor.
                 let goal = if inputs.goal == Goal::Endurance && region(muscle) != Region::Lower {
@@ -616,8 +641,8 @@ impl RangeModel {
         };
         let volume = u32::from(phase.volume.basis_points());
         match self {
-            Self::ReferenceV1 if volume == 10_000 => shaped,
-            Self::ReferenceV1 => shaped.scaled(volume, volume, volume),
+            Self::ReferenceV1 | Self::ReferenceV2 if volume == 10_000 => shaped,
+            Self::ReferenceV1 | Self::ReferenceV2 => shaped.scaled(volume, volume, volume),
         }
     }
 }
@@ -650,6 +675,7 @@ fn notes(muscle: Muscle, tier: Tier, source: RangeSource, inputs: &RangeInputs) 
         Goal::Endurance if region(muscle) != Region::Lower => {
             notes.push(RangeNote::EnduranceUpperBody);
         }
+        Goal::Recomposition => notes.push(RangeNote::Recomposition),
         Goal::Endurance | Goal::Hypertrophy | Goal::FatLoss | Goal::Health => {}
     }
     if inputs.age.is_some_and(|age| age >= OLDER_ADULT_AGE) {

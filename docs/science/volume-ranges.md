@@ -1,4 +1,4 @@
-# Weekly volume ranges and analysis rules (range model v1)
+# Weekly volume ranges and analysis rules (range model v2)
 
 Myos compares each muscle's weekly volume with a **reference range** and
 turns what it finds (deficits, excess, jumps, imbalances, frequency hints)
@@ -10,10 +10,10 @@ and tags each one:
   not a finding.
 - **[convention]**: coaching practice with no outcome trial behind it.
 
-Numbers are version 1 of the range model (`RangeModel::ReferenceV1`,
-code 1) and version 1 of every rule (`Rule::version`). Changing one needs a
-new version, so a stored suggestion can always be explained with the
-numbers that produced it.
+Numbers are version 2 of the range model (`RangeModel::ReferenceV2`,
+code 2; §3.6 lists what changed from version 1, code 1) and the rule
+versions in §5. Changing one needs a new version, so a stored suggestion
+can always be explained with the numbers that produced it.
 
 Code: `crates/core/src/ranges.rs` (ranges, tiers, phases, overrides) and
 `crates/core/src/analysis/` (rules). Nothing here is medical advice; no rule
@@ -75,6 +75,7 @@ Three numbers per muscle and week:
 | Health | 4 / 6 / 14 | 4 / 6 / 14 | 4 / 6 / 14 |
 | Endurance | 2 / 4 / 10 | 3 / 6 / 10 | 4 / 6 / 12 |
 | Performance | 4 / 8 / 12 | 6 / 10 / 16 | 6 / 10 / 18 |
+| Recomposition (v2) | 6 / 10 / 16 | 8 / 14 / 22 | 10 / 16 / 26 |
 
 Then tier factors (§3.3), the age adjustment (§3.4), an override (§3.5)
 and the phase (§4), in that order. Every result is rounded to the nearest
@@ -195,6 +196,45 @@ that goal and level (no tier or age factor); phases still scale it. Its
 findings say who set it (`InputKey::RangeSource`); a professional's
 minimum counts as [derived, moderate], a user's as [derived, low].
 
+### 3.6 Recomposition (range model v2)
+
+Version 2 adds the goal **Recomposition** (`Goal::Recomposition`, code 7:
+losing fat and building muscle at the same time). Every number of version
+1 is unchanged; version 1 predates the goal, so no finding was ever
+produced for it with version 1 (the code reads it the way version 2 does,
+which keeps the match total without changing any stored result).
+
+**Volume: the Hypertrophy rows** [derived], confidence low (tier A minimums
+count as derived/low, like FatLoss). No study we found gives weekly
+set-volume ranges of its own for recomposition. Recomposition happens in
+trained people too, driven by progressive, hypertrophy-oriented resistance
+training with a high protein intake and a modest energy deficit [37]; an
+energy deficit shrinks lean-mass gains from resistance training but not
+strength gains, and deficits of about 500 kcal/day or more prevented
+lean-mass gains in the meta-regression [20]. The deficit therefore limits
+the gain, not the training that drives it: Myos keeps the hypertrophy
+stimulus (same min / target / upper, same tiers, same phases) and lowers
+the confidence because the deficit makes the outcome less certain. FatLoss
+keeps its own lower target and upper (§3.2), which aim at keeping muscle
+rather than gaining it. The range note `RangeNote::Recomposition` (16)
+says so next to the range, and `SessionsForTarget` (§5) applies to
+Recomposition as to Hypertrophy (same targets).
+
+**Energy and protein guidance** (`crates/core/src/guidance.rs`,
+`GuidanceModel::V1`, code 1), shown with the goal in onboarding (O2) and in
+the "¿por qué?" sheet of its suggestions, always as estimates and never as
+a nutrition plan:
+
+| Number | Value | Source | Tag |
+|---|---|---|---|
+| Largest daily deficit | 500 kcal | ~500 kcal/day prevented lean-mass gains [20] | [derived] (upper bound) |
+| Fastest weekly loss | 0.5 % of body weight | 0.5–1 %/week to maximise muscle retention [39]; the slow end, because the goal is also to gain | [derived] |
+| Protein floor | 1.6 g/kg/day | breakpoint 1.62 g/kg/day for fat-free-mass gains [40] | [evidence] |
+| Higher protein in a deficit | 2.4 g/kg/day | 2.4 vs 1.2 g/kg/day in a ~40 % deficit: lean mass gained and more fat lost [38]; 2.3–3.1 g/kg of lean mass [39] | [evidence] (one trial) |
+
+Basis derived, confidence moderate. Guidance only exists for
+Recomposition in version 1; other goals show none.
+
 ## 4. Phases
 
 The phase in force for a week is the phase covering most of its days (the
@@ -242,7 +282,7 @@ and every number that produced it (`analysis::Input`, keys pinned in
 
 | Rule | Fires when | Basis / confidence |
 |---|---|---|
-| `VolumeBelowMin` (1) | the week has **ended** and volume < min; never tier D; skipped in calibration, deload, taper and, for tiers B and C, intensification | tier A: Health evidence/high, Hypertrophy and Strength evidence/moderate, FatLoss and Endurance derived/low, Performance convention/low; tiers B and C derived/low |
+| `VolumeBelowMin` (1) | the week has **ended** and volume < min; never tier D; skipped in calibration, deload, taper and, for tiers B and C, intensification | tier A: Health evidence/high, Hypertrophy and Strength evidence/moderate, FatLoss, Endurance and Recomposition derived/low, Performance convention/low; tiers B and C derived/low |
 | `VolumeAboveUpper` (2) | upper < volume (band 1 above 1.25 × upper) | derived/moderate, never notifies |
 | `VolumeWellAboveUpper` (3) | above 1.25 × upper this week and the week before (each against its own range) | derived/low, never notifies |
 | `PhaseVolumeAbove` (4) | deload or taper and volume > the phase's upper | deload convention/low; taper evidence/moderate [5] |
@@ -304,7 +344,7 @@ neutral intensity: share × effort factor, so "hard fractional sets".
 | `StrengthSessionSets` (14) | strength goal: > 3 hard sets (RIR ≤ 3 or unrated, warm-ups excluded) of one main lift in a session | [24] (~2 direct sets), [11] (2–3 sets/session), evidence/moderate |
 | `StrengthFrequency` (15) | strength goal, week ended: a main lift (multi-joint pattern) trained in one session, and in ≥ 3 of the 4 weeks (a regular lift) | [11] (≥ 2 sessions/week), [22], evidence/moderate |
 | `HealthFrequency` (16) | health goal, week ended: < 2 days with strength training | [7], evidence/high |
-| `SessionsForTarget` (17) | hypertrophy, accumulation, week ended, tier A below target and trained in fewer than `ceil(target / 11)` sessions | [derived] from [24]: a high weekly target needs ≥ 2 sessions |
+| `SessionsForTarget` (17) | hypertrophy or recomposition, accumulation, week ended, tier A below target and trained in fewer than `ceil(target / 11)` sessions | [derived] from [24]: a high weekly target needs ≥ 2 sessions |
 | `TaperIntensityDrop` (18) | taper: for more than half of the main lifts trained this week and in the four before, the heaviest load fell below 0.9 × the earlier heaviest | [5] (intensity kept), evidence/moderate; the 0.9 band is [derived] |
 | `DeloadDue` (19) | a plan accumulation phase in its 6th week or later | [27] (~5.6 weeks between deloads), convention/low; no evidence for a fixed interval |
 
@@ -584,6 +624,26 @@ exercises for the short side; see its documentation and
     *J Hum Kinet.* 2020;75:5–14. https://doi.org/10.2478/hukin-2020-0033
     (only the qualitative ranking is used: shoulder press and lateral raise
     above bench press and fly for the anterior and medial heads)
+
+37. Barakat C, Pearson J, Escalante G, Campbell B, De Souza EO. Body
+    Recomposition: Can Trained Individuals Build Muscle and Lose Fat at the
+    Same Time? *Strength Cond J.* 2020;42(5):7–21.
+    https://doi.org/10.1519/SSC.0000000000000584
+38. Longland TM, Oikawa SY, Mitchell CJ, Devries MC, Phillips SM. Higher
+    compared with lower dietary protein during an energy deficit combined
+    with intense exercise promotes greater lean mass gain and fat mass
+    loss: a randomized trial. *Am J Clin Nutr.* 2016;103(3):738–746.
+    https://doi.org/10.3945/ajcn.115.119339
+39. Helms ER, Aragon AA, Fitschen PJ. Evidence-based recommendations for
+    natural bodybuilding contest preparation: nutrition and
+    supplementation. *J Int Soc Sports Nutr.* 2014;11:20.
+    https://doi.org/10.1186/1550-2783-11-20
+40. Morton RW, Murphy KT, McKellar SR, Schoenfeld BJ, Henselmans M, Helms E,
+    Aragon AA, Devries MC, Banfield L, Krieger JW, Phillips SM. A
+    systematic review, meta-analysis and meta-regression of the effect of
+    protein supplementation on resistance training-induced gains in muscle
+    mass and strength in healthy adults. *Br J Sports Med.*
+    2018;52(6):376–384. https://doi.org/10.1136/bjsports-2017-097608
 
 ### Verification notes
 

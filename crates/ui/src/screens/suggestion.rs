@@ -20,7 +20,23 @@ pub fn goal_name(goal: Goal) -> String {
         Goal::FatLoss => "goal-fat-loss",
         Goal::Health => "goal-health",
         Goal::Performance => "goal-performance",
+        Goal::Recomposition => "goal-recomposition",
     })
+}
+
+/// Energy and protein guidance of `goal` in one sentence (estimates), for
+/// the goals the guidance model covers.
+#[must_use]
+pub fn goal_guidance(goal: Goal) -> Option<String> {
+    let guidance = myos_core::guidance::GuidanceModel::default().nutrition(goal)?;
+    let per_kg = |tenths: u16| crate::format::decimal(f64::from(tenths) / 10.0);
+    Some(t!(
+        "goal-recomposition-guidance",
+        deficit = crate::format::integer(i64::from(guidance.max_deficit_kcal)),
+        loss = crate::format::decimal(f64::from(guidance.max_weekly_loss_permille) / 10.0),
+        protein_min = per_kg(guidance.protein_min_dg_per_kg),
+        protein_high = per_kg(guidance.protein_high_dg_per_kg)
+    ))
 }
 
 fn phase_name(phase: PhaseKind) -> String {

@@ -117,6 +117,7 @@ fn profile_codes() {
         (Goal::FatLoss, 4),
         (Goal::Health, 5),
         (Goal::Performance, 6),
+        (Goal::Recomposition, 7),
     ]);
     pinned(&[
         (Level::Beginner, 1),

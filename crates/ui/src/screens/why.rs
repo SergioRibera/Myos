@@ -7,8 +7,10 @@ use istmo_i18n::t;
 use myos_app::Screen as Read;
 use myos_app::insights::{Reply, SuggestionCard};
 use myos_core::analysis::InputKey;
+use myos_core::code::Code as _;
 use myos_core::load::SetEquivalents;
 use myos_core::plan::SuggestionId;
+use myos_core::profile::Goal;
 use myos_uikit as ui;
 
 use super::common;
@@ -90,6 +92,17 @@ impl Component for Why {
         .reason(common::t("why-explanation-title"), suggestion::body(&card));
         for (title, text) in numbers(&card) {
             sheet = sheet.reason(title, text);
+        }
+        let goal = card
+            .inputs
+            .iter()
+            .find(|input| input.key == InputKey::Goal)
+            .and_then(|input| u16::try_from(input.value).ok())
+            .and_then(Goal::from_code);
+        if let Some(goal) = goal
+            && let Some(guidance) = suggestion::goal_guidance(goal)
+        {
+            sheet = sheet.reason(suggestion::goal_name(goal), guidance);
         }
         sheet = sheet
             .reason(common::t("why-basis-title"), suggestion::basis(card.basis))

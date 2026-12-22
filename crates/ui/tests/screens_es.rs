@@ -5,7 +5,8 @@
 
 mod support;
 
-use myos_core::profile::{Preferences, Theme};
+use myos_app::settings::OnboardingStep;
+use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Theme};
 use myos_ui::nav::{Nav, Route, Sheet, Tab};
 use support::{CatalogFile, Harness, Seed, exercise, start_in};
 
@@ -102,4 +103,45 @@ fn technique_in_spanish() {
     ] {
         assert!(shown.iter().any(|shown| shown == text), "{text} on R7");
     }
+}
+
+#[test]
+fn goal_in_spanish() {
+    support::interface_language("es");
+    let harness = start_in(
+        "goal-es",
+        Seed::Fresh,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let settings = harness.core.settings();
+    settings
+        .pass_step(OnboardingStep::Welcome)
+        .expect("welcome passed");
+    settings
+        .set_goal(GoalPeriod {
+            from: support::today(),
+            goal: Goal::Recomposition,
+            level: Level::Beginner,
+        })
+        .expect("goal saved");
+    let shown = draw(&harness, "onboarding-goal-recomposition", &Nav::default());
+    for text in [
+        "¿Qué buscas?",
+        "Ganar músculo",
+        "Perder grasa",
+        "Recomposición",
+        "Perder grasa y ganar músculo",
+        "Rendimiento",
+        "Salud general",
+    ] {
+        assert!(shown.iter().any(|shown| shown == text), "{text} on O2");
+    }
+    assert!(
+        shown
+            .iter()
+            .any(|text| text.starts_with("Las mismas series que para ganar músculo")),
+        "the recomposition guidance"
+    );
 }

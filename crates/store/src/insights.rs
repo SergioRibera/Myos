@@ -5,7 +5,8 @@
 //! suggestion with the same rule and subject still covers it:
 //!
 //! - none, or one with another goal, level, phase, rule version or range
-//!   model: suggest;
+//!   model numbers ([`RangeModel::numbers`]: a model that only adds a goal
+//!   counts as its predecessor): suggest;
 //! - unanswered: wait while it is from the same week or at most
 //!   [`OPEN_DAYS`] before; an older unanswered one has expired;
 //! - accepted: wait [`ACCEPTED_DAYS`] after the answer;
@@ -197,6 +198,15 @@ fn should_suggest(
         // build is left alone.
         Some((Some(Response::NotApplicable) | None, _, _)) => false,
     }
+}
+
+/// A stored range model code as the model whose numbers it uses (see
+/// [`RangeModel::numbers`]); a code from a newer build stays as it is.
+fn same_numbers(code: i64) -> i64 {
+    u16::try_from(code)
+        .ok()
+        .and_then(RangeModel::from_code)
+        .map_or(code, |model| i64::from(model.numbers().code()))
 }
 
 fn empty_report(span: DaySpan) -> VolumeReport {
@@ -583,7 +593,7 @@ impl Store {
                 Some(i64::from(level.code())),
                 Some(i64::from(analysis.phase.kind.code())),
                 i64::from(finding.rule_version),
-                Some(i64::from(analysis.ranges_model.code())),
+                Some(i64::from(analysis.ranges_model.numbers().code())),
             );
             let previous = self.previous_suggestion(finding)?;
             if !should_suggest(
@@ -654,7 +664,7 @@ impl Store {
                     |raw: Option<i64>| raw.and_then(|raw| Timestamp::from_millisecond(raw).ok());
                 Previous {
                     week_day: week_day.unwrap_or(i64::MIN / 2),
-                    fingerprint: (goal, level, phase, rule_version, ranges),
+                    fingerprint: (goal, level, phase, rule_version, ranges.map(same_numbers)),
                     band,
                     answer: response.zip(instant(at)).map(|(response, at)| {
                         (
@@ -1056,6 +1066,13 @@ mod tests {
             band: Some(1),
             answer,
         }
+    }
+
+    #[test]
+    fn a_model_that_only_adds_a_goal_is_the_same_context() {
+        assert_eq!(same_numbers(1), 1);
+        assert_eq!(same_numbers(2), 1);
+        assert_eq!(same_numbers(99), 99, "a newer build's model stays apart");
     }
 
     #[test]

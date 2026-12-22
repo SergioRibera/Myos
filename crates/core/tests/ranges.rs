@@ -13,7 +13,7 @@ use myos_core::ranges::{
 use myos_core::volume::DaySpan;
 use uuid::Uuid;
 
-const MODEL: RangeModel = RangeModel::ReferenceV1;
+const MODEL: RangeModel = RangeModel::ReferenceV2;
 
 const fn inputs(goal: Goal, level: Level) -> RangeInputs {
     RangeInputs {
@@ -40,7 +40,9 @@ const fn phase(kind: PhaseKind) -> ActivePhase {
 #[test]
 fn codes_are_pinned() {
     assert_eq!(RangeModel::ReferenceV1.code(), 1);
-    assert_eq!(RangeModel::default(), RangeModel::ReferenceV1);
+    assert_eq!(RangeModel::ReferenceV2.code(), 2);
+    assert_eq!(RangeModel::default(), RangeModel::ReferenceV2);
+    assert_eq!(myos_core::guidance::GuidanceModel::V1.code(), 1);
     for (tier, code) in [(Tier::A, 1), (Tier::B, 2), (Tier::C, 3), (Tier::D, 4)] {
         assert_eq!(tier.code(), code);
     }
@@ -74,6 +76,7 @@ fn codes_are_pinned() {
         RangeNote::Cycle,
         RangeNote::SetByUser,
         RangeNote::SetByProfessional,
+        RangeNote::Recomposition,
     ]
     .into_iter()
     .enumerate()
@@ -91,6 +94,10 @@ fn tier_a_follows_the_goal_by_level_table() {
         (Goal::Health, [(4, 6, 14), (4, 6, 14), (4, 6, 14)]),
         (Goal::Endurance, [(2, 4, 10), (3, 6, 10), (4, 6, 12)]),
         (Goal::Performance, [(4, 8, 12), (6, 10, 16), (6, 10, 18)]),
+        (
+            Goal::Recomposition,
+            [(6, 10, 16), (8, 14, 22), (10, 16, 26)],
+        ),
     ] {
         for (level, (min, target, upper)) in [Level::Beginner, Level::Intermediate, Level::Advanced]
             .into_iter()
@@ -394,4 +401,55 @@ fn notes_explain_the_range() {
     );
     let neck = MODEL.resolve(Muscle::Neck, &inputs, &[]).notes;
     assert!(neck.contains(&RangeNote::Neck));
+}
+
+#[test]
+fn recomposition_takes_the_hypertrophy_rows_in_every_version() {
+    for model in [RangeModel::ReferenceV1, RangeModel::ReferenceV2] {
+        for level in [Level::Beginner, Level::Intermediate, Level::Advanced] {
+            for muscle in Muscle::ALL {
+                let recomposition = model.reference(muscle, &inputs(Goal::Recomposition, level));
+                let hypertrophy = model.reference(muscle, &inputs(Goal::Hypertrophy, level));
+                assert_eq!(recomposition, hypertrophy, "{model:?} {level:?} {muscle:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn versions_agree_on_the_goals_version_one_knew() {
+    for goal in [
+        Goal::Hypertrophy,
+        Goal::Strength,
+        Goal::Endurance,
+        Goal::FatLoss,
+        Goal::Health,
+        Goal::Performance,
+    ] {
+        for level in [Level::Beginner, Level::Intermediate, Level::Advanced] {
+            for muscle in Muscle::ALL {
+                let inputs = inputs(goal, level);
+                assert_eq!(
+                    RangeModel::ReferenceV1.resolve(muscle, &inputs, &[]).range,
+                    RangeModel::ReferenceV2.resolve(muscle, &inputs, &[]).range,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn recomposition_ranges_carry_their_note() {
+    let resolved = MODEL.resolve(
+        Muscle::Chest,
+        &inputs(Goal::Recomposition, Level::Beginner),
+        &[],
+    );
+    assert!(resolved.notes.contains(&RangeNote::Recomposition));
+    let hypertrophy = MODEL.resolve(
+        Muscle::Chest,
+        &inputs(Goal::Hypertrophy, Level::Beginner),
+        &[],
+    );
+    assert!(!hypertrophy.notes.contains(&RangeNote::Recomposition));
 }

@@ -11,7 +11,7 @@ use freya_testing::TestingRunner;
 use myos_app::settings::OnboardingStep;
 use myos_app::training::LibraryFilter;
 use myos_core::muscle::Muscle;
-use myos_core::profile::{Preferences, Theme};
+use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Theme};
 use myos_ui::nav::{LibraryPurpose, Nav, Route, Sheet, Tab};
 use support::{CatalogFile, Harness, Seed, exercise, start, start_in, today};
 
@@ -121,6 +121,23 @@ fn onboarding_every_step() {
         draw(&harness, &name, &Nav::default());
         settings.pass_step(step).expect("step passed");
     }
+}
+
+#[test]
+fn onboarding_goal_recomposition() {
+    let harness = start("onboarding-recomposition", Seed::Fresh, Theme::Dark);
+    let settings = harness.core.settings();
+    settings
+        .pass_step(OnboardingStep::Welcome)
+        .expect("welcome passed");
+    settings
+        .set_goal(GoalPeriod {
+            from: today(),
+            goal: Goal::Recomposition,
+            level: Level::Beginner,
+        })
+        .expect("goal saved");
+    draw(&harness, "onboarding-goal-recomposition", &Nav::default());
 }
 
 #[test]

@@ -42,6 +42,12 @@ pub fn signed_sets(value: f64) -> String {
     }
 }
 
+/// A number with at most one decimal (`1,6`, `2`).
+#[must_use]
+pub fn decimal(value: f64) -> String {
+    formatter().number(value, Fraction::up_to(1))
+}
+
 /// A whole number with the user's separators.
 #[must_use]
 pub fn integer(value: i64) -> String {

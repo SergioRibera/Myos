@@ -932,6 +932,23 @@ Where `crates/store` refines or departs from the sections above.
   missing from the cache counts as untrained), the sessions of the week and
   the four before, `goal_on` the week's last day, the profile, phases and
   events up to two weeks past the week, and the overrides.
+- **Recomposition goal and range model v2.** `Goal::Recomposition` takes
+  code 7 (`profile_goal.goal`, `suggestion.goal`, `week_range.goal` and the
+  `Goal` analysis input are plain codes: no migration, the server only
+  relays payloads). A build that predates it reads code 7 as unknown:
+  `goal_on` returns no goal (the "no goal" state, never an older goal or a
+  crash), and suggestion contexts keep the raw value. `RangeModel::ReferenceV2`
+  (code 2) is the default: version 1 plus Recomposition on the Hypertrophy
+  rows (`docs/science/volume-ranges.md` §3.6). `week_range.range_model`
+  changes for every week on the first refresh after the update, which
+  re-derives the cached ranges (same numbers for the six older goals);
+  suggestions keep the model they were made with, and the dedupe compares
+  `RangeModel::numbers()` (version 2 counts as version 1, whose numbers it
+  keeps), so the update alone brings back no answered suggestion.
+  `RangeNote::Recomposition`
+  (16). Energy and protein guidance per goal is data in
+  `myos_core::guidance` (`GuidanceModel::V1`, code 1), computed on demand
+  and never stored.
 - **Range overrides.** `set_range_override` / `delete_range_override` /
   `range_overrides`: one row per muscle, goal and level (natural key, so
   every device and the account rewrite on `attach_account` agree; the
