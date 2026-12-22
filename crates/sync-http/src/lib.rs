@@ -34,30 +34,33 @@ pub enum HttpError {
     Message(#[from] TlvError),
 }
 
-/// `https://`, or `http://` to a loopback host.
+/// `https://`, or `http://` to a loopback host, with no user info, query or
+/// fragment (`http://localhost:1@evil.com` names `evil.com`).
 fn secure(base: &str) -> bool {
-    if base.starts_with("https://") {
-        return true;
-    }
-    let Some(rest) = base.strip_prefix("http://") else {
+    let Ok(uri) = base.parse::<ureq::http::Uri>() else {
         return false;
     };
-    let authority = rest.split('/').next().unwrap_or_default();
-    let host = authority
-        .strip_prefix('[')
-        .and_then(|bracketed| bracketed.split_once(']'))
-        .map_or_else(
-            || {
-                authority
-                    .rsplit_once(':')
-                    .map_or(authority, |(host, _)| host)
-            },
-            |(host, _)| host,
-        );
-    host == "localhost"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|address| address.is_loopback())
+    let Some(authority) = uri.authority() else {
+        return false;
+    };
+    if authority.as_str().contains('@') || uri.query().is_some() || base.contains('#') {
+        return false;
+    }
+    match uri.scheme_str() {
+        Some("https") => true,
+        Some("http") => {
+            let host = authority.host();
+            let host = host
+                .strip_prefix('[')
+                .and_then(|inner| inner.strip_suffix(']'))
+                .unwrap_or(host);
+            host.eq_ignore_ascii_case("localhost")
+                || host
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|address| address.is_loopback())
+        }
+        _ => false,
+    }
 }
 
 /// HTTPS transport to a sync server.
@@ -151,5 +154,11 @@ mod tests {
         assert!(!secure("http://sync.example.com"));
         assert!(!secure("http://127.0.0.1.evil.com"));
         assert!(!secure("ftp://127.0.0.1"));
+        assert!(!secure("http://localhost:1@evil.com"));
+        assert!(!secure("http://127.0.0.1@evil.com/"));
+        assert!(!secure("https://user:pass@sync.example.com"));
+        assert!(!secure("http://localhost.evil.com"));
+        assert!(!secure("http://localhost/?x=1"));
+        assert!(!secure("not a url"));
     }
 }
