@@ -6,10 +6,11 @@
 //! 0b8f…  Barbell Bench Press  Press de banca con barra  machine
 //! ```
 //!
-//! `origin` is `glossary` (exercises, composed from the curated
-//! `glossary-<lang>.tsv`), `machine` (foods, offline machine translation) or
-//! `human` (written or corrected by hand; never overwritten). All come from
-//! `translate.py`. The English
+//! `origin` is `glossary` (composed from the curated `glossary-<lang>.tsv`
+//! for exercises and `glossary-food-<lang>.tsv` for foods), `machine` (a
+//! food with a segment the food glossary lacks, offline machine
+//! translation) or `human` (written or corrected by hand; never
+//! overwritten). All come from `translate.py`. The English
 //! source is kept so a changed source name is translated again. The English
 //! name becomes an alias of the translation, so English searches still find
 //! the row in every language.

@@ -2,11 +2,18 @@ name: catalog translations
 
 # Translates catalog names offline and opens a pull request with the result
 # (tools/catalog-build/translations/<lang>.tsv) for review. Nothing leaves
-# the runner: exercises use the curated glossary (glossary-<lang>.tsv), foods
-# an offline machine-translation model pinned by SHA-256. Rows marked
-# `human` are never touched: fix a translation by editing it and setting its
-# origin to `human`. Merging the pull request rebuilds the catalog (the
-# `catalog` workflow runs on changes under tools/catalog-build/).
+# the runner: exercises use the curated glossary (glossary-<lang>.tsv),
+# foods the food glossary (glossary-food-<lang>.tsv) and, for segments it
+# lacks, an offline machine-translation model pinned by SHA-256. Rows
+# marked `human` are never touched: fix a translation by editing it and
+# setting its origin to `human`. Merging the pull request rebuilds the
+# catalog (the `catalog` workflow runs on changes under tools/catalog-build/).
+#
+# The pull request branch is always regenerated from the current main: any
+# change to the translations on main (a hand edit included) runs this again,
+# and a run with nothing to propose closes the pull request. Before pushing,
+# `translate.py check` compares the result with main as it is at that
+# moment and refuses to propose anything that loses or rewrites a human row.
 #
 # Pull requests opened with the workflow token need "Allow GitHub Actions to
 # create and approve pull requests" in the repository settings.
@@ -20,7 +27,7 @@ on:
     paths:
       - "tools/catalog-build/src/**"
       - "tools/catalog-build/translate.py"
-      - "tools/catalog-build/translations/glossary-*.tsv"
+      - "tools/catalog-build/translations/**"
       - "tools/catalog-build/test_translate.py"
   # Picks up anything a missed run left behind.
   schedule:
@@ -82,11 +89,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          branch=catalog/translations
           if git diff --quiet -- tools/catalog-build/translations; then
             echo "translations up to date"
+            # A pull request left from an earlier main would only bring old
+            # output back.
+            if gh pr view "$branch" --json state --jq .state 2>/dev/null | grep -qx OPEN; then
+              gh pr close "$branch" --delete-branch \
+                --comment "Superseded: main already has these translations."
+            fi
             exit 0
           fi
-          branch=catalog/translations
+          # Main may have moved while this ran: never propose a table that
+          # drops or rewrites one of its human rows.
+          git fetch --quiet origin main
+          for table in tools/catalog-build/translations/??.tsv; do
+            if git cat-file -e "origin/main:$table" 2>/dev/null; then
+              git show "origin/main:$table" > "$RUNNER_TEMP/main.tsv"
+              python3 tools/catalog-build/translate.py check "$RUNNER_TEMP/main.tsv" "$table"
+            fi
+          done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$branch"

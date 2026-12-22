@@ -1274,26 +1274,63 @@ Where `crates/store` refines or departs from the sections above.
   `<lang>.tsv` rows `id, English source, translation, origin`; the build
   inserts them as names of that language with the English name as alias
   (English searches still match), only while the English source is
-  unchanged. Origins: `glossary` = exercises composed from the curated
-  `glossary-<lang>.tsv` (move + target + adjectives inflected for the
-  move's gender/number + postures, never inflected because they describe
-  the person: "Curl femoral acostado" + equipment; a modifier or equipment
-  the move already says is not repeated), recomputed every run. A name
+  unchanged. Origins: `glossary` = composed from a curated glossary,
+  recomputed every run. Exercises come from `glossary-<lang>.tsv` (move
+  + target + adjectives inflected for the move's gender/number +
+  postures, never inflected because they describe the person: "Curl
+  femoral acostado" + equipment; a modifier or equipment the move already
+  says is not repeated). A name
   the glossary cannot say is left to a `human` row: an uncovered word, two
   moves not joined by "and" ("Clean Deadlift" is a deadlift, not "clean
   and deadlift"), or two targets. General MT mangled gym jargon ("Dumbbell
-  Lunges" → "Tonta los pulmones"), so exercises never use it; `machine` = foods, offline
-  Argos Translate en→es (OPUS data, CTranslate2, pinned by SHA-256, no
-  network API), kept while the source is unchanged; `human` = never
-  overwritten: every exercise the glossary cannot compose (and the ones it
+  Lunges" → "Tonta los pulmones"), so exercises never use it. Foods are
+  composed segment by segment (USDA names are comma-separated segments
+  from a closed vocabulary) from `glossary-food-<lang>.tsv`: `noun`
+  (sets gender/number), `adj` (masculine singular, first word inflected
+  for the latest noun: "Carne de res, molida, cruda", "Manzanas, crudas,
+  con piel"), `fix` (never inflected: "sin sal", brands, US cut names in
+  parentheses), `drop` (USDA bookkeeping such as "Includes foods for
+  USDA's Food Distribution Program"), `pattern` (regular expression for a
+  whole segment); keys may span segments ("cheese, cottage"), a trailing
+  parenthetical is looked up on its own, segments in capitals (brands)
+  stay, commas inside parentheses do not split. Units become metric and
+  Spanish notation ("trimmed to 1/8\" fat" → "con 3 mm de grasa", "80
+  proof" → "40 % vol.", "1,5 %"). A food whose every segment is covered
+  is `glossary`; otherwise the missing segments go through offline Argos
+  Translate en→es (OPUS data, CTranslate2, pinned by SHA-256, no network
+  API) and the row is `machine` (segments an earlier run translated are
+  reused, so the model only sees new ones). General MT turned "gin" into
+  "principio", "shortening" into "acortamiento" and "proof" into
+  "pruebas", so the glossary covers every segment of the current catalog
+  and MT is only a fallback for new source names. `human` = never
+  overwritten (not by a rerun, a glossary change or a changed English
+  source; the build skips a human row whose source changed until someone
+  updates it): every exercise the glossary cannot compose (and the ones it
   composes badly) has one, so every exercise has a Spanish name (smoke
-  test `every_exercise_has_a_spanish_name`). Vocabulary is the neutral one
-  shared by Latin America and Spain: "acostado" (not "tumbado"),
-  "arranque" (not "arrancada"), "mancuerna", "polea", "jalón",
-  "kettlebell", "en prono" / "en supino". Languages: English and Spanish
+  test `every_exercise_has_a_spanish_name`), and so do the foods people
+  log most (staples, meats, fish, eggs, dairy, grains, legumes, fruit,
+  vegetables, nuts, oils, drinks, supplements), written as natural names
+  ("Pechuga de pollo, sin piel, asada al horno"). Vocabulary is the
+  neutral one: Latin America first, still clear in Spain; the term most of
+  Latin America shares, or the general one when it has none, and always
+  the same one. Exercises: "acostado" (not "tumbado"), "arranque" (not
+  "arrancada"), "mancuerna", "polea", "jalón", "kettlebell", "en prono" /
+  "en supino". Foods: jugo (not zumo), papa, frijol, maní, aguacate,
+  fresa, piña, durazno, albaricoque, arveja, camote, calabaza, tocino,
+  crema de leche, mantequilla, manteca vegetal (shortening), leche
+  descremada / semidescremada, carne de res, camarón, pastel (cake), tarta
+  (pie), galletas saladas (crackers), palomitas de maíz, soya, golosinas,
+  marañón (cashew), remolacha, plátano (banana) / plátano macho (plantain);
+  US meat cuts keep their US name in parentheses when Spanish has no
+  shared one ("pierna (round)", "bife ancho (rib eye)"). Languages:
+  English and Spanish
   (the product spec lists no other). `translate.py` writes them; workflow `catalog translations`
-  (dispatch, monthly, push on pipeline/glossary changes) opens a PR, and
-  merging it rebuilds the catalog.
+  (dispatch, monthly, push on pipeline, glossary or translation changes)
+  regenerates its PR branch from the current main (a run with nothing to
+  propose closes a leftover PR, so an old branch cannot bring old output
+  back), and `translate.py check` refuses a table that drops or rewrites a
+  human row of main as it is at push time; merging it rebuilds the
+  catalog.
 - **Resumable downloads.** `Source::download` keeps received bytes in
   `<dest>.download` with `<dest>.download-sha256` naming the entry; the
   next call sends `Range` (a `206` with the matching `Content-Range`
