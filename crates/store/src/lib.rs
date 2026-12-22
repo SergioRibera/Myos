@@ -60,7 +60,7 @@ pub use replication::{
 };
 pub use routines::{RoutineSummary, ShareToken, StoredRoutine};
 pub use sync::{Entity, Op, OutboxEntry};
-pub use training::{SessionDraft, SessionsRead, SetsRead, StoredSet};
+pub use training::{LiveSession, SessionDraft, SessionTimes, SessionsRead, SetsRead, StoredSet};
 pub use wellbeing::{CycleUnavailable, MAX_STATUS_DAYS, Rows};
 
 /// Storage failure.

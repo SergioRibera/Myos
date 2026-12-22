@@ -14,7 +14,7 @@ use myos_core::session::{
 };
 use myos_core::units::{Distance, HeartRate, Mass};
 use myos_core::volume::DaySpan;
-use rusqlite::{Row, Transaction, params};
+use rusqlite::{OptionalExtension as _, Row, Transaction, params};
 use uuid::Uuid;
 
 use crate::convert::{day_from_number, day_number, duration, millis};
@@ -63,6 +63,28 @@ pub struct SessionsRead {
     pub undecodable_sets: u32,
     /// Sessions with values this build cannot read; left out with their sets.
     pub undecodable_sessions: u32,
+}
+
+/// A session still being logged: started, not ended, not imported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiveSession {
+    /// The session.
+    pub id: SessionId,
+    /// Training day.
+    pub day: Date,
+    /// Start.
+    pub started_at: Timestamp,
+    /// The routine version it follows, if any.
+    pub routine_version: Option<myos_core::routine::RoutineVersionId>,
+}
+
+/// When a session started and ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionTimes {
+    /// Start.
+    pub started_at: Timestamp,
+    /// End, once set.
+    pub ended_at: Option<Timestamp>,
 }
 
 /// Exercise source recorded in `exercise_ref`, from the id's UUID version.
@@ -629,6 +651,60 @@ impl Store {
             }
         }
         Ok(read)
+    }
+
+    /// The latest session started at or after `since` that has no end yet
+    /// (imports always have one).
+    pub fn live_session(&self, since: Timestamp) -> Result<Option<LiveSession>, Error> {
+        let row = self
+            .conn()
+            .query_row(
+                "SELECT id, day, started_at, routine_version_id FROM workout_session
+                 WHERE deleted_at IS NULL AND ended_at IS NULL AND import_batch_id IS NULL
+                   AND started_at >= ?1
+                 ORDER BY started_at DESC, id DESC LIMIT 1",
+                [since.as_millisecond()],
+                |row| {
+                    Ok((
+                        row.get::<_, [u8; 16]>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, Option<[u8; 16]>>(3)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((id, day, started_at, version)) = row else {
+            return Ok(None);
+        };
+        Ok(Some(LiveSession {
+            id: id_from(id),
+            day: day_from_number(day)?,
+            started_at: Timestamp::from_millisecond(started_at)
+                .map_err(|_| Error::OutOfRange("started_at"))?,
+            routine_version: version.map(|version| Id::from(Uuid::from_bytes(version))),
+        }))
+    }
+
+    /// Start and end of a live session.
+    pub fn session_times(&self, session: SessionId) -> Result<SessionTimes, Error> {
+        let (started_at, ended_at) = self
+            .conn()
+            .query_row(
+                "SELECT started_at, ended_at FROM workout_session
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                [blob(session.uuid())],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?)),
+            )
+            .optional()?
+            .ok_or(Error::NotFound("session"))?;
+        let stamp = |millis: i64| {
+            Timestamp::from_millisecond(millis).map_err(|_| Error::OutOfRange("session time"))
+        };
+        Ok(SessionTimes {
+            started_at: stamp(started_at)?,
+            ended_at: ended_at.map(stamp).transpose()?,
+        })
     }
 
     /// Live sessions whose training day falls in `span`, with their sets.

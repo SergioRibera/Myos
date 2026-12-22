@@ -20,7 +20,7 @@ use myos_core::muscle::Muscle;
 use myos_core::profile::Sex;
 use myos_core::projection::{TrendModel, TrendPoint, WeightSample};
 use myos_core::records::{Record, RecordKey, RecordKind, RecordModel, RecordSet, current};
-use myos_core::session::{SessionId, SetId, SetRecord, Side};
+use myos_core::session::{Session, SessionId, SetId, SetRecord, Side};
 use myos_core::strength::{OneRepMax, OneRepMaxFormula};
 use myos_core::volume::{
     DaySpan, MuscleVolume, ReferenceLookup, SideVolume, SkipReason, VolumeReport, WithHeartRate,
@@ -663,6 +663,89 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Volume of the ISO week containing `day`, split by exercise: each
+    /// exercise's sets alone, with the same intensity references and heart
+    /// reading the cached week used, so the parts add up to
+    /// [`Store::cached_week`]. Exercises in the order first logged.
+    pub fn week_by_exercise(
+        &self,
+        day: Date,
+        catalog: &(impl ExerciseLookup + ?Sized),
+    ) -> Result<Vec<(ExerciseId, VolumeReport)>, Error> {
+        let sessions = self.sessions_in(DaySpan::iso_week(day))?.sessions;
+        let mut order: Vec<ExerciseId> = Vec::new();
+        for set in sessions.iter().flat_map(|session| &session.sets) {
+            if !order.contains(&set.exercise) {
+                order.push(set.exercise);
+            }
+        }
+        order
+            .into_iter()
+            .map(|exercise| {
+                let report =
+                    self.week_part(day, catalog, &sessions, |_, set| set.exercise == exercise)?;
+                Ok((exercise, report))
+            })
+            .collect()
+    }
+
+    /// Volume one session added to its ISO week, measured as the cached
+    /// week measures it.
+    pub fn session_volume(
+        &self,
+        session: SessionId,
+        day: Date,
+        catalog: &(impl ExerciseLookup + ?Sized),
+    ) -> Result<VolumeReport, Error> {
+        let sessions = self.sessions_in(DaySpan::iso_week(day))?.sessions;
+        self.week_part(day, catalog, &sessions, |candidate, _| {
+            candidate.id == session
+        })
+    }
+
+    /// Volume of the sets of `sessions` (one ISO week) that `keep` keeps.
+    fn week_part(
+        &self,
+        day: Date,
+        catalog: &(impl ExerciseLookup + ?Sized),
+        sessions: &[Session],
+        keep: impl Fn(&Session, &SetRecord) -> bool,
+    ) -> Result<VolumeReport, Error> {
+        let span = DaySpan::iso_week(day);
+        let layered = Layered {
+            catalog,
+            custom: self
+                .custom_exercises(true)?
+                .into_iter()
+                .map(|custom| (custom.exercise.id, custom.exercise))
+                .collect(),
+        };
+        let running = self.references_before(day_number(span.first())?, &BTreeSet::new(), &[])?;
+        let references = WithHeartRate {
+            references: &running,
+            heart: self.profile()?.heart_rate(),
+        };
+        let kept: Vec<Session> = sessions
+            .iter()
+            .map(|session| Session {
+                sets: session
+                    .sets
+                    .iter()
+                    .filter(|set| keep(session, set))
+                    .cloned()
+                    .collect(),
+                ..session.clone()
+            })
+            .collect();
+        Ok(VolumeReport::compute(
+            span,
+            LoadModel::default(),
+            &kept,
+            &layered,
+            &references,
+        ))
     }
 
     /// Cached volume of the ISO week containing `day`; `None` when nothing
