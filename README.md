@@ -13,7 +13,7 @@ License: MIT OR Apache-2.0
 - Archetype: `app`
 - Platforms: android ios desktop
 - CI: github-actions 
-- Plugins: DeepLinks SafeArea istmo-share 
+- Plugins: istmo built-ins (deep links, system info, device info, theme, lifecycle, network state, safe area), istmo-share, istmo-google-sign-in, istmo-web-auth, istmo-data-store, istmo-notifications, istmo-health, istmo-haptics, istmo-i18n
 - UI framework: `freya` (see `src/app.rs`)
 - Desktop packaging: nix-bundle-app (`nix build .#bundles`, every format of `nix/targets.nix` for the host)
 - Publish targets: github-release 
@@ -30,6 +30,23 @@ just build-android  # debug APK (Gradle runs cargo for every ABI)
 just build-ios      # xcodegen + simulator build (Xcode runs cargo)
 just bundle-desktop # deb/rpm/appimage/dmg/msi via nix-bundle-app
 ```
+
+## Configuration
+
+The public base URL (shared links and the server) and the sign-in client
+ids come from the build environment; debug builds also read them at run
+time. See `src/config.rs`:
+
+```sh
+MYOS_PUBLIC_URL=https://myos.example cargo build   # default https://myos.sergioribera.rs
+MYOS_SERVER_URL=http://127.0.0.1:8080 just run     # debug build against a local server
+```
+
+istmo comes from one git revision (`[patch.crates-io]` in `Cargo.toml`);
+the Android build compiles the Gradle plugin and the Kotlin runtime from
+that checkout (`android/settings.gradle.kts` asks `cargo metadata` where
+it is) and `ios/project.yml` pins the Swift package to the same revision.
+After changing it, delete `android/.gradle/configuration-cache`.
 
 ## How it fits together
 

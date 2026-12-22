@@ -2,33 +2,190 @@
 //!
 //! [`App`] owns the runtime handle, the use cases ([`myos_app::App`]: every
 //! screen's reads, intents and observable state, the account session and
-//! the sync thread) and the reference-file updater. The UI renders what the
-//! use cases return and calls [`App::poll`] on each frame or tick.
+//! the sync thread), the reference-file updater and the platform state the
+//! UI follows (theme, interface language, links the app was opened with).
+//! The UI renders what the use cases return and calls [`App::poll`] on
+//! each frame or tick.
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use istmo::Runtime;
+use istmo::plugins::{
+    AppLifecycle, DeepLinks, DeviceInfoClient, LifecycleState, NetworkStateClient,
+    SystemInfoClient, ThemePreference, ThemePreferenceClient,
+};
+use istmo_i18n::{I18n, SystemFollower};
 use myos_api::auth::{DeviceInfo, Platform as Os};
-use myos_app::health::NoHealth;
-use myos_app::platform::{SystemClock, ThreadExecutor};
+use myos_app::links::{PublicLinks, Route};
+use myos_app::platform::{KeyValue, SystemClock, ThreadExecutor};
 use myos_app::{HttpBackend, Platform};
 use myos_store::catalog::ReferenceInfo;
 use uuid::Uuid;
 
+use crate::config::{Config, DEFAULT_PUBLIC_URL};
 use crate::reference::{self, Checked, Installed, Ready};
-use crate::shell::{DatabaseFiles, FileSettings, NoNotifications, NoProviders, VaultSecrets};
+use crate::shell::health::IstmoHealth;
+use crate::shell::notifier::IstmoNotifier;
+use crate::shell::settings::DataStoreSettings;
+use crate::shell::sign_in::IstmoSignIn;
+use crate::shell::{DatabaseFiles, VaultSecrets};
 use crate::storage::{self, Opened, Reset, StorageError};
 
 /// How often a long-running app looks for newer reference files.
 const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 /// Retry delay after a failed check or an interrupted download.
 const RETRY_INTERVAL: Duration = Duration::from_secs(15 * 60);
-/// Server used when the build names none (a local development server).
-const DEVELOPMENT_SERVER: &str = "http://127.0.0.1:8080";
 /// Device setting holding this installation's id (sessions list it).
 const DEVICE_KEY: &str = "device-id";
+
+/// The interface language follows the system's (istmo system info);
+/// `None` when it cannot be followed (the reference language stays).
+fn follow_language(system: Option<&SystemInfoClient>) -> Option<SystemFollower> {
+    let i18n = I18n::global();
+    i18n.set_supported(crate::CATALOG.languages());
+    let system = system?;
+    i18n.follow_system(system)
+        .inspect_err(|err| log::warn!("the interface language does not follow the system: {err}"))
+        .ok()
+}
+
+/// The language catalog names are shown in (BCP 47 primary tag).
+fn catalog_language() -> String {
+    I18n::global().language().primary().to_owned()
+}
+
+/// Show catalog names in the interface language as it changes.
+fn follow_catalog_language(core: &myos_app::App<HttpBackend>) {
+    let core = core.clone();
+    let changes = I18n::global().changes();
+    let spawned = std::thread::Builder::new()
+        .name("myos-language".into())
+        .spawn(move || {
+            let mut current = catalog_language();
+            loop {
+                let _generation = changes.recv();
+                let language = catalog_language();
+                if language != current {
+                    core.set_language(&language);
+                    current = language;
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        log::warn!("catalog names do not follow the language: {err}");
+    }
+}
+
+/// Sync follows the app's foreground and the network (istmo lifecycle and
+/// network state).
+fn follow_app_state(runtime: &Arc<Runtime>, core: &myos_app::App<HttpBackend>) {
+    if let Ok(lifecycle) = AppLifecycle::from_runtime(runtime) {
+        let states = lifecycle.stream();
+        let core = core.clone();
+        let spawned = std::thread::Builder::new()
+            .name("myos-lifecycle".into())
+            .spawn(move || {
+                while let Ok(state) = states.recv() {
+                    match state {
+                        LifecycleState::Started | LifecycleState::Resumed => {
+                            core.set_foreground(true);
+                        }
+                        LifecycleState::Paused | LifecycleState::Stopped => {
+                            core.set_foreground(false);
+                        }
+                        LifecycleState::Created
+                        | LifecycleState::Destroyed
+                        | LifecycleState::LowMemory
+                        | LifecycleState::ConfigurationChanged => {}
+                    }
+                }
+            });
+        if let Err(err) = spawned {
+            log::warn!("sync does not follow the foreground: {err}");
+        }
+    }
+    if let Ok(network) = NetworkStateClient::from_runtime(runtime) {
+        let states = network.stream();
+        let core = core.clone();
+        let spawned = std::thread::Builder::new()
+            .name("myos-network".into())
+            .spawn(move || {
+                while let Ok(state) = states.recv() {
+                    core.set_online(state.online);
+                }
+            });
+        if let Err(err) = spawned {
+            log::warn!("sync does not follow the network: {err}");
+        }
+    }
+}
+
+/// Minutes from UTC of the system's time zone; 0 when unknown.
+fn offset_min(system: Option<&SystemInfoClient>) -> i16 {
+    system
+        .and_then(|system| system.current_timezone().ok().flatten())
+        .and_then(|zone| i16::try_from(zone.offset_seconds / 60).ok())
+        .unwrap_or(0)
+}
+
+/// Keep `clock` on the system's time zone.
+fn follow_time_zone(system: &SystemInfoClient, clock: &Arc<SystemClock>) {
+    let zones = system.timezone_stream();
+    let clock = Arc::clone(clock);
+    let spawned = std::thread::Builder::new()
+        .name("myos-time-zone".into())
+        .spawn(move || {
+            while let Ok(zone) = zones.recv() {
+                if let Ok(offset) = i16::try_from(zone.offset_seconds / 60) {
+                    clock.set_offset(offset);
+                }
+            }
+        });
+    if let Err(err) = spawned {
+        log::warn!("the clock does not follow the time zone: {err}");
+    }
+}
+
+/// The name the user knows this device by (listed with the sessions).
+fn device_name(runtime: &Arc<Runtime>) -> Option<String> {
+    DeviceInfoClient::from_runtime(runtime)
+        .and_then(|client| client.current_or_fallback())
+        .inspect_err(|err| log::warn!("device information unavailable: {err}"))
+        .ok()
+        .and_then(|info| info.name)
+}
+
+/// Route the links the app is opened with (istmo deep links) on a thread.
+fn open_links(runtime: &Arc<Runtime>, links: PublicLinks) -> Option<Receiver<Route>> {
+    let stream = DeepLinks::from_runtime(runtime)
+        .inspect_err(|err| log::warn!("links do not open the app: {err}"))
+        .ok()?
+        .stream();
+    let (opened, routes) = mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("myos-links".into())
+        .spawn(move || {
+            while let Ok(link) = stream.recv() {
+                match links.route(&link.uri) {
+                    Some(route) => {
+                        if opened.send(route).is_err() {
+                            return;
+                        }
+                    }
+                    None => log::info!("ignored a link the app does not open"),
+                }
+            }
+        });
+    match spawned {
+        Ok(_) => Some(routes),
+        Err(err) => {
+            log::warn!("links do not open the app: {err}");
+            None
+        }
+    }
+}
 
 /// Application state shared by every shell.
 #[derive(Debug)]
@@ -44,6 +201,14 @@ pub struct App {
     /// Inputs changed while a check ran: check again when it ends.
     recheck: bool,
     next_check: Option<Instant>,
+    /// The public base: share and invitation links.
+    links: PublicLinks,
+    /// Links the app was opened with, routed, oldest first.
+    opened: Option<Receiver<Route>>,
+    /// The system's light / dark preference.
+    theme: Option<ThemePreferenceClient>,
+    /// Keeps the interface language following the system.
+    _language: Option<SystemFollower>,
 }
 
 fn chain(error: &dyn std::error::Error) -> String {
@@ -55,23 +220,6 @@ fn chain(error: &dyn std::error::Error) -> String {
         source = cause.source();
     }
     text
-}
-
-/// The server this build talks to: `MYOS_SERVER_URL` at build time; debug
-/// builds also read it at run time.
-fn server_url() -> String {
-    if cfg!(debug_assertions)
-        && let Ok(url) = std::env::var("MYOS_SERVER_URL")
-    {
-        return url;
-    }
-    option_env!("MYOS_SERVER_URL").map_or_else(
-        || {
-            log::warn!("no MYOS_SERVER_URL in this build: using {DEVELOPMENT_SERVER}");
-            DEVELOPMENT_SERVER.to_owned()
-        },
-        str::to_owned,
-    )
 }
 
 const fn platform() -> Os {
@@ -91,8 +239,7 @@ const fn platform() -> Os {
 }
 
 /// This installation's id, created once.
-fn device_id(settings: &FileSettings) -> Uuid {
-    use myos_app::platform::KeyValue as _;
+fn device_id(settings: &impl KeyValue) -> Uuid {
     if let Ok(Some(text)) = settings.get(DEVICE_KEY)
         && let Ok(id) = text.parse()
     {
@@ -107,12 +254,18 @@ fn device_id(settings: &FileSettings) -> Uuid {
 
 impl App {
     /// Build the app state: open the user's database, install and attach
-    /// the catalog, start the use cases (a signed-in account resumes
-    /// syncing) and look for catalog updates. A database that cannot be
-    /// opened (no credential store, disk failure) is kept as the error so
-    /// the UI can explain it instead of crashing.
+    /// the catalog, wire the platform services (istmo plugins), start the
+    /// use cases (a signed-in account resumes syncing), follow the
+    /// system's language, time zone and links, and look for catalog
+    /// updates. A database that cannot be opened (no credential store,
+    /// disk failure) is kept as the error so the UI can explain it instead
+    /// of crashing.
     #[must_use]
     pub fn new(runtime: Arc<Runtime>) -> Self {
+        let (config, warning) = Config::load();
+        if let Some(warning) = warning {
+            log::error!("{warning}");
+        }
         let (store, reset, storage_error) = match storage::open() {
             Ok(Opened { store, reset }) => (Some(store), reset, None),
             Err(err) => {
@@ -128,33 +281,48 @@ impl App {
             }
             store
         });
-        let settings = Arc::new(FileSettings::default());
+        let system = SystemInfoClient::from_runtime(&runtime)
+            .inspect_err(|err| log::warn!("system information unavailable: {err}"))
+            .ok();
+        let language = follow_language(system.as_ref());
+        let clock = Arc::new(SystemClock::with_offset(offset_min(system.as_ref())));
+        let settings = Arc::new(DataStoreSettings::open(&runtime));
         let platform = Platform {
             secrets: Arc::new(VaultSecrets),
             device: DeviceInfo {
-                device_id: device_id(&settings),
-                name: None,
+                device_id: device_id(settings.as_ref()),
+                name: device_name(&runtime),
                 platform: platform(),
             },
             settings,
-            sign_in: Arc::new(NoProviders),
-            notifier: Arc::new(NoNotifications),
-            health: Arc::new(NoHealth),
+            sign_in: Arc::new(IstmoSignIn::new(Arc::clone(&runtime), config.clone())),
+            notifier: Arc::new(IstmoNotifier::new(&runtime)),
+            health: Arc::new(IstmoHealth::new(&runtime)),
             stores: Arc::new(DatabaseFiles),
-            clock: Arc::new(SystemClock::default()),
+            clock: Arc::clone(&clock) as Arc<dyn myos_app::platform::Clock>,
             executor: Arc::new(ThreadExecutor),
         };
-        let url = server_url();
-        let backend = match HttpBackend::new(&url) {
-            Ok(backend) => backend,
-            Err(err) => {
-                log::error!("server {url} refused ({err}); using {DEVELOPMENT_SERVER}");
-                HttpBackend::new(DEVELOPMENT_SERVER)
-                    .expect("invariant: the loopback development URL is valid")
-            }
-        };
-        let core = myos_app::App::start(backend, store, platform, "en");
+        let backend = HttpBackend::new(&config.server_url).unwrap_or_else(|err| {
+            log::error!(
+                "server {} refused ({err}); using {DEFAULT_PUBLIC_URL}",
+                config.server_url
+            );
+            HttpBackend::new(DEFAULT_PUBLIC_URL)
+                .expect("invariant: the default public base is a valid server URL")
+        });
+        let core = myos_app::App::start(backend, store, platform, &catalog_language());
+        if let Some(system) = &system {
+            follow_time_zone(system, &clock);
+        }
+        follow_catalog_language(&core);
+        follow_app_state(&runtime, &core);
         let mut app = Self {
+            opened: open_links(&runtime, config.links.clone()),
+            theme: ThemePreferenceClient::from_runtime(&runtime)
+                .inspect_err(|err| log::warn!("system theme unavailable: {err}"))
+                .ok(),
+            links: config.links,
+            _language: language,
             runtime,
             core,
             storage_error,
@@ -167,6 +335,41 @@ impl App {
         };
         app.check_for_updates();
         app
+    }
+
+    /// The public base: share and invitation links are built on it
+    /// ([`PublicLinks::base_for`]).
+    #[must_use]
+    pub const fn links(&self) -> &PublicLinks {
+        &self.links
+    }
+
+    /// The next link the app was opened with (`myos://…` or a public
+    /// link), oldest first; `None` when there is none waiting.
+    pub fn next_link(&mut self) -> Option<Route> {
+        let opened = self.opened.as_ref()?;
+        match opened.try_recv() {
+            Ok(route) => Some(route),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                self.opened = None;
+                None
+            }
+        }
+    }
+
+    /// The system's light / dark preference, when the platform reports it.
+    #[must_use]
+    pub fn theme_preference(&self) -> Option<ThemePreference> {
+        self.theme
+            .as_ref()
+            .and_then(|theme| theme.current().ok().flatten())
+    }
+
+    /// The system theme's feed, for a UI that follows it live.
+    #[must_use]
+    pub const fn theme(&self) -> Option<&ThemePreferenceClient> {
+        self.theme.as_ref()
     }
 
     /// Every use case: screens read and act through it.

@@ -44,3 +44,6 @@ targets:
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"
+        # HealthKit (istmo-health); the keys between the istmo markers come
+        # from the plugins' fragments.
+        CODE_SIGN_ENTITLEMENTS: MyosApp/MyosApp.entitlements

@@ -4,11 +4,54 @@
 #     - path: MyosApp/istmo-plugins.yml
 # xcodegen merges the entries below into your app target; values set
 # in project.yml take precedence over the ones here.
+packages:
+  "GoogleSignIn-iOS":
+    url: "https://github.com/google/GoogleSignIn-iOS.git"
+    from: "7.1.0"
 targets:
   MyosApp:
+    dependencies:
+      - package: "GoogleSignIn-iOS"
+        product: "GoogleSignIn"
     sources:
+      - path: "../.istmo/plugins/ISTMO_DATA_STORE"
+        name: ISTMO_DATA_STORE
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_GOOGLE_SIGN_IN"
+        name: ISTMO_GOOGLE_SIGN_IN
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_HAPTICS"
+        name: ISTMO_HAPTICS
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_HEALTH"
+        name: ISTMO_HEALTH
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_NOTIFICATIONS"
+        name: ISTMO_NOTIFICATIONS
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
       - path: "../.istmo/plugins/ISTMO_SHARE"
         name: ISTMO_SHARE
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_WEB_AUTH"
+        name: ISTMO_WEB_AUTH
         type: group
         createIntermediateGroups: true
         excludes:
@@ -41,7 +84,7 @@ targets:
           actual="${IPHONEOS_DEPLOYMENT_TARGET:-0}"
           lowest=$(printf '%s\n%s\n' "$required" "$actual" | sort -t. -k1,1n -k2,2n -k3,3n | head -n1)
           if [ "$lowest" != "$required" ]; then
-            echo "error: istmo plugin istmo.share requires iOS >= $required, but IPHONEOS_DEPLOYMENT_TARGET is $actual"
+            echo "error: istmo plugin istmo.web_auth requires iOS >= $required, but IPHONEOS_DEPLOYMENT_TARGET is $actual"
             exit 1
           fi
       - name: istmo cargo build

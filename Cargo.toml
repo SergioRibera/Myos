@@ -34,6 +34,24 @@ log   = "0.4"
 # so `istmo::runtime!()` wires the clients and the native projects get
 # the backends without further setup.
 istmo-share           = "0.1.1-alpha.14"
+# Sign-in: Google natively on Android and iOS, browser flows (Google on
+# desktop, Sign in with Apple) through web-auth.
+istmo-google-sign-in  = "0.1.1-alpha.14"
+istmo-web-auth        = "0.1.1-alpha.14"
+# Device settings (the platform key-value store).
+istmo-data-store      = "0.1.1-alpha.14"
+# Reminders.
+istmo-notifications   = "0.1.1-alpha.14"
+# Health Connect / HealthKit: only the record groups the app imports
+# (workouts, weigh-ins and body fat, sleep, cycle) and the weigh-ins it
+# writes back.
+istmo-health          = { version = "0.1.1-alpha.14", features = ["read-activity", "read-body", "write-body", "read-sleep", "read-cycle"] }
+istmo-haptics         = "0.1.1-alpha.14"
+# Translations (`locales/`) and the interface language from the system.
+istmo-i18n            = "0.1.1-alpha.14"
+# The platform services are blocking traits for the use cases; plugin
+# calls are futures.
+pollster              = "0.4"
 myos-store = { path = "crates/store" }
 myos-vault = { path = "crates/vault" }
 thiserror = "2.0"
@@ -43,14 +61,23 @@ zeroize = "1.9"
 myos-catalog-update = { path = "crates/catalog-update" }
 myos-app = { path = "crates/app" }
 myos-api = { path = "crates/api" }
+myos-core = { path = "crates/core" }
+jiff = { version = "1.0", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.14"
+
+# The browser sign-in host of the desktop shell (system browser and a
+# loopback callback).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+istmo-web-auth = { version = "0.1.1-alpha.14", features = ["desktop"] }
 
 [build-dependencies]
 # `istmo_build::emit()` reads `istmo.toml`, collects every plugin's
 # manifest and contract, and generates the Kotlin / Swift glue.
 istmo-build = "0.1.1-alpha.14"
+# Checks `locales/` (every language has every message of `en`) and embeds it.
+istmo-i18n  = { version = "0.1.1-alpha.14", default-features = false }
 
 [lints.rust]
 # Toolchains older than clippy 1.100 do not know `unused_async_trait_impl`.
@@ -86,6 +113,14 @@ istmo-plugins        = { git = "https://github.com/SergioRibera/istmo", rev = "0
 istmo-plugins-schema = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
 istmo-share          = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
 istmo-window         = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
+istmo-data-store     = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
+istmo-google-sign-in = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
+istmo-haptics        = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
+istmo-health         = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
+istmo-i18n           = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
+istmo-notifications  = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
+istmo-opener         = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
+istmo-web-auth       = { git = "https://github.com/SergioRibera/istmo", rev = "0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44" }
 
 # Line tables keep backtraces readable while cutting the debug info that
 # dominates the size of `target/` for this many crates.

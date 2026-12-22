@@ -11,10 +11,14 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use myos::{app::App, desktop};
 
-    let runtime = desktop::start()?;
+    // `None`: another instance runs and took this launch's links.
+    let Some(desktop) = desktop::start()? else {
+        return Ok(());
+    };
 
     // `istmo::app_icon!()` holds the `[app.icon]` PNG for the window icon.
-    App::new(runtime).run_desktop();
+    App::new(std::sync::Arc::clone(&desktop.runtime)).run_desktop();
+    drop(desktop);
     Ok(())
 }
 

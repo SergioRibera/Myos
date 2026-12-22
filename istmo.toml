@@ -32,6 +32,14 @@ monochrome = "brand/app-icon/android/monochrome.png"
 # of Info.plist.
 # [app.info_plist]
 # NSCameraUsageDescription = "Scan the QR code on your ticket."
+#
+# Native Google sign-in on iOS (istmo-google-sign-in) needs the iOS OAuth
+# client id and its reversed form as a URL scheme, once the Google Cloud
+# project exists (the build also needs MYOS_GOOGLE_SERVER_CLIENT_ID):
+# [app.info_plist]
+# GIDClientID = "<ios client id>.apps.googleusercontent.com"
+# [[app.url_scheme]]
+# scheme = "com.googleusercontent.apps.<ios client id>"
 
 # File types the app opens: Android intent filters (between the
 # `istmo:documents` markers of AndroidManifest.xml), iOS document types.
@@ -80,3 +88,10 @@ ios     = "14.0"                  # IPHONEOS_DEPLOYMENT_TARGET
 # url          = "https://github.com/siteline/SwiftUI-Introspect"
 # product      = "SwiftUIIntrospect"
 # from_version = "1.1.4"
+
+# `myos://r/<token>` (shared routine), `myos://i/<token>` (a professional's
+# invitation), `myos://o/<token>` (an organization's invitation): the same
+# links as `<public base>/r|i|o/<token>` (`src/config.rs`).
+[[app.url_scheme]]
+scheme = "myos"
+name   = "Myos link"

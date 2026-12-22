@@ -1,0 +1,220 @@
+//! Reminders through `istmo-notifications`.
+//!
+//! Texts come from the app's catalogs in the interface language at the
+//! time a reminder is scheduled; the cycle reminder's text says nothing
+//! about the cycle and its content stays hidden on the lock screen.
+
+use std::sync::{Arc, OnceLock};
+
+use istmo::Runtime;
+use istmo_notifications::{
+    ChannelId, ChannelSpec, Interruption, LockScreen, Notification as Shown, NotificationError,
+    NotificationsClient, PermissionRequest, PermissionState, Trigger,
+};
+use myos_app::PlatformError;
+use myos_app::platform::{Notification, NotificationPermission, Notifier};
+use myos_core::reminder::ReminderKind;
+
+use super::block_on;
+use crate::messages::{self, text};
+
+const SERVICE: &str = "notifications";
+/// The channel every reminder goes to.
+const CHANNEL: &str = "reminders";
+
+fn failed(err: &impl std::fmt::Display) -> PlatformError {
+    PlatformError::Failed {
+        service: SERVICE,
+        message: err.to_string(),
+    }
+}
+
+fn platform_error(error: NotificationError) -> PlatformError {
+    match error {
+        NotificationError::PermissionDenied => PlatformError::Denied { service: SERVICE },
+        NotificationError::Unsupported(_) => PlatformError::Unavailable { service: SERVICE },
+        other => failed(&other),
+    }
+}
+
+const fn permission(state: PermissionState) -> NotificationPermission {
+    match state {
+        PermissionState::Granted
+        | PermissionState::Provisional
+        | PermissionState::Ephemeral
+        | PermissionState::NotRequired => NotificationPermission::Granted,
+        PermissionState::NotDetermined => NotificationPermission::NotDetermined,
+        PermissionState::Unavailable => NotificationPermission::Unsupported,
+        // `Denied`, and any state newer than this build: not allowed.
+        _ => NotificationPermission::Denied,
+    }
+}
+
+/// Local notifications of the platform.
+pub struct IstmoNotifier {
+    /// `None` when the plugin is not available here.
+    client: Option<NotificationsClient>,
+    /// The reminders channel exists (created on first use, translated).
+    channel: OnceLock<()>,
+}
+
+impl std::fmt::Debug for IstmoNotifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IstmoNotifier")
+            .field("available", &self.client.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl IstmoNotifier {
+    /// Notifications through `runtime`.
+    #[must_use]
+    pub fn new(runtime: &Arc<Runtime>) -> Self {
+        Self {
+            client: NotificationsClient::from_runtime(runtime)
+                .inspect_err(|err| log::warn!("notifications unavailable: {err}"))
+                .ok(),
+            channel: OnceLock::new(),
+        }
+    }
+
+    fn client(&self) -> Result<&NotificationsClient, PlatformError> {
+        self.client
+            .as_ref()
+            .ok_or(PlatformError::Unavailable { service: SERVICE })
+    }
+
+    fn ensure_channel(&self, client: &NotificationsClient) -> Result<(), PlatformError> {
+        if self.channel.get().is_some() {
+            return Ok(());
+        }
+        let (name, description) = messages::REMINDER_CHANNEL;
+        let spec = ChannelSpec {
+            id: ChannelId::try_from(CHANNEL).map_err(|err| failed(&err))?,
+            name: text(name),
+            description: Some(text(description)),
+            importance: Interruption::Normal,
+            sound: None,
+            vibration: None,
+            light_color: None,
+            show_badge: false,
+            lock_screen: Some(LockScreen::HideContent),
+            bypass_dnd: false,
+            group: None,
+        };
+        block_on(client.set_channels(vec![spec]))
+            .map_err(NotificationError::from)
+            .map_err(platform_error)?;
+        let _set = self.channel.set(());
+        Ok(())
+    }
+
+    /// The notification of a reminder.
+    fn shown(notification: &Notification) -> Result<Shown, PlatformError> {
+        let (title, body) = messages::reminder(notification.kind);
+        let shown = Shown::new(&notification.id, text(title))
+            .and_then(|shown| shown.with_body(text(body)).with_channel(CHANNEL))
+            .map_err(|err| failed(&err))?;
+        Ok(match notification.kind {
+            ReminderKind::PeriodSoon => shown.with_lock_screen(LockScreen::HideContent),
+            ReminderKind::Workout
+            | ReminderKind::CheckIn
+            | ReminderKind::Meals
+            | ReminderKind::WeighIn => shown,
+        })
+    }
+}
+
+impl Notifier for IstmoNotifier {
+    fn permission(&self) -> NotificationPermission {
+        self.client
+            .as_ref()
+            .map_or(NotificationPermission::Unsupported, |client| {
+                block_on(client.permission()).map_or_else(
+                    |err| {
+                        log::warn!("notification permission unknown: {err}");
+                        NotificationPermission::Unsupported
+                    },
+                    |status| permission(status.state),
+                )
+            })
+    }
+
+    fn request_permission(&self) -> NotificationPermission {
+        self.client
+            .as_ref()
+            .map_or(NotificationPermission::Unsupported, |client| {
+                block_on(client.ensure_permission(PermissionRequest::default())).map_or_else(
+                    |err| {
+                        log::warn!("notification permission not asked: {err}");
+                        NotificationPermission::Unsupported
+                    },
+                    |status| permission(status.state),
+                )
+            })
+    }
+
+    fn schedule(&self, notification: &Notification) -> Result<(), PlatformError> {
+        let client = self.client()?;
+        self.ensure_channel(client)?;
+        let shown = Self::shown(notification)?;
+        block_on(client.schedule_checked(shown, Trigger::At(notification.at.as_millisecond())))
+            .map(drop)
+            .map_err(platform_error)
+    }
+
+    fn cancel_prefixed(&self, prefix: &str) -> Result<(), PlatformError> {
+        let client = self.client()?;
+        let pending = block_on(client.pending())
+            .map_err(NotificationError::from)
+            .map_err(platform_error)?;
+        for scheduled in pending {
+            let id = scheduled.notification.id;
+            if id.value.starts_with(prefix) {
+                block_on(client.cancel(id))
+                    .map_err(NotificationError::from)
+                    .map_err(platform_error)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reminders_go_to_their_channel_and_the_cycle_one_stays_hidden() {
+        let at = jiff::Timestamp::from_second(1_800_000_000).expect("timestamp");
+        let reminder = |kind| Notification {
+            id: format!("reminder:{}:1800000000", uuid::Uuid::nil()),
+            kind,
+            at,
+        };
+        let period = IstmoNotifier::shown(&reminder(ReminderKind::PeriodSoon)).expect("valid");
+        assert_eq!(period.lock_screen, Some(LockScreen::HideContent));
+        assert_eq!(
+            period
+                .channel
+                .as_ref()
+                .map(|channel| channel.value.as_str()),
+            Some(CHANNEL)
+        );
+        let workout = IstmoNotifier::shown(&reminder(ReminderKind::Workout)).expect("valid");
+        assert_eq!(workout.title, text("reminder-workout-title"));
+        assert!(period.validate().is_ok() && workout.validate().is_ok());
+    }
+
+    #[test]
+    fn permission_states_map_to_the_app_ones() {
+        assert_eq!(
+            permission(PermissionState::NotRequired),
+            NotificationPermission::Granted
+        );
+        assert_eq!(
+            permission(PermissionState::Unavailable),
+            NotificationPermission::Unsupported
+        );
+    }
+}

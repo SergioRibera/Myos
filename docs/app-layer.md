@@ -48,14 +48,52 @@ App<B: Backend>
 | Trait | Purpose | Shell implementation |
 |---|---|---|
 | `SecretStore` | refresh token, account key, follow tokens | `myos_vault` credential store (`src/shell.rs`) |
-| `KeyValue` | onboarding progress, health anchors, followed routines, device id | file in the private app directory |
-| `SignInProvider` | Google / Apple ID token or a browser flow's code bound to the server nonce | istmo google-sign-in, Sign in with Apple, web-auth (not wired yet: no methods offered) |
-| `Notifier` | reminders | istmo notifications (not wired yet: unsupported) |
-| `health::HealthSource` | Health Connect / `HealthKit` records and change anchors | istmo-health (not wired yet: `NoHealth`) |
+| `KeyValue` | onboarding progress, health anchors, followed routines, device id | istmo-data-store, namespace `myos` (`src/shell/settings.rs`; the `settings.tsv` of earlier builds is moved in once) |
+| `SignInProvider` | Google / Apple ID token or a browser flow's code bound to the server nonce | istmo-google-sign-in (Google, Android and iOS) and istmo-web-auth (Google on desktop, Sign in with Apple on Android and iOS) (`src/shell/sign_in.rs`) |
+| `Notifier` | reminders | istmo-notifications, channel `reminders` with translated texts (`src/shell/notifier.rs`) |
+| `health::HealthSource` | Health Connect / `HealthKit` records and change anchors | istmo-health, features `read-activity`, `read-body`, `write-body`, `read-sleep`, `read-cycle` (`src/shell/health.rs`) |
 | `StoreOpener` | second connection for sync, erase-and-reopen, catalog attach for client copies | `src/storage.rs` + `src/reference.rs` |
 | `Clock` | now and the user's UTC offset | `SystemClock` (offset from istmo system info) |
 | `Executor` | worker threads | `ThreadExecutor` (`InlineExecutor` in tests) |
 | `Backend` | every server call and a sync round | `HttpBackend` (`ApiClient` + `HttpTransport`) |
+
+## Shell wiring (`src/`)
+
+- **Configuration** (`src/config.rs`): `MYOS_PUBLIC_URL` (default
+  `https://myos.sergioribera.rs`) is the public base of shared links and,
+  unless `MYOS_SERVER_URL` is set, the server. `MYOS_GOOGLE_SERVER_CLIENT_ID`,
+  `MYOS_GOOGLE_BROWSER_CLIENT_ID` and `MYOS_APPLE_SERVICES_ID` enable the
+  sign-in methods. Values are read at build time (`option_env!`, `build.rs`
+  rebuilds when one changes); debug builds read the same names at run time
+  first. Only the public base has a default; an unusable one falls back to
+  it with an error log.
+- **Links** (`links`): `PublicLinks` builds `<base>/r|i|o` (routine share,
+  client invitation, organization invitation; what `sharing::create`,
+  `pro::invite_client` and `orgs::invite` take as `base`) and routes
+  `myos://r|i|o/<token>` and `<base>/r|i|o/<token>` to a `Route { kind,
+  token }`. The shell routes istmo deep links (`[[app.url_scheme]] myos`;
+  desktop launch arguments and single-instance forwarding through
+  `DocumentsPublisher`) and the UI takes them with `App::next_link`.
+  Public `https` links open the app only once App Links / associated
+  domains can be declared (not in istmo-build yet).
+- **Translations** (`locales/en`, `locales/es`, `myos.ftl`): `build.rs`
+  runs `istmo_i18n::build::emit()` (every language has exactly the
+  messages of `en`); `src/messages.rs` maps every `ErrorId`, `Empty`,
+  `HomeNotice`, `SyncPhase`, `AuthState`, `SignInStep`, `SignInMethod`,
+  cycle state and reason, `HealthAvailability`, notification permission
+  and reminder to a message id, tested against both catalogs. The
+  interface language follows the system (`I18n::follow_system`); catalog
+  names follow it (`App::set_language`).
+- **System** (istmo built-ins): time zone → `SystemClock` offset, device
+  name → `DeviceInfo::name`, theme → `App::theme_preference`, lifecycle →
+  `set_foreground`, network state → `set_online`. Desktop publishes them
+  itself (`SystemInfoPublisher`, `ThemePreferencePublisher`,
+  `NetworkStatePublisher`, `DeviceInfoPublisher`, sampled every 5 s).
+- **Desktop hosts** (`src/desktop.rs`): data store, notifications,
+  web-auth, haptics (`DesktopHaptics`), health (`UnavailableHealth`) and
+  share run in-process; anything else (native Google sign-in) is answered
+  with an error by the emulator.
+- Secrets stay in `myos_vault`: istmo has no general secure-storage plugin.
 
 ## Session (`auth`)
 
