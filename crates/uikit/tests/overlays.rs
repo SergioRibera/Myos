@@ -221,7 +221,14 @@ fn a_toast_moves_above_the_keyboard_and_its_action_dismisses_it() {
         "the toast {toast:?} keeps above the keyboard"
     );
     test.click_at(support::text_area(&test, "Undo").center().to_f64());
-    poll(&mut test, 300);
+    // Wait for the exit animation on a condition, not a fixed time: a busy
+    // machine runs fewer frames in the same wall-clock span.
+    for _ in 0..20 {
+        poll(&mut test, 100);
+        if support::role_areas(&test, AccessibilityRole::Status).is_empty() {
+            break;
+        }
+    }
     assert!(UNDONE.with(Cell::get), "the action ran");
     assert!(
         support::role_areas(&test, AccessibilityRole::Status).is_empty(),
