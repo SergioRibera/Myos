@@ -10,7 +10,7 @@ use myos_core::profile::{
     Goal, GoalPeriod, Level, MassUnit, Preferences, Profile, ProfileError, Sex, Theme,
 };
 use myos_core::session::Side;
-use myos_core::units::Length;
+use myos_core::units::{HeartRate, Length};
 use myos_core::volume::DaySpan;
 use myos_store::{DatabaseKey, Entity, Error, Store};
 
@@ -26,6 +26,8 @@ fn profile_defaults_then_round_trips() {
         birth_year: Some(1994),
         sex: Some(Sex::Female),
         height: Some(Length::from_millimeters(1_680)),
+        max_heart_rate: HeartRate::from_bpm(188),
+        resting_heart_rate: HeartRate::from_bpm(54),
     };
     let today = date(2026, 11, 20);
     store.set_profile(&profile, today).unwrap();
@@ -37,6 +39,12 @@ fn profile_defaults_then_round_trips() {
     };
     store.set_profile(&edited, today).unwrap();
     assert_eq!(store.profile().unwrap(), edited);
+    // A resting rate at or above the maximum is refused.
+    let inverted = Profile {
+        resting_heart_rate: HeartRate::from_bpm(188),
+        ..edited
+    };
+    assert!(store.set_profile(&inverted, today).is_err());
     let pending = store.pending_outbox(10).unwrap();
     assert_eq!(pending.len(), 1, "singleton row: one outbox entry");
     assert_eq!(pending[0].entity, Some(Entity::Profile));

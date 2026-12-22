@@ -644,6 +644,7 @@ fn concurrent_edits_of_different_fields_both_survive() {
         birth_year: Some(1990),
         sex: Some(Sex::Female),
         height: Some(Length::from_millimeters(1_750)),
+        ..Profile::default()
     };
     assert_eq!(phone.profile().unwrap(), expected);
     assert_eq!(tablet.profile().unwrap(), expected);

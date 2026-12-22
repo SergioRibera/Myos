@@ -9,7 +9,7 @@ use myos_core::code::Code;
 use myos_core::id::Id;
 use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Profile, Sex};
 use myos_core::session::Side;
-use myos_core::units::Length;
+use myos_core::units::{HeartRate, Length};
 use myos_core::volume::DaySpan;
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use uuid::Uuid;
@@ -111,20 +111,39 @@ fn decode_measurement(row: &Row<'_>) -> Result<Option<(MeasurementId, BodyMeasur
 impl Store {
     /// The profile; empty until the user fills it.
     pub fn profile(&self) -> Result<Profile, Error> {
-        let read: Option<(Option<i16>, Option<i64>, Option<u32>)> = self
+        type Columns = (
+            Option<i16>,
+            Option<i64>,
+            Option<u32>,
+            Option<u16>,
+            Option<u16>,
+        );
+        let read: Option<Columns> = self
             .conn()
             .query_row(
-                "SELECT birth_year, sex, height_mm FROM profile
+                "SELECT birth_year, sex, height_mm, hr_max_bpm, hr_rest_bpm FROM profile
                  WHERE id = ?1 AND deleted_at IS NULL",
                 [ids::PROFILE.as_bytes().as_slice()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
             )
             .optional()?;
         Ok(
-            read.map_or_else(Profile::default, |(birth_year, sex, height)| Profile {
-                birth_year,
-                sex: decode_code::<Sex>(sex),
-                height: height.map(Length::from_millimeters),
+            read.map_or_else(Profile::default, |(birth_year, sex, height, max, rest)| {
+                Profile {
+                    birth_year,
+                    sex: decode_code::<Sex>(sex),
+                    height: height.map(Length::from_millimeters),
+                    max_heart_rate: max.and_then(HeartRate::from_bpm),
+                    resting_heart_rate: rest.and_then(HeartRate::from_bpm),
+                }
             }),
         )
     }
@@ -142,11 +161,13 @@ impl Store {
         self.write(|tx, stamp| {
             let op = upsert_op(tx, "profile", id)?;
             tx.execute(
-                "INSERT INTO profile (id, birth_year, sex, height_mm, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                "INSERT INTO profile
+                   (id, birth_year, sex, height_mm, hr_max_bpm, hr_rest_bpm, hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT (id) DO UPDATE SET
                    birth_year = excluded.birth_year, sex = excluded.sex,
-                   height_mm = excluded.height_mm, hlc = excluded.hlc,
+                   height_mm = excluded.height_mm, hr_max_bpm = excluded.hr_max_bpm,
+                   hr_rest_bpm = excluded.hr_rest_bpm, hlc = excluded.hlc,
                    node = excluded.node, local_seq = excluded.local_seq,
                    deleted_at = NULL",
                 params![
@@ -154,6 +175,8 @@ impl Store {
                     profile.birth_year,
                     profile.sex.map(Sex::code),
                     profile.height.map(Length::millimeters),
+                    profile.max_heart_rate.map(HeartRate::bpm),
+                    profile.resting_heart_rate.map(HeartRate::bpm),
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,

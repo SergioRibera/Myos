@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use jiff::ToSpan;
 use jiff::civil::Date;
 
+use crate::cardio::{HeartRateMax, HeartRateReference};
 use crate::exercise::{ExerciseId, ExerciseLookup};
 use crate::load::{LoadModel, SetEquivalents, Skipped};
 use crate::muscle::Muscle;
@@ -120,10 +121,36 @@ impl MuscleVolume {
     }
 }
 
-/// Where the engine finds an exercise's reference 1RM.
+/// Where the engine finds the person's reference values: an exercise's
+/// reference 1RM and the maximum heart rate on a day.
 pub trait ReferenceLookup {
     /// Reference estimate for `exercise`, if any.
     fn reference(&self, exercise: ExerciseId) -> Option<OneRepMax>;
+
+    /// Maximum heart rate in force on `day`, if known. Without one, an
+    /// average heart rate does not set intensity.
+    fn heart_rate_max(&self, _day: Date) -> Option<HeartRateMax> {
+        None
+    }
+}
+
+/// 1RM references plus the heart-rate reference of the person.
+#[derive(Debug, Clone, Copy)]
+pub struct WithHeartRate<'a, R: ?Sized> {
+    /// 1RM references.
+    pub references: &'a R,
+    /// Heart-rate reference.
+    pub heart: HeartRateReference,
+}
+
+impl<R: ReferenceLookup + ?Sized> ReferenceLookup for WithHeartRate<'_, R> {
+    fn reference(&self, exercise: ExerciseId) -> Option<OneRepMax> {
+        self.references.reference(exercise)
+    }
+
+    fn heart_rate_max(&self, day: Date) -> Option<HeartRateMax> {
+        self.heart.max_on(day)
+    }
 }
 
 /// No reference: every intensity is taken as neutral (and flagged).
@@ -198,6 +225,9 @@ pub struct VolumeReport {
     pub pace_assumed_sets: u32,
     /// Counted swimming sets without a stroke (freestyle assumed).
     pub stroke_assumed_sets: u32,
+    /// Counted cardio and swimming sets whose intensity came from the
+    /// average heart rate against a maximum predicted from age.
+    pub heart_rate_max_assumed_sets: u32,
     /// Sets left out, by reason.
     pub skipped: BTreeMap<SkipReason, u32>,
 }
@@ -233,18 +263,22 @@ impl VolumeReport {
             intensity_unknown_sets: 0,
             pace_assumed_sets: 0,
             stroke_assumed_sets: 0,
+            heart_rate_max_assumed_sets: 0,
             skipped: BTreeMap::new(),
         };
         let sets = sessions
             .into_iter()
             .filter(|session| span.contains(session.day))
-            .flat_map(|session| &session.sets);
-        for set in sets {
+            .flat_map(|session| {
+                let heart = references.heart_rate_max(session.day);
+                session.sets.iter().map(move |set| (set, heart))
+            });
+        for (set, heart) in sets {
             let Some(exercise) = exercises.exercise(set.exercise) else {
                 report.skip(SkipReason::UnknownExercise);
                 continue;
             };
-            match model.set_load(set, exercise, references.reference(set.exercise)) {
+            match model.set_load_with(set, exercise, references.reference(set.exercise), heart) {
                 Ok(load) => {
                     let estimate = load.is_estimate();
                     report.counted_sets += 1;
@@ -253,6 +287,7 @@ impl VolumeReport {
                     report.intensity_unknown_sets += u32::from(load.assumed.intensity);
                     report.pace_assumed_sets += u32::from(load.assumed.pace);
                     report.stroke_assumed_sets += u32::from(load.assumed.stroke);
+                    report.heart_rate_max_assumed_sets += u32::from(load.assumed.heart_rate_max);
                     for (muscle, amount) in load.per_muscle(exercise) {
                         report.volume.credit(muscle, set.side, amount);
                         if estimate {

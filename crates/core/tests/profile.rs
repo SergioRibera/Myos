@@ -77,3 +77,39 @@ fn extreme_birth_years_do_not_overflow() {
         assert!(profile.validate(today).is_err(), "{year}");
     }
 }
+
+#[test]
+fn heart_rates_must_be_plausible() {
+    use myos_core::units::HeartRate;
+    let today = date(2026, 11, 20);
+    let bpm = |value| HeartRate::from_bpm(value);
+    let with = |max, rest| Profile {
+        max_heart_rate: max,
+        resting_heart_rate: rest,
+        ..Profile::default()
+    };
+    assert_eq!(with(bpm(100), None).validate(today), Ok(()));
+    assert_eq!(with(None, bpm(120)).validate(today), Ok(()));
+    assert_eq!(
+        with(bpm(99), None).validate(today),
+        Err(ProfileError::HeartRate)
+    );
+    assert_eq!(
+        with(None, bpm(121)).validate(today),
+        Err(ProfileError::HeartRate)
+    );
+    assert_eq!(
+        with(bpm(110), bpm(110)).validate(today),
+        Err(ProfileError::HeartRate)
+    );
+    let profile = Profile {
+        birth_year: Some(1990),
+        ..with(bpm(190), bpm(55))
+    };
+    assert_eq!(profile.validate(today), Ok(()));
+    let reference = profile.heart_rate();
+    assert_eq!(
+        (reference.birth_year, reference.max, reference.rest),
+        (Some(1990), bpm(190), bpm(55))
+    );
+}

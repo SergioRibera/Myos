@@ -55,7 +55,11 @@ fn set_codes() {
 
 #[test]
 fn formula_codes() {
-    pinned(&[(LoadModel::WeightedV1, 1), (LoadModel::WeightedV2, 2)]);
+    pinned(&[
+        (LoadModel::WeightedV1, 1),
+        (LoadModel::WeightedV2, 2),
+        (LoadModel::WeightedV3, 3),
+    ]);
     pinned(&[(OneRepMaxFormula::EpleyRirV1, 1)]);
 }
 

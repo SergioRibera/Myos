@@ -13,9 +13,10 @@ use myos_core::id::Id;
 use myos_core::load::{LoadModel, Skipped};
 use myos_core::movement::MovementSet;
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget};
+use myos_core::profile::Profile;
 use myos_core::routine::RoutineContent;
 use myos_core::session::{Effort, HeartRateZones, Rir, Rpe, SessionOrigin, SetRecord, Stroke};
-use myos_core::units::{Distance, Mass};
+use myos_core::units::{Distance, HeartRate, Mass};
 use myos_core::volume::{DaySpan, SkipReason, VolumeReport};
 use myos_store::ExerciseDraft;
 use myos_store::{DatabaseKey, Entity, SessionDraft, Store};
@@ -74,7 +75,7 @@ fn computed(store: &Store, day: Date, exercises: &HashMap<ExerciseId, Exercise>)
     let sessions = store.sessions_in(week).unwrap().sessions;
     VolumeReport::compute(
         week,
-        LoadModel::WeightedV2,
+        LoadModel::WeightedV3,
         &sessions,
         exercises,
         &references,
@@ -211,7 +212,7 @@ fn cardio_and_swimming_feed_the_cached_week_as_estimates() {
 
     store.refresh_derived(&exercises, 1).unwrap();
     let cached = store.cached_week(day).unwrap().unwrap();
-    assert_eq!(cached.model, LoadModel::WeightedV2);
+    assert_eq!(cached.model, LoadModel::WeightedV3);
     let mut layered = exercises.clone();
     let custom = store.custom_exercises(false).unwrap();
     assert_eq!(custom[0].exercise.activity, Some(CardioActivity::Rowing));
@@ -391,4 +392,82 @@ fn routine_heads_queue_after_their_new_version() {
             Entity::Routine
         ]
     );
+}
+
+#[test]
+fn average_heart_rate_follows_the_profile() {
+    let mut store = store();
+    let run = Exercise {
+        id: Id::generate(),
+        modality: Modality::Cardio,
+        activity: Some(CardioActivity::Running),
+        targets: Vec::new(),
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
+    };
+    let exercises = catalog(std::slice::from_ref(&run));
+    let day = date(2026, 11, 18);
+    log(
+        &mut store,
+        day,
+        &[SetRecord::new(run.id)
+            .with_duration(Duration::from_secs(30 * 60))
+            .with_heart_rate(HeartRate::from_bpm(150).unwrap())],
+    );
+    let soleus = |store: &Store| {
+        store
+            .cached_week(day)
+            .unwrap()
+            .unwrap()
+            .volume
+            .get(Muscle::Soleus)
+            .total()
+            .get()
+    };
+
+    // No age, no maximum: the average says nothing (weight 0.3).
+    store.refresh_derived(&exercises, 1).unwrap();
+    assert!((soleus(&store) - 0.6).abs() < 1e-3);
+    assert_eq!(
+        store
+            .cached_week(day)
+            .unwrap()
+            .unwrap()
+            .heart_rate_max_assumed_sets,
+        0
+    );
+
+    // Born 1986: HRmax 180, 150 bpm is zone 4 (0.8), flagged as predicted.
+    let today = date(2026, 12, 1);
+    let mut profile = Profile {
+        birth_year: Some(1986),
+        ..Profile::default()
+    };
+    store.set_profile(&profile, today).unwrap();
+    assert!(store.refresh_derived(&exercises, 1).unwrap().full);
+    assert!((soleus(&store) - 1.6).abs() < 1e-3);
+    assert_eq!(
+        store
+            .cached_week(day)
+            .unwrap()
+            .unwrap()
+            .heart_rate_max_assumed_sets,
+        1
+    );
+
+    // An entered maximum of 220: 68 %, zone 2 (0.25), not flagged.
+    profile.max_heart_rate = HeartRate::from_bpm(220);
+    store.set_profile(&profile, today).unwrap();
+    assert!(store.refresh_derived(&exercises, 1).unwrap().full);
+    assert!((soleus(&store) - 0.5).abs() < 1e-3);
+    assert_eq!(
+        store
+            .cached_week(day)
+            .unwrap()
+            .unwrap()
+            .heart_rate_max_assumed_sets,
+        0
+    );
+    assert!(!store.refresh_derived(&exercises, 1).unwrap().full);
 }

@@ -5,10 +5,12 @@ is one set close to failure (RIR ≤ 3) with the muscle as prime mover. Cardio
 and swimming have no repetitions to count, so their contribution is an
 **estimate**, labelled "≈ estimado" everywhere it appears. This document
 derives every number the estimate uses. The numbers are version 1 of the
-activity model, used by load model `WeightedV2` (code 2). `WeightedV1`
-(code 1) is the same model without cardio and swimming. Changing any
-number here needs a new `LoadModel` version, so history can be recomputed
-from the raw sets.
+activity model, used by load model `WeightedV2` (code 2) and
+`WeightedV3` (code 3, the default). `WeightedV1` (code 1) is the same
+model without cardio and swimming. `WeightedV3` adds one input: the
+average heart rate of a set, read as a zone when the maximum heart rate is
+known (§3.1). Changing any number here needs a new `LoadModel` version,
+so history can be recomputed from the raw sets.
 
 Code: `crates/core/src/cardio.rs` (tables and weights) and
 `LoadModel::activity_v1` in `crates/core/src/load.rs`.
@@ -27,8 +29,10 @@ load(m)    = base × share(activity or stroke, m)
   pace (§5), flagged `pace`. With none of them, or zero, the set is
   skipped as `NoVolume`.
 - `intensity`: the time-weighted mean of the zone weights (§3) when
-  heart-rate zones were recorded. Otherwise the effort rating banded into
-  zones (§4). Otherwise 0.3, flagged `effort`.
+  heart-rate zones were recorded. Otherwise (v3 only) the average heart
+  rate read as a zone against the maximum heart rate (§3.1), flagged
+  `heart_rate_max` when that maximum was predicted from age. Otherwise the
+  effort rating banded into zones (§4). Otherwise 0.3, flagged `effort`.
 - `15`: reference minutes at weight 1.0 per set equivalent (§6).
 - `share`: the activity's or the stroke's muscle table (§2). A cardio
   exercise without an activity (a user exercise that names none) uses its
@@ -135,6 +139,47 @@ Effect: an hour of easy zone-2 running weighs as much as about 19 minutes
 in zone 5. Low-intensity steady state counts far less than hard work,
 which is what the fibre-recruitment data predict.
 
+### 3.1 Average heart rate (`WeightedV3`)
+
+Many devices export only the average heart rate of a session. Reading it
+as an intensity needs the person's maximum heart rate:
+
+- **Entered**: the user's own maximum (a test, a device), stored in the
+  profile (`profile.hr_max_bpm`, 100–250 bpm).
+- **Predicted**: otherwise, from age with Tanaka, Monahan and Seals:
+  `HRmax = 208 − 0.7 × age` [24]. The equation came from a meta-analysis
+  of 351 studies (492 groups, 18,712 subjects) and was cross-validated in
+  a laboratory study of 514 healthy adults (which gave `209 − 0.7 × age`);
+  it did not differ between men and women or with habitual activity [24].
+  Age is counted by calendar year (the profile keeps only the birth year),
+  so the prediction can be off by up to 0.7 bpm from that alone; the
+  equation's own error between individuals is far larger (the abstract
+  does not report it), which is why every set read this way is flagged
+  `heart_rate_max` and its load is labelled an estimate.
+- Without an entered maximum or a birth year, the average heart rate is
+  not used (same as `WeightedV2`).
+
+The average is placed in the zones of §3 by its fraction of the maximum
+(lower edges of zones 2–5 at 60, 70, 80 and 90 % HRmax; below 50 % is
+still zone 1, above 100 % zone 5). When the user also entered a resting
+heart rate (`profile.hr_rest_bpm`, ≤ 120 bpm and below the maximum), the
+average is read on the heart-rate reserve instead,
+`(HR − rest) / (max − rest)` (the Karvonen method [25]; % HRR tracks
+% VO₂ reserve [14]), against the same edges converted the way §3
+converted the zone mid-points (rest 60, max 190): 41.5, 56.2, 70.8 and
+85.4 % HRR. At rest 60 / max 190 both readings agree; a lower resting rate
+moves the same average into a higher zone, which is the point of asking
+for it.
+
+Order of precedence in `WeightedV3`: recorded zones, then the average heart
+rate, then the effort rating, then the default 0.3. A measured heart rate
+goes before a rating because it does not depend on recall. Sets that
+already had zones, or no average heart rate, load exactly as in
+`WeightedV2`; only sets with an average heart rate and no zones change,
+which is why v3 is a new model version and the derived cache rebuilds.
+It also rebuilds whenever the birth year, the entered maximum or the
+resting rate changes.
+
 ## 4. Effort rating instead of heart rate
 
 When no zones were recorded but the user rated the session on the 0–10
@@ -203,8 +248,11 @@ cycling at a zone 3–4 mix gives ≈ 7 to the quadriceps.
   activities.
 - The anchor in §6 comes from one study of untrained men cycling, and
   trained endurance athletes adapt less to the same dose.
-- Average heart rate alone is not used: turning it into a zone needs the
-  user's maximum heart rate.
+- An average heart rate hides how the time was spread: 30 minutes
+  alternating zones 2 and 5 average out to zone 3–4, whose weight is not
+  the mean of the two. Recorded zones are always preferred.
+- The age-predicted maximum is a population estimate; an individual's
+  real maximum can differ by more than a zone.
 - Heart rate in water runs lower than on land at the same effort; zones
   recorded while swimming are used as they are.
 
@@ -290,3 +338,10 @@ cycling at a zone 3–4 mix gives ≈ 7 to the quadriceps.
     proximity to failure, strength gain, and muscle hypertrophy: a series
     of meta-regressions. *Sports Med* 54(9):2209–2231.
     https://doi.org/10.1007/s40279-024-02069-2
+24. Tanaka H, Monahan KD, Seals DR (2001). Age-predicted maximal heart
+    rate revisited. *J Am Coll Cardiol* 37(1):153–156.
+    https://doi.org/10.1016/S0735-1097(00)01054-8 (PMID 11153730)
+25. Karvonen MJ, Kentala E, Mustala O (1957). The effects of training on
+    heart rate; a longitudinal study. *Ann Med Exp Biol Fenn*
+    35(3):307–315. PMID 13470504 (no DOI; the heart-rate-reserve method is
+    attributed to this paper by convention).

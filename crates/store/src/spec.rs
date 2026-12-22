@@ -106,7 +106,13 @@ pub(crate) const TABLES: &[TableSpec] = &[
     TableSpec {
         entity: Entity::Profile,
         table: "profile",
-        columns: &["birth_year", "sex", "height_mm", "hr_max_bpm", "hr_rest_bpm"],
+        columns: &[
+            "birth_year",
+            "sex",
+            "height_mm",
+            "hr_max_bpm",
+            "hr_rest_bpm",
+        ],
         members: None,
         per_field: true,
     },

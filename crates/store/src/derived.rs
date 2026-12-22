@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use jiff::civil::Date;
+use myos_core::cardio::HeartRateReference;
 use myos_core::code::Code;
 use myos_core::exercise::{Exercise, ExerciseId, ExerciseLookup};
 use myos_core::id::Id;
@@ -17,7 +18,7 @@ use myos_core::load::{LoadModel, SetEquivalents, Skipped};
 use myos_core::muscle::Muscle;
 use myos_core::strength::{OneRepMax, OneRepMaxFormula};
 use myos_core::volume::{
-    DaySpan, MuscleVolume, ReferenceLookup, SideVolume, SkipReason, VolumeReport,
+    DaySpan, MuscleVolume, ReferenceLookup, SideVolume, SkipReason, VolumeReport, WithHeartRate,
 };
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use uuid::Uuid;
@@ -26,7 +27,7 @@ use crate::convert::{day_from_number, day_number};
 use crate::{Error, KeySource, Store};
 
 /// Bump when the cache layout changes: the cache is then rebuilt.
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE derived.derived_meta (
@@ -62,6 +63,7 @@ CREATE TABLE derived.week_summary (
   intensity_unknown INTEGER NOT NULL,
   pace_assumed      INTEGER NOT NULL,
   stroke_assumed    INTEGER NOT NULL,
+  hr_max_assumed    INTEGER NOT NULL,  -- intensity from an age-predicted HRmax
   skipped_warmup    INTEGER NOT NULL,
   skipped_cardio    INTEGER NOT NULL,
   skipped_swimming  INTEGER NOT NULL,
@@ -222,6 +224,49 @@ fn kilograms(grams: i64) -> f64 {
     kg
 }
 
+/// One number for the inputs of the heart-rate reading: a change in any of
+/// them rebuilds the cache.
+fn heart_fingerprint(heart: HeartRateReference) -> i64 {
+    let year = heart.birth_year.map_or(0, |year| i64::from(year) + 1);
+    let bpm =
+        |rate: Option<myos_core::units::HeartRate>| rate.map_or(0, |rate| i64::from(rate.bpm()));
+    (year << 32) | (bpm(heart.max) << 16) | bpm(heart.rest)
+}
+
+/// One `week_summary` row.
+fn insert_summary(
+    tx: &rusqlite::Transaction<'_>,
+    week_day: i64,
+    model: LoadModel,
+    report: &VolumeReport,
+) -> Result<(), Error> {
+    let skipped = |reason| report.skipped.get(&reason).copied().unwrap_or(0);
+    tx.execute(
+        "INSERT INTO derived.week_summary
+               (week_day, model, counted, estimated, effort_assumed, intensity_unknown,
+                pace_assumed, stroke_assumed, hr_max_assumed, skipped_warmup,
+                skipped_cardio, skipped_swimming, skipped_no_volume, unknown_exercise)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![
+            week_day,
+            model.code(),
+            report.counted_sets,
+            report.estimated_sets,
+            report.effort_assumed_sets,
+            report.intensity_unknown_sets,
+            report.pace_assumed_sets,
+            report.stroke_assumed_sets,
+            report.heart_rate_max_assumed_sets,
+            skipped(SkipReason::Load(Skipped::Warmup)),
+            skipped(SkipReason::Load(Skipped::Cardio)),
+            skipped(SkipReason::Load(Skipped::Swimming)),
+            skipped(SkipReason::Load(Skipped::NoVolume)),
+            skipped(SkipReason::UnknownExercise),
+        ],
+    )?;
+    Ok(())
+}
+
 fn meta(conn: &Connection, key: &str) -> Result<Option<i64>, Error> {
     Ok(conn
         .query_row(
@@ -243,6 +288,7 @@ impl Store {
         catalog_version: u32,
     ) -> Result<RefreshStats, Error> {
         let model = LoadModel::default();
+        let heart = self.profile()?.heart_rate();
         let conn = self.conn();
         let current: i64 =
             conn.query_row("SELECT local_seq FROM sync_state WHERE k = 1", [], |row| {
@@ -252,7 +298,8 @@ impl Store {
         let full = watermark.is_none()
             || meta(conn, "model")? != Some(i64::from(model.code()))
             || meta(conn, "catalog")? != Some(i64::from(catalog_version))
-            || meta(conn, "formula")? != Some(i64::from(FORMULA.code()));
+            || meta(conn, "formula")? != Some(i64::from(FORMULA.code()))
+            || meta(conn, "heart")? != Some(heart_fingerprint(heart));
         let since = if full { -1 } else { watermark.unwrap_or(-1) };
         if !full && since >= current {
             return Ok(RefreshStats::default());
@@ -270,7 +317,7 @@ impl Store {
         let estimates = self.day_estimates(&days)?;
         let weeks = match days.first() {
             Some(&earliest) => {
-                self.recompute_weeks(earliest, &days, &estimates, &layered, model)?
+                self.recompute_weeks(earliest, &days, &estimates, &layered, model, heart)?
             }
             None => Vec::new(),
         };
@@ -284,6 +331,7 @@ impl Store {
             ("model", i64::from(model.code())),
             ("catalog", i64::from(catalog_version)),
             ("formula", i64::from(FORMULA.code())),
+            ("heart", heart_fingerprint(heart)),
         ];
         self.write_cache(full, &days, &estimates, &weeks, model, &meta)?;
         Ok(stats)
@@ -387,6 +435,7 @@ impl Store {
         estimates: &[DayEstimate],
         exercises: &(impl ExerciseLookup + ?Sized),
         model: LoadModel,
+        heart: HeartRateReference,
     ) -> Result<Vec<(DaySpan, VolumeReport)>, Error> {
         let last: Option<i64> = self.conn().query_row(
             "SELECT max(day) FROM workout_session WHERE deleted_at IS NULL",
@@ -399,7 +448,11 @@ impl Store {
         let mut weeks = Vec::new();
         loop {
             let read = self.sessions_in(week)?;
-            let report = VolumeReport::compute(week, model, &read.sessions, exercises, &running);
+            let references = WithHeartRate {
+                references: &running,
+                heart,
+            };
+            let report = VolumeReport::compute(week, model, &read.sessions, exercises, &references);
             // This week's estimates count from the next week on.
             for session in &read.sessions {
                 for set in &session.sets {
@@ -497,29 +550,7 @@ impl Store {
                     ],
                 )?;
             }
-            let skipped = |reason| report.skipped.get(&reason).copied().unwrap_or(0);
-            tx.execute(
-                "INSERT INTO derived.week_summary
-                   (week_day, model, counted, estimated, effort_assumed, intensity_unknown,
-                    pace_assumed, stroke_assumed, skipped_warmup, skipped_cardio,
-                    skipped_swimming, skipped_no_volume, unknown_exercise)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                params![
-                    week_day,
-                    model.code(),
-                    report.counted_sets,
-                    report.estimated_sets,
-                    report.effort_assumed_sets,
-                    report.intensity_unknown_sets,
-                    report.pace_assumed_sets,
-                    report.stroke_assumed_sets,
-                    skipped(SkipReason::Load(Skipped::Warmup)),
-                    skipped(SkipReason::Load(Skipped::Cardio)),
-                    skipped(SkipReason::Load(Skipped::Swimming)),
-                    skipped(SkipReason::Load(Skipped::NoVolume)),
-                    skipped(SkipReason::UnknownExercise),
-                ],
-            )?;
+            insert_summary(&tx, week_day, model, report)?;
         }
         for (key, value) in meta {
             tx.execute(
@@ -542,12 +573,12 @@ impl Store {
             .conn()
             .query_row(
                 "SELECT counted, estimated, effort_assumed, intensity_unknown, pace_assumed,
-                        stroke_assumed, skipped_warmup, skipped_cardio, skipped_swimming,
-                        skipped_no_volume, unknown_exercise
+                        stroke_assumed, hr_max_assumed, skipped_warmup, skipped_cardio,
+                        skipped_swimming, skipped_no_volume, unknown_exercise
                  FROM derived.week_summary WHERE week_day = ?1 AND model = ?2",
                 params![week_day, model.code()],
                 |row| {
-                    let mut counts = [0_u32; 11];
+                    let mut counts = [0_u32; 12];
                     for (at, count) in counts.iter_mut().enumerate() {
                         *count = row.get(at)?;
                     }
@@ -563,6 +594,7 @@ impl Store {
                 intensity_unknown,
                 pace_assumed,
                 stroke_assumed,
+                hr_max_assumed,
                 warmup,
                 cardio,
                 swimming,
@@ -622,6 +654,7 @@ impl Store {
             intensity_unknown_sets: intensity_unknown,
             pace_assumed_sets: pace_assumed,
             stroke_assumed_sets: stroke_assumed,
+            heart_rate_max_assumed_sets: hr_max_assumed,
             skipped,
         }))
     }

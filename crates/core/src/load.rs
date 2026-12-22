@@ -13,7 +13,7 @@
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Mul};
 
-use crate::cardio::{self, CardioActivity};
+use crate::cardio::{self, CardioActivity, HeartRateMax, HeartRateMaxBasis};
 use crate::exercise::{Exercise, Modality};
 use crate::muscle::{Muscle, Share};
 use crate::session::{SetKind, SetRecord, Stroke};
@@ -97,8 +97,13 @@ pub enum LoadModel {
     /// of cardio and swimming:
     /// `minutes × intensity(HR zones | effort) / 15 × share(activity, muscle)`.
     /// See [`crate::cardio`].
-    #[default]
     WeightedV2,
+    /// [`LoadModel::WeightedV2`], plus the average heart rate of a cardio
+    /// or swimming set read as a zone when no zones were recorded and the
+    /// maximum heart rate is known (entered or predicted from age):
+    /// zones, else average heart rate, else effort, else the default.
+    #[default]
+    WeightedV3,
 }
 
 /// What was assumed while computing a set's load, so callers can mark it
@@ -120,6 +125,9 @@ pub struct Assumptions {
     pub pace: bool,
     /// Swimming set without a stroke: freestyle was assumed.
     pub stroke: bool,
+    /// Intensity came from the average heart rate against a maximum
+    /// predicted from age, not one the user entered.
+    pub heart_rate_max: bool,
 }
 
 /// How a set's load was obtained.
@@ -218,14 +226,31 @@ impl LoadModel {
         exercise: &Exercise,
         reference: Option<OneRepMax>,
     ) -> Result<SetLoad, Skipped> {
+        self.set_load_with(set, exercise, reference, None)
+    }
+
+    /// [`LoadModel::set_load`] with the maximum heart rate in force on the
+    /// set's day, which [`LoadModel::WeightedV3`] uses to read an average
+    /// heart rate.
+    pub fn set_load_with(
+        self,
+        set: &SetRecord,
+        exercise: &Exercise,
+        reference: Option<OneRepMax>,
+        heart: Option<HeartRateMax>,
+    ) -> Result<SetLoad, Skipped> {
         match (self, exercise.modality) {
-            (Self::WeightedV1 | Self::WeightedV2, Modality::Strength | Modality::Calisthenics) => {
-                self.sets_v1(set, reference)
-            }
+            (
+                Self::WeightedV1 | Self::WeightedV2 | Self::WeightedV3,
+                Modality::Strength | Modality::Calisthenics,
+            ) => self.sets_v1(set, reference),
             (Self::WeightedV1, Modality::Cardio) => Err(Skipped::Cardio),
             (Self::WeightedV1, Modality::Swimming) => Err(Skipped::Swimming),
             (Self::WeightedV2, Modality::Cardio | Modality::Swimming) => {
-                self.activity_v1(set, exercise)
+                self.activity_v1(set, exercise, None)
+            }
+            (Self::WeightedV3, Modality::Cardio | Modality::Swimming) => {
+                self.activity_v1(set, exercise, heart)
             }
         }
     }
@@ -260,8 +285,14 @@ impl LoadModel {
     /// / [`cardio::REFERENCE_MINUTES_PER_SET`]. Minutes come from the
     /// duration, else the time in heart-rate zones, else the distance at
     /// the reference pace. Intensity comes from the heart-rate zones, else
-    /// the effort rating, else [`cardio::DEFAULT_INTENSITY`].
-    fn activity_v1(self, set: &SetRecord, exercise: &Exercise) -> Result<SetLoad, Skipped> {
+    /// the average heart rate when `heart` is given (v3), else the effort
+    /// rating, else [`cardio::DEFAULT_INTENSITY`].
+    fn activity_v1(
+        self,
+        set: &SetRecord,
+        exercise: &Exercise,
+        heart: Option<HeartRateMax>,
+    ) -> Result<SetLoad, Skipped> {
         if set.kind == SetKind::Warmup {
             return Err(Skipped::Warmup);
         }
@@ -302,10 +333,15 @@ impl LoadModel {
         }
 
         let zones = set.zones.as_ref().and_then(cardio::zone_intensity);
-        let intensity = match (zones, set.effort) {
-            (Some(weight), _) => weight,
-            (None, Some(effort)) => cardio::effort_intensity(effort),
-            (None, None) => {
+        let average = set.heart_rate.zip(heart);
+        let intensity = match (zones, average, set.effort) {
+            (Some(weight), _, _) => weight,
+            (None, Some((average, heart)), _) => {
+                assumed.heart_rate_max = heart.basis == HeartRateMaxBasis::AgePredicted;
+                cardio::average_heart_rate_intensity(average, heart)
+            }
+            (None, None, Some(effort)) => cardio::effort_intensity(effort),
+            (None, None, None) => {
                 assumed.effort = true;
                 cardio::DEFAULT_INTENSITY
             }
@@ -362,4 +398,5 @@ impl LoadModel {
 crate::codes!(LoadModel {
     WeightedV1 = 1,
     WeightedV2 = 2,
+    WeightedV3 = 3,
 });

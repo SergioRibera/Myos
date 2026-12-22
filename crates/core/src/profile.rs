@@ -2,7 +2,8 @@
 
 use jiff::civil::Date;
 
-use crate::units::Length;
+use crate::cardio::HeartRateReference;
+use crate::units::{HeartRate, Length};
 
 /// Minimum age to use the app.
 pub const MIN_AGE: i16 = 16;
@@ -75,6 +76,9 @@ pub enum ProfileError {
     TooYoung,
     /// Birth year in the future or implausibly old.
     BirthYear,
+    /// Maximum heart rate below 100 bpm, resting rate above 120 bpm, or a
+    /// resting rate not below the maximum.
+    HeartRate,
 }
 
 impl std::fmt::Display for ProfileError {
@@ -82,6 +86,7 @@ impl std::fmt::Display for ProfileError {
         match self {
             Self::TooYoung => write!(f, "users must be at least {MIN_AGE}"),
             Self::BirthYear => f.write_str("birth year is not plausible"),
+            Self::HeartRate => f.write_str("heart rates are not plausible"),
         }
     }
 }
@@ -98,15 +103,34 @@ pub struct Profile {
     pub sex: Option<Sex>,
     /// Height.
     pub height: Option<Length>,
+    /// Maximum heart rate the user entered (from a test or a device).
+    pub max_heart_rate: Option<HeartRate>,
+    /// Resting heart rate the user entered.
+    pub resting_heart_rate: Option<HeartRate>,
 }
 
 impl Profile {
+    /// Lowest maximum heart rate accepted (bpm).
+    pub const MIN_MAX_HEART_RATE: u16 = 100;
+    /// Highest resting heart rate accepted (bpm).
+    pub const MAX_RESTING_HEART_RATE: u16 = 120;
+
+    /// What the load engine needs to read average heart rates.
+    #[must_use]
+    pub const fn heart_rate(&self) -> HeartRateReference {
+        HeartRateReference {
+            birth_year: self.birth_year,
+            max: self.max_heart_rate,
+            rest: self.resting_heart_rate,
+        }
+    }
+
     /// Check the profile on `today`. Age counts by year: a user who turns
     /// [`MIN_AGE`] this year is accepted (onboarding also asks them to
     /// confirm their age).
     pub fn validate(&self, today: Date) -> Result<(), ProfileError> {
         let Some(year) = self.birth_year else {
-            return Ok(());
+            return self.validate_heart_rate();
         };
         let age = i32::from(today.year()) - i32::from(year);
         if age > 120 || year < 1900 {
@@ -114,6 +138,26 @@ impl Profile {
         }
         if age < i32::from(MIN_AGE) {
             return Err(ProfileError::TooYoung);
+        }
+        self.validate_heart_rate()
+    }
+}
+
+impl Profile {
+    fn validate_heart_rate(&self) -> Result<(), ProfileError> {
+        if self
+            .max_heart_rate
+            .is_some_and(|max| max.bpm() < Self::MIN_MAX_HEART_RATE)
+            || self
+                .resting_heart_rate
+                .is_some_and(|rest| rest.bpm() > Self::MAX_RESTING_HEART_RATE)
+        {
+            return Err(ProfileError::HeartRate);
+        }
+        if let (Some(max), Some(rest)) = (self.max_heart_rate, self.resting_heart_rate)
+            && rest >= max
+        {
+            return Err(ProfileError::HeartRate);
         }
         Ok(())
     }

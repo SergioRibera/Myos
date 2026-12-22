@@ -10,9 +10,11 @@
 
 use std::time::Duration;
 
+use jiff::civil::Date;
+
 use crate::muscle::{Muscle, Share};
 use crate::session::{Effort, HeartRateZones, Stroke};
-use crate::units::Distance;
+use crate::units::{Distance, HeartRate};
 
 /// What a cardio exercise is, which decides how it loads each muscle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -337,6 +339,105 @@ pub fn effort_intensity(effort: Effort) -> f64 {
     ZONE_WEIGHTS[zone]
 }
 
+/// Where a maximum heart rate came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HeartRateMaxBasis {
+    /// Entered by the user (a test, a watch, a lab).
+    Entered,
+    /// Predicted from age with Tanaka's equation: an estimate.
+    AgePredicted,
+}
+
+/// Maximum heart rate (and resting rate, when known) used to read an
+/// average heart rate as an intensity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HeartRateMax {
+    /// Maximum rate.
+    pub max: HeartRate,
+    /// Resting rate, for the heart-rate-reserve reading.
+    pub rest: Option<HeartRate>,
+    /// Entered or predicted.
+    pub basis: HeartRateMaxBasis,
+}
+
+/// What the user told about their heart rate, plus the birth year for the
+/// age prediction.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct HeartRateReference {
+    /// Year of birth.
+    pub birth_year: Option<i16>,
+    /// Entered maximum rate.
+    pub max: Option<HeartRate>,
+    /// Entered resting rate.
+    pub rest: Option<HeartRate>,
+}
+
+impl HeartRateReference {
+    /// Maximum heart rate on `day`: the entered one, else
+    /// `208 − 0.7 × age` (Tanaka, Monahan and Seals, 2001) with age counted
+    /// by year. `None` without either, or when the resting rate is not
+    /// below the maximum.
+    #[must_use]
+    pub fn max_on(&self, day: Date) -> Option<HeartRateMax> {
+        let (max, basis) = match (self.max, self.birth_year) {
+            (Some(max), _) => (max, HeartRateMaxBasis::Entered),
+            (None, Some(year)) => {
+                let age = f64::from(day.year()) - f64::from(year);
+                if !(0.0..=120.0).contains(&age) {
+                    return None;
+                }
+                // 208 − 0.7 × age stays inside 124 ..= 208 for these ages.
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "bounded above"
+                )]
+                let bpm = 0.7_f64.mul_add(-age, 208.0).round() as u16;
+                (HeartRate::from_bpm(bpm)?, HeartRateMaxBasis::AgePredicted)
+            }
+            (None, None) => return None,
+        };
+        let rest = self.rest.filter(|rest| *rest < max);
+        Some(HeartRateMax { max, rest, basis })
+    }
+}
+
+/// Zone (0-based, zones 1 to 5) of an average heart rate.
+///
+/// Zones are the `% HRmax` bands of the zone weights (50–60, 60–70, 70–80,
+/// 80–90, 90–100). With a resting rate the average is read on the heart
+/// rate reserve instead, against the same bands converted to % HRR the way
+/// the zone weights were derived (rest 60, max 190): 41.5, 56.2, 70.8 and
+/// 85.4 % HRR. Below the first band counts as zone 1, above the maximum as
+/// zone 5.
+#[must_use]
+pub fn average_heart_rate_zone(average: HeartRate, reference: HeartRateMax) -> usize {
+    let average = f64::from(average.bpm());
+    let max = f64::from(reference.max.bpm());
+    let (fraction, edges) = reference
+        .rest
+        .map_or((average / max, HRMAX_ZONE_EDGES), |rest| {
+            let rest = f64::from(rest.bpm());
+            ((average - rest) / (max - rest), HRR_ZONE_EDGES)
+        });
+    edges.iter().filter(|&&edge| fraction >= edge).count()
+}
+
+/// Lower edges of zones 2 to 5 as fractions of the maximum heart rate.
+pub const HRMAX_ZONE_EDGES: [f64; 4] = [0.60, 0.70, 0.80, 0.90];
+
+/// Lower edges of zones 2 to 5 as fractions of the heart rate reserve:
+/// [`HRMAX_ZONE_EDGES`] at rest 60 and max 190 bpm,
+/// `(edge × 190 − 60) / 130`, rounded to 0.1 %.
+pub const HRR_ZONE_EDGES: [f64; 4] = [0.415, 0.562, 0.708, 0.854];
+
+/// Intensity weight of an average heart rate (see
+/// [`average_heart_rate_zone`]).
+#[must_use]
+pub fn average_heart_rate_intensity(average: HeartRate, reference: HeartRateMax) -> f64 {
+    ZONE_WEIGHTS[average_heart_rate_zone(average, reference).min(ZONE_WEIGHTS.len() - 1)]
+}
+
 crate::codes!(CardioActivity {
     Walking = 1,
     Hiking = 2,
@@ -368,6 +469,17 @@ mod tests {
                 .into_iter()
                 .map(stroke_table),
             )
+    }
+
+    #[test]
+    fn reserve_edges_follow_from_the_maximum_edges() {
+        for (hrmax, hrr) in HRMAX_ZONE_EDGES.into_iter().zip(HRR_ZONE_EDGES) {
+            let derived = hrmax.mul_add(190.0, -60.0) / 130.0;
+            assert!(
+                (derived - hrr).abs() < 0.000_5,
+                "{hrmax}: {derived} vs {hrr}"
+            );
+        }
     }
 
     #[test]

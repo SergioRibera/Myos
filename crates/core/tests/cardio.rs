@@ -1,11 +1,13 @@
-//! Estimated load of cardio and swimming (weighted load v2).
+//! Estimated load of cardio and swimming (weighted load v2 and v3).
 #![expect(clippy::unwrap_used, reason = "tests: a panic is the failure report")]
 
 use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::civil::date;
-use myos_core::cardio::{self, CardioActivity};
+use myos_core::cardio::{
+    self, CardioActivity, HeartRateMax, HeartRateMaxBasis, HeartRateReference,
+};
 use myos_core::equipment::EquipmentSet;
 use myos_core::exercise::{Exercise, Modality};
 use myos_core::id::Id;
@@ -13,8 +15,8 @@ use myos_core::load::{Distribution, LoadBasis, LoadModel, SetLoad, Skipped};
 use myos_core::movement::MovementSet;
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget, Share};
 use myos_core::session::{Effort, HeartRateZones, Rir, Rpe, Session, SetKind, SetRecord, Stroke};
-use myos_core::units::{Distance, Mass};
-use myos_core::volume::{DaySpan, NoReferences, SkipReason, VolumeReport};
+use myos_core::units::{Distance, HeartRate, Mass};
+use myos_core::volume::{DaySpan, NoReferences, SkipReason, VolumeReport, WithHeartRate};
 
 const EPSILON: f64 = 1e-9;
 
@@ -73,7 +75,7 @@ fn split(load: &SetLoad, exercise: &Exercise) -> Vec<(Muscle, f64)> {
 
 #[test]
 fn default_model_counts_cardio() {
-    assert_eq!(LoadModel::default(), LoadModel::WeightedV2);
+    assert_eq!(LoadModel::default(), LoadModel::WeightedV3);
 }
 
 #[test]
@@ -419,4 +421,188 @@ fn weekly_report_keeps_the_estimated_part_apart() {
     assert_eq!(report.stroke_assumed_sets, 1);
     assert_eq!(report.effort_assumed_sets, 2);
     assert_eq!(report.skipped[&SkipReason::Load(Skipped::NoVolume)], 1);
+}
+
+const fn bpm(value: u16) -> HeartRate {
+    HeartRate::from_bpm(value).unwrap()
+}
+
+#[test]
+fn maximum_heart_rate_is_entered_or_predicted_from_age() {
+    let day = date(2026, 6, 1);
+    let born = |year| HeartRateReference {
+        birth_year: Some(year),
+        ..HeartRateReference::default()
+    };
+    // Tanaka: 208 − 0.7 × 40 = 180.
+    let predicted = born(1986).max_on(day).unwrap();
+    assert_eq!(predicted.max, bpm(180));
+    assert_eq!(predicted.basis, HeartRateMaxBasis::AgePredicted);
+    // 208 − 0.7 × 25 = 190.5, rounded half away from zero.
+    assert_eq!(born(2001).max_on(day).unwrap().max, bpm(191));
+    let entered = HeartRateReference {
+        max: Some(bpm(195)),
+        rest: Some(bpm(50)),
+        ..born(1986)
+    };
+    let entered = entered.max_on(day).unwrap();
+    assert_eq!(
+        (entered.max, entered.rest, entered.basis),
+        (bpm(195), Some(bpm(50)), HeartRateMaxBasis::Entered)
+    );
+    // A resting rate at or above the maximum is ignored.
+    let inverted = HeartRateReference {
+        rest: Some(bpm(185)),
+        ..born(1986)
+    };
+    assert_eq!(inverted.max_on(day).unwrap().rest, None);
+    assert_eq!(HeartRateReference::default().max_on(day), None);
+    assert_eq!(born(2030).max_on(day), None, "born after the day");
+}
+
+#[test]
+fn average_heart_rate_falls_in_percent_max_bands() {
+    let reference = HeartRateMax {
+        max: bpm(200),
+        rest: None,
+        basis: HeartRateMaxBasis::Entered,
+    };
+    // Lower edges at 60, 70, 80, 90 % of 200.
+    for (average, zone) in [
+        (90, 0),
+        (119, 0),
+        (120, 1),
+        (139, 1),
+        (140, 2),
+        (160, 3),
+        (179, 3),
+        (180, 4),
+        (210, 4),
+    ] {
+        assert_eq!(
+            cardio::average_heart_rate_zone(bpm(average), reference),
+            zone,
+            "{average} bpm"
+        );
+    }
+    approx(
+        cardio::average_heart_rate_intensity(bpm(165), reference),
+        0.8,
+    );
+}
+
+#[test]
+fn a_resting_rate_reads_the_heart_rate_reserve() {
+    let reference = HeartRateMax {
+        max: bpm(190),
+        rest: Some(bpm(60)),
+        basis: HeartRateMaxBasis::Entered,
+    };
+    // At rest 60 / max 190 the reserve bands match the % HRmax bands: the
+    // same averages land in the same zones.
+    let plain = HeartRateMax {
+        rest: None,
+        ..reference
+    };
+    for average in [100, 115, 135, 155, 175] {
+        assert_eq!(
+            cardio::average_heart_rate_zone(bpm(average), reference),
+            cardio::average_heart_rate_zone(bpm(average), plain),
+            "{average} bpm"
+        );
+    }
+    // A low resting rate moves the same average into a higher zone.
+    let fit = HeartRateMax {
+        rest: Some(bpm(40)),
+        ..reference
+    };
+    // (132 − 40) / 150 = 61 % HRR: zone 3; (132 − 60) / 130 = 55 %: zone 2.
+    assert_eq!(cardio::average_heart_rate_zone(bpm(132), fit), 2);
+    assert_eq!(cardio::average_heart_rate_zone(bpm(132), reference), 1);
+}
+
+#[test]
+fn version_3_reads_the_average_heart_rate() {
+    let run = cardio(Some(CardioActivity::Running));
+    let heart = HeartRateMax {
+        max: bpm(180),
+        rest: None,
+        basis: HeartRateMaxBasis::AgePredicted,
+    };
+    // 150 / 180 = 83 %: zone 4, weight 0.8; 30 minutes → 1.6.
+    let set = SetRecord::new(run.id)
+        .with_duration(minutes(30))
+        .with_heart_rate(bpm(150));
+    let v3 = LoadModel::WeightedV3
+        .set_load_with(&set, &run, None, Some(heart))
+        .unwrap();
+    approx(v3.base.get(), 1.6);
+    assert!(v3.assumed.heart_rate_max);
+    assert!(!v3.assumed.effort);
+    // Entered maximum: not flagged.
+    let entered = HeartRateMax {
+        basis: HeartRateMaxBasis::Entered,
+        ..heart
+    };
+    let v3 = LoadModel::WeightedV3
+        .set_load_with(&set, &run, None, Some(entered))
+        .unwrap();
+    assert!(!v3.assumed.heart_rate_max);
+    // Without a maximum the average says nothing: default intensity.
+    let unknown = LoadModel::WeightedV3
+        .set_load_with(&set, &run, None, None)
+        .unwrap();
+    approx(unknown.base.get(), 30.0 * 0.3 / 15.0);
+    assert!(unknown.assumed.effort);
+    // Version 2 never reads it.
+    let v2 = LoadModel::WeightedV2
+        .set_load_with(&set, &run, None, Some(heart))
+        .unwrap();
+    approx(v2.base.get(), 30.0 * 0.3 / 15.0);
+    // Recorded zones still win, and the average beats an effort rating.
+    let zoned = set.clone().with_heart_rate_zones(zones([0, 30, 0, 0, 0]));
+    let zoned = LoadModel::WeightedV3
+        .set_load_with(&zoned, &run, None, Some(heart))
+        .unwrap();
+    approx(zoned.base.get(), 30.0 * 0.25 / 15.0);
+    assert!(!zoned.assumed.heart_rate_max);
+    let rated = set.with_effort(rpe(1.0));
+    let rated = LoadModel::WeightedV3
+        .set_load_with(&rated, &run, None, Some(heart))
+        .unwrap();
+    approx(rated.base.get(), 1.6);
+}
+
+#[test]
+fn reports_read_the_heart_rate_of_each_day() {
+    let run = cardio(Some(CardioActivity::Running));
+    let catalog = [run.clone()];
+    let day = date(2026, 11, 18);
+    let sessions = [Session {
+        id: Id::generate(),
+        started_at: Timestamp::UNIX_EPOCH,
+        day,
+        sets: vec![
+            SetRecord::new(run.id)
+                .with_duration(minutes(30))
+                .with_heart_rate(bpm(150)),
+        ],
+    }];
+    let references = WithHeartRate {
+        references: &NoReferences,
+        heart: HeartRateReference {
+            birth_year: Some(1986),
+            ..HeartRateReference::default()
+        },
+    };
+    let report = VolumeReport::compute(
+        DaySpan::iso_week(day),
+        LoadModel::WeightedV3,
+        &sessions,
+        catalog.as_slice(),
+        &references,
+    );
+    // Max 180 → zone 4 (0.8): 1.6 at share 1.0.
+    approx(report.volume.get(Muscle::Soleus).total().get(), 1.6);
+    assert_eq!(report.heart_rate_max_assumed_sets, 1);
 }
