@@ -8,11 +8,16 @@ description = "Myos sync transport over HTTPS"
 publish = false
 
 [dependencies]
+myos-api = { path = "../api" }
+serde = "1.0"
+serde_json = "1.0"
+sha2 = "0.10"
+uuid = "1.29"
 myos-store = { path = "../store" }
 myos-sync-wire = { path = "../sync-wire" }
 thiserror = "2.0"
 # rustls + webpki roots (ring): no system TLS library on any target.
-ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+ureq = { version = "3.5", default-features = false, features = ["rustls", "json"] }
 zeroize = "1.9"
 
 [lints.rust]

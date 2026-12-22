@@ -1,8 +1,11 @@
-//! `myos-sync-http`: the sync [`Transport`] over HTTPS.
+//! `myos-sync-http`: the sync [`Transport`] over HTTPS, and the client of
+//! the server's JSON API ([`api::ApiClient`]).
 //!
 //! Blocking (ureq) on purpose: sync runs off the UI thread and the store is
 //! executor-agnostic. TLS is rustls with the Mozilla roots built in, so no
 //! platform TLS library or certificate store is needed on any target.
+
+pub mod api;
 
 use std::time::Duration;
 
@@ -10,7 +13,7 @@ use myos_store::tlv::TlvError;
 use myos_store::{PullPage, PushBatch, PushResponse, Transport};
 
 /// Largest response body read: the largest message a client decodes.
-const RESPONSE_LIMIT: u64 = myos_sync_wire::message::MESSAGE_LIMIT as u64;
+pub(crate) const RESPONSE_LIMIT: u64 = myos_sync_wire::message::MESSAGE_LIMIT as u64;
 
 /// Transport failure.
 #[derive(Debug, thiserror::Error)]
@@ -22,9 +25,12 @@ pub enum HttpError {
     /// The server answered with an error status.
     #[error("server answered {0}")]
     Status(u16),
-    /// The token was refused: sign in again.
+    /// The token was refused: refresh it or sign in again.
     #[error("not authorized")]
     Unauthorized,
+    /// The account was deleted: wipe the device's data.
+    #[error("account deleted")]
+    AccountDeleted,
     /// The server URL is not `https://` (plain HTTP is allowed only to a
     /// loopback address, for development).
     #[error("sync server must be reached over https")]
@@ -36,7 +42,7 @@ pub enum HttpError {
 
 /// `https://`, or `http://` to a loopback host, with no user info, query or
 /// fragment (`http://localhost:1@evil.com` names `evil.com`).
-fn secure(base: &str) -> bool {
+pub(crate) fn secure(base: &str) -> bool {
     let Ok(uri) = base.parse::<ureq::http::Uri>() else {
         return false;
     };
@@ -110,6 +116,7 @@ impl HttpTransport {
                 .limit(RESPONSE_LIMIT)
                 .read_to_vec()?),
             401 => Err(HttpError::Unauthorized),
+            410 => Err(HttpError::AccountDeleted),
             status => Err(HttpError::Status(status)),
         }
     }
