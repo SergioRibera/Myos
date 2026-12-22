@@ -142,7 +142,7 @@ from compound lifts, which fractional counting already credits.
 | Tier | Muscles | min / target / upper factor |
 |---|---|---|
 | A, measured directly | Chest, UpperBack, Quadriceps, Hamstrings, Glutes, Biceps, Triceps | 1.0 / 1.0 / 1.0 |
-| B, fed by compounds | FrontDeltoids, RearDeltoids, Trapezius, Calves, Soleus, Abductors, Adductors | 0.5 / 0.7 / 1.0 |
+| B, fed by compounds | FrontDeltoids, LateralDeltoids, RearDeltoids, Trapezius, Calves, Soleus, Abductors, Adductors | 0.5 / 0.7 / 1.0 |
 | C, trunk and grip | Abs, Obliques, LowerBack, Forearms | 0.3 / 0.5 / 0.8 (LowerBack upper 0.6) |
 | D, optional | Neck | 0 / 0 / tier C upper; never flagged as low |
 
@@ -156,6 +156,15 @@ upper bound is lower because erector-loading lifts are also the most
 systemically fatiguing [convention]. There is no evidence either way on
 neck volume for general populations: no gaps are raised. Gastrocnemius
 (Calves) and soleus are both tier B.
+
+The lateral (middle) deltoid (`LateralDeltoids`, code 2000, appended) is
+tier B like the other two heads [derived]: overhead pressing activates the
+medial head as much as the lateral raise does, both far more than bench
+pressing or flyes [36], so pressing feeds it the way it feeds the front
+head, and lateral raises and upright rows train it directly. Before it
+existed lateral raises counted on the front deltoid; the catalog now
+credits side raises and upright rows to it (`schema.md` §10, catalog
+targets).
 
 ### 3.4 Sex and age
 
@@ -568,6 +577,13 @@ exercises for the short side; see its documentation and
     Performance: The Minimal Dose of Exercise Needed to Preserve Endurance
     and Strength Over Time. *J Strength Cond Res.* 2021;35(5):1449–1458.
     https://doi.org/10.1519/JSC.0000000000003964
+
+36. Campos YAC, Vianna JM, Guimarães MP, Oliveira JLD, Hernández-Mosqueira
+    C, da Silva SF, Marchetti PH. Different Shoulder Exercises Affect the
+    Activation of Deltoid Portions in Resistance-Trained Individuals.
+    *J Hum Kinet.* 2020;75:5–14. https://doi.org/10.2478/hukin-2020-0033
+    (only the qualitative ranking is used: shoulder press and lateral raise
+    above bench press and fly for the anterior and medial heads)
 
 ### Verification notes
 

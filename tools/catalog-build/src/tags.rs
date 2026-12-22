@@ -116,6 +116,14 @@ fn has(name: &str, words: &[&str]) -> bool {
     })
 }
 
+/// Conditioning drills: no lift shape, whole-body intervals.
+const CONDITIONING: &[&str] = &[
+    "battling rope",
+    "battle rope",
+    "sledgehammer",
+    "mountain climber",
+    "burpee",
+];
 const CARRY: &[&str] = &["carry", "farmer", "yoke", "sled drag", "suitcase", "conan"];
 /// Shoulder and wrist rotations are isolation work, not trunk rotation.
 const NOT_ROTATION: &[&str] = &[
@@ -259,9 +267,7 @@ const HORIZONTAL_PUSH: &[&str] = &[
     "board press",
     "pin press",
 ];
-const JUMP: &[&str] = &[
-    "jump", "bound", "hop", "throw", "slam", "skater", "burpee", "depth",
-];
+const JUMP: &[&str] = &["jump", "bound", "hop", "throw", "slam", "skater", "depth"];
 
 /// Movement patterns of an entry.
 pub(crate) fn movement(source: &Source<'_>) -> MovementSet {
@@ -274,6 +280,10 @@ pub(crate) fn movement(source: &Source<'_>) -> MovementSet {
     }
     let name = source.name.to_lowercase();
     let name = name.as_str();
+    // A sledgehammer swing is no hip hinge, a burpee more than a jump.
+    if has(name, CONDITIONING) {
+        return MovementSet::EMPTY.with(P::Conditioning);
+    }
     let mut set = MovementSet::EMPTY;
     for (words, pattern) in [
         (CARRY, P::Carry),
@@ -503,6 +513,33 @@ mod tests {
         ] {
             assert_eq!(patterns(&source("x", name, &none)), expected, "{name}");
         }
+    }
+
+    #[test]
+    fn conditioning_drills_are_their_own_pattern() {
+        use MovementPattern as P;
+        let none: [String; 0] = [];
+        for name in [
+            "Battling Ropes",
+            "Sledgehammer Swings",
+            "Mountain Climbers",
+            "Burpee",
+        ] {
+            let mut entry = source("x", name, &none);
+            entry.category = "plyometrics";
+            entry.force = Some("pull");
+            entry.mechanic = Some("compound");
+            assert_eq!(patterns(&entry), [P::Conditioning], "{name}");
+        }
+        // Sled drags stay carries; a kettlebell swing stays a hinge.
+        assert_eq!(
+            patterns(&source("x", "Sled Drag - Harness", &none)),
+            [P::Carry]
+        );
+        assert_eq!(
+            patterns(&source("x", "One-Arm Kettlebell Swings", &none)),
+            [P::Hinge]
+        );
     }
 
     #[test]

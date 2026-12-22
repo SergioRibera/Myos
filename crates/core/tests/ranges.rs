@@ -126,6 +126,16 @@ fn tiers_scale_the_table_and_round_to_half_sets() {
         sets(MODEL.reference(Muscle::LowerBack, &hypertrophy)),
         (2.5, 7.0, 13.0)
     );
+    // The lateral deltoid is ranged like the other deltoid heads.
+    assert_eq!(MODEL.tier(Muscle::LateralDeltoids), Tier::B);
+    assert_eq!(
+        MODEL.reference(Muscle::LateralDeltoids, &hypertrophy),
+        MODEL.reference(Muscle::RearDeltoids, &hypertrophy)
+    );
+    assert_eq!(
+        myos_core::ranges::region(Muscle::LateralDeltoids),
+        myos_core::ranges::Region::Upper
+    );
     // Neck: nothing to reach.
     assert_eq!(MODEL.tier(Muscle::Neck), Tier::D);
     assert_eq!(

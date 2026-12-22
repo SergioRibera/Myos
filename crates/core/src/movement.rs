@@ -38,6 +38,10 @@ pub enum MovementPattern {
     Locomotion,
     /// Jumps, bounds and throws.
     Jump,
+    /// Whole-body conditioning intervals that are no lift, jump or
+    /// locomotion (battling ropes, sledgehammer strikes, mountain climbers,
+    /// burpees).
+    Conditioning,
 }
 
 crate::codes!(MovementPattern {
@@ -55,11 +59,12 @@ crate::codes!(MovementPattern {
     Isolation = 12,
     Locomotion = 13,
     Jump = 14,
+    Conditioning = 15,
 });
 
 impl MovementPattern {
     /// Every pattern, in code order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::HorizontalPush,
         Self::HorizontalPull,
         Self::VerticalPush,
@@ -74,6 +79,7 @@ impl MovementPattern {
         Self::Isolation,
         Self::Locomotion,
         Self::Jump,
+        Self::Conditioning,
     ];
 
     /// Multi-joint patterns a strength program is built on: the lifts the
@@ -94,7 +100,8 @@ impl MovementPattern {
             | Self::TrunkStability
             | Self::Isolation
             | Self::Locomotion
-            | Self::Jump => false,
+            | Self::Jump
+            | Self::Conditioning => false,
         }
     }
 }

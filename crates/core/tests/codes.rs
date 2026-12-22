@@ -71,9 +71,12 @@ fn muscle_codes() {
         (MuscleRole::Secondary, 2),
         (MuscleRole::Stabilizer, 3),
     ]);
-    let expected: Vec<u16> = (1..=19).map(|block| block * 100).collect();
+    // Codes are forever: the first 19 regions, then appended muscles.
+    let expected: Vec<u16> = (1..=20).map(|block| block * 100).collect();
     let actual: Vec<u16> = Muscle::ALL.iter().map(|muscle| muscle.code()).collect();
     assert_eq!(actual, expected);
+    assert_eq!(Muscle::LateralDeltoids.code(), 2_000);
+    assert_eq!(Muscle::LateralDeltoids.index(), 19);
     for muscle in Muscle::ALL {
         assert_eq!(Muscle::from_code(muscle.code()), Some(muscle));
     }
@@ -282,8 +285,10 @@ fn movement_codes() {
         (M::Isolation, 12),
         (M::Locomotion, 13),
         (M::Jump, 14),
+        (M::Conditioning, 15),
     ]);
-    assert_eq!(M::ALL.len(), 14);
+    assert_eq!(M::ALL.len(), 15);
+    assert!(!M::Conditioning.is_main_lift());
 }
 
 #[test]

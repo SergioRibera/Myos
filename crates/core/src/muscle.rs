@@ -1,8 +1,12 @@
 //! Muscle taxonomy.
 //!
 //! One entry per muscle region the anatomical map draws (`myos-uikit`
-//! `BodyRegion` minus the silhouette-only regions). Subzones (muscle heads)
-//! extend this once the map has their outlines.
+//! `BodyRegion` minus the silhouette-only regions), plus the lateral
+//! deltoid: lateral raises and upright rows load it, not the front head, so
+//! it is counted apart even where the map draws one deltoid outline per
+//! view. Subzones (muscle heads) extend this once the map has their
+//! outlines. New muscles are appended: the order is an index into stored
+//! per-muscle arrays.
 
 /// A muscle region. Declaration order is a stable index into per-muscle
 /// arrays ([`Muscle::index`]); storage uses [`Code`](crate::code::Code).
@@ -46,11 +50,13 @@ pub enum Muscle {
     Calves,
     /// Soleus.
     Soleus,
+    /// Lateral (middle) deltoids.
+    LateralDeltoids,
 }
 
 impl Muscle {
     /// Every muscle, in index order.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Neck,
         Self::Trapezius,
         Self::FrontDeltoids,
@@ -70,6 +76,7 @@ impl Muscle {
         Self::Hamstrings,
         Self::Calves,
         Self::Soleus,
+        Self::LateralDeltoids,
     ];
 
     /// Number of muscles.
@@ -204,6 +211,7 @@ crate::codes!(Muscle {
     Hamstrings = 1700,
     Calves = 1800,
     Soleus = 1900,
+    LateralDeltoids = 2000,
 });
 
 crate::codes!(MuscleRole {

@@ -137,6 +137,7 @@ pub const fn region(muscle: Muscle) -> Region {
         Muscle::Neck
         | Muscle::Trapezius
         | Muscle::FrontDeltoids
+        | Muscle::LateralDeltoids
         | Muscle::RearDeltoids
         | Muscle::Chest
         | Muscle::Biceps
@@ -509,6 +510,7 @@ impl RangeModel {
                 | Muscle::Biceps
                 | Muscle::Triceps => Tier::A,
                 Muscle::FrontDeltoids
+                | Muscle::LateralDeltoids
                 | Muscle::RearDeltoids
                 | Muscle::Trapezius
                 | Muscle::Calves

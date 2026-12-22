@@ -872,7 +872,10 @@ Where `crates/store` refines or departs from the sections above.
   (`row` matches "Rows", not "Narrow"; `hop` not "Wood Chop");
   "close-grip" names a press only when the name is not a curl or an
   extension; "chin" is a vertical pull; side bends and heel touches are
-  trunk flexion (lateral); shoulder rotations are isolation. Dips stay
+  trunk flexion (lateral); shoulder rotations are isolation. Conditioning
+  drills (battling ropes, sledgehammer strikes, mountain climbers,
+  burpees) are `MovementPattern::Conditioning` (code 15, appended) and
+  nothing else: a sledgehammer swing is no hinge; sled drags stay carries. Dips stay
   horizontal pushes: they train chest and triceps like a decline press,
   and substitutes for a dip should be presses, not overhead work.
   Equipment from the source field (`body only` = none, `other` = Other),
@@ -1221,8 +1224,12 @@ Where `crates/store` refines or departs from the sections above.
   presses, supine chest throw) are chest-primary, triceps-secondary;
   jumps filed under hamstrings are quadriceps-primary; the cable hip
   adduction targets the adductors. A fix naming an id the source lacks
-  fails the build. The model has no lateral deltoid yet: lateral raises
-  count on the front deltoid until a subzone exists.
+  fails the build. Side raises and upright rows ("lateral raise", "side
+  lateral", "upright", "low-pulley deltoid raise", after the rear-delt
+  hints) credit the lateral deltoid (`Muscle::LateralDeltoids`, code 2000,
+  appended after the 19 map regions, tier B; the body map still draws one
+  deltoid outline per view, so the lateral head has no outline of its
+  own).
 - **First catalog (bundled).** `assets/catalog/` (`[[assets]]` in
   `istmo.toml`, not committed) is filled before each release build by
   `.github/scripts/fetch-catalog.sh`: the newest `catalog-v<version>`

@@ -221,9 +221,19 @@ const REAR_DELT_HINTS: &[&str] = &[
     "bent over low-pulley side lateral",
 ];
 
+/// Exercise names whose "shoulders" are the lateral (middle) deltoid:
+/// raises out to the side and upright rows, which abduct the arm. Checked
+/// after the rear-delt hints, so a bent-over lateral raise stays rear work.
+const LATERAL_DELT_HINTS: &[&str] = &[
+    "lateral raise",
+    "side lateral",
+    "upright",
+    "low-pulley deltoid raise",
+];
+
 /// free-exercise-db muscle names → Myos muscles. "shoulders" is the front
-/// deltoid unless the exercise works the rear one; "abdominals" are the
-/// obliques in side and rotational trunk work.
+/// deltoid unless the exercise works the rear one or the lateral one;
+/// "abdominals" are the obliques in side and rotational trunk work.
 fn muscle(name: &str, exercise: &str) -> Option<Muscle> {
     let exercise = exercise.to_lowercase();
     let hinted = |hints: &[&str]| hints.iter().any(|hint| exercise.contains(hint));
@@ -245,6 +255,7 @@ fn muscle(name: &str, exercise: &str) -> Option<Muscle> {
         "traps" => Muscle::Trapezius,
         "triceps" => Muscle::Triceps,
         "shoulders" if hinted(REAR_DELT_HINTS) => Muscle::RearDeltoids,
+        "shoulders" if hinted(LATERAL_DELT_HINTS) => Muscle::LateralDeltoids,
         "shoulders" => Muscle::FrontDeltoids,
         _ => return None,
     })
@@ -777,6 +788,47 @@ mod tests {
             &[],
         );
         assert!(source_targets(&raise).contains_key(&Muscle::FrontDeltoids));
+    }
+
+    #[test]
+    fn side_raises_and_upright_rows_work_the_lateral_deltoid() {
+        for (id, name) in [
+            ("Side_Lateral_Raise", "Side Lateral Raise"),
+            ("Lateral_Raise_-_With_Bands", "Lateral Raise - With Bands"),
+            ("One-Arm_Side_Laterals", "One-Arm Side Laterals"),
+            ("Upright_Barbell_Row", "Upright Barbell Row"),
+            ("Upright_Cable_Row", "Upright Cable Row"),
+            (
+                "Standing_Low-Pulley_Deltoid_Raise",
+                "Standing Low-Pulley Deltoid Raise",
+            ),
+        ] {
+            let exercise = with_muscles(id, name, &["shoulders"], &["traps"]);
+            let targets = source_targets(&exercise);
+            assert_eq!(
+                targets.get(&Muscle::LateralDeltoids),
+                Some(&MuscleRole::Primary),
+                "{name}"
+            );
+            assert!(!targets.contains_key(&Muscle::FrontDeltoids), "{name}");
+        }
+        // Bent over, the raise is rear-delt work.
+        for (id, name) in [
+            (
+                "Dumbbell_Lying_Rear_Lateral_Raise",
+                "Dumbbell Lying Rear Lateral Raise",
+            ),
+            (
+                "Bent_Over_Low-Pulley_Side_Lateral",
+                "Bent Over Low-Pulley Side Lateral",
+            ),
+        ] {
+            let exercise = with_muscles(id, name, &["shoulders"], &[]);
+            assert!(
+                source_targets(&exercise).contains_key(&Muscle::RearDeltoids),
+                "{name}"
+            );
+        }
     }
 
     #[test]
