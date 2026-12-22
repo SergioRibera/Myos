@@ -23,8 +23,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp, ToSpan};
 use myos_core::analysis::{
-    Analysis, AnalysisInput, Explanation, Finding, Input, InputKey, Status, Subject, Template,
-    analyze,
+    Analysis, AnalysisInput, CapacityOutcome, Explanation, Finding, Input, InputKey, Rule, Status,
+    Subject, Template, adjust_for_capacity, analyze, capacity_outcome,
 };
 use myos_core::code::Code;
 use myos_core::exercise::{Exercise, ExerciseLookup};
@@ -38,6 +38,7 @@ use myos_core::ranges::{
 };
 use myos_core::suggest::{self, Candidate, Request, Situation};
 use myos_core::volume::{DaySpan, MuscleVolume, VolumeReport};
+use myos_core::wellbeing::DayAvailability;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
@@ -421,7 +422,10 @@ impl Store {
             .collect();
         let profile = self.profile()?;
         let overrides = self.range_overrides()?;
-        let availability = self.availability(span)?;
+        // Findings are stored and synced as training data: only check-ins
+        // soften them here; the cycle part is applied on this device
+        // ([`Store::device_findings`], [`Store::open_suggestions`]).
+        let availability = self.check_in_availability(span)?;
         Ok(analyze(&AnalysisInput {
             week: &week,
             previous: &previous,
@@ -658,6 +662,17 @@ impl Store {
         ))
     }
 
+    /// The findings of `analysis` as this device shows them: on top of the
+    /// check-ins it was made with, cycle-derived capacity softens or drops
+    /// deficit and frequency findings (never stored or synced).
+    pub fn device_findings(&self, analysis: &Analysis) -> Result<Vec<Finding>, Error> {
+        Ok(adjust_for_capacity(
+            analysis.findings.clone(),
+            analysis.week,
+            &self.availability(analysis.week)?,
+        ))
+    }
+
     /// Suggestions waiting for the user on `today`: the newest of each rule
     /// and subject, unanswered or with a snooze that ended by `now`, for a
     /// week at most [`OPEN_DAYS`] before the current one. Newest first.
@@ -673,6 +688,7 @@ impl Store {
         let read = self.suggestions_since(since)?;
         let mut seen = BTreeSet::new();
         let mut open = Vec::new();
+        let mut capacity: BTreeMap<Date, Vec<DayAvailability>> = BTreeMap::new();
         for (id, suggestion, answer) in read.rows {
             let Some(context) = suggestion.context else {
                 continue;
@@ -695,7 +711,41 @@ impl Store {
             if !waiting {
                 continue;
             }
-            let stored = decode_inputs(&suggestion.inputs)?;
+            let mut stored = decode_inputs(&suggestion.inputs)?;
+            // Cycle-derived capacity never reaches stored rows: it applies
+            // here, on the device, over what the check-ins did.
+            if Rule::from_code(suggestion.rule).is_some_and(Rule::counts_capacity) {
+                let span = DaySpan::iso_week(context.week);
+                let days = match capacity.entry(span.first()) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        entry.insert(self.availability(span)?)
+                    }
+                };
+                match capacity_outcome(span, days) {
+                    CapacityOutcome::Usual => {}
+                    CapacityOutcome::Skipped => continue,
+                    CapacityOutcome::Softened { low, reduced } => {
+                        stored.inputs.retain(|input| {
+                            !matches!(
+                                input.key,
+                                InputKey::LowCapacityDays | InputKey::ReducedCapacityDays
+                            )
+                        });
+                        stored.inputs.extend([
+                            Input {
+                                key: InputKey::LowCapacityDays,
+                                value: i64::from(low),
+                            },
+                            Input {
+                                key: InputKey::ReducedCapacityDays,
+                                value: i64::from(reduced),
+                            },
+                        ]);
+                        stored.inputs.sort_by_key(|input| input.key);
+                    }
+                }
+            }
             let explanation = stored.template.and_then(|template| {
                 Explanation::from_parts(template, context.subject, &stored.inputs)
             });

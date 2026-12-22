@@ -280,6 +280,12 @@ fn chest_deficit(analysis: &Analysis) -> Option<&Finding> {
     )
 }
 
+fn chest_deficit_in(findings: &[Finding]) -> Option<&Finding> {
+    findings.iter().find(|finding| {
+        finding.rule == Rule::VolumeBelowMin && finding.subject == Subject::Muscle(Muscle::Chest)
+    })
+}
+
 const fn phase(kind: PhaseKind, from: Date, to: Date) -> Phase {
     Phase {
         starts_on: from,
@@ -1166,6 +1172,44 @@ fn low_capacity_days_soften_then_drop_deficits() {
             .iter()
             .all(|finding| !finding.rule.counts_capacity())
     );
+}
+
+#[test]
+fn capacity_applied_again_on_the_device_never_lowers_twice() {
+    use myos_core::analysis::adjust_for_capacity;
+    let mut scenario = Scenario::new();
+    scenario.history(4);
+    let sets = hard(&scenario.gym.bench, 7);
+    scenario.session(0, 0, sets);
+    // Stored: two low check-in days, softened once.
+    let checked_in = vec![
+        low_day(monday(0)),
+        low_day(monday(0).checked_add(1.days()).unwrap()),
+    ];
+    scenario.availability = checked_in.clone();
+    let analysis = scenario.analyze();
+    let stored = chest_deficit(&analysis).unwrap().clone();
+    assert_eq!(stored.confidence, Confidence::Low);
+    // On the device a third low day (the cycle) joins: same confidence, the
+    // counts are replaced, not added.
+    let mut device = checked_in;
+    device.push(low_day(monday(0).checked_add(2.days()).unwrap()));
+    let adjusted = adjust_for_capacity(analysis.findings.clone(), analysis.week, &device);
+    let shown = chest_deficit_in(&adjusted).unwrap();
+    assert_eq!(shown.confidence, Confidence::Low);
+    assert_eq!(shown.input(InputKey::LowCapacityDays), Some(3));
+    assert_eq!(
+        shown
+            .inputs
+            .iter()
+            .filter(|input| input.key == InputKey::LowCapacityDays)
+            .count(),
+        1
+    );
+    // A fourth drops it.
+    device.push(low_day(monday(0).checked_add(3.days()).unwrap()));
+    let adjusted = adjust_for_capacity(analysis.findings, analysis.week, &device);
+    assert!(chest_deficit_in(&adjusted).is_none());
 }
 
 #[test]

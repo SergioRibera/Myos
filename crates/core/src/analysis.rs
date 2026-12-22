@@ -18,8 +18,9 @@ mod engine;
 mod finding;
 
 pub use engine::{
-    ACTIVE_WEEKS_FOR_BALANCE, ACTIVE_WEEKS_FOR_RANGES, AnalysisInput, SESSION_CEILING,
-    STRENGTH_SETS_PER_SESSION, analyze,
+    ACTIVE_WEEKS_FOR_BALANCE, ACTIVE_WEEKS_FOR_RANGES, AnalysisInput, CAPACITY_SKIP_DAYS,
+    CAPACITY_SOFTEN_DAYS, CapacityOutcome, SESSION_CEILING, STRENGTH_SETS_PER_SESSION,
+    adjust_for_capacity, analyze, capacity_outcome,
 };
 pub use finding::{
     Analysis, AsymmetryMeasure, BalancePair, Explanation, Finding, Input, InputKey, Rule, Status,

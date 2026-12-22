@@ -778,13 +778,31 @@ impl Store {
 
     /// Training availability of the days in `span` that have a check-in or
     /// cycle symptoms (others are usual). Cycle symptoms count only for a
-    /// female profile tracking her cycle with "adjust training" on.
+    /// female profile tracking her cycle with "adjust training" on. For
+    /// this device only: what is stored with training data uses
+    /// [`Store::check_in_availability`].
     pub fn availability(&self, span: DaySpan) -> Result<Vec<DayAvailability>, Error> {
+        self.availability_from(span, true)
+    }
+
+    /// Training availability of the days in `span` from check-ins only,
+    /// without anything derived from the cycle.
+    pub fn check_in_availability(&self, span: DaySpan) -> Result<Vec<DayAvailability>, Error> {
+        self.availability_from(span, false)
+    }
+
+    fn availability_from(
+        &self,
+        span: DaySpan,
+        with_cycle: bool,
+    ) -> Result<Vec<DayAvailability>, Error> {
         let check_ins = self.check_ins(span)?.rows;
-        let settings = self.cycle_settings()?;
-        let cycle_counts = self.profile()?.sex == Some(Sex::Female)
-            && settings.is_tracking()
-            && settings.adjusts_training();
+        let cycle_counts = with_cycle && {
+            let settings = self.cycle_settings()?;
+            self.profile()?.sex == Some(Sex::Female)
+                && settings.is_tracking()
+                && settings.adjusts_training()
+        };
         let logs = if cycle_counts {
             self.cycle_days(span)?.rows
         } else {

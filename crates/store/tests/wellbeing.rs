@@ -487,3 +487,95 @@ fn check_ins_soften_the_weekly_analysis() {
         4
     );
 }
+
+#[test]
+fn cycle_capacity_stays_on_the_device() {
+    use myos_core::analysis::{InputKey, Rule, Subject};
+    use myos_core::code::Code as _;
+    use myos_core::profile::{Goal, GoalPeriod, Level};
+    let mut store = with_sex(Sex::Female);
+    tracking(&mut store, true);
+    let bench = bench();
+    let catalog: HashMap<ExerciseId, Exercise> = [(bench.id, bench.clone())].into();
+    store
+        .set_goal(GoalPeriod {
+            from: date(2026, 1, 1),
+            goal: Goal::Hypertrophy,
+            level: Level::Intermediate,
+        })
+        .unwrap();
+    let monday = date(2026, 11, 23);
+    for weeks in 0..=4 {
+        lift(
+            &mut store,
+            monday.checked_sub((7 * weeks).days()).unwrap(),
+            bench.id,
+            60.0,
+            8,
+        );
+    }
+    store.refresh_derived(&catalog, 1).unwrap();
+    // Four days of strong symptoms: on this device, a week at low capacity.
+    for offset in 0..4 {
+        let mut log = CycleDayLog::new(monday.checked_add(offset.days()).unwrap());
+        log.pain = Some(Score::new(4).unwrap());
+        log.symptoms = vec![Symptom::Cramps, Symptom::Fatigue];
+        store.set_cycle_day(&log).unwrap();
+    }
+    let is_chest_deficit = |finding: &myos_core::analysis::Finding| {
+        finding.rule == Rule::VolumeBelowMin && finding.subject == Subject::Muscle(Muscle::Chest)
+    };
+    let analysis = store.analyze_week(monday, TODAY, &catalog).unwrap();
+    let stored = analysis
+        .findings
+        .iter()
+        .find(|finding| is_chest_deficit(finding))
+        .expect("the stored analysis does not read the cycle");
+    assert_eq!(stored.input(InputKey::LowCapacityDays), None);
+    assert!(
+        !store
+            .device_findings(&analysis)
+            .unwrap()
+            .iter()
+            .any(is_chest_deficit),
+        "this device drops it"
+    );
+    let now: Timestamp = "2026-12-01T12:00:00Z".parse().unwrap();
+    store.record_findings(&analysis, now).unwrap();
+    let synced = store
+        .pending_outbox(500)
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.entity == Some(myos_store::Entity::Suggestion))
+        .count();
+    assert!(synced > 0);
+    let open = store.open_suggestions(now, TODAY).unwrap();
+    assert!(
+        open.iter().all(
+            |suggestion| suggestion.suggestion.rule != Rule::VolumeBelowMin.code()
+                || suggestion.suggestion.muscle != Some(Muscle::Chest)
+        ),
+        "hidden on this device"
+    );
+    // Two symptom days only soften it, here and only here.
+    for offset in 2..4 {
+        store
+            .delete_cycle_day(monday.checked_add(offset.days()).unwrap())
+            .unwrap();
+    }
+    let softened = store
+        .open_suggestions(now, TODAY)
+        .unwrap()
+        .into_iter()
+        .find(|suggestion| {
+            suggestion.suggestion.rule == Rule::VolumeBelowMin.code()
+                && suggestion.suggestion.muscle == Some(Muscle::Chest)
+        })
+        .unwrap();
+    assert!(
+        softened
+            .inputs
+            .iter()
+            .any(|input| input.key == InputKey::LowCapacityDays && input.value == 2)
+    );
+}

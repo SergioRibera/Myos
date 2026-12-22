@@ -55,10 +55,10 @@ const DELOAD_AFTER_WEEKS: i64 = 6;
 const HARD_SET_RIR: f64 = 3.0;
 /// Low-capacity days (a reduced day counts half) from which deficit and
 /// frequency findings lose a confidence level.
-const CAPACITY_SOFTEN_DAYS: f64 = 2.0;
+pub const CAPACITY_SOFTEN_DAYS: f64 = 2.0;
 /// Low-capacity days from which they are not raised at all: a week mostly
 /// at low capacity is not a deficit.
-const CAPACITY_SKIP_DAYS: f64 = 4.0;
+pub const CAPACITY_SKIP_DAYS: f64 = 4.0;
 /// Drop in mean reps in reserve at the same or a lighter load that counts
 /// as effort rising.
 const EFFORT_RISE_RIR: f64 = 1.0;
@@ -97,9 +97,104 @@ pub struct AnalysisInput<'a, L: ExerciseLookup + ?Sized> {
     pub model: RangeModel,
     /// Today, to tell a finished week from one in progress.
     pub today: Date,
-    /// Training availability of the days of the evaluated week that have
-    /// a check-in or tracked cycle symptoms (others count as usual).
+    /// Training availability of the days of the evaluated week that have a
+    /// check-in (others count as usual). Findings are stored and synced
+    /// with the training data, so pass only availability that may travel
+    /// with it: cycle-derived capacity is applied on the device afterwards
+    /// with [`adjust_for_capacity`].
     pub availability: &'a [DayAvailability],
+}
+
+/// What the low-capacity days of a week do to its deficit and frequency
+/// findings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapacityOutcome {
+    /// Fewer than [`CAPACITY_SOFTEN_DAYS`] day-equivalents: nothing.
+    Usual,
+    /// Softened, with the days counted.
+    Softened {
+        /// Low-capacity days.
+        low: u16,
+        /// Reduced-capacity days (half a day each).
+        reduced: u16,
+    },
+    /// [`CAPACITY_SKIP_DAYS`] or more: not raised.
+    Skipped,
+}
+
+/// [`CapacityOutcome`] of the days of `availability` that fall in `week`.
+#[must_use]
+pub fn capacity_outcome(week: DaySpan, availability: &[DayAvailability]) -> CapacityOutcome {
+    let days: Vec<DayAvailability> = availability
+        .iter()
+        .filter(|day| week.contains(day.day))
+        .cloned()
+        .collect();
+    let (low, reduced) = capacity_days(&days);
+    let weight = f64::from(low) + f64::from(reduced) / 2.0;
+    if weight >= CAPACITY_SKIP_DAYS {
+        CapacityOutcome::Skipped
+    } else if weight >= CAPACITY_SOFTEN_DAYS {
+        CapacityOutcome::Softened { low, reduced }
+    } else {
+        CapacityOutcome::Usual
+    }
+}
+
+/// Findings of `week` adjusted for its low-capacity days.
+///
+/// A day the user reported as hard is not a missed day. Deficit and
+/// frequency findings are
+/// softened (one confidence level lower, no notification unless still
+/// allowed, the day counts as inputs) from [`CAPACITY_SOFTEN_DAYS`]
+/// day-equivalents and dropped from [`CAPACITY_SKIP_DAYS`]; others pass.
+///
+/// Applying it again with more days (the cycle part a device adds on top of
+/// the check-ins it stored) moves a finding to the stronger outcome without
+/// lowering its confidence twice: the stored counts are replaced.
+#[must_use]
+pub fn adjust_for_capacity(
+    findings: Vec<Finding>,
+    week: DaySpan,
+    availability: &[DayAvailability],
+) -> Vec<Finding> {
+    let outcome = capacity_outcome(week, availability);
+    let (low, reduced) = match outcome {
+        CapacityOutcome::Usual => return findings,
+        CapacityOutcome::Skipped => (0, 0),
+        CapacityOutcome::Softened { low, reduced } => (low, reduced),
+    };
+    let skipped = outcome == CapacityOutcome::Skipped;
+    findings
+        .into_iter()
+        .filter_map(|mut finding| {
+            if !finding.rule.counts_capacity() {
+                return Some(finding);
+            }
+            if skipped {
+                return None;
+            }
+            let softened = finding.input(InputKey::LowCapacityDays).is_some();
+            finding.inputs.retain(|input| {
+                !matches!(
+                    input.key,
+                    InputKey::LowCapacityDays | InputKey::ReducedCapacityDays
+                )
+            });
+            if !softened {
+                finding.confidence = finding.confidence.lowered();
+                finding.notify = may_notify(finding.rule, finding.basis, finding.confidence);
+            }
+            finding
+                .inputs
+                .push(input(InputKey::LowCapacityDays, i64::from(low)));
+            finding
+                .inputs
+                .push(input(InputKey::ReducedCapacityDays, i64::from(reduced)));
+            finding.inputs.sort_by_key(|input| input.key);
+            Some(finding)
+        })
+        .collect()
 }
 
 /// Analyze the evaluated week.
@@ -1120,45 +1215,10 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
         }
     }
 
-    /// Deficit and frequency findings in a week with low-capacity days: a
-    /// day the user reported as hard is not a missed day. Softened (one
-    /// confidence level lower, no notification unless still allowed) from
-    /// [`CAPACITY_SOFTEN_DAYS`], dropped from [`CAPACITY_SKIP_DAYS`].
+    /// Deficit and frequency findings in a week with low-capacity days
+    /// ([`adjust_for_capacity`]).
     fn apply_capacity(&self, findings: Vec<Finding>) -> Vec<Finding> {
-        let week = self.input.week.span;
-        let days: Vec<DayAvailability> = self
-            .input
-            .availability
-            .iter()
-            .filter(|day| week.contains(day.day))
-            .cloned()
-            .collect();
-        let (low, reduced) = capacity_days(&days);
-        let weight = f64::from(low) + f64::from(reduced) / 2.0;
-        if weight < CAPACITY_SOFTEN_DAYS {
-            return findings;
-        }
-        findings
-            .into_iter()
-            .filter_map(|mut finding| {
-                if !finding.rule.counts_capacity() {
-                    return Some(finding);
-                }
-                if weight >= CAPACITY_SKIP_DAYS {
-                    return None;
-                }
-                finding.confidence = finding.confidence.lowered();
-                finding.notify = may_notify(finding.rule, finding.basis, finding.confidence);
-                finding
-                    .inputs
-                    .push(input(InputKey::LowCapacityDays, i64::from(low)));
-                finding
-                    .inputs
-                    .push(input(InputKey::ReducedCapacityDays, i64::from(reduced)));
-                finding.inputs.sort_by_key(|input| input.key);
-                Some(finding)
-            })
-            .collect()
+        adjust_for_capacity(findings, self.input.week.span, self.input.availability)
     }
 
     /// Effort at the same work rising: for lifts rated in the evaluated week
