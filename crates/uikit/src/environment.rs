@@ -3,17 +3,19 @@
 //!
 //! The kit never asks the operating system: the app reads istmo
 //! (`ThemePreference` for appearance, text scale, reduce motion and
-//! contrast; `SafeArea` for insets; `DeviceInfo` for the platform) and
-//! provides one [`Environment`] at the root with
-//! [`use_provide_environment`]. Every component reads it through
-//! [`use_environment`], so a change re-renders what depends on it.
+//! contrast; `SafeArea` for the window insets and the on-screen keyboard,
+//! followed live; `DeviceInfo` for the platform) and provides one
+//! [`Environment`] at the root with [`use_provide_environment`]. Every
+//! component reads it through [`use_environment`], so a change re-renders
+//! what depends on it.
 
 use freya::prelude::*;
 
 use crate::theme::Appearance;
 
 /// Insets in logical px that content must stay clear of: status bar,
-/// notch, home indicator, rounded corners, the on-screen keyboard.
+/// notch, home indicator, rounded corners. The on-screen keyboard is
+/// [`Environment::keyboard`].
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Insets {
     /// From the top edge.
@@ -94,8 +96,15 @@ pub struct Environment {
     pub reduced_motion: bool,
     /// Stronger borders and separators.
     pub high_contrast: bool,
-    /// Insets to keep content out of.
+    /// Insets to keep content out of: istmo's
+    /// `SafeAreaInsets::padding()` (system bars and display cutout), in
+    /// logical px.
     pub safe_area: Insets,
+    /// Height of the on-screen keyboard above the window's bottom edge, in
+    /// logical px; `0` while it is hidden. istmo's `SafeAreaInsets::ime`
+    /// bottom, published on every frame of the keyboard's animation. It
+    /// covers the bottom safe area when shown.
+    pub keyboard: f32,
     /// Row density of dense views.
     pub density: Density,
     /// Input model.
@@ -110,6 +119,7 @@ impl Default for Environment {
             reduced_motion: false,
             high_contrast: false,
             safe_area: Insets::default(),
+            keyboard: 0.,
             density: Density::Comfortable,
             pointer: Pointer::TouchIos,
         }
@@ -119,6 +129,30 @@ impl Default for Environment {
 impl Environment {
     /// Smallest and largest text multipliers the layouts are drawn for.
     pub const TEXT_SCALE_RANGE: (f32, f32) = (0.85, 2.);
+
+    /// Bottom inset content must clear: the keyboard while it is up, the
+    /// safe area otherwise.
+    #[must_use]
+    pub const fn bottom_clear(&self) -> f32 {
+        self.safe_area.bottom.max(self.keyboard_height())
+    }
+
+    /// Whether the on-screen keyboard covers more than the bottom safe
+    /// area (the tab bar steps aside, fields scroll above it).
+    #[must_use]
+    pub const fn keyboard_up(&self) -> bool {
+        self.keyboard_height() > self.safe_area.bottom
+    }
+
+    /// [`Self::keyboard`], non-finite and negative values read as `0`.
+    #[must_use]
+    pub const fn keyboard_height(&self) -> f32 {
+        if self.keyboard.is_finite() {
+            self.keyboard.max(0.)
+        } else {
+            0.
+        }
+    }
 
     /// [`Self::text_scale`] inside [`Self::TEXT_SCALE_RANGE`]; non-finite
     /// values read as `1.0`.
@@ -140,7 +174,27 @@ impl Environment {
     reason = "a root that never updates the environment ignores the state"
 )]
 pub fn use_provide_environment(initial: Environment) -> State<Environment> {
+    crate::keyboard::use_provide_active_field();
     use_provide_context(|| State::create(initial))
+}
+
+/// Insets an ancestor already keeps content out of, so a nested
+/// [`SafeArea`] pads only the rest. [`crate::AppShell`] provides it for
+/// the bottom edge (its tab bar and keyboard spacer).
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct ConsumedInsets(pub(crate) State<Insets>);
+
+/// Marks `insets` as handled for the subtree of the calling component.
+pub(crate) fn use_consume_insets(insets: Insets) {
+    let mut consumed = use_provide_context(|| ConsumedInsets(State::create(insets)));
+    if *consumed.0.peek() != insets {
+        consumed.0.set(insets);
+    }
+}
+
+/// What ancestors already keep content out of.
+fn use_consumed_insets() -> Insets {
+    try_consume_context::<ConsumedInsets>().map_or_else(Insets::default, |insets| *insets.0.read())
 }
 
 /// The current environment; the default one without a provider.
@@ -198,6 +252,10 @@ impl Edges {
 }
 
 /// Pads its children by the environment's safe area on the chosen edges.
+///
+/// The bottom edge also keeps clear of the on-screen keyboard. Insets an
+/// ancestor already handles ([`crate::AppShell`]'s tab bar) are not added
+/// twice.
 #[derive(Clone, PartialEq)]
 pub struct SafeArea {
     edges: Edges,
@@ -240,8 +298,16 @@ impl ContainerWithContentExt for SafeArea {}
 
 impl Component for SafeArea {
     fn render(&self) -> impl IntoElement {
-        let insets = use_environment().safe_area;
-        let pick = |on: bool, value: f32| if on { value } else { 0. };
+        let environment = use_environment();
+        let consumed = use_consumed_insets();
+        let insets = Insets {
+            top: environment.safe_area.top - consumed.top,
+            right: environment.safe_area.right - consumed.right,
+            // Content keeps clear of the keyboard as if the window resized.
+            bottom: environment.bottom_clear() - consumed.bottom,
+            left: environment.safe_area.left - consumed.left,
+        };
+        let pick = |on: bool, value: f32| if on { value.max(0.) } else { 0. };
         rect()
             .layout(self.layout.clone())
             .padding((

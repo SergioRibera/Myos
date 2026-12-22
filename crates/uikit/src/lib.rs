@@ -29,8 +29,11 @@ pub mod components;
 pub mod environment;
 pub mod fonts;
 pub mod icon;
+pub mod keyboard;
 pub mod motion;
 pub mod responsive;
+#[cfg(feature = "winit")]
+pub mod soft_keyboard;
 pub mod theme;
 pub mod tokens;
 
@@ -42,8 +45,11 @@ pub use environment::{
 #[cfg(feature = "winit")]
 pub use fonts::LaunchConfigExt;
 pub use icon::{Icon, IconName};
+pub use keyboard::{FieldArea, ScrollArea, field_correction, use_active_field};
 pub use motion::use_reduced_motion;
 pub use responsive::{WidthClass, WidthScope, use_width_class};
+#[cfg(feature = "winit")]
+pub use soft_keyboard::{KeyStroke, SoftKeyboardInput, SoftKeyboardPlugin};
 pub use theme::{Appearance, Theme, ThemeMode, use_provide_theme_mode, use_theme};
 pub use tokens::{
     Brand, DISABLED_OPACITY, Dimen, FONT_FAMILY, Motion, Palette, Radius, Space, Stroke, TextRole,

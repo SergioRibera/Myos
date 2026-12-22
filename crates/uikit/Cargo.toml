@@ -11,7 +11,7 @@ publish = false
 default = ["winit"]
 # `LaunchConfigExt::with_myos_fonts`. Off for consumers that never launch a
 # window themselves (tests, embedders).
-winit = ["freya/winit"]
+winit = ["freya/winit", "dep:freya-winit", "dep:freya-core"]
 
 [dependencies]
 # No default features: the app decides gpu / accessibility / text gamma.
@@ -25,6 +25,12 @@ accesskit = "0.25"
 # Without the `istmo` feature: the app follows the system, the kit only
 # reads the global language. Resolved through the workspace's istmo patch.
 istmo-i18n = { version = "0.1.1-alpha.14", default-features = false }
+# `SoftKeyboardPlugin`: replays on-screen keyboard edits as key events
+# through the renderer (the prelude has no plugin or platform-event types).
+# Same versions Freya builds with; no default features, so nothing new is
+# compiled.
+freya-winit = { version = "0.6.0-alpha.5", default-features = false, optional = true }
+freya-core = { version = "0.6.0-alpha.5", default-features = false, optional = true }
 # Module matrix of share links (no image or SVG renderers: the kit draws it).
 qrcode = { version = "0.15", default-features = false }
 

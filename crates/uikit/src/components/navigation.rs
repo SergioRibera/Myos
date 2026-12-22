@@ -10,6 +10,7 @@ use super::Action;
 use super::badge::Badge;
 use super::nav::{CenterAction, TabBar, TabItem};
 use super::press::use_press;
+use crate::environment::{Insets, use_consume_insets, use_environment};
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::responsive::{WidthClass, use_width_class};
@@ -660,6 +661,10 @@ impl Component for SplitView {
 
 /// Root layout of the app: content plus the navigation its width class
 /// calls for (floating tab bar, rail or sidebar).
+///
+/// While the on-screen keyboard is up the content ends at its top edge and the tab bar steps
+/// aside; screens inside pad only the insets the shell leaves to them
+/// ([`crate::SafeArea`] with [`crate::Edges::ALL`] is safe to use).
 #[derive(Clone, PartialEq)]
 pub struct AppShell {
     destinations: Vec<Destination>,
@@ -713,10 +718,35 @@ impl Component for AppShell {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
         let class = use_width_class();
+        let environment = use_environment();
+        let keyboard_up = environment.keyboard_up();
+        // While the keyboard is up a spacer as tall as it stands in for the
+        // window resize the platform does not do; the tab bar steps aside.
+        let keyboard = keyboard_up.then(|| {
+            rect()
+                .width(Size::fill())
+                .height(Size::px(environment.keyboard_height()))
+        });
+        // On phones the tab bar (or the keyboard spacer) covers the bottom
+        // safe area; wider, only the keyboard spacer does.
+        use_consume_insets(Insets {
+            bottom: match (class, keyboard_up) {
+                (_, true) | (WidthClass::Compact, false) => environment.bottom_clear(),
+                (WidthClass::Medium | WidthClass::Expanded, false) => 0.,
+            },
+            ..Insets::default()
+        });
         let content = rect()
             .width(Size::flex(1.))
             .height(Size::fill())
-            .child(self.content.clone());
+            .content(Content::flex())
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .height(Size::flex(1.))
+                    .child(self.content.clone()),
+            )
+            .maybe_child(keyboard.clone());
         match class {
             WidthClass::Compact => {
                 let tabs = self
@@ -738,7 +768,8 @@ impl Component for AppShell {
                             .height(Size::flex(1.))
                             .child(self.content.clone()),
                     )
-                    .child(tabs)
+                    .maybe_child((!keyboard_up).then_some(tabs))
+                    .maybe_child(keyboard)
             }
             WidthClass::Medium => {
                 let rail = NavRail::new(self.destinations.clone());

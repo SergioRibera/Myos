@@ -31,7 +31,8 @@ to it when istmo reports a change:
 | `text_scale` | `ThemePreference::font_scale` |
 | `reduced_motion` | `ThemePreference::reduce_motion` (or the app's own setting) |
 | `high_contrast` | `ThemePreference::high_contrast` |
-| `safe_area` | `SafeAreaInsets` |
+| `safe_area` | `SafeAreaInsets::padding()` (system bars and cutout), live from `SafeArea::stream()` |
+| `keyboard` | `SafeAreaInsets::ime.bottom`, live (every frame of the keyboard's animation) |
 | `pointer` | platform from `DeviceInfo`: Android `TouchAndroid`, iOS `TouchIos`, desktop `Fine` |
 | `density` | the user's "Densidad del panel" setting |
 
@@ -68,3 +69,33 @@ through istmo-i18n in the interface language the app negotiated. Month
 and weekday names, the first day of the week and the 12 / 24 h clock come
 from istmo-i18n's CLDR data. `tests/catalog.rs` checks language parity
 and that every id the kit uses exists.
+
+## On-screen keyboard
+
+istmo reports insets in dp, which are Freya's logical px, so the app
+copies them into the environment as they are, on every value of
+`SafeArea::stream()` (`safe_area` = `padding()`, `keyboard` =
+`ime.bottom`). Phones draw the keyboard over the window, so the kit does
+the resize itself:
+
+- `SafeArea` pads its bottom edge by `Environment::bottom_clear()` (the
+  keyboard while it is up, the safe area otherwise). `AppShell` ends its
+  content at the keyboard's top edge, hides the tab bar meanwhile, and
+  tells nested `SafeArea`s which bottom inset it already covers, so
+  nothing is padded twice.
+- `ScrollArea` is the scroll container of screens with fields: when the
+  keyboard opens, a field gains focus or the room changes, it scrolls the
+  focused field into view with 16 px around it. Afterwards the user can
+  scroll freely.
+- `TextField` and `SearchField` report their area while focused
+  (`use_active_field`) and give up focus when the keyboard goes down (back
+  gesture, the keyboard's own hide key); otherwise the platform would
+  raise it again.
+- Sheets and dialogs keep above the keyboard (see overlays).
+- Text typed on Android's keyboard does not reach winit. istmo publishes
+  each edit on `SoftKeyboard::stream()` (declare `SoftKeyboard` in the
+  app's `istmo::runtime!` plugins); the app maps every `KeyAction` to a
+  `ui::KeyStroke` and passes it to the `SoftKeyboardInput` returned with
+  the `SoftKeyboardPlugin` it adds to its `LaunchConfig`. The plugin
+  replays each stroke as a key press on the window, so `Input` edits the
+  focused field as with a hardware keyboard.

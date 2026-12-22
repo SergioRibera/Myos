@@ -10,6 +10,7 @@ use super::Action;
 use super::press::use_press;
 use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
+use crate::keyboard::use_field_tracker;
 use crate::motion::{use_color_transition, use_number_transition, use_press_fill};
 use crate::theme::use_theme;
 use crate::tokens::{
@@ -164,6 +165,7 @@ impl Component for TextField {
         let palette = use_theme().palette;
         let a11y_id = use_a11y();
         let focused = use_focus(a11y_id)().is_focused();
+        let tracker = use_field_tracker(a11y_id);
         let mut revealed = use_state(|| false);
         let error = self.error.is_some();
         let outline = match (error, focused) {
@@ -241,6 +243,7 @@ impl Component for TextField {
                     .spacing(Space::MD)
                     .corner_radius(Radius::FIELD)
                     .background(palette.surface)
+                    .on_sized(move |e: Event<SizedEventData>| tracker.sized(&e.area))
                     .border(
                         Border::new()
                             .fill(outline_color)
@@ -355,6 +358,7 @@ impl Component for SearchField {
         let palette = use_theme().palette;
         let a11y_id = use_a11y();
         let focused = use_focus(a11y_id)().is_focused();
+        let tracker = use_field_tracker(a11y_id);
         let mut value = self.value;
         let empty = value.read().is_empty();
         let input = editable(
@@ -424,6 +428,7 @@ impl Component for SearchField {
             .spacing(Space::SM)
             .corner_radius(height / 2.)
             .background(palette.surface)
+            .on_sized(move |e: Event<SizedEventData>| tracker.sized(&e.area))
             .border(border.map(|(fill, width)| {
                 Border::new()
                     .fill(fill)

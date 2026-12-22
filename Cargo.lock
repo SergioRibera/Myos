@@ -3337,7 +3337,9 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "freya",
+ "freya-core",
  "freya-testing",
+ "freya-winit",
  "istmo-i18n",
  "qrcode",
 ]
