@@ -557,6 +557,7 @@ impl Store {
         transport: &mut T,
         report: &mut SyncReport,
     ) -> Result<bool, Error> {
+        let resync = self.resync_state()?;
         let cursor: i64 = self
             .conn()
             .query_row(
@@ -570,6 +571,12 @@ impl Store {
         let page = transport
             .pull(STREAM_OWN, cursor, PULL_PAGE)
             .map_err(|err| Error::Transport(Box::new(err)))?;
+        if cursor > 0 && page.horizon > cursor {
+            // Deletes between the cursor and the horizon were purged on the
+            // server: start over from 0 and drop what does not come back.
+            self.start_resync(page.horizon)?;
+            return Ok(true);
+        }
         let mut tx = self
             .conn_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -587,6 +594,13 @@ impl Store {
         let mut newest = 0_u64;
         for row in &page.rows {
             newest = newest.max(row.hlc);
+            if resync.is_some() {
+                tx.execute(
+                    "INSERT INTO temp.resync_seen (entity, id) VALUES (?1, ?2)
+                     ON CONFLICT DO NOTHING",
+                    params![row.entity, row.row_id.as_bytes().as_slice()],
+                )?;
+            }
             let savepoint = tx.savepoint()?;
             match apply_remote(&savepoint, row, &mut local_seq) {
                 Ok(true) => {
@@ -603,6 +617,13 @@ impl Store {
                 Err(ApplyError::Fatal(error)) => return Err(error),
             }
         }
+        if let Some(horizon) = resync
+            && !page.more
+        {
+            erase_unseen(&mut tx, horizon, &mut local_seq)?;
+            tx.execute("DELETE FROM sync_cursor WHERE stream = ?1", [RESYNC_STREAM])?;
+            tx.execute("DELETE FROM temp.resync_seen", [])?;
+        }
         receive_clock(&tx, newest)?;
         tx.execute(
             "UPDATE sync_state SET local_seq = ?1 WHERE k = 1",
@@ -617,6 +638,106 @@ impl Store {
         tx.commit()?;
         Ok(page.more)
     }
+
+    /// The horizon of a resync in progress. A resync whose record of seen
+    /// rows was lost (the app restarted) starts over.
+    fn resync_state(&mut self) -> Result<Option<i64>, Error> {
+        let horizon: Option<i64> = self
+            .conn()
+            .query_row(
+                "SELECT cursor FROM sync_cursor WHERE stream = ?1",
+                [RESYNC_STREAM],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(horizon) = horizon else {
+            return Ok(None);
+        };
+        let tracked: bool = self.conn().query_row(
+            "SELECT count(*) > 0 FROM temp.sqlite_master WHERE name = 'resync_seen'",
+            [],
+            |row| row.get(0),
+        )?;
+        if !tracked {
+            self.start_resync(horizon)?;
+        }
+        Ok(Some(horizon))
+    }
+
+    /// Restart the own stream from 0, remembering `horizon` and every row
+    /// pulled until the feed ends.
+    fn start_resync(&mut self, horizon: i64) -> Result<(), Error> {
+        let tx = self
+            .conn_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS resync_seen (
+               entity INTEGER NOT NULL, id BLOB NOT NULL, PRIMARY KEY (entity, id)
+             ) WITHOUT ROWID;
+             DELETE FROM temp.resync_seen;",
+        )?;
+        let now = now_ms();
+        for (stream, cursor) in [(STREAM_OWN, 0), (RESYNC_STREAM, horizon)] {
+            tx.execute(
+                "INSERT INTO sync_cursor (stream, cursor, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (stream) DO UPDATE SET cursor = excluded.cursor,
+                   updated_at = excluded.updated_at",
+                params![stream, cursor, now],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+/// `sync_cursor` row that marks a resync in progress; its cursor is the
+/// horizon that started it.
+const RESYNC_STREAM: u16 = 1001;
+
+/// After a resync pulled the whole feed: synced rows at or below `horizon`
+/// that did not come back were deleted on the server and their tombstones
+/// purged since; erase them like a pulled tombstone (server node 0, a clock
+/// past the local one, revision `horizon`).
+fn erase_unseen(tx: &mut Transaction<'_>, horizon: i64, local_seq: &mut i64) -> Result<(), Error> {
+    let wall = u64::try_from(now_ms()).unwrap_or(0) << 16;
+    for spec in spec::TABLES {
+        let entity = spec.entity.code();
+        let unseen: Vec<([u8; 16], i64)> = tx
+            .prepare(&format!(
+                "SELECT t.id, t.hlc FROM {} t
+                 WHERE t.server_rev IS NOT NULL AND t.server_rev < ?1 AND t.deleted_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM temp.resync_seen s
+                                   WHERE s.entity = ?2 AND s.id = t.id)",
+                spec.table
+            ))?
+            .query_map(params![horizon, entity], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        for (id, hlc) in unseen {
+            let row_id = Uuid::from_bytes(id);
+            let local = payload::build_record(tx, spec, row_id)?.unwrap_or_default();
+            let clock = wall.max(u64::try_from(hlc).unwrap_or(0).saturating_add(1));
+            let tombstone = merge::erase(&local, now_ms(), clock, 0);
+            let row = RemoteRow {
+                entity,
+                row_id,
+                op: Op::Delete.code(),
+                hlc: clock,
+                node: 0,
+                server_rev: horizon,
+                payload_ver: PAYLOAD_VERSION,
+                payload: tombstone.encode(),
+            };
+            let savepoint = tx.savepoint()?;
+            match apply_remote(&savepoint, &row, local_seq) {
+                Ok(_) => savepoint.commit()?,
+                Err(ApplyError::Quarantine(_)) => drop(savepoint),
+                Err(ApplyError::Fatal(error)) => return Err(error),
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Server clock offset (bounded) and protocol gate.
