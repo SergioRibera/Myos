@@ -367,6 +367,7 @@ impl<B: Backend> App<B> {
                 log::warn!("cannot erase local data of the deleted account: {error}");
             }
         });
+        settings::move_device_habits(&core);
         if core.session.user().is_some()
             && core.db.is_open()
             && let Err(error) = core.connect()

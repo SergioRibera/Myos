@@ -187,7 +187,11 @@ CREATE TABLE preferences (
   unit_energy   INTEGER NOT NULL DEFAULT 0,
   effort_scale  INTEGER NOT NULL DEFAULT 0,
   diet_mode     INTEGER NOT NULL DEFAULT 0,
-  locale        TEXT CHECK (length(locale) <= 35)
+  locale        TEXT CHECK (length(locale) <= 35),
+  notifications INTEGER,                                     -- 0005: NotificationKind bits; NULL = all
+  gym_mode      INTEGER NOT NULL DEFAULT 0,                  -- 0005
+  train_modalities INTEGER,                                  -- 0009: Modality bits (code - 1); NULL = unanswered
+  train_days    INTEGER CHECK (train_days BETWEEN 1 AND 7)   -- 0009: training days per week
   -- sync columns + field_hlc
 ) STRICT;
 ```
@@ -1548,3 +1552,23 @@ Where `crates/store` refines or departs from the sections above.
   2016; Hooper and Mackinnon 1995) and `docs/science/volume-ranges.md` reads
   effort per set (RIR / RPE); neither documents a whole-session rating as
   an input, so it does not change capacity, ranges or suggestions.
+- **Training habits.** What the user trains and how often (onboarding O3,
+  settings) moved from the device setting `training-habits` to the synced
+  preferences: migration `0009_training_habits.sql` adds
+  `preferences.train_modalities` (`Modality` codes as bits, code − 1, kept
+  whole so kinds a newer build knows survive) and `train_days` (1–7),
+  payload tags 19 and 20 of entity 5 (pinned in
+  `tests/golden/payload_tags.txt`). `Preferences::habits` is
+  `Option<myos_core::profile::TrainingHabits>`: `None` until answered (both
+  columns NULL), and a row with only one of them, or days out of range,
+  reads as unanswered. `set_preferences` refuses days outside 1–7
+  (`OutOfRange("train_days")`). The two columns merge per field like the
+  rest of the preferences. The server keeps preferences as an opaque
+  payload (`sync_row`, entity 5, category already registered), so there is
+  no server column or migration to mirror; `crates/server/tests/e2e.rs`
+  carries habits (and a session feeling) between two devices through the
+  real server. One-time move: `App::start` calls
+  `settings::move_device_habits`, which writes the device setting into the
+  preferences only when they hold no habits yet (another device may have
+  answered), then deletes the setting; a failed write keeps it for the next
+  start, an unreadable one is deleted.

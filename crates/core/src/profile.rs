@@ -306,6 +306,40 @@ pub struct Preferences {
     pub notifications: crate::reminder::NotificationSet,
     /// Gym mode: bigger controls and the screen kept on while logging.
     pub gym_mode: bool,
+    /// What the user trains and how often; `None` until answered.
+    pub habits: Option<TrainingHabits>,
+}
+
+/// What the user trains and how often (onboarding, settings). Synced with
+/// the preferences.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrainingHabits {
+    /// Kinds of training done ([`crate::exercise::Modality`] codes as
+    /// bits).
+    pub modalities: crate::code::CodeSet<crate::exercise::Modality>,
+    /// Training days per week, [`Self::DAYS`].
+    pub days_per_week: u8,
+}
+
+impl TrainingHabits {
+    /// Valid training days per week.
+    pub const DAYS: std::ops::RangeInclusive<u8> = 1..=7;
+
+    /// Whether the days per week are in [`Self::DAYS`].
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        Self::DAYS.contains(&self.days_per_week)
+    }
+}
+
+/// Strength, three days a week: what onboarding shows before an answer.
+impl Default for TrainingHabits {
+    fn default() -> Self {
+        Self {
+            modalities: crate::code::CodeSet::default().with(crate::exercise::Modality::Strength),
+            days_per_week: 3,
+        }
+    }
 }
 
 // Manual: every notification is on by default, which a derive cannot say.
@@ -321,6 +355,7 @@ impl Default for Preferences {
             locale: None,
             notifications: crate::reminder::all_notifications(),
             gym_mode: false,
+            habits: None,
         }
     }
 }

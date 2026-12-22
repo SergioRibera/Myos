@@ -5,9 +5,11 @@ use jiff::civil::Date;
 use myos_core::body::{
     BodyGoal, BodyMeasurement, MeasurementId, MeasurementKind, MeasurementMethod, MeasurementSource,
 };
-use myos_core::code::Code;
+use myos_core::code::{Code, CodeSet};
 use myos_core::id::Id;
-use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Profile, Sex, Somatotype};
+use myos_core::profile::{
+    Goal, GoalPeriod, Level, Preferences, Profile, Sex, Somatotype, TrainingHabits,
+};
 use myos_core::projection::{Intake, TrendModel, WeightOutlook, WeightSample, WeightTarget};
 use myos_core::reminder::{NotificationSet, all_notifications};
 use myos_core::session::Side;
@@ -62,6 +64,16 @@ pub(crate) fn upsert_op(tx: &Transaction<'_>, table: &'static str, id: Uuid) -> 
 }
 
 /// A stored code; unknown or unspecified (0) reads as `None`.
+/// Training habits from their two columns: both set and the days in range,
+/// else unanswered. Modality bits are kept whole (unknown kinds included).
+fn decode_habits(modalities: Option<i64>, days: Option<i64>) -> Option<TrainingHabits> {
+    let habits = TrainingHabits {
+        modalities: CodeSet::from_bits(u64::from_ne_bytes(modalities?.to_ne_bytes())),
+        days_per_week: u8::try_from(days?).ok()?,
+    };
+    habits.is_valid().then_some(habits)
+}
+
 fn decode_code<T: Code>(raw: Option<i64>) -> Option<T> {
     raw.and_then(|raw| u16::try_from(raw).ok())
         .and_then(T::from_code)
@@ -205,11 +217,13 @@ impl Store {
     /// read as their default.
     pub fn preferences(&self) -> Result<Preferences, Error> {
         type Codes = [Option<i64>; 6];
-        let read: Option<(Codes, Option<String>, Option<i64>, bool)> = self
+        type Habits = (Option<i64>, Option<i64>);
+        type Columns = (Codes, Option<String>, Option<i64>, bool, Habits);
+        let read: Option<Columns> = self
             .conn()
             .query_row(
                 "SELECT theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
-                        locale, notifications, gym_mode
+                        locale, notifications, gym_mode, train_modalities, train_days
                  FROM preferences WHERE id = ?1 AND deleted_at IS NULL",
                 [ids::PREFERENCES.as_bytes().as_slice()],
                 |row| {
@@ -217,13 +231,19 @@ impl Store {
                     for (at, code) in codes.iter_mut().enumerate() {
                         *code = row.get(at)?;
                     }
-                    Ok((codes, row.get(6)?, row.get(7)?, row.get(8)?))
+                    Ok((
+                        codes,
+                        row.get(6)?,
+                        row.get(7)?,
+                        row.get(8)?,
+                        (row.get(9)?, row.get(10)?),
+                    ))
                 },
             )
             .optional()?;
         Ok(read.map_or_else(
             Preferences::default,
-            |(codes, locale, notifications, gym_mode)| Preferences {
+            |(codes, locale, notifications, gym_mode, (modalities, days))| Preferences {
                 theme: decode_code(codes[0]).unwrap_or_default(),
                 mass_unit: decode_code(codes[1]).unwrap_or_default(),
                 distance_unit: decode_code(codes[2]).unwrap_or_default(),
@@ -236,6 +256,7 @@ impl Store {
                     NotificationSet::from_bits(u64::from_ne_bytes(bits.to_ne_bytes()))
                 }),
                 gym_mode,
+                habits: decode_habits(modalities, days),
             },
         ))
     }
@@ -249,21 +270,26 @@ impl Store {
         {
             return Err(Error::OutOfRange("locale"));
         }
+        if preferences.habits.is_some_and(|habits| !habits.is_valid()) {
+            return Err(Error::OutOfRange("train_days"));
+        }
         let id = ids::PREFERENCES;
         self.write(|tx, stamp| {
             let op = upsert_op(tx, "preferences", id)?;
             tx.execute(
                 "INSERT INTO preferences
                    (id, theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
-                    locale, hlc, node, local_seq, notifications, gym_mode)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                    locale, hlc, node, local_seq, notifications, gym_mode,
+                    train_modalities, train_days)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT (id) DO UPDATE SET
                    theme = excluded.theme, unit_mass = excluded.unit_mass,
                    unit_distance = excluded.unit_distance, unit_energy = excluded.unit_energy,
                    effort_scale = excluded.effort_scale, diet_mode = excluded.diet_mode,
                    locale = excluded.locale, hlc = excluded.hlc, node = excluded.node,
                    local_seq = excluded.local_seq, notifications = excluded.notifications,
-                   gym_mode = excluded.gym_mode, deleted_at = NULL",
+                   gym_mode = excluded.gym_mode, train_modalities = excluded.train_modalities,
+                   train_days = excluded.train_days, deleted_at = NULL",
                 params![
                     id.as_bytes().as_slice(),
                     preferences.theme.code(),
@@ -278,6 +304,10 @@ impl Store {
                     stamp.local_seq,
                     i64::from_ne_bytes(preferences.notifications.bits().to_ne_bytes()),
                     preferences.gym_mode,
+                    preferences
+                        .habits
+                        .map(|habits| i64::from_ne_bytes(habits.modalities.bits().to_ne_bytes())),
+                    preferences.habits.map(|habits| habits.days_per_week),
                 ],
             )?;
             sync::enqueue(tx, Entity::Preferences, id, op, stamp)

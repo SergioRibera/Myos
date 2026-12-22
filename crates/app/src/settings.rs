@@ -83,29 +83,59 @@ impl OnboardingStep {
     }
 }
 
-/// Device setting holding what the user trains and how often.
+/// Device setting that held what the user trains and how often before it
+/// moved to the synced preferences; read once to move it, then deleted.
 pub(crate) const HABITS_KEY: &str = "training-habits";
 /// Device setting holding where the user started from.
 pub(crate) const START_KEY: &str = "starting-point";
 /// Length of the calibration phase a restart opens.
 const CALIBRATION_DAYS: i64 = 14;
 
-/// What the user trains and how often (onboarding, settings).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TrainingHabits {
-    /// Kinds of training done.
-    pub modalities: myos_core::code::CodeSet<myos_core::exercise::Modality>,
-    /// Training days per week, 1 to 7.
-    pub days_per_week: u8,
+pub use myos_core::profile::TrainingHabits;
+
+/// The habits a device setting held (`"<modality bits>;<days>"`).
+fn parse_device_habits(text: &str) -> Option<TrainingHabits> {
+    let (bits, days) = text.split_once(';')?;
+    let habits = TrainingHabits {
+        modalities: myos_core::code::CodeSet::from_bits(bits.parse().ok()?),
+        days_per_week: days.parse().ok()?,
+    };
+    habits.is_valid().then_some(habits)
 }
 
-impl Default for TrainingHabits {
-    fn default() -> Self {
-        Self {
-            modalities: myos_core::code::CodeSet::default()
-                .with(myos_core::exercise::Modality::Strength),
-            days_per_week: 3,
+/// Move the habits an older build kept as a device setting into the synced
+/// preferences, once: they are written only when the preferences hold none
+/// (another device may have answered already), then the setting is deleted.
+/// A failed write keeps the setting for the next start.
+pub(crate) fn move_device_habits<B: crate::backend::Backend>(core: &crate::Core<B>) {
+    let settings = &core.platform.settings;
+    let stored = match settings.get(HABITS_KEY) {
+        Ok(Some(stored)) => stored,
+        Ok(None) => return,
+        Err(error) => {
+            log::warn!("cannot read the device's training habits: {error}");
+            return;
         }
+    };
+    if !core.db.is_open() {
+        return;
+    }
+    if let Some(habits) = parse_device_habits(&stored) {
+        let moved = core.db.write("move training habits", |store| {
+            let mut preferences = store.preferences()?;
+            if preferences.habits.is_some() {
+                return Ok(());
+            }
+            preferences.habits = Some(habits);
+            store.set_preferences(&preferences)
+        });
+        if let Err(error) = moved {
+            log::warn!("training habits not moved yet: {error}");
+            return;
+        }
+    }
+    if let Err(error) = settings.remove(HABITS_KEY) {
+        log::warn!("cannot delete the moved training habits setting: {error}");
     }
 }
 
@@ -263,34 +293,26 @@ impl<B: Backend> Settings<B> {
         Ok(OnboardingView { next, passed })
     }
 
-    /// What the user trains and how often; the default before onboarding.
+    /// What the user trains and how often (synced with the preferences);
+    /// the default before onboarding.
     pub fn habits(&self) -> Result<TrainingHabits, AppError> {
-        let stored = self.core.platform.settings.get(HABITS_KEY)?;
-        Ok(stored
-            .and_then(|text| {
-                let (bits, days) = text.split_once(';')?;
-                let modalities = myos_core::code::CodeSet::from_bits(bits.parse().ok()?);
-                let days_per_week: u8 = days.parse().ok()?;
-                (1..=7).contains(&days_per_week).then_some(TrainingHabits {
-                    modalities,
-                    days_per_week,
-                })
-            })
-            .unwrap_or_default())
+        self.core.db.read("read training habits", |store| {
+            Ok(store.preferences()?.habits.unwrap_or_default())
+        })
     }
 
-    /// Keep what the user trains and how often.
+    /// Keep what the user trains and how often, in the synced preferences.
     pub fn set_habits(&self, habits: TrainingHabits) -> Result<(), AppError> {
-        if !(1..=7).contains(&habits.days_per_week) {
+        if !habits.is_valid() {
             return Err(AppError::Invalid {
                 field: "days_per_week",
             });
         }
-        self.core.platform.settings.set(
-            HABITS_KEY,
-            &format!("{};{}", habits.modalities.bits(), habits.days_per_week),
-        )?;
-        Ok(())
+        self.core.db.write("save training habits", |store| {
+            let mut preferences = store.preferences()?;
+            preferences.habits = Some(habits);
+            store.set_preferences(&preferences)
+        })
     }
 
     /// Where the user said they start from.

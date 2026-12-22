@@ -97,6 +97,53 @@ fn preferences_round_trip() {
 }
 
 #[test]
+fn training_habits_round_trip_with_the_preferences() {
+    use myos_core::code::CodeSet;
+    use myos_core::exercise::Modality;
+    use myos_core::profile::TrainingHabits;
+    let mut store = store();
+    assert_eq!(store.preferences().unwrap().habits, None, "unanswered");
+    let habits = TrainingHabits {
+        modalities: CodeSet::default()
+            .with(Modality::Strength)
+            .with(Modality::Swimming),
+        days_per_week: 5,
+    };
+    let preferences = Preferences {
+        habits: Some(habits),
+        ..Preferences::default()
+    };
+    store.set_preferences(&preferences).unwrap();
+    assert_eq!(store.preferences().unwrap().habits, Some(habits));
+    // Kinds a newer build knows survive a round trip through this one.
+    let newer = TrainingHabits {
+        modalities: CodeSet::from_bits(habits.modalities.bits() | 1 << 40),
+        ..habits
+    };
+    store
+        .set_preferences(&Preferences {
+            habits: Some(newer),
+            ..Preferences::default()
+        })
+        .unwrap();
+    assert_eq!(store.preferences().unwrap().habits, Some(newer));
+    for days_per_week in [0, 8] {
+        assert!(matches!(
+            store.set_preferences(&Preferences {
+                habits: Some(TrainingHabits {
+                    days_per_week,
+                    ..habits
+                }),
+                ..Preferences::default()
+            }),
+            Err(Error::OutOfRange("train_days"))
+        ));
+    }
+    store.set_preferences(&Preferences::default()).unwrap();
+    assert_eq!(store.preferences().unwrap().habits, None, "cleared");
+}
+
+#[test]
 fn goals_apply_from_their_day_and_merge_per_day() {
     let mut store = store();
     assert_eq!(store.goal_on(date(2026, 11, 20)).unwrap(), None);

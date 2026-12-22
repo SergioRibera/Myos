@@ -128,11 +128,22 @@ fn devices_sync_through_postgres() {
             )
             .unwrap();
     }
+    let habits = myos_core::profile::TrainingHabits {
+        modalities: myos_core::code::CodeSet::default()
+            .with(myos_core::exercise::Modality::Strength)
+            .with(myos_core::exercise::Modality::Cardio),
+        days_per_week: 4,
+    };
     phone
         .set_preferences(&Preferences {
             theme: Theme::Dark,
+            habits: Some(habits),
             ..Preferences::default()
         })
+        .unwrap();
+    // Coalesces into the session's queued upsert.
+    phone
+        .set_session_feeling(session, Some(myos_core::session::Feeling::Hard))
         .unwrap();
 
     let report = phone.sync_once(&mut phone_link).unwrap();
@@ -144,6 +155,11 @@ fn devices_sync_through_postgres() {
         phone.sessions_in(week()).unwrap()
     );
     assert_eq!(tablet.preferences().unwrap().theme, Theme::Dark);
+    assert_eq!(tablet.preferences().unwrap().habits, Some(habits));
+    assert_eq!(
+        tablet.sessions_in(week()).unwrap().feelings.get(&session),
+        Some(&myos_core::session::Feeling::Hard)
+    );
 
     // A retried push (same op ids) is answered from receipts, not applied twice.
     tablet.delete_session(session).unwrap();

@@ -356,6 +356,14 @@ pub(crate) struct FakeBackend {
 }
 
 impl FakeBackend {
+    /// Another client of the same server (a second device).
+    pub(crate) fn another_device(&self) -> Self {
+        Self {
+            state: Arc::clone(&self.state),
+            token: None,
+        }
+    }
+
     pub(crate) fn new(user: Uuid) -> Self {
         Self {
             state: Arc::new(Mutex::new(ServerState::new(user))),

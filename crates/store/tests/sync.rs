@@ -364,6 +364,51 @@ fn session_feeling_syncs_and_merges_with_other_fields() {
 }
 
 #[test]
+fn training_habits_sync_with_the_preferences() {
+    use myos_core::code::CodeSet;
+    use myos_core::exercise::Modality;
+    use myos_core::profile::TrainingHabits;
+    let (mut phone, mut tablet, mut link) = pair();
+    let habits = TrainingHabits {
+        modalities: CodeSet::default().with(Modality::Cardio),
+        days_per_week: 4,
+    };
+    phone
+        .set_preferences(&Preferences {
+            habits: Some(habits),
+            ..Preferences::default()
+        })
+        .unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    assert_eq!(tablet.preferences().unwrap().habits, Some(habits));
+    // The theme changed on one device and the habits on the other: per
+    // field merge keeps both.
+    let mut themed = tablet.preferences().unwrap();
+    themed.theme = Theme::Light;
+    tablet.set_preferences(&themed).unwrap();
+    let moved = TrainingHabits {
+        days_per_week: 6,
+        ..habits
+    };
+    phone
+        .set_preferences(&Preferences {
+            habits: Some(moved),
+            ..phone.preferences().unwrap()
+        })
+        .unwrap();
+    for _ in 0..2 {
+        phone.sync_once(&mut link).unwrap();
+        tablet.sync_once(&mut link).unwrap();
+    }
+    for store in [&phone, &tablet] {
+        let preferences = store.preferences().unwrap();
+        assert_eq!(preferences.habits, Some(moved));
+        assert_eq!(preferences.theme, Theme::Light);
+    }
+}
+
+#[test]
 fn equipment_and_exercise_tags_reach_other_devices() {
     let (mut phone, mut tablet, mut link) = pair();
     let profile = EquipmentProfile {

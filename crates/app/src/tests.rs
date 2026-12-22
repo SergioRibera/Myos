@@ -496,6 +496,122 @@ fn how_a_session_felt_shows_in_history_the_session_and_its_summary() {
     assert!(training.set_feeling(session, Some(Feeling::Good)).is_err());
 }
 
+/// One sync round of `harness`'s signed-in app.
+fn round(harness: &crate::fakes::Harness) -> Round {
+    let core = &harness.app.core;
+    let mut store = core.db.open_secondary().unwrap();
+    let mut api = core.session.fork().unwrap();
+    run_round(
+        &core.session,
+        &mut api,
+        &mut store,
+        core.session.user().unwrap(),
+    )
+}
+
+#[test]
+fn device_habits_move_into_the_synced_preferences_once() {
+    use myos_core::code::CodeSet;
+    use myos_core::exercise::Modality;
+    let parts = Parts::new();
+    // An older build kept strength + calisthenics, four days, on the device.
+    parts
+        .settings
+        .0
+        .lock()
+        .unwrap()
+        .insert(crate::settings::HABITS_KEY.into(), "3;4".into());
+    let harness = parts.start();
+    let moved = crate::settings::TrainingHabits {
+        modalities: CodeSet::default()
+            .with(Modality::Strength)
+            .with(Modality::Calisthenics),
+        days_per_week: 4,
+    };
+    assert_eq!(harness.app.settings().habits().unwrap(), moved);
+    assert!(
+        !harness
+            .settings
+            .0
+            .lock()
+            .unwrap()
+            .contains_key(crate::settings::HABITS_KEY),
+        "the device setting is gone"
+    );
+    drop(harness);
+    let harness = parts.start();
+    assert_eq!(harness.app.settings().habits().unwrap(), moved, "kept");
+
+    // Habits already in the preferences win over a stale device setting.
+    parts
+        .settings
+        .0
+        .lock()
+        .unwrap()
+        .insert(crate::settings::HABITS_KEY.into(), "8;2".into());
+    drop(harness);
+    let harness = parts.start();
+    assert_eq!(harness.app.settings().habits().unwrap(), moved);
+    assert!(
+        !harness
+            .settings
+            .0
+            .lock()
+            .unwrap()
+            .contains_key(crate::settings::HABITS_KEY)
+    );
+
+    // An unreadable setting is dropped; the default stands until answered.
+    let fresh = Parts::new();
+    fresh
+        .settings
+        .0
+        .lock()
+        .unwrap()
+        .insert(crate::settings::HABITS_KEY.into(), "x;9".into());
+    let harness = fresh.start();
+    assert_eq!(
+        harness.app.settings().habits().unwrap(),
+        crate::settings::TrainingHabits::default()
+    );
+    assert!(harness.settings.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn training_habits_reach_another_device() {
+    use myos_core::code::CodeSet;
+    use myos_core::exercise::Modality;
+    let parts = Parts::new();
+    let phone = signed_in(&parts);
+    let habits = crate::settings::TrainingHabits {
+        modalities: CodeSet::default().with(Modality::Swimming),
+        days_per_week: 2,
+    };
+    assert!(
+        phone
+            .app
+            .settings()
+            .set_habits(crate::settings::TrainingHabits {
+                days_per_week: 0,
+                ..habits
+            })
+            .is_err()
+    );
+    phone.app.settings().set_habits(habits).unwrap();
+    assert!(matches!(round(&phone), Round::Synced { .. }));
+
+    let other = Parts {
+        server: parts.server.another_device(),
+        secrets: std::sync::Arc::default(),
+        settings: std::sync::Arc::default(),
+        stores: std::sync::Arc::new(crate::fakes::TempStores::new()),
+        clock: parts.clock,
+    };
+    let tablet = signed_in(&other);
+    assert!(matches!(round(&tablet), Round::Synced { .. }));
+    assert_eq!(tablet.app.settings().habits().unwrap(), habits);
+}
+
 #[test]
 fn a_routine_day_reports_its_progress() {
     let parts = Parts::new();

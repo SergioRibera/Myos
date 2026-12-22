@@ -137,6 +137,8 @@ pub(crate) const TABLES: &[TableSpec] = &[
             "locale",
             "notifications",
             "gym_mode",
+            "train_modalities",
+            "train_days",
         ],
         members: None,
         per_field: true,
