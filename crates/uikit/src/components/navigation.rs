@@ -407,17 +407,25 @@ impl Component for NavRail {
                     .alignment(BorderAlignment::Inner),
             )
             .a11y_role(AccessibilityRole::Navigation)
+            .content(Content::flex())
             .child(Logo::new(32.).symbol())
             .maybe_child(
                 self.center
                     .clone()
                     .map(|(name, on_press)| CenterAction { name, on_press }),
             )
-            .children(
-                self.destinations
-                    .iter()
-                    .cloned()
-                    .map(|item| RailItem(item).into_element()),
+            .child(
+                ScrollView::new()
+                    .width(Size::fill())
+                    .height(Size::flex(1.))
+                    .child(
+                        rect().width(Size::fill()).spacing(Space::XS).children(
+                            self.destinations
+                                .iter()
+                                .cloned()
+                                .map(|item| RailItem(item).into_element()),
+                        ),
+                    ),
             )
     }
 }
@@ -483,14 +491,18 @@ impl Component for UnderlineTab {
         let body = rect()
             .height(Size::px(Dimen::ICON_BUTTON))
             .padding((0., 2.))
-            .content(Content::flex())
-            .cross_align(Alignment::Center)
             .child(
                 rect()
-                    .height(Size::flex(1.))
+                    .height(Size::fill())
                     .horizontal()
                     .cross_align(Alignment::Center)
                     .spacing(6.)
+                    .border(
+                        Border::new()
+                            .fill(use_press_fill(underline))
+                            .width((0., 0., 3., 0.))
+                            .alignment(BorderAlignment::Inner),
+                    )
                     .maybe_child(
                         self.locked
                             .then(|| Icon::new(IconName::Lock).size(14.).color(ink)),
@@ -503,13 +515,6 @@ impl Component for UnderlineTab {
                             .color(ink)
                             .max_lines(1),
                     ),
-            )
-            .child(
-                rect()
-                    .width(Size::fill())
-                    .height(Size::px(3.))
-                    .corner_radius(1.5)
-                    .background(use_press_fill(underline)),
             )
             .border(press.focus_border(palette.accent, true))
             .a11y_builder({

@@ -60,7 +60,8 @@ impl Component for TabItem {
             (palette.ink_subtle, palette.ink_subtle, 600)
         };
         let body = rect()
-            .width(Size::px(72.))
+            .width(Size::fill())
+            .max_width(Size::px(72.))
             .height(Size::px(64.))
             .center()
             .spacing(Space::XS)
@@ -69,6 +70,7 @@ impl Component for TabItem {
             .child(Icon::new(self.icon).color(icon))
             .child(
                 label()
+                    .width(Size::fill())
                     .text(self.label.clone())
                     .text_role(TextRole::Label)
                     .letter_spacing(0.)
@@ -134,7 +136,6 @@ impl Component for TabBar {
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
-            .main_align(Alignment::SpaceBetween)
             .corner_radius(Dimen::TAB_BAR / 2.)
             .background(palette.surface)
             .border(
@@ -144,18 +145,27 @@ impl Component for TabBar {
                     .alignment(BorderAlignment::Inner),
             )
             .a11y_role(AccessibilityRole::TabList)
-            .children(leading.iter().cloned().map(IntoElement::into_element))
+            .children(leading.iter().cloned().map(slot))
             .maybe_child(
                 self.center
                     .clone()
                     .map(|(name, on_press)| CenterAction { name, on_press }),
             )
-            .children(trailing.iter().cloned().map(IntoElement::into_element));
+            .children(trailing.iter().cloned().map(slot));
         rect()
             .width(Size::fill())
             .padding((0., Space::LG, bottom, Space::LG))
             .child(bar)
     }
+}
+
+/// A tab sharing the bar's width with its siblings, centered in its share.
+fn slot(tab: TabItem) -> Element {
+    rect()
+        .width(Size::flex(1.))
+        .center()
+        .child(tab)
+        .into_element()
 }
 
 /// The round call-to-action in the middle of the [`TabBar`] and at the top

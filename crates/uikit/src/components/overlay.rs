@@ -38,7 +38,8 @@ fn scrim(presentation: Presentation, on_dismiss: Option<&Action>) -> Rect {
             .height(Size::window_percent(100.)),
         Presentation::Inline => rect()
             .position(Position::new_absolute().top(0.).left(0.))
-            .expanded(),
+            .width(Size::percent(100.))
+            .height(Size::percent(100.)),
     };
     let on_dismiss = on_dismiss.cloned();
     layer

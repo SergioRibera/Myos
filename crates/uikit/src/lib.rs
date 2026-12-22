@@ -51,3 +51,11 @@ pub use tokens::{
 };
 
 istmo_i18n::catalog!();
+
+/// The kit's messages (`locales/<language>/*.ftl`): accessible names and
+/// fixed copy of the components, and the gallery's sample copy. Apps
+/// check its language parity next to their own catalog's.
+#[must_use]
+pub fn catalog() -> &'static istmo_i18n::Catalog {
+    &CATALOG
+}

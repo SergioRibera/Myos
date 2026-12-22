@@ -242,7 +242,7 @@ impl ListRow {
                 .height(Size::px(40.))
                 .center()
                 .corner_radius(Radius::TILE)
-                .background(palette.ground)
+                .background(palette.surface_raised)
                 .child(Icon::new(icon).size(22.).color(match signal {
                     Signal::Neutral => palette.ink_muted,
                     Signal::Positive | Signal::Deficit | Signal::Excess => signal.ink(palette),
@@ -251,6 +251,22 @@ impl ListRow {
             Leading::Avatar(name) => Avatar::new(name).into_element(),
             Leading::Element(element) => element,
         })
+    }
+
+    /// Accessibility role and toggle state.
+    const fn semantics(&self, pressable: bool) -> (AccessibilityRole, Option<bool>) {
+        match self.trailing {
+            Trailing::Switch(on) => (AccessibilityRole::Switch, Some(on)),
+            Trailing::Check(on) => (AccessibilityRole::CheckBox, Some(on)),
+            Trailing::None | Trailing::Chevron | Trailing::Element(_) => (
+                if pressable {
+                    AccessibilityRole::Button
+                } else {
+                    AccessibilityRole::ListItem
+                },
+                None,
+            ),
+        }
     }
 
     fn trailing_element(&self, palette: &Palette) -> Option<Element> {
@@ -318,11 +334,13 @@ impl Component for ListRow {
             }));
         let value = self.value.clone().map(|value| {
             label()
+                .max_width(Size::percent(40.))
                 .text(value)
                 .text_role(TextRole::Detail)
                 .font_weight(600)
                 .color(palette.ink_subtle)
                 .max_lines(1)
+                .text_overflow(TextOverflow::Ellipsis)
         });
         let trailing = self.trailing_element(palette);
         let outline = self.selected.then(|| {
@@ -346,21 +364,7 @@ impl Component for ListRow {
             .child(text)
             .maybe_child(value)
             .maybe_child(trailing);
-        let role = match self.trailing {
-            Trailing::Switch(_) => AccessibilityRole::Switch,
-            Trailing::Check(_) => AccessibilityRole::CheckBox,
-            Trailing::None | Trailing::Chevron | Trailing::Element(_) => {
-                if pressable {
-                    AccessibilityRole::Button
-                } else {
-                    AccessibilityRole::ListItem
-                }
-            }
-        };
-        let toggled = match self.trailing {
-            Trailing::Switch(on) | Trailing::Check(on) => Some(on),
-            Trailing::None | Trailing::Chevron | Trailing::Element(_) => None,
-        };
+        let (role, toggled) = self.semantics(pressable);
         let body = body.a11y_builder(move |node| {
             if let Some(on) = toggled {
                 node.set_toggled(if on {

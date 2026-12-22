@@ -266,8 +266,11 @@ impl Component for DatePicker {
                     .size(36.)
                     .on_press(move || shown.set(shift_month(year, month, 1))),
             );
-        let weekdays = rect().width(Size::fill()).horizontal().children(
-            Weekday::week_from(first).into_iter().map(|day| {
+        let weekdays = rect()
+            .width(Size::fill())
+            .horizontal()
+            .content(Content::flex())
+            .children(Weekday::week_from(first).into_iter().map(|day| {
                 label()
                     .width(Size::flex(1.))
                     .text(
@@ -279,8 +282,7 @@ impl Component for DatePicker {
                     .text_align(TextAlign::Center)
                     .color(palette.ink_subtle)
                     .into_element()
-            }),
-        );
+            }));
         let weeks = month_grid(year, month, first).into_iter().map(|week| {
             rect()
                 .width(Size::fill())

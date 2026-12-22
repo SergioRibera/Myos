@@ -150,9 +150,11 @@ impl SuggestionCard {
                 self.on_undo.as_ref(),
             ));
         }
-        let width = Size::px(100.);
+        let width = Size::flex(1.);
         rect()
+            .width(Size::fill())
             .horizontal()
+            .content(Content::flex())
             .spacing(Space::SM)
             .child(with_action(
                 Button::secondary(self.labels.accept.clone())

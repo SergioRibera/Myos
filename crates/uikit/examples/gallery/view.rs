@@ -1,160 +1,248 @@
-//! Every component and variant, dark and light side by side. Shared by the
-//! `gallery` example and the render test.
+//! Every component in every variant, as sections the example shows and
+//! the render tests snapshot. Shared by the `gallery` example and
+//! `tests/render.rs`; the sections live in sibling modules at the crate
+//! root of both.
+
+#![expect(
+    unreachable_pub,
+    reason = "gallery modules are shared by the example and the render test through #[path]"
+)]
+
+use std::borrow::Cow;
 
 use freya::prelude::*;
-use myos_uikit::{self as ui, IconName, TextRole, ThemeMode, Tone};
+use myos_uikit::{self as ui, TextRole, ThemeMode, Tone, WidthClass};
 
-/// Gallery root: one column per appearance.
-#[expect(
-    unreachable_pub,
-    reason = "included with #[path] by the example and the render test"
-)]
-pub fn gallery() -> impl IntoElement {
-    rect()
-        .expanded()
-        .horizontal()
-        .child(column(ThemeMode::Dark))
-        .child(column(ThemeMode::Light))
+/// One block of the gallery.
+#[derive(Clone, Copy)]
+pub struct Section {
+    /// File name of its snapshot.
+    pub id: &'static str,
+    /// Heading message id.
+    pub title: &'static str,
+    /// Height the snapshot needs for one appearance.
+    pub height: f32,
+    /// Width class it is laid out for.
+    pub class: WidthClass,
+    /// A whole screen: no padding, no heading.
+    pub bleed: bool,
+    /// Builds the content.
+    pub build: fn() -> Element,
 }
 
-fn section(title: &'static str) -> ui::Text {
-    ui::Text::new(title)
+const fn part(
+    id: &'static str,
+    title: &'static str,
+    height: f32,
+    build: fn() -> Element,
+) -> Section {
+    Section {
+        id,
+        title,
+        height,
+        class: WidthClass::Compact,
+        bleed: false,
+        build,
+    }
+}
+
+const fn screen(
+    id: &'static str,
+    height: f32,
+    class: WidthClass,
+    build: fn() -> Element,
+) -> Section {
+    Section {
+        id,
+        title: "",
+        height,
+        class,
+        bleed: true,
+        build,
+    }
+}
+
+/// Width of one appearance column in a snapshot, by width class.
+#[must_use]
+pub const fn column_width(class: WidthClass) -> f32 {
+    match class {
+        WidthClass::Compact => 390.,
+        WidthClass::Medium => 820.,
+        WidthClass::Expanded => 1280.,
+    }
+}
+
+/// Message of the kit catalog in the interface language.
+pub fn t(id: &str) -> Cow<'static, str> {
+    Cow::Owned(ui::catalog().text(id))
+}
+
+/// Section heading.
+pub fn heading(text: &str) -> ui::Text {
+    ui::Text::new(text.to_uppercase())
         .role(TextRole::Label)
         .tone(Tone::Subtle)
 }
 
-fn row() -> Rect {
+/// Caption over a variant.
+pub fn caption(text: &'static str) -> ui::Text {
+    ui::Text::new(text)
+        .role(TextRole::Caption)
+        .tone(Tone::Subtle)
+}
+
+/// Horizontal group with the kit's gap.
+pub fn row() -> Rect {
     rect()
         .horizontal()
         .spacing(ui::Space::SM)
         .cross_align(Alignment::Center)
 }
 
-fn column(mode: ThemeMode) -> impl IntoElement {
-    let map = sample_map(mode);
+/// Vertical group with the kit's gap.
+pub fn column() -> Rect {
+    rect().width(Size::fill()).spacing(ui::Space::MD)
+}
 
+/// Every section, in reading order.
+pub const SECTIONS: &[Section] = &[
+    part(
+        "tokens",
+        "gallery-section-tokens",
+        640.,
+        crate::basics::tokens,
+    ),
+    part(
+        "buttons",
+        "gallery-section-buttons",
+        760.,
+        crate::basics::buttons,
+    ),
+    part("chips", "gallery-section-chips", 560., crate::basics::chips),
+    part(
+        "navigation",
+        "gallery-section-navigation",
+        700.,
+        crate::navigation::bars,
+    ),
+    part(
+        "inputs",
+        "gallery-section-inputs",
+        1080.,
+        crate::inputs::fields,
+    ),
+    part(
+        "controls",
+        "gallery-section-controls",
+        1330.,
+        crate::inputs::controls,
+    ),
+    part(
+        "pickers",
+        "gallery-section-pickers",
+        1040.,
+        crate::inputs::pickers,
+    ),
+    part(
+        "lists",
+        "gallery-section-lists",
+        1100.,
+        crate::feedback::lists,
+    ),
+    part(
+        "cards",
+        "gallery-section-cards",
+        1500.,
+        crate::feedback::cards,
+    ),
+    part(
+        "states",
+        "gallery-section-states",
+        1300.,
+        crate::feedback::states,
+    ),
+    screen("sheet", 844., WidthClass::Compact, crate::feedback::sheet),
+    screen("why", 844., WidthClass::Compact, crate::feedback::why),
+    screen("dialog", 620., WidthClass::Compact, crate::feedback::dialog),
+    screen(
+        "dialog-expanded",
+        620.,
+        WidthClass::Expanded,
+        crate::feedback::dialog,
+    ),
+    part(
+        "progress",
+        "gallery-section-progress",
+        760.,
+        crate::data::progress,
+    ),
+    part(
+        "charts",
+        "gallery-section-charts",
+        1160.,
+        crate::data::charts,
+    ),
+    part("map", "gallery-section-map", 1290., crate::data::map),
+    part("share", "gallery-section-share", 420., crate::data::share),
+    screen(
+        "shell-compact",
+        844.,
+        WidthClass::Compact,
+        crate::navigation::shell,
+    ),
+    screen(
+        "shell-medium",
+        720.,
+        WidthClass::Medium,
+        crate::navigation::shell,
+    ),
+    screen(
+        "shell-expanded",
+        900.,
+        WidthClass::Expanded,
+        crate::navigation::shell,
+    ),
+];
+
+/// Runs a section builder as its own component, so its hooks and theme
+/// reads happen inside the section's theme and width scopes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Body(&'static str);
+
+impl Component for Body {
+    fn render(&self) -> impl IntoElement {
+        rect().width(Size::fill()).maybe_child(
+            SECTIONS
+                .iter()
+                .find(|section| section.id == self.0)
+                .map(|section| (section.build)()),
+        )
+    }
+}
+
+/// One section in one appearance, at its width class.
+#[must_use]
+pub fn section_in(section: Section, mode: ThemeMode) -> Element {
     ui::ThemeScope::new(mode)
-        .width(Size::px(ui::Space::LG.mul_add(2., ui::Dimen::MOBILE_WIDTH)))
+        .width(Size::px(column_width(section.class)))
         .height(Size::fill())
-        .padding(ui::Space::LG)
-        .spacing(ui::Space::MD)
-        .child(ui::NavBar::new("Componentes").on_back(|| {}))
-        .child(ui::SyncBanner::new(ui::SyncStatus::Syncing { progress: 0.6 }, "Sincronizando 3 de 5…"))
-        .child(ui::SyncBanner::new(ui::SyncStatus::Error, "No pudimos sincronizar").on_retry(|| {}))
-        .child(section("BOTONES"))
-        .child(ui::Button::primary("Empezar sesión").expanded().icon(IconName::Play).on_press(|| {}))
         .child(
-            row()
-                .child(ui::Button::secondary("Secundario").on_press(|| {}))
-                .child(ui::Button::ghost("Fantasma").on_press(|| {}))
-                .child(ui::Button::primary("Off").enabled(false)),
+            ui::WidthScope::new(section.class)
+                .expanded()
+                .padding(if section.bleed { 0. } else { ui::Space::XL })
+                .spacing(ui::Space::MD)
+                .maybe_child((!section.bleed).then(|| heading(&t(section.title))))
+                .child(Body(section.id)),
         )
-        .child(ui::Button::destructive("Borrar datos").expanded().on_press(|| {}))
-        .child(section("CHIPS"))
-        .child(
-            row()
-                .child(ui::Chip::new("45 min"))
-                .child(ui::Chip::new("Mancuernas").selected(true).on_press(|| {}))
-                .child(ui::Chip::new("Déficit · 2 sem").status(ui::Status::Deficit))
-                .child(ui::Chip::new("Exceso").status(ui::Status::Excess)),
-        )
-        .child(section("ALERTAS"))
-        .child(
-            ui::AlertCard::new(
-                ui::AlertKind::Deficit,
-                "Isquios en déficit · 2 semanas",
-                "2 de 10 series. Cuádriceps / isquios = 8 : 1.",
-            )
-            .on_press(|| {}),
-        )
-        .child(ui::AlertCard::new(ui::AlertKind::Resolved, "Espalda volvió a su rango", "+8 series esta semana.").on_press(|| {}))
-        .child(section("SUGERENCIA"))
-        .child(
-            ui::SuggestionCard::new("Suma 2 series de isquios hoy", "Tu rutina no los llega a cubrir esta semana.")
-                .explanation("2 de 10 series eq. en 14 días · rango por objetivo “ganar músculo”, intermedio · confianza media")
-                .state(ui::SuggestionState::Explained)
-                .on_accept(|| {})
-                .on_explain(|| {})
-                .on_dismiss(|| {}),
-        )
-        .child(section("SERIES"))
-        .child(ui::SetRow::new(1, "24", "10").previous("22 × 9").effort("8").state(ui::SetState::Done).on_toggle(|| {}))
-        .child(ui::SetRow::new(2, "24", "10").previous("22 × 9").state(ui::SetState::Active).on_toggle(|| {}))
-        .child(ui::SetRow::new(3, "24", "10").previous("22 × 9").on_toggle(|| {}))
-        .child(
-            row()
-                .child(ui::Stepper::new("24 kg").on_decrement(|| {}).on_increment(|| {}))
-                .child(ui::Switch::new(true).on_toggle(|| {}))
-                .child(ui::Switch::new(false).on_toggle(|| {})),
-        )
-        .child(section("OPCIONES"))
-        .child(
-            ui::SelectOption::new(IconName::Dumbbell, "Ganar músculo")
-                .description("Más volumen en todos los grupos")
-                .selected(true)
-                .on_press(|| {}),
-        )
-        .child(
-            row()
-                .child(ui::ThemeCard::new(ThemeMode::System).selected(true).on_press(|| {}))
-                .child(ui::ThemeCard::new(ThemeMode::Light).on_press(|| {}))
-                .child(ui::ThemeCard::new(ThemeMode::Dark).on_press(|| {})),
-        )
-        .child(section("MAPA"))
-        .child(
-            row()
-                .child(map_view(ui::BodyView::Front, &map))
-                .child(map_view(ui::BodyView::Back, &map)),
-        )
-        .child(
-            ui::TabBar::new()
-                .tab(ui::TabItem::new(IconName::Home, "Hoy").active(true))
-                .tab(ui::TabItem::new(IconName::Body, "Mapa"))
-                .tab(ui::TabItem::new(IconName::Progress, "Progreso"))
-                .tab(ui::TabItem::new(IconName::Profile, "Yo"))
-                .center_action("Registrar", || {}),
-        )
+        .into_element()
 }
 
-fn map_view(view: ui::BodyView, state: &ui::MuscleMapState) -> ui::MuscleMap {
-    ui::MuscleMap::new(view)
-        .state(*state)
-        .width(Size::px(180.))
-        .height(Size::px(344.))
-}
-
-/// A week with every kind of state, including one-sided calves and a custom
-/// color.
-fn sample_map(mode: ThemeMode) -> ui::MuscleMapState {
-    let palette = match mode {
-        ThemeMode::Light => &ui::Palette::LIGHT,
-        ThemeMode::Dark | ThemeMode::System => &ui::Palette::DARK,
-    };
-    ui::MuscleMapState::default()
-        .with(ui::BodyRegion::Chest, ui::RegionState::Load(3))
-        .with(ui::BodyRegion::FrontDeltoids, ui::RegionState::Load(2))
-        .with(ui::BodyRegion::Biceps, ui::RegionState::Load(2))
-        .with(ui::BodyRegion::Abs, ui::RegionState::Load(1))
-        .with(ui::BodyRegion::Obliques, ui::RegionState::Load(1))
-        .with(ui::BodyRegion::Quadriceps, ui::RegionState::Load(3))
-        .with(ui::BodyRegion::Trapezius, ui::RegionState::Load(1))
-        .with(ui::BodyRegion::UpperBack, ui::RegionState::Deficit(0))
-        .with(ui::BodyRegion::LowerBack, ui::RegionState::Excess)
-        .with(ui::BodyRegion::Glutes, ui::RegionState::Load(2))
-        .with(ui::BodyRegion::Hamstrings, ui::RegionState::Deficit(1))
-        .with_side(
-            ui::BodyRegion::Calves,
-            ui::Side::Left,
-            ui::RegionState::Load(3),
-        )
-        .with_side(
-            ui::BodyRegion::Calves,
-            ui::Side::Right,
-            ui::RegionState::Load(1),
-        )
-        .with(
-            ui::BodyRegion::Forearms,
-            ui::RegionState::Custom(palette.deficit),
-        )
-        .with(ui::BodyRegion::Triceps, ui::RegionState::Load(3))
+/// A section in both appearances, dark on the left.
+#[must_use]
+pub fn section_pair(section: Section) -> Element {
+    rect()
+        .horizontal()
+        .child(section_in(section, ThemeMode::Dark))
+        .child(section_in(section, ThemeMode::Light))
+        .into_element()
 }

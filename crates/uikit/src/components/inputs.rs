@@ -944,8 +944,11 @@ const THUMB: f32 = 24.;
 /// The round thumb of a [`Slider`], `x` px from the track start.
 fn slider_thumb(fill: Color, ring: Color, x: f32) -> Rect {
     rect()
-        .position(Position::new_absolute().top((Dimen::ICON_BUTTON - THUMB) / 2.))
-        .offset_x(x)
+        .position(
+            Position::new_absolute()
+                .top((Dimen::ICON_BUTTON - THUMB) / 2.)
+                .left(x),
+        )
         .width(Size::px(THUMB))
         .height(Size::px(THUMB))
         .corner_radius(THUMB / 2.)
