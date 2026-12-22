@@ -47,6 +47,7 @@ the keyboard ring.
 | `Slider` | continuous or stepped; drag, click, arrow keys, Home / End; disabled |
 | `Switch` (Switch) | on, off, disabled |
 | `SelectOption` (Opción de selección) | selected, not selected, disabled |
+| `KindTile` (tipo / Fuerza) | icon tile, title 16/800, detail 12/500; Penpot's 102 px at the default text size, taller only with larger text (no fixed or minimum height: `min_height` plus padding stretched it in Freya); pressed, focus (`tests/kind_tile.rs`) |
 | `ThemeCard` (Tarjeta de tema) | Sistema, Claro, Oscuro; selected |
 | `PickerField` | value, placeholder, hint, disabled |
 | `DatePicker` | month grid, locale first weekday, today, selected, min / max, marks |

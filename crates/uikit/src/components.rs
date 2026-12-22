@@ -8,6 +8,7 @@ mod charts;
 mod chip;
 mod icon_button;
 mod inputs;
+mod kind_tile;
 mod layout;
 mod list;
 mod muscle_map;
@@ -39,6 +40,7 @@ pub use icon_button::{IconButton, IconButtonKind};
 pub use inputs::{
     NumberStepper, ScaleSelector, SearchField, SegmentedControl, SegmentedStyle, Slider, TextField,
 };
+pub use kind_tile::KindTile;
 pub use layout::{Card, Screen, ThemeScope};
 pub use list::{Leading, ListGroup, ListRow, SectionHeader, StatCard, StatSize, Trailing};
 pub use muscle_map::{

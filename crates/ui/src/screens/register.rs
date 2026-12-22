@@ -9,7 +9,7 @@ use myos_core::exercise::Modality;
 use myos_core::volume::DaySpan;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, icon_tile};
+use super::common;
 use crate::context::{Shell, use_data, use_nav, use_shell};
 use crate::nav::{LibraryPurpose, Nav, Route};
 use crate::platform::Haptic;
@@ -50,31 +50,9 @@ pub fn begin(
     }
 }
 
-fn tile(
-    icon: IconName,
-    title: &str,
-    detail: &str,
-    mut on_press: impl FnMut() + 'static,
-) -> Element {
-    let palette = ui::use_theme().palette;
-    rect()
-        .width(Size::flex(1.))
-        .height(Size::auto())
-        .min_height(Size::px(102.))
-        .padding(14.)
-        .spacing(ui::Space::XS)
-        .corner_radius(22.)
-        .background(palette.surface_raised)
-        .a11y_role(AccessibilityRole::Button)
-        .a11y_focusable(true)
-        .on_press(move |_| on_press())
-        .child(rect().margin((0., 0., 6., 0.)).child(icon_tile(icon)))
-        .child(ui::Text::new(common::t(title)).role(ui::TextRole::BodyStrong))
-        .child(
-            ui::Text::new(common::t(detail))
-                .role(ui::TextRole::Caption)
-                .tone(ui::Tone::Subtle),
-        )
+fn tile(icon: IconName, title: &str, detail: &str, on_press: impl FnMut() + 'static) -> Element {
+    ui::KindTile::new(icon, common::t(title), common::t(detail))
+        .on_press(on_press)
         .into_element()
 }
 
@@ -125,43 +103,49 @@ impl Component for Register {
             .title(common::t("register-title"))
             .subtitle(common::t("register-subtitle"))
             .on_dismiss(move || nav.write().close())
+            // Penpot: 8 px between the tiles of a row, 10 px between rows.
             .child(
                 rect()
                     .width(Size::fill())
-                    .horizontal()
-                    .content(Content::flex())
-                    .spacing(ui::Space::SM)
-                    .child(tile(
-                        IconName::Dumbbell,
-                        "kind-strength",
-                        "kind-strength-detail",
-                        start(Modality::Strength),
-                    ))
-                    .child(tile(
-                        IconName::Run,
-                        "kind-cardio",
-                        "kind-cardio-detail",
-                        start(Modality::Cardio),
-                    )),
-            )
-            .child(
-                rect()
-                    .width(Size::fill())
-                    .horizontal()
-                    .content(Content::flex())
-                    .spacing(ui::Space::SM)
-                    .child(tile(
-                        IconName::Calibration,
-                        "kind-calisthenics",
-                        "kind-calisthenics-detail",
-                        start(Modality::Calisthenics),
-                    ))
-                    .child(tile(
-                        IconName::Swim,
-                        "kind-swim",
-                        "kind-swim-detail",
-                        start(Modality::Swimming),
-                    )),
+                    .spacing(10.)
+                    .child(
+                        rect()
+                            .width(Size::fill())
+                            .horizontal()
+                            .content(Content::flex())
+                            .spacing(ui::Space::SM)
+                            .child(tile(
+                                IconName::Dumbbell,
+                                "kind-strength",
+                                "kind-strength-detail",
+                                start(Modality::Strength),
+                            ))
+                            .child(tile(
+                                IconName::Run,
+                                "kind-cardio",
+                                "kind-cardio-detail",
+                                start(Modality::Cardio),
+                            )),
+                    )
+                    .child(
+                        rect()
+                            .width(Size::fill())
+                            .horizontal()
+                            .content(Content::flex())
+                            .spacing(ui::Space::SM)
+                            .child(tile(
+                                IconName::Calibration,
+                                "kind-calisthenics",
+                                "kind-calisthenics-detail",
+                                start(Modality::Calisthenics),
+                            ))
+                            .child(tile(
+                                IconName::Swim,
+                                "kind-swim",
+                                "kind-swim-detail",
+                                start(Modality::Swimming),
+                            )),
+                    ),
             );
         if let Read::Ready(sessions) = &*recent.read()
             && !sessions.is_empty()
