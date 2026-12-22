@@ -424,11 +424,13 @@ impl Store {
     /// Answer a suggestion. Answers are appended: the latest one is current
     /// and earlier ones stay as history. A snooze needs its end, other
     /// answers have none. The week, goal, level, phase and the muscle's
-    /// volume at the time are kept with the answer for the dataset.
+    /// volume at the time (on the user's clock, `tz_offset_min` minutes from
+    /// UTC) are kept with the answer for the dataset.
     pub fn answer_suggestion(
         &mut self,
         suggestion: SuggestionId,
         answer: Answer,
+        tz_offset_min: i16,
     ) -> Result<(), Error> {
         if (answer.response == Response::Snoozed) != answer.snooze_until.is_some() {
             return Err(Error::OutOfRange("snooze end"));
@@ -450,6 +452,7 @@ impl Store {
                 .and_then(|code| u16::try_from(code).ok())
                 .and_then(Muscle::from_code),
             answer.at,
+            tz_offset_min,
         )?;
         let id = Uuid::now_v7();
         self.write(|tx, stamp| {

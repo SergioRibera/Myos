@@ -929,7 +929,8 @@ Where `crates/store` refines or departs from the sections above.
   rebuilds the explanation; `store::insights::{encode_inputs,
   decode_inputs}`.
 - **`suggestion_response.context` TLV.** Tag 1 Monday of the week of the
-  answer (days, UTC day of `at`), 2 goal, 3 level, 4 phase kind, 5 the
+  answer (days; the day of `at` on the user's clock, the offset passed to
+  `answer_suggestion`), 2 goal, 3 level, 4 phase kind, 5 the
   suggestion's muscle volume that week from the cache (thousandths).
 - **Exercise candidates.** `exercise_candidates(analysis, finding,
   catalog.active(), limit)`: the request the finding calls for

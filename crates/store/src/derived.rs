@@ -1225,6 +1225,7 @@ mod tests {
                     at: Timestamp::from_second(1_790_000_100).unwrap(),
                     snooze_until: None,
                 },
+                0,
             )
             .unwrap();
         let first = store.refresh_derived(&catalog, 1).unwrap();

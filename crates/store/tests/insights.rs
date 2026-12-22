@@ -290,6 +290,7 @@ fn answers_hold_a_finding_back_by_rule() {
                 at: at(0),
                 snooze_until: None,
             },
+            0,
         )
         .unwrap();
     assert_eq!(chest_suggestion(&store, at(1)), None, "answered");
@@ -307,6 +308,7 @@ fn answers_hold_a_finding_back_by_rule() {
                 at: at(28),
                 snooze_until: None,
             },
+            0,
         )
         .unwrap();
     assert!(!chest_created(&mut store, &analysis, at(400)));
@@ -333,6 +335,7 @@ fn answers_hold_a_finding_back_by_rule() {
                 at: at(29),
                 snooze_until: None,
             },
+            0,
         ),
         Err(Error::OutOfRange(_))
     ));
@@ -345,6 +348,7 @@ fn answers_hold_a_finding_back_by_rule() {
                 at: at(29),
                 snooze_until: Some(at(32)),
             },
+            0,
         )
         .unwrap();
     assert_eq!(chest_suggestion(&store, at(31)), None);
@@ -363,6 +367,7 @@ fn answers_hold_a_finding_back_by_rule() {
                 at: at(32),
                 snooze_until: None,
             },
+            0,
         )
         .unwrap();
     assert!(!chest_created(&mut store, &advanced, at(45)));
@@ -387,6 +392,7 @@ fn answers_keep_their_context() {
                 at: during,
                 snooze_until: None,
             },
+            0,
         )
         .unwrap();
     let answers = store.suggestion_answers(id).unwrap();
@@ -501,4 +507,42 @@ fn a_new_rule_version_suggests_again() {
     let recorded = store.record_findings(&current, at(1)).unwrap();
     assert_eq!(recorded.created.len(), current.findings.len());
     assert_eq!(recorded.covered, 0);
+}
+
+#[test]
+fn the_answer_week_is_the_users_week() {
+    let (mut store, gym) = trained();
+    let analysis = analysis(&store, &gym);
+    store.record_findings(&analysis, at(0)).unwrap();
+    let id = chest_suggestion(&store, at(0)).unwrap();
+    // Monday after the evaluated week, 02:00 UTC: still Sunday evening of
+    // the evaluated week at UTC−5.
+    let monday_utc: Timestamp = "2026-11-23T02:00:00Z".parse().unwrap();
+    store
+        .answer_suggestion(
+            id,
+            Answer {
+                response: Response::Accepted,
+                reason: None,
+                at: monday_utc,
+                snooze_until: None,
+            },
+            -300,
+        )
+        .unwrap();
+    let context = store.suggestion_answers(id).unwrap()[0].1.unwrap();
+    assert_eq!(context.week, Some(WEEK));
+    assert!(matches!(
+        store.answer_suggestion(
+            id,
+            Answer {
+                response: Response::Accepted,
+                reason: None,
+                at: monday_utc,
+                snooze_until: None,
+            },
+            900,
+        ),
+        Err(Error::OutOfRange(_))
+    ));
 }

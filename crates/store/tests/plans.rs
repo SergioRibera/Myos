@@ -278,12 +278,12 @@ fn suggestions_keep_every_answer_and_show_the_latest() {
         at: Timestamp::from_second(1_795_000_200).unwrap(),
         snooze_until: None,
     };
-    store.answer_suggestion(id, ignored).unwrap();
-    store.answer_suggestion(id, not_applicable).unwrap();
+    store.answer_suggestion(id, ignored, 0).unwrap();
+    store.answer_suggestion(id, not_applicable, 0).unwrap();
     let read = store.suggestions_since(since).unwrap();
     assert_eq!(read.rows[0].2, Some(not_applicable));
     assert!(matches!(
-        store.answer_suggestion(Id::generate(), ignored),
+        store.answer_suggestion(Id::generate(), ignored, 0),
         Err(Error::NotFound(_))
     ));
 }

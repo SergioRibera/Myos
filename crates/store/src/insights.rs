@@ -225,8 +225,14 @@ fn weeks_back(span: DaySpan, weeks: i64) -> Result<DaySpan, Error> {
 }
 
 /// UTC day of `at`.
-fn utc_day(at: Timestamp) -> Result<Date, Error> {
-    day_from_number(at.as_second().div_euclid(86_400))
+/// Day of `at` on a clock `tz_offset_min` minutes from UTC.
+fn local_day(at: Timestamp, tz_offset_min: i16) -> Result<Date, Error> {
+    if !(-840..=840).contains(&tz_offset_min) {
+        return Err(Error::OutOfRange("tz_offset_min"));
+    }
+    let offset = jiff::tz::Offset::from_seconds(i32::from(tz_offset_min) * 60)
+        .map_err(|_| Error::OutOfRange("tz_offset_min"))?;
+    Ok(offset.to_datetime(at).date())
 }
 
 impl Store {
@@ -892,15 +898,17 @@ impl Store {
         )
     }
 
-    /// What was true when a suggestion is answered at `at`: week, goal,
-    /// level, phase and, for a muscle, its cached volume that week. Kept
+    /// What was true when a suggestion is answered at `at` on a clock
+    /// `tz_offset_min` minutes from UTC: week, goal, level, phase and, for a
+    /// muscle, its cached volume that week (all on the user's day). Kept
     /// with the answer for the dataset.
     pub(crate) fn answer_context(
         &self,
         muscle: Option<Muscle>,
         at: Timestamp,
+        tz_offset_min: i16,
     ) -> Result<Vec<u8>, Error> {
-        let day = utc_day(at)?;
+        let day = local_day(at, tz_offset_min)?;
         let span = DaySpan::iso_week(day);
         let mut record = Tlv::default();
         record.put_int(CONTEXT_WEEK, day_number(span.first())?);

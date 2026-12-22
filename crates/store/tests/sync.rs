@@ -781,7 +781,7 @@ fn suggestions_carry_their_context_and_answers_to_other_devices() {
         at: Timestamp::from_second(1_795_000_100).unwrap(),
         snooze_until: Some(Timestamp::from_second(1_795_300_000).unwrap()),
     };
-    phone.answer_suggestion(id, snooze).unwrap();
+    phone.answer_suggestion(id, snooze, 0).unwrap();
     phone.sync_once(&mut link).unwrap();
     tablet.sync_once(&mut link).unwrap();
     let since = Timestamp::from_second(1_794_000_000).unwrap();
