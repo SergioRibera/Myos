@@ -287,6 +287,9 @@ impl Component for InlineIconButton {
     }
 }
 
+/// Inset of the magnifier's box from the start of a [`SearchField`].
+const SEARCH_INSET: f32 = 14.;
+
 /// Pill search box: magnifier, placeholder ("Buscar entre 1.300
 /// ejercicios"), a clear button once there is text and, on desktop, the
 /// keyboard shortcut that focuses it.
@@ -405,10 +408,15 @@ impl Component for SearchField {
                 .into_element(),
             )
         };
+        // The magnifier's ink starts 16 px from the start (its 22 px box sits
+        // at 14, the stroke 2 px inside it); a shortcut hint keeps that inset
+        // from the end. The clear button is 32 px wide around an 18 px glyph,
+        // so 6 px of padding puts its glyph's ink about as far from the end.
+        let end_padding = if empty { SEARCH_INSET + 2. } else { 6. };
         rect()
             .layout(self.layout.clone())
             .height(Size::px(Dimen::SEARCH))
-            .padding((0., 6., 0., 14.))
+            .padding((0., end_padding, 0., SEARCH_INSET))
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
