@@ -25,6 +25,25 @@ crate::codes!(Sex {
     Other = 3,
 });
 
+/// Body type the user identifies with (self-assessed, after Sheldon's
+/// three components; not a Heath-Carter rating). Shown with the body
+/// profile, never used by an engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Somatotype {
+    /// Lean, light build.
+    Ectomorph,
+    /// Muscular build.
+    Mesomorph,
+    /// Rounder build that stores fat easily.
+    Endomorph,
+}
+
+crate::codes!(Somatotype {
+    Ectomorph = 1,
+    Mesomorph = 2,
+    Endomorph = 3,
+});
+
 /// What the user trains for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Goal {
@@ -107,6 +126,8 @@ pub struct Profile {
     pub max_heart_rate: Option<HeartRate>,
     /// Resting heart rate the user entered.
     pub resting_heart_rate: Option<HeartRate>,
+    /// Body type the user identifies with.
+    pub somatotype: Option<Somatotype>,
 }
 
 impl Profile {

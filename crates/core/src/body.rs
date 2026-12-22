@@ -218,3 +218,29 @@ impl BodyMeasurement {
         }
     }
 }
+
+/// A target for a body measurement from a day on (a time series, like the
+/// training goal).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BodyGoal {
+    /// First day it applies.
+    pub from: Date,
+    /// What it targets.
+    pub kind: MeasurementKind,
+    /// Target value in [`MeasurementKind::unit`]; per side for lateral
+    /// kinds.
+    pub target: i64,
+    /// Day the user wants to reach it by, if any.
+    pub by: Option<Date>,
+}
+
+impl BodyGoal {
+    /// Check the target's range and that `by` does not precede `from`.
+    pub fn validate(&self) -> Result<(), MeasurementError> {
+        let (min, max) = self.kind.range();
+        if !(min..=max).contains(&self.target) || self.by.is_some_and(|by| by < self.from) {
+            return Err(MeasurementError::OutOfRange);
+        }
+        Ok(())
+    }
+}

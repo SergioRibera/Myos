@@ -95,7 +95,8 @@ impl ExerciseSource {
 }
 
 /// Columns of a set, in the order [`decode_set`] reads them.
-const SET_COLUMNS: &str = "s.exercise_id, s.kind, s.side, s.load_g, s.reps, s.rir, s.rpe_half,
+pub(crate) const SET_COLUMNS: &str =
+    "s.exercise_id, s.kind, s.side, s.load_g, s.reps, s.rir, s.rpe_half,
      s.duration_ms, s.distance_m, s.hr_avg_bpm, s.superset, s.assist_g, s.bodyweight_g,
      s.hr_max_bpm, s.stroke, s.rest_ms, s.hr_zones";
 
@@ -228,7 +229,7 @@ fn narrow<T: TryFrom<i64>>(row: &Row<'_>, at: usize) -> Result<Result<Option<T>,
 
 /// Decode a set row starting at column `at`; `None` when a code or value is
 /// outside what this build understands.
-fn decode_set(row: &Row<'_>, at: usize) -> Result<Option<SetRecord>, Error> {
+pub(crate) fn decode_set(row: &Row<'_>, at: usize) -> Result<Option<SetRecord>, Error> {
     // Early-return `Ok(None)` on a value this build cannot represent.
     macro_rules! field {
         ($ty:ty, $offset:expr) => {

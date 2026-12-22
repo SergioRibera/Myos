@@ -167,6 +167,7 @@ CREATE TABLE profile (
   height_mm   INTEGER CHECK (height_mm BETWEEN 500 AND 2800),
   hr_max_bpm  INTEGER CHECK (hr_max_bpm BETWEEN 100 AND 250),   -- entered maximum heart rate
   hr_rest_bpm INTEGER CHECK (hr_rest_bpm BETWEEN 25 AND 120),   -- entered resting heart rate
+  somatotype  INTEGER CHECK (somatotype BETWEEN 0 AND 255),     -- self-assessed body type
   -- sync columns + field_hlc
 ) STRICT;
 
@@ -320,6 +321,15 @@ CREATE TABLE body_measurement (       -- sync root, per-row LWW
   -- sync columns
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX body_measurement_kind_day ON body_measurement(kind, day) WHERE deleted_at IS NULL;
+
+CREATE TABLE body_goal (              -- time series per kind; id = HMAC(user_key, kind ‖ from_day)
+  id       BLOB PRIMARY KEY CHECK (length(id) = 16),
+  from_day INTEGER NOT NULL,
+  kind     INTEGER NOT NULL,                                  -- MeasurementKind
+  target   INTEGER NOT NULL,                                  -- unit of the kind
+  by_day   INTEGER CHECK (by_day BETWEEN from_day AND 73000)  -- wanted by, optional
+  -- sync columns
+) STRICT;
 ```
 
 ### 4.6 Routines (single writer per routine, immutable versions)
@@ -565,8 +575,9 @@ CREATE TABLE cycle_status (           -- sync root, per-row LWW; id from day; wr
   the forecast window only while a cycle grant exists, and tombstones the rows
   when the last grant ends.
 - What the engine showed and what the user did with it is already in
-  `suggestion` (`inputs` carries cycle day, context and check-in values) and
-  `suggestion_response`.
+  `suggestion` (`inputs` carries the week's low and reduced capacity day
+  counts, never their cause, so a suggestion reveals no cycle data) and
+  `suggestion_response`; the cycle day of any date is a join on `day`.
 - Symptom codes are a `Code` domain; new symptoms are appended, unknown ones
   survive in the TLV.
 - Reminders for the coming period are local (`reminder`), with neutral text on
@@ -591,13 +602,21 @@ CREATE TABLE week_summary (week_day INTEGER, model INTEGER, counted INTEGER, est
   hr_max_assumed INTEGER,                                    -- intensity from an age-predicted HRmax
   skipped_warmup INTEGER, skipped_cardio INTEGER, skipped_swimming INTEGER, skipped_no_volume INTEGER,
   unknown_exercise INTEGER, PRIMARY KEY (week_day, model)) STRICT, WITHOUT ROWID;
-CREATE TABLE personal_record (exercise_id BLOB, kind INTEGER, formula INTEGER, value INTEGER, set_id BLOB, achieved_at INTEGER,
-  PRIMARY KEY (exercise_id, kind, formula)) STRICT, WITHOUT ROWID;
+CREATE TABLE record_progress (exercise_id BLOB, kind INTEGER, side INTEGER, key INTEGER, model INTEGER, value INTEGER,
+  set_id BLOB, session_id BLOB, day INTEGER, estimated INTEGER,
+  PRIMARY KEY (exercise_id, kind, side, key, model, day, set_id)) STRICT, WITHOUT ROWID;   -- every improvement
+CREATE TABLE personal_record (... same columns ..., PRIMARY KEY (exercise_id, kind, side, key, model)) STRICT, WITHOUT ROWID;
+CREATE TABLE day_availability (day INTEGER PRIMARY KEY, model INTEGER, capacity INTEGER, reasons INTEGER) STRICT, WITHOUT ROWID;
+CREATE TABLE weight_trend (day INTEGER PRIMARY KEY, model INTEGER, weight_g INTEGER, trend_g INTEGER) STRICT, WITHOUT ROWID;
 CREATE TABLE routine_item_index (version_id BLOB, item_id BLOB, exercise_id BLOB, PRIMARY KEY (version_id, item_id)) STRICT, WITHOUT ROWID;
-CREATE TABLE cycle_index (day INTEGER PRIMARY KEY, start_day INTEGER, cycle_day INTEGER, context_id BLOB) STRICT, WITHOUT ROWID;
-CREATE TABLE cycle_forecast (rule_version INTEGER PRIMARY KEY, cycles INTEGER, median_days INTEGER, spread_days INTEGER,
-  next_from_day INTEGER, next_to_day INTEGER, confidence_bp INTEGER) STRICT, WITHOUT ROWID;
+CREATE TABLE cycle_index (day INTEGER PRIMARY KEY, start_day INTEGER, cycle_day INTEGER, context_from INTEGER) STRICT, WITHOUT ROWID;
 ```
+
+The next-period forecast is not cached: it depends on the day it is asked
+on (the context in force, how late the period is), and it is cheap to
+compute from `cycle_period` and `cycle_context` (`Store::cycle_outlook`).
+The weight projection is computed on demand the same way; only the
+smoothed trend is cached.
 
 `cycle_index` maps each day to its cycle and position, so performance by
 cycle day is a join on `day`. The learned personal pattern will be one more
@@ -679,7 +698,8 @@ table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
   Cycle is never included in a "share everything" grant: it is asked on its
   own screen.
   Professional client data is read server-side only, never synced to the
-  professional's device.
+  professional's device. Implemented in migration `0002_consent.sql`
+  (§10).
 - `client_summary(user_id PK, last_session_at, week_adherence_bp,
   alert_flags, updated_rev)` maintained by an ingest worker for dashboards.
 - Field encryption: per-user DEK wrapped by a KMS KEK for free text
@@ -901,6 +921,72 @@ Where `crates/store` refines or departs from the sections above.
   the ones to spare, the default equipment profile, the goal's level, and
   the sessions of the four weeks as familiarity; scoring in
   `myos_core::suggest`.
+- **Migration 0004 (`0004_wellbeing_cycle.sql`).** `daily_checkin`,
+  `cycle_settings`, `cycle_context`, `cycle_period`, `cycle_day`,
+  `cycle_status`, `body_goal` and `profile.somatotype`; entities 25–31,
+  payload tags appended. Day-keyed rows use natural ids (`HMAC(user_key,
+  entity ‖ day)`, i64 BE like goals; `body_goal` = kind u16 BE ‖ from_day)
+  and, like the other natural keys, have no `UNIQUE` index on the day:
+  rows minted under two pre-login keys coexist until `attach_account`
+  rewrites them (the rewrite covers every table above); reads take the
+  newest by `(hlc, node)`. `cycle_settings` has a fixed v8 id. Notes are
+  ≤ 500 characters. `cycle_day.symptoms` is a TLV list (tag n = n-th code,
+  sorted, deduplicated); codes this build does not know are kept.
+- **Check-in and cycle API (`wellbeing.rs`).** `set_check_in`,
+  `check_in(s)`, `delete_check_in`; `cycle_settings` / `set_cycle_settings`
+  (refused unless the profile is female); `set_cycle_context`,
+  `record_period`, `delete_period`, `set_cycle_day`, `delete_cycle_day`
+  (refused unless female and tracking on: `Error::CycleUnavailable
+  { NotFemale | TrackingOff }`); reads always work. `cycle_outlook(today)`,
+  `day_in_cycle`, `cycle_statuses`. `publish_cycle_status(today, days ≤ 45)`
+  writes the shareable rows (only changed ones) while a cycle grant exists;
+  `withdraw_cycle_status` tombstones them when the last grant ends.
+  `delete_cycle_data` tombstones every `cycle_*` row (settings included)
+  and clears `cycle_index` at once; check-ins stay. Rules and numbers:
+  `docs/science/cycle.md` (`CycleRules::V1`). No fertile-window or
+  ovulation prediction (product decision).
+- **Availability.** `Store::availability(span)` = `AvailabilityModel::V1`
+  over check-ins and, for a female profile tracking with "adjust training"
+  on, the capacity of logged symptoms (`docs/science/wellbeing.md`).
+  `analyze_week` passes the week's availability to the analysis: deficit
+  and frequency rules (version 2) soften from 2 low-capacity
+  day-equivalents and are dropped from 4. New rule `EffortRising` (20,
+  template 18, input keys 35–37); capacity input keys 33–34.
+- **Data categories (`myos_sync_wire::category`).** Every entity belongs to
+  one consent / export / deletion group: training, body, diet, wellbeing
+  (`daily_checkin`), cycle (`cycle_*`), settings (`preferences`, never
+  shared). A limited cycle grant reads only `cycle_status` (entity 30).
+  `Store::export_category` returns one RFC 4180 CSV per table and member
+  table (live rows, blobs hex, codes as stored); `Store::delete_category`
+  tombstones every live row of the group (synced like any delete).
+- **Server consent (`crates/server/migrations/0002_consent.sql`).**
+  `data_category` and `entity_category` mirror the wire table (unit test
+  compares them); `consent_grant` (one live grant per client,
+  professional and category; `access` only and always on cycle grants,
+  1 limited / 2 full; settings never granted) and append-only
+  `consent_event`; `entity_readable(entity, category, access)` mirrors
+  `category::readable`. RLS forced: the client reads and writes own
+  grants, the professional reads grants held. The endpoints that issue
+  and revoke grants and the `SECURITY DEFINER` reads are service work.
+- **`derived.db` (schema 4).** Adds `record_progress` / `personal_record`
+  (`RecordModel::V1`, `docs/science/records.md`), `day_availability`,
+  `cycle_index` (from each period start to the next, the last one 60 days
+  ahead; empty unless the profile tracks) and `weight_trend`. These are
+  recomputed whole on every refresh that sees a change (a few rows per
+  day; records read every live set once). `derived_meta` also keeps
+  `records`, `availability`, `cycle` and `trend` versions: any version that
+  differs from the build's rebuilds every table, which then equals a fresh
+  build (unit test bumps each key). Suggestions live in `user.db` and keep
+  the rule, load, range and model versions they were made with.
+- **Records API.** `personal_records(exercise)`, `record_progress(exercise)`,
+  `records_of_session(session)` (the "new record" marks).
+- **Body goals and weight projection.** `set_body_goal`, `body_goal_on`,
+  `delete_body_goal`; `weight_outlook(today)` = `TrendModel::EwmaV1` over
+  the weigh-ins of the last 180 days, the weight goal in force and the mean
+  energy of days with only detailed meals (≥ 7 days); typed outcomes
+  (`NoData`, `TooFewPoints`, `Stale`, goal `Reached` / `Stalled` /
+  `WrongDirection` / `OutOfReach` / `Eta`); `weight_trend(span)` reads the
+  cache. Method: `docs/science/weight-projection.md`.
 - **Reads.** Multi-statement reads (`sessions_in`, `meals_in`) run in one
   read transaction. Rows with unknown codes, out-of-range values or invalid
   instants are counted as undecodable, never fatal; body measurements are

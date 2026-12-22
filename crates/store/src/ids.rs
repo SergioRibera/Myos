@@ -13,6 +13,9 @@ pub(crate) const PROFILE: Uuid = Uuid::from_u128(0x6d79_6f73_0000_8001_8000_0000
 /// Fixed id of the preferences row.
 pub(crate) const PREFERENCES: Uuid = Uuid::from_u128(0x6d79_6f73_0000_8001_8000_0000_0000_0002);
 
+/// Fixed id of the cycle settings row.
+pub(crate) const CYCLE_SETTINGS: Uuid = Uuid::from_u128(0x6d79_6f73_0000_8001_8000_0000_0000_0003);
+
 /// Id for `entity` with natural key `parts`: UUID v8 over
 /// `HMAC-SHA256(user_key, entity code ‖ (len ‖ part)*)`. Length prefixes keep
 /// `("ab", "c")` and `("a", "bc")` apart; the layout is recomputable by the
@@ -51,5 +54,6 @@ mod tests {
         assert_eq!(a.get_version_num(), 8);
         assert_eq!(PROFILE.get_version_num(), 8);
         assert_eq!(PREFERENCES.get_version_num(), 8);
+        assert_eq!(CYCLE_SETTINGS.get_version_num(), 8);
     }
 }

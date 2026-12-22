@@ -253,6 +253,39 @@ impl Store {
             Entity::VolumeRangeOverride,
             overrides,
         )?;
+        // Day-keyed rows: the day as i64 BE, like goals.
+        for (table, entity, column) in [
+            ("daily_checkin", Entity::DailyCheckIn, "day"),
+            ("cycle_context", Entity::CycleContext, "from_day"),
+            ("cycle_period", Entity::CyclePeriod, "start_day"),
+            ("cycle_day", Entity::CycleDay, "day"),
+            ("cycle_status", Entity::CycleStatus, "day"),
+        ] {
+            let rows: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
+                .prepare(&format!("SELECT id, {column} FROM {table}"))?
+                .query_map([], |row| {
+                    Ok((
+                        row.get(0)?,
+                        vec![row.get::<_, i64>(1)?.to_be_bytes().to_vec()],
+                    ))
+                })?
+                .collect::<Result<_, _>>()?;
+            rewrite_natural_ids(&tx, account_key, table, entity, rows)?;
+        }
+        let body_goals: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
+            .prepare("SELECT id, kind, from_day FROM body_goal")?
+            .query_map([], |row| {
+                let kind = u16::try_from(row.get::<_, i64>(1)?).unwrap_or(0);
+                Ok((
+                    row.get(0)?,
+                    vec![
+                        kind.to_be_bytes().to_vec(),
+                        row.get::<_, i64>(2)?.to_be_bytes().to_vec(),
+                    ],
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        rewrite_natural_ids(&tx, account_key, "body_goal", Entity::BodyGoal, body_goals)?;
         // External activities have no writer yet; their rewrite lands with
         // their API.
         tx.execute(

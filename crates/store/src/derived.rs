@@ -12,14 +12,20 @@ use std::path::Path;
 use jiff::civil::Date;
 use myos_core::cardio::HeartRateReference;
 use myos_core::code::Code;
+use myos_core::cycle::{CycleRules, context_on};
 use myos_core::exercise::{Exercise, ExerciseId, ExerciseLookup};
 use myos_core::id::Id;
 use myos_core::load::{LoadModel, SetEquivalents, Skipped};
 use myos_core::muscle::Muscle;
+use myos_core::profile::Sex;
+use myos_core::projection::{TrendModel, TrendPoint, WeightSample};
+use myos_core::records::{Record, RecordKey, RecordKind, RecordModel, RecordSet, current};
+use myos_core::session::{SessionId, SetId, SetRecord, Side};
 use myos_core::strength::{OneRepMax, OneRepMaxFormula};
 use myos_core::volume::{
     DaySpan, MuscleVolume, ReferenceLookup, SideVolume, SkipReason, VolumeReport, WithHeartRate,
 };
+use myos_core::wellbeing::{AvailabilityModel, Capacity, DayAvailability};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use uuid::Uuid;
 
@@ -27,7 +33,7 @@ use crate::convert::{day_from_number, day_number};
 use crate::{Error, KeySource, Store};
 
 /// Bump when the cache layout changes: the cache is then rebuilt.
-const SCHEMA: i64 = 3;
+const SCHEMA: i64 = 4;
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE derived.derived_meta (
@@ -71,9 +77,67 @@ CREATE TABLE derived.week_summary (
   unknown_exercise  INTEGER NOT NULL,
   PRIMARY KEY (week_day, model)
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE derived.record_progress (   -- every improvement, in training order
+  exercise_id BLOB NOT NULL,
+  kind        INTEGER NOT NULL,         -- RecordKind
+  side        INTEGER NOT NULL,         -- Side
+  key         INTEGER NOT NULL,         -- reps, grams or band by kind; 0 none
+  model       INTEGER NOT NULL,         -- RecordModel
+  value       INTEGER NOT NULL,
+  set_id      BLOB NOT NULL,
+  session_id  BLOB NOT NULL,
+  day         INTEGER NOT NULL,
+  estimated   INTEGER NOT NULL,
+  PRIMARY KEY (exercise_id, kind, side, key, model, day, set_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX derived.record_progress_session ON record_progress (session_id);
+CREATE TABLE derived.personal_record (   -- current record per key
+  exercise_id BLOB NOT NULL,
+  kind        INTEGER NOT NULL,
+  side        INTEGER NOT NULL,
+  key         INTEGER NOT NULL,
+  model       INTEGER NOT NULL,
+  value       INTEGER NOT NULL,
+  set_id      BLOB NOT NULL,
+  session_id  BLOB NOT NULL,
+  day         INTEGER NOT NULL,
+  estimated   INTEGER NOT NULL,
+  PRIMARY KEY (exercise_id, kind, side, key, model)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE derived.day_availability (
+  day      INTEGER PRIMARY KEY,
+  model    INTEGER NOT NULL,             -- AvailabilityModel
+  capacity INTEGER NOT NULL,             -- Capacity
+  reasons  INTEGER NOT NULL              -- CapacityReason bits (code - 1)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE derived.cycle_index (
+  day          INTEGER PRIMARY KEY,
+  start_day    INTEGER NOT NULL,         -- start of the period opening the cycle
+  cycle_day    INTEGER NOT NULL,         -- 1 = first day of that period
+  context_from INTEGER                   -- from_day of the context in force
+) STRICT, WITHOUT ROWID;
+CREATE TABLE derived.weight_trend (
+  day      INTEGER PRIMARY KEY,
+  model    INTEGER NOT NULL,             -- TrendModel
+  weight_g INTEGER NOT NULL,             -- mean of the day's weigh-ins
+  trend_g  INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
 ";
 
-const TABLES: [&str; 4] = ["week_summary", "week_volume", "e1rm", "derived_meta"];
+const TABLES: [&str; 9] = [
+    "week_summary",
+    "week_volume",
+    "e1rm",
+    "record_progress",
+    "personal_record",
+    "day_availability",
+    "cycle_index",
+    "weight_trend",
+    "derived_meta",
+];
+
+/// Days after the last period start the cycle index covers.
+const CYCLE_INDEX_AHEAD: i64 = 60;
 
 /// 1RM formula behind cached estimates; another one rebuilds the cache.
 const FORMULA: OneRepMaxFormula = OneRepMaxFormula::EpleyRirV1;
@@ -267,6 +331,30 @@ fn insert_summary(
     Ok(())
 }
 
+/// Versions of the models behind the caches refreshed whole on every
+/// change: a new version rebuilds everything.
+fn model_versions() -> [(&'static str, i64); 4] {
+    [
+        ("records", i64::from(RecordModel::default().code())),
+        (
+            "availability",
+            i64::from(AvailabilityModel::default().code()),
+        ),
+        ("cycle", i64::from(CycleRules::default().code())),
+        ("trend", i64::from(TrendModel::default().code())),
+    ]
+}
+
+/// `(day, start_day, cycle_day, context_from)`, stored day numbers.
+type CycleIndexRow = (i64, i64, i64, Option<i64>);
+
+/// Caches recomputed whole on every refresh (one row per day at most).
+struct SideCaches {
+    availability: Vec<DayAvailability>,
+    cycle: Vec<CycleIndexRow>,
+    trend: Vec<TrendPoint>,
+}
+
 fn meta(conn: &Connection, key: &str) -> Result<Option<i64>, Error> {
     Ok(conn
         .query_row(
@@ -295,11 +383,15 @@ impl Store {
                 row.get(0)
             })?;
         let watermark = meta(conn, "watermark")?;
-        let full = watermark.is_none()
+        let versions = model_versions();
+        let mut full = watermark.is_none()
             || meta(conn, "model")? != Some(i64::from(model.code()))
             || meta(conn, "catalog")? != Some(i64::from(catalog_version))
             || meta(conn, "formula")? != Some(i64::from(FORMULA.code()))
             || meta(conn, "heart")? != Some(heart_fingerprint(heart));
+        for (key, version) in versions {
+            full |= meta(conn, key)? != Some(version);
+        }
         let since = if full { -1 } else { watermark.unwrap_or(-1) };
         if !full && since >= current {
             return Ok(RefreshStats::default());
@@ -326,14 +418,22 @@ impl Store {
             days: u32::try_from(days.len()).unwrap_or(u32::MAX),
             weeks: u32::try_from(weeks.len()).unwrap_or(u32::MAX),
         };
-        let meta = [
+        let mut meta = vec![
             ("watermark", current),
             ("model", i64::from(model.code())),
             ("catalog", i64::from(catalog_version)),
             ("formula", i64::from(FORMULA.code())),
             ("heart", heart_fingerprint(heart)),
         ];
+        meta.extend(versions);
+        let records = self.compute_records(&layered)?;
+        let side = SideCaches {
+            availability: self.compute_availability()?,
+            cycle: self.compute_cycle_index()?,
+            trend: self.compute_weight_trend()?,
+        };
         self.write_cache(full, &days, &estimates, &weeks, model, &meta)?;
+        self.write_side_caches(&records, &side)?;
         Ok(stats)
     }
 
@@ -679,5 +779,515 @@ impl Store {
                 effort_assumed: flags & FLAG_EFFORT_ASSUMED != 0,
             })
         }))
+    }
+}
+
+/// One set with what the record rules need: `(set, session, day, start,
+/// position, record)`.
+type HistorySet = (SetId, SessionId, Date, jiff::Timestamp, i64, SetRecord);
+
+impl Store {
+    /// Every improvement of every record over the whole history.
+    fn compute_records(
+        &self,
+        exercises: &(impl ExerciseLookup + ?Sized),
+    ) -> Result<Vec<Record>, Error> {
+        let mut statement = self.conn().prepare_cached(&format!(
+            "SELECT s.id, s.session_id, s.day, w.started_at, s.position, {}
+             FROM set_entry s JOIN workout_session w ON w.id = s.session_id
+             WHERE s.deleted_at IS NULL AND w.deleted_at IS NULL",
+            crate::training::SET_COLUMNS
+        ))?;
+        let mut rows = statement.query([])?;
+        let mut history: Vec<HistorySet> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let Some(record) = crate::training::decode_set(row, 5)? else {
+                continue;
+            };
+            let (Ok(day), Ok(started_at)) = (
+                day_from_number(row.get(2)?),
+                jiff::Timestamp::from_millisecond(row.get(3)?),
+            ) else {
+                continue;
+            };
+            history.push((
+                Id::from(Uuid::from_bytes(row.get(0)?)),
+                Id::from(Uuid::from_bytes(row.get(1)?)),
+                day,
+                started_at,
+                row.get(4)?,
+                record,
+            ));
+        }
+        let sets: Vec<RecordSet<'_>> = history
+            .iter()
+            .map(
+                |(set, session, day, started_at, position, record)| RecordSet {
+                    set: *set,
+                    session: *session,
+                    day: *day,
+                    started_at: *started_at,
+                    position: *position,
+                    record,
+                    modality: exercises
+                        .exercise(record.exercise)
+                        .map(|exercise| exercise.modality),
+                },
+            )
+            .collect();
+        Ok(RecordModel::default().progress(&sets))
+    }
+
+    /// Availability of every day with a check-in or cycle log.
+    fn compute_availability(&self) -> Result<Vec<DayAvailability>, Error> {
+        let bounds: (Option<i64>, Option<i64>) = self.conn().query_row(
+            "SELECT min(day), max(day) FROM (
+               SELECT day FROM daily_checkin WHERE deleted_at IS NULL
+               UNION ALL SELECT day FROM cycle_day WHERE deleted_at IS NULL)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let (Some(first), Some(last)) = bounds else {
+            return Ok(Vec::new());
+        };
+        let span = DaySpan::new(day_from_number(first)?, day_from_number(last)?)
+            .ok_or(Error::OutOfRange("day"))?;
+        self.availability(span)
+    }
+
+    /// Cycle and cycle day of every day from the first logged period to
+    /// [`CYCLE_INDEX_AHEAD`] days after the last one; empty unless a female
+    /// profile tracks her cycle.
+    fn compute_cycle_index(&self) -> Result<Vec<CycleIndexRow>, Error> {
+        if self.profile()?.sex != Some(Sex::Female) || !self.cycle_settings()?.is_tracking() {
+            return Ok(Vec::new());
+        }
+        let periods = self.periods()?.rows;
+        let contexts = self.cycle_contexts()?.rows;
+        let mut out = Vec::new();
+        for (at, period) in periods.iter().enumerate() {
+            let start = day_number(period.start)?;
+            let end = match periods.get(at + 1) {
+                Some(next) => day_number(next.start)?,
+                None => (start + CYCLE_INDEX_AHEAD + 1).min(crate::convert::MAX_DAY + 1),
+            };
+            for day in start..end {
+                let context = context_on(&contexts, day_from_number(day)?)
+                    .map(|context| day_number(context.from))
+                    .transpose()?;
+                out.push((day, start, day - start + 1, context));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Smoothed weight of every day with a weigh-in.
+    fn compute_weight_trend(&self) -> Result<Vec<TrendPoint>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT day, value FROM body_measurement
+             WHERE deleted_at IS NULL AND kind = ?1 ORDER BY day",
+        )?;
+        let mut rows = statement.query([myos_core::body::MeasurementKind::Weight.code()])?;
+        let mut samples = Vec::new();
+        let (min, max) = myos_core::body::MeasurementKind::Weight.range();
+        while let Some(row) = rows.next()? {
+            let value: i64 = row.get(1)?;
+            let (Ok(day), Ok(grams)) = (day_from_number(row.get(0)?), u32::try_from(value)) else {
+                continue;
+            };
+            if (min..=max).contains(&value) {
+                samples.push(WeightSample { day, grams });
+            }
+        }
+        Ok(TrendModel::default().trend(&samples))
+    }
+
+    /// Replace the whole-refresh caches in one transaction.
+    fn write_side_caches(&mut self, records: &[Record], side: &SideCaches) -> Result<(), Error> {
+        let model = i64::from(RecordModel::default().code());
+        let tx = self.conn_mut().transaction()?;
+        tx.execute_batch(
+            "DELETE FROM derived.record_progress; DELETE FROM derived.personal_record;
+             DELETE FROM derived.day_availability; DELETE FROM derived.cycle_index;
+             DELETE FROM derived.weight_trend;",
+        )?;
+        for (table, rows) in [
+            ("record_progress", records.to_vec()),
+            ("personal_record", current(records)),
+        ] {
+            let mut insert = tx.prepare(&format!(
+                "INSERT INTO derived.{table}
+                   (exercise_id, kind, side, key, model, value, set_id, session_id, day, estimated)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
+            ))?;
+            for record in rows {
+                insert.execute(params![
+                    record.key.exercise.uuid().as_bytes().as_slice(),
+                    record.key.kind.code(),
+                    record.key.side.code(),
+                    record.key.key,
+                    model,
+                    record.value,
+                    record.set.uuid().as_bytes().as_slice(),
+                    record.session.uuid().as_bytes().as_slice(),
+                    day_number(record.day)?,
+                    record.estimated,
+                ])?;
+            }
+        }
+        let availability = AvailabilityModel::default().code();
+        for day in &side.availability {
+            let reasons = day.reasons.iter().fold(0_i64, |bits, reason| {
+                bits | (1_i64 << (reason.code().saturating_sub(1) % 63))
+            });
+            tx.execute(
+                "INSERT INTO derived.day_availability (day, model, capacity, reasons)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    day_number(day.day)?,
+                    availability,
+                    day.capacity.code(),
+                    reasons
+                ],
+            )?;
+        }
+        for (day, start, cycle_day, context) in &side.cycle {
+            tx.execute(
+                "INSERT INTO derived.cycle_index (day, start_day, cycle_day, context_from)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![day, start, cycle_day, context],
+            )?;
+        }
+        let trend = TrendModel::default().code();
+        for point in &side.trend {
+            tx.execute(
+                "INSERT INTO derived.weight_trend (day, model, weight_g, trend_g)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    day_number(point.day)?,
+                    trend,
+                    grams(point.weight_kg),
+                    grams(point.trend_kg)
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Drop the cycle caches now (cycle data deleted); the next refresh
+    /// recomputes them from what is left.
+    pub(crate) fn clear_cycle_cache(&self) -> Result<(), Error> {
+        self.conn()
+            .execute_batch("DELETE FROM derived.cycle_index;")?;
+        Ok(())
+    }
+
+    fn read_records(&self, sql: &str, id: Uuid) -> Result<Vec<Record>, Error> {
+        let mut statement = self.conn().prepare_cached(sql)?;
+        let mut rows = statement.query(params![
+            id.as_bytes().as_slice(),
+            RecordModel::default().code()
+        ])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (Some(kind), Some(side), Ok(day)) = (
+                u16::try_from(row.get::<_, i64>(1)?)
+                    .ok()
+                    .and_then(RecordKind::from_code),
+                u16::try_from(row.get::<_, i64>(2)?)
+                    .ok()
+                    .and_then(Side::from_code),
+                day_from_number(row.get(8)?),
+            ) else {
+                continue;
+            };
+            out.push(Record {
+                key: RecordKey {
+                    exercise: Id::from(Uuid::from_bytes(row.get(0)?)),
+                    kind,
+                    side,
+                    key: row.get(3)?,
+                },
+                value: row.get(5)?,
+                set: Id::from(Uuid::from_bytes(row.get(6)?)),
+                session: Id::from(Uuid::from_bytes(row.get(7)?)),
+                day,
+                estimated: row.get(9)?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Current records of `exercise` (refresh the cache first).
+    pub fn personal_records(&self, exercise: ExerciseId) -> Result<Vec<Record>, Error> {
+        self.read_records(
+            "SELECT exercise_id, kind, side, key, model, value, set_id, session_id, day, estimated
+             FROM derived.personal_record WHERE exercise_id = ?1 AND model = ?2
+             ORDER BY kind, side, key",
+            exercise.uuid(),
+        )
+    }
+
+    /// Every improvement of the records of `exercise`, oldest first.
+    pub fn record_progress(&self, exercise: ExerciseId) -> Result<Vec<Record>, Error> {
+        self.read_records(
+            "SELECT exercise_id, kind, side, key, model, value, set_id, session_id, day, estimated
+             FROM derived.record_progress WHERE exercise_id = ?1 AND model = ?2
+             ORDER BY day, kind, side, key",
+            exercise.uuid(),
+        )
+    }
+
+    /// Records set in `session` (the "new record" marks of a session).
+    pub fn records_of_session(&self, session: SessionId) -> Result<Vec<Record>, Error> {
+        self.read_records(
+            "SELECT exercise_id, kind, side, key, model, value, set_id, session_id, day, estimated
+             FROM derived.record_progress WHERE session_id = ?1 AND model = ?2
+             ORDER BY exercise_id, kind, side, key",
+            session.uuid(),
+        )
+    }
+
+    /// Cached availability of the days in `span` that are not usual.
+    pub fn cached_availability(&self, span: DaySpan) -> Result<Vec<(Date, Capacity)>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT day, capacity FROM derived.day_availability
+             WHERE day BETWEEN ?1 AND ?2 AND capacity > 1 ORDER BY day",
+        )?;
+        let mut rows = statement.query([day_number(span.first())?, day_number(span.last())?])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            if let (Ok(day), Some(capacity)) = (
+                day_from_number(row.get(0)?),
+                u16::try_from(row.get::<_, i64>(1)?)
+                    .ok()
+                    .and_then(Capacity::from_code),
+            ) {
+                out.push((day, capacity));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Cached cycle position of the days in `span`: `(day, cycle start,
+    /// cycle day)`. Training performance by cycle day joins on `day`.
+    pub fn cached_cycle_days(&self, span: DaySpan) -> Result<Vec<(Date, Date, u16)>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT day, start_day, cycle_day FROM derived.cycle_index
+             WHERE day BETWEEN ?1 AND ?2 ORDER BY day",
+        )?;
+        let mut rows = statement.query([day_number(span.first())?, day_number(span.last())?])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push((
+                day_from_number(row.get(0)?)?,
+                day_from_number(row.get(1)?)?,
+                u16::try_from(row.get::<_, i64>(2)?).map_err(|_| Error::OutOfRange("cycle day"))?,
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Cached weight trend of the days in `span`: `(day, weight kg, trend kg)`.
+    pub fn weight_trend(&self, span: DaySpan) -> Result<Vec<TrendPoint>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT day, weight_g, trend_g FROM derived.weight_trend
+             WHERE day BETWEEN ?1 AND ?2 ORDER BY day",
+        )?;
+        let mut rows = statement.query([day_number(span.first())?, day_number(span.last())?])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(TrendPoint {
+                day: day_from_number(row.get(0)?)?,
+                weight_kg: kilograms(row.get(1)?),
+                trend_kg: kilograms(row.get(2)?),
+            });
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests: a panic is the failure report")]
+mod tests {
+    use std::collections::HashMap;
+
+    use jiff::Timestamp;
+    use jiff::civil::date;
+    use myos_core::exercise::{Exercise, Modality};
+    use myos_core::muscle::{MuscleRole, MuscleTarget};
+    use myos_core::plan::{Answer, Response};
+    use myos_core::session::{Effort, Rir, SessionOrigin};
+    use myos_core::units::Mass;
+
+    use super::*;
+    use crate::{DatabaseKey, SessionDraft};
+
+    /// Every table of the cache, as `(table, rows)` sorted, for comparing
+    /// two refreshes.
+    fn snapshot(store: &Store) -> Vec<(String, Vec<Vec<rusqlite::types::Value>>)> {
+        let mut out = Vec::new();
+        for table in TABLES {
+            if table == "derived_meta" {
+                continue;
+            }
+            let mut statement = store
+                .conn()
+                .prepare(&format!("SELECT * FROM derived.{table}"))
+                .unwrap();
+            let width = statement.column_count();
+            let mut rows: Vec<Vec<rusqlite::types::Value>> = statement
+                .query_map([], |row| {
+                    (0..width).map(|at| row.get(at)).collect::<Result<_, _>>()
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            rows.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+            out.push((table.to_owned(), rows));
+        }
+        out
+    }
+
+    #[test]
+    #[expect(clippy::too_many_lines, reason = "one scenario, step by step")]
+    fn a_new_model_version_rebuilds_every_table_the_same_way() {
+        let mut store = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
+        let exercise = Exercise {
+            id: Id::generate(),
+            modality: Modality::Strength,
+            activity: None,
+            targets: vec![MuscleTarget::new(Muscle::Chest, MuscleRole::Primary)],
+            movement: myos_core::movement::MovementSet::EMPTY,
+            equipment: myos_core::equipment::EquipmentSet::EMPTY,
+            level: None,
+        };
+        let catalog: HashMap<ExerciseId, Exercise> = [(exercise.id, exercise.clone())].into();
+        for (day, kg) in [(date(2026, 11, 2), 80.0), (date(2026, 11, 9), 85.0)] {
+            let session = store
+                .start_session(SessionDraft {
+                    started_at: Timestamp::from_second(1_790_000_000).unwrap(),
+                    day,
+                    tz_offset_min: 0,
+                    origin: SessionOrigin::Manual,
+                })
+                .unwrap();
+            store
+                .log_set(
+                    session,
+                    &SetRecord::new(exercise.id)
+                        .with_lift(Mass::from_kg(kg).unwrap(), 5)
+                        .with_effort(Effort::Rir(Rir::new(1).unwrap())),
+                )
+                .unwrap();
+        }
+        let mut check = myos_core::wellbeing::DailyCheckIn::new(date(2026, 11, 9));
+        check.energy = myos_core::wellbeing::Score::new(1);
+        store.set_check_in(&check).unwrap();
+        store
+            .record_measurement(
+                &myos_core::body::BodyMeasurement {
+                    kind: myos_core::body::MeasurementKind::Weight,
+                    side: None,
+                    method: myos_core::body::MeasurementMethod::Scale,
+                    value: 80_000,
+                    measured_at: Timestamp::from_second(1_790_000_000).unwrap(),
+                    day: date(2026, 11, 9),
+                    source: myos_core::body::MeasurementSource::Manual,
+                    note: None,
+                },
+                0,
+            )
+            .unwrap();
+        // A suggestion made under the current versions, answered.
+        let suggestion = store
+            .record_suggestion(&myos_core::plan::Suggestion {
+                created_at: Timestamp::from_second(1_790_000_000).unwrap(),
+                rule: 1,
+                rule_version: 1,
+                model: LoadModel::WeightedV2,
+                muscle: Some(Muscle::Chest),
+                kind: myos_core::plan::SuggestionKind::Deficit,
+                confidence: myos_core::muscle::Share::HALF,
+                inputs: Vec::new(),
+                context: None,
+            })
+            .unwrap();
+        store
+            .answer_suggestion(
+                suggestion,
+                Answer {
+                    response: Response::Accepted,
+                    reason: None,
+                    at: Timestamp::from_second(1_790_000_100).unwrap(),
+                    snooze_until: None,
+                },
+            )
+            .unwrap();
+        let first = store.refresh_derived(&catalog, 1).unwrap();
+        assert!(first.full);
+        let before = snapshot(&store);
+        assert!(
+            before
+                .iter()
+                .all(|(table, rows)| table == "cycle_index" || !rows.is_empty())
+        );
+        let suggestions_before = store.suggestions_since(Timestamp::UNIX_EPOCH).unwrap();
+
+        // A cache written under any other version of any model rebuilds
+        // whole and ends identical: everything comes from the raw rows.
+        for key in [
+            "model",
+            "formula",
+            "heart",
+            "records",
+            "availability",
+            "cycle",
+            "trend",
+        ] {
+            store
+                .conn()
+                .execute(
+                    "UPDATE derived.derived_meta SET value = value + 1000 WHERE key = ?1",
+                    [key],
+                )
+                .unwrap();
+            store
+                .conn()
+                .execute_batch(
+                    "DELETE FROM derived.personal_record; DELETE FROM derived.week_volume;",
+                )
+                .unwrap();
+            let stats = store.refresh_derived(&catalog, 1).unwrap();
+            assert!(stats.full, "{key}");
+            assert_eq!(snapshot(&store), before, "{key}");
+        }
+        // Another cache schema drops and recreates the tables.
+        store
+            .conn()
+            .execute(
+                "UPDATE derived.derived_meta SET value = 1 WHERE key = 'schema'",
+                [],
+            )
+            .unwrap();
+        store
+            .conn()
+            .execute_batch("DETACH DATABASE derived")
+            .unwrap();
+        attach(
+            store.conn(),
+            Path::new(":memory:"),
+            KeySource::Raw(&DatabaseKey::generate().unwrap()),
+        )
+        .unwrap();
+        assert!(store.refresh_derived(&catalog, 1).unwrap().full);
+        assert_eq!(snapshot(&store), before);
+        // Suggestions live in user.db: they keep the versions they were
+        // made with.
+        assert_eq!(
+            store.suggestions_since(Timestamp::UNIX_EPOCH).unwrap(),
+            suggestions_before
+        );
     }
 }

@@ -120,7 +120,7 @@ pub enum SetKind {
 }
 
 /// Which side a set trained.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Side {
     /// Both sides at once (default).
     Both,

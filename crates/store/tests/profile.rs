@@ -7,7 +7,7 @@ use myos_core::body::{
     BodyMeasurement, MeasurementError, MeasurementKind, MeasurementMethod, MeasurementSource,
 };
 use myos_core::profile::{
-    Goal, GoalPeriod, Level, MassUnit, Preferences, Profile, ProfileError, Sex, Theme,
+    Goal, GoalPeriod, Level, MassUnit, Preferences, Profile, ProfileError, Sex, Somatotype, Theme,
 };
 use myos_core::session::Side;
 use myos_core::units::{HeartRate, Length};
@@ -28,6 +28,7 @@ fn profile_defaults_then_round_trips() {
         height: Some(Length::from_millimeters(1_680)),
         max_heart_rate: HeartRate::from_bpm(188),
         resting_heart_rate: HeartRate::from_bpm(54),
+        somatotype: Some(Somatotype::Mesomorph),
     };
     let today = date(2026, 11, 20);
     store.set_profile(&profile, today).unwrap();

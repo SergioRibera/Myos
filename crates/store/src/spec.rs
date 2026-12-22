@@ -112,6 +112,7 @@ pub(crate) const TABLES: &[TableSpec] = &[
             "height_mm",
             "hr_max_bpm",
             "hr_rest_bpm",
+            "somatotype",
         ],
         members: None,
         per_field: true,
@@ -403,6 +404,71 @@ pub(crate) const TABLES: &[TableSpec] = &[
         }),
         per_field: false,
     },
+    TableSpec {
+        entity: Entity::DailyCheckIn,
+        table: "daily_checkin",
+        columns: &[
+            "day",
+            "energy",
+            "mood",
+            "stress",
+            "soreness",
+            "sleep_quality",
+            "sleep_min",
+            "source",
+            "note",
+        ],
+        members: None,
+        per_field: true,
+    },
+    TableSpec {
+        entity: Entity::CycleSettings,
+        table: "cycle_settings",
+        columns: &[
+            "tracking",
+            "typical_cycle_days",
+            "typical_period_days",
+            "notify_lead_days",
+            "adjust_training",
+        ],
+        members: None,
+        per_field: true,
+    },
+    TableSpec {
+        entity: Entity::CycleContext,
+        table: "cycle_context",
+        columns: &["from_day", "contraception", "regularity", "life_stage"],
+        members: None,
+        per_field: false,
+    },
+    TableSpec {
+        entity: Entity::CyclePeriod,
+        table: "cycle_period",
+        columns: &["start_day", "end_day", "source", "external_ref", "note"],
+        members: None,
+        per_field: false,
+    },
+    TableSpec {
+        entity: Entity::CycleDay,
+        table: "cycle_day",
+        columns: &["day", "flow", "pain", "symptoms", "note"],
+        members: None,
+        per_field: true,
+    },
+    TableSpec {
+        entity: Entity::CycleStatus,
+        table: "cycle_status",
+        columns: &["day", "state", "capacity", "rule_version"],
+        members: None,
+        per_field: false,
+    },
+    TableSpec {
+        entity: Entity::BodyGoal,
+        table: "body_goal",
+        columns: &["from_day", "kind", "target", "by_day"],
+        members: None,
+        per_field: false,
+    },
 ];
 
 /// Spec of `entity`.
@@ -533,6 +599,26 @@ mod golden {
 #[cfg(test)]
 mod limits {
     use super::*;
+
+    #[test]
+    fn every_entity_has_a_category() {
+        use myos_core::code::Code;
+        for spec in TABLES {
+            assert!(
+                myos_sync_wire::category::of_entity(spec.entity.code()).is_some(),
+                "{}",
+                spec.table
+            );
+        }
+        assert_eq!(
+            myos_sync_wire::category::ENTITY_CATEGORIES.len(),
+            TABLES.len()
+        );
+        assert_eq!(
+            Entity::CycleStatus.code(),
+            myos_sync_wire::category::CYCLE_STATUS_ENTITY
+        );
+    }
 
     #[test]
     fn column_tags_stay_below_the_reserved_range() {

@@ -298,6 +298,16 @@ neutral intensity: share × effort factor, so "hard fractional sets".
 | `TaperIntensityDrop` (18) | taper: for more than half of the main lifts trained this week and in the four before, the heaviest load fell below 0.9 × the earlier heaviest | [5] (intensity kept), evidence/moderate; the 0.9 band is [derived] |
 | `DeloadDue` (19) | a plan accumulation phase in its 6th week or later | [27] (~5.6 weeks between deloads), convention/low; no evidence for a fixed interval |
 
+| `EffortRising` (20) | not in calibration, deload or taper: for more than half of the lifts with ≥ 2 rated working sets both this week and in the three weeks before, mean RIR fell by ≥ 1 while the heaviest load did not rise; kind deload | convention/low, never notifies: reps in reserve as a fatigue signal is coaching practice built on the RIR scale (`records.md` [3]); no outcome trial behind the threshold |
+
+**Capacity (rule version 2).** `VolumeBelowMin`, `StrengthFrequency`,
+`HealthFrequency` and `SessionsForTarget` read the week's training
+availability (daily check-in, tracked cycle symptoms;
+`docs/science/wellbeing.md` §3): from 2 low-capacity day-equivalents
+(reduced days count half) they lose one confidence level and store
+`LowCapacityDays` (33) / `ReducedCapacityDays` (34); from 4 they are not
+raised. Every other rule is still version 1.
+
 Training the same muscle hard on consecutive days is never flagged:
 volume-equated frequency data show daily training is not worse for
 hypertrophy [31].
@@ -382,6 +392,11 @@ always saying "estimate"; never medical wording. Reference wording
   days a week."
 - Cycle: "Research has not shown that cycle phase changes how you respond
   to training, so your ranges stay the same. Adjust to how you feel."
+- Effort rising: "Your sets feel harder at the same weights on {n} of {m}
+  lifts (about {now} reps in reserve, {before} before). A lighter week may
+  help. This is a coaching rule of thumb."
+- Low-capacity week (added to a softened finding): "You noted {d} harder
+  days this week, so this is a softer note than usual."
 
 ## 9. Exercise suggestions
 

@@ -13,6 +13,10 @@
 //! - [`diet`]: meals, foods and nutrients.
 //! - [`routine`]: routine templates and their versions.
 //! - [`plan`]: phases, events, calibration and suggestions.
+//! - [`wellbeing`]: daily check-in and training availability.
+//! - [`cycle`]: menstrual cycle tracking and the next-period forecast.
+//! - [`records`]: personal records over the logged sets (versioned).
+//! - [`projection`]: body-weight trend and projection.
 //! - [`code`]: stable storage codes for the enums above.
 //! - [`load`]: weighted load (versioned), the per-set metric behind the map.
 //! - [`strength`]: estimated one-rep max.
@@ -25,6 +29,7 @@ pub mod analysis;
 pub mod body;
 pub mod cardio;
 pub mod code;
+pub mod cycle;
 pub mod diet;
 pub mod equipment;
 pub mod exercise;
@@ -34,10 +39,13 @@ pub mod movement;
 pub mod muscle;
 pub mod plan;
 pub mod profile;
+pub mod projection;
 pub mod ranges;
+pub mod records;
 pub mod routine;
 pub mod session;
 pub mod strength;
 pub mod suggest;
 pub mod units;
 pub mod volume;
+pub mod wellbeing;

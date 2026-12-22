@@ -420,6 +420,7 @@ impl Store {
             .collect();
         let profile = self.profile()?;
         let overrides = self.range_overrides()?;
+        let availability = self.availability(span)?;
         Ok(analyze(&AnalysisInput {
             week: &week,
             previous: &previous,
@@ -435,6 +436,7 @@ impl Store {
             overrides: &overrides,
             model: RangeModel::default(),
             today,
+            availability: &availability,
         }))
     }
 

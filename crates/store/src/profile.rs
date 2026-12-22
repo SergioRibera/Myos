@@ -3,11 +3,12 @@
 use jiff::Timestamp;
 use jiff::civil::Date;
 use myos_core::body::{
-    BodyMeasurement, MeasurementId, MeasurementKind, MeasurementMethod, MeasurementSource,
+    BodyGoal, BodyMeasurement, MeasurementId, MeasurementKind, MeasurementMethod, MeasurementSource,
 };
 use myos_core::code::Code;
 use myos_core::id::Id;
-use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Profile, Sex};
+use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Profile, Sex, Somatotype};
+use myos_core::projection::{Intake, TrendModel, WeightOutlook, WeightSample, WeightTarget};
 use myos_core::session::Side;
 use myos_core::units::{HeartRate, Length};
 use myos_core::volume::DaySpan;
@@ -117,12 +118,13 @@ impl Store {
             Option<u32>,
             Option<u16>,
             Option<u16>,
+            Option<i64>,
         );
         let read: Option<Columns> = self
             .conn()
             .query_row(
-                "SELECT birth_year, sex, height_mm, hr_max_bpm, hr_rest_bpm FROM profile
-                 WHERE id = ?1 AND deleted_at IS NULL",
+                "SELECT birth_year, sex, height_mm, hr_max_bpm, hr_rest_bpm, somatotype
+                 FROM profile WHERE id = ?1 AND deleted_at IS NULL",
                 [ids::PROFILE.as_bytes().as_slice()],
                 |row| {
                     Ok((
@@ -131,21 +133,22 @@ impl Store {
                         row.get(2)?,
                         row.get(3)?,
                         row.get(4)?,
+                        row.get(5)?,
                     ))
                 },
             )
             .optional()?;
-        Ok(
-            read.map_or_else(Profile::default, |(birth_year, sex, height, max, rest)| {
-                Profile {
-                    birth_year,
-                    sex: decode_code::<Sex>(sex),
-                    height: height.map(Length::from_millimeters),
-                    max_heart_rate: max.and_then(HeartRate::from_bpm),
-                    resting_heart_rate: rest.and_then(HeartRate::from_bpm),
-                }
-            }),
-        )
+        Ok(read.map_or_else(
+            Profile::default,
+            |(birth_year, sex, height, max, rest, somatotype)| Profile {
+                birth_year,
+                sex: decode_code::<Sex>(sex),
+                height: height.map(Length::from_millimeters),
+                max_heart_rate: max.and_then(HeartRate::from_bpm),
+                resting_heart_rate: rest.and_then(HeartRate::from_bpm),
+                somatotype: decode_code::<Somatotype>(somatotype),
+            },
+        ))
     }
 
     /// Replace the profile. Rejects users younger than the minimum age on
@@ -162,12 +165,14 @@ impl Store {
             let op = upsert_op(tx, "profile", id)?;
             tx.execute(
                 "INSERT INTO profile
-                   (id, birth_year, sex, height_mm, hr_max_bpm, hr_rest_bpm, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                   (id, birth_year, sex, height_mm, hr_max_bpm, hr_rest_bpm, somatotype, hlc, node,
+                    local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                  ON CONFLICT (id) DO UPDATE SET
                    birth_year = excluded.birth_year, sex = excluded.sex,
                    height_mm = excluded.height_mm, hr_max_bpm = excluded.hr_max_bpm,
-                   hr_rest_bpm = excluded.hr_rest_bpm, hlc = excluded.hlc,
+                   hr_rest_bpm = excluded.hr_rest_bpm, somatotype = excluded.somatotype,
+                   hlc = excluded.hlc,
                    node = excluded.node, local_seq = excluded.local_seq,
                    deleted_at = NULL",
                 params![
@@ -177,6 +182,7 @@ impl Store {
                     profile.height.map(Length::millimeters),
                     profile.max_heart_rate.map(HeartRate::bpm),
                     profile.resting_heart_rate.map(HeartRate::bpm),
+                    profile.somatotype.map(Somatotype::code),
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
@@ -413,6 +419,169 @@ impl Store {
         })
     }
 }
+
+impl Store {
+    /// Set a body goal from `goal.from` on (replaces the goal of that kind
+    /// and day).
+    pub fn set_body_goal(&mut self, goal: &BodyGoal) -> Result<(), Error> {
+        goal.validate()?;
+        let from = day_number(goal.from)?;
+        let by = goal.by.map(day_number).transpose()?;
+        self.write(|tx, stamp| {
+            let key = user_key(tx)?;
+            let id = ids::natural(
+                &key,
+                Entity::BodyGoal,
+                &[&goal.kind.code().to_be_bytes(), &from.to_be_bytes()],
+            );
+            let op = upsert_op(tx, "body_goal", id)?;
+            tx.execute(
+                "INSERT INTO body_goal (id, from_day, kind, target, by_day, hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT (id) DO UPDATE SET
+                   target = excluded.target, by_day = excluded.by_day, hlc = excluded.hlc,
+                   node = excluded.node, local_seq = excluded.local_seq, deleted_at = NULL",
+                params![
+                    id.as_bytes().as_slice(),
+                    from,
+                    goal.kind.code(),
+                    goal.target,
+                    by,
+                    sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            sync::enqueue(tx, Entity::BodyGoal, id, op, stamp)
+        })
+    }
+
+    /// Body goal of `kind` in force on `day`.
+    pub fn body_goal_on(
+        &self,
+        kind: MeasurementKind,
+        day: Date,
+    ) -> Result<Option<BodyGoal>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT from_day, target, by_day FROM body_goal
+             WHERE deleted_at IS NULL AND kind = ?1 AND from_day <= ?2
+             ORDER BY from_day DESC, hlc DESC, node DESC LIMIT 1",
+        )?;
+        let mut rows = statement.query(params![kind.code(), day_number(day)?])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let goal = BodyGoal {
+            from: day_from_number(row.get(0)?)?,
+            kind,
+            target: row.get(1)?,
+            by: row
+                .get::<_, Option<i64>>(2)?
+                .map(day_from_number)
+                .transpose()?,
+        };
+        // A value synced from elsewhere gets the same checks as local input.
+        Ok(goal.validate().is_ok().then_some(goal))
+    }
+
+    /// Delete the body goal of `kind` starting on `from`.
+    pub fn delete_body_goal(&mut self, kind: MeasurementKind, from: Date) -> Result<(), Error> {
+        let from = day_number(from)?;
+        self.write(|tx, stamp| {
+            let key = user_key(tx)?;
+            let id = ids::natural(
+                &key,
+                Entity::BodyGoal,
+                &[&kind.code().to_be_bytes(), &from.to_be_bytes()],
+            );
+            let changed = tx.execute(
+                "UPDATE body_goal SET deleted_at = ?2, hlc = ?3, node = ?4, local_seq = ?5
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                params![
+                    id.as_bytes().as_slice(),
+                    stamp.now_millis,
+                    sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            if changed == 0 {
+                return Err(Error::NotFound("body goal"));
+            }
+            sync::enqueue(tx, Entity::BodyGoal, id, Op::Delete, stamp)
+        })
+    }
+
+    /// Weight trend, rate and projection toward the weight goal on
+    /// `today`, from the weigh-ins of the last 180 days and the energy
+    /// logged in detailed meals over the regression window.
+    pub fn weight_outlook(&self, today: Date) -> Result<WeightOutlook, Error> {
+        let model = TrendModel::default();
+        let first = today
+            .checked_sub(jiff::Span::new().days(WEIGHT_HISTORY_DAYS))
+            .map_err(|_| Error::OutOfRange("day"))?;
+        let span = DaySpan::new(first, today).ok_or(Error::OutOfRange("day"))?;
+        let samples: Vec<WeightSample> = self
+            .measurements(MeasurementKind::Weight, span)?
+            .measurements
+            .into_iter()
+            .filter_map(|(_, weight)| {
+                u32::try_from(weight.value).ok().map(|grams| WeightSample {
+                    day: weight.day,
+                    grams,
+                })
+            })
+            .collect();
+        let target = self
+            .body_goal_on(MeasurementKind::Weight, today)?
+            .map(|goal| WeightTarget {
+                #[expect(clippy::cast_precision_loss, reason = "body weights in grams")]
+                kg: goal.target as f64 / 1_000.0,
+                by: goal.by,
+            });
+        let window_first = today
+            .checked_sub(jiff::Span::new().days(TrendModel::WINDOW_DAYS))
+            .map_err(|_| Error::OutOfRange("day"))?;
+        let intake =
+            self.logged_intake(DaySpan::new(window_first, today).ok_or(Error::OutOfRange("day"))?)?;
+        Ok(model.outlook(&samples, target, intake, today))
+    }
+
+    /// Mean energy of the days in `span` whose meals were all logged in
+    /// detail; `None` under [`MIN_INTAKE_DAYS`] such days (quick logs carry
+    /// no energy).
+    fn logged_intake(&self, span: DaySpan) -> Result<Option<Intake>, Error> {
+        let read = self.meals_in(span)?;
+        let mut days: std::collections::BTreeMap<Date, Option<u64>> =
+            std::collections::BTreeMap::new();
+        for (_, meal) in &read.meals {
+            let entry = days.entry(meal.day).or_insert(Some(0));
+            let energy = meal
+                .totals()
+                .and_then(|totals| totals.get(myos_core::diet::Nutrient::Energy));
+            *entry = match (*entry, energy) {
+                (Some(sum), Some(joules)) => Some(sum.saturating_add(joules)),
+                _ => None,
+            };
+        }
+        let complete: Vec<u64> = days.into_values().flatten().collect();
+        let count = u16::try_from(complete.len()).unwrap_or(u16::MAX);
+        if count < MIN_INTAKE_DAYS {
+            return Ok(None);
+        }
+        #[expect(clippy::cast_precision_loss, reason = "daily energy in joules")]
+        let mean_joules = complete.iter().sum::<u64>() as f64 / f64::from(count);
+        Ok(Some(Intake {
+            kcal_per_day: mean_joules / 4_184.0,
+            days: count,
+        }))
+    }
+}
+
+/// Days of weigh-ins the trend reads.
+const WEIGHT_HISTORY_DAYS: i64 = 180;
+/// Days with complete detailed logs the intake needs.
+const MIN_INTAKE_DAYS: u16 = 7;
 
 #[cfg(test)]
 mod tests {

@@ -52,6 +52,8 @@ pub enum Rule {
     TaperIntensityDrop,
     /// Six or more weeks of accumulation without a deload.
     DeloadDue,
+    /// Effort at the same loads rising over recent weeks.
+    EffortRising,
 }
 
 crate::codes!(Rule {
@@ -74,6 +76,7 @@ crate::codes!(Rule {
     SessionsForTarget = 17,
     TaperIntensityDrop = 18,
     DeloadDue = 19,
+    EffortRising = 20,
 });
 
 impl Rule {
@@ -82,8 +85,12 @@ impl Rule {
     #[must_use]
     pub const fn version(self) -> u16 {
         match self {
+            // Version 2: softened or dropped in weeks with low-capacity days.
             Self::VolumeBelowMin
-            | Self::VolumeAboveUpper
+            | Self::StrengthFrequency
+            | Self::HealthFrequency
+            | Self::SessionsForTarget => 2,
+            Self::VolumeAboveUpper
             | Self::VolumeWellAboveUpper
             | Self::PhaseVolumeAbove
             | Self::VolumeSpike
@@ -96,11 +103,9 @@ impl Rule {
             | Self::AsymmetryOneRepMax
             | Self::SessionCeiling
             | Self::StrengthSessionSets
-            | Self::StrengthFrequency
-            | Self::HealthFrequency
-            | Self::SessionsForTarget
             | Self::TaperIntensityDrop
-            | Self::DeloadDue => 1,
+            | Self::DeloadDue
+            | Self::EffortRising => 1,
         }
     }
 
@@ -126,7 +131,7 @@ impl Rule {
             | Self::HealthFrequency
             | Self::SessionsForTarget => SuggestionKind::Frequency,
             Self::TaperIntensityDrop => SuggestionKind::Intensity,
-            Self::DeloadDue => SuggestionKind::Deload,
+            Self::DeloadDue | Self::EffortRising => SuggestionKind::Deload,
         }
     }
 
@@ -137,6 +142,19 @@ impl Rule {
         !matches!(
             self,
             Self::VolumeAboveUpper | Self::VolumeWellAboveUpper | Self::VolumeSpike
+        )
+    }
+
+    /// Whether the rule reads a short week as missing training, so days the
+    /// user reported at reduced or low capacity soften it.
+    #[must_use]
+    pub const fn counts_capacity(self) -> bool {
+        matches!(
+            self,
+            Self::VolumeBelowMin
+                | Self::StrengthFrequency
+                | Self::HealthFrequency
+                | Self::SessionsForTarget
         )
     }
 }
@@ -271,6 +289,16 @@ pub enum InputKey {
     RangeSource,
     /// Asymmetry measure code.
     Measure,
+    /// Days of the week at low capacity (check-in, cycle symptoms).
+    LowCapacityDays,
+    /// Days of the week at reduced capacity.
+    ReducedCapacityDays,
+    /// Lifts whose effort rose at the same or a lighter load.
+    LiftsRising,
+    /// Mean reps in reserve this week (thousandths).
+    RirThisWeek,
+    /// Mean reps in reserve in the three weeks before (thousandths).
+    RirBefore,
 }
 
 crate::codes!(InputKey {
@@ -306,6 +334,11 @@ crate::codes!(InputKey {
     PhaseWeeks = 30,
     RangeSource = 31,
     Measure = 32,
+    LowCapacityDays = 33,
+    ReducedCapacityDays = 34,
+    LiftsRising = 35,
+    RirThisWeek = 36,
+    RirBefore = 37,
 });
 
 /// Stable id of an explanation template; the UI maps it to localized text.
@@ -345,6 +378,8 @@ pub enum Template {
     TaperIntensity,
     /// See [`Explanation::DeloadDue`].
     DeloadDue,
+    /// See [`Explanation::EffortRising`].
+    EffortRising,
 }
 
 crate::codes!(Template {
@@ -365,6 +400,7 @@ crate::codes!(Template {
     SessionsForTarget = 15,
     TaperIntensity = 16,
     DeloadDue = 17,
+    EffortRising = 18,
 });
 
 /// Why a finding fired, as a template with its parameters. The texts
@@ -519,6 +555,18 @@ pub enum Explanation {
         /// Weeks into the phase.
         weeks: u16,
     },
+    /// "Your sets feel harder at the same weights on {rising} of
+    /// {compared} lifts. A lighter week may help."
+    EffortRising {
+        /// Lifts whose effort rose.
+        rising: u16,
+        /// Lifts compared.
+        compared: u16,
+        /// Mean reps in reserve this week, thousandths.
+        rir_now_milli: u32,
+        /// Mean reps in reserve before, thousandths.
+        rir_before_milli: u32,
+    },
 }
 
 impl Explanation {
@@ -543,6 +591,7 @@ impl Explanation {
             Self::SessionsForTarget { .. } => Template::SessionsForTarget,
             Self::TaperIntensity { .. } => Template::TaperIntensity,
             Self::DeloadDue { .. } => Template::DeloadDue,
+            Self::EffortRising { .. } => Template::EffortRising,
         }
     }
 
@@ -550,6 +599,7 @@ impl Explanation {
     /// template, subject and inputs. `None` when a parameter is missing or
     /// out of range.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one arm per template")]
     pub fn from_parts(template: Template, subject: Subject, inputs: &[Input]) -> Option<Self> {
         let get = |key: InputKey| {
             inputs
@@ -644,6 +694,12 @@ impl Explanation {
             },
             Template::DeloadDue => Self::DeloadDue {
                 weeks: small(InputKey::PhaseWeeks)?,
+            },
+            Template::EffortRising => Self::EffortRising {
+                rising: small(InputKey::LiftsRising)?,
+                compared: small(InputKey::LiftsCompared)?,
+                rir_now_milli: get(InputKey::RirThisWeek).and_then(|v| u32::try_from(v).ok())?,
+                rir_before_milli: get(InputKey::RirBefore).and_then(|v| u32::try_from(v).ok())?,
             },
         })
     }

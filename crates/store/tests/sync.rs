@@ -793,3 +793,56 @@ fn suggestions_carry_their_context_and_answers_to_other_devices() {
     assert_eq!(answers[0].0, snooze);
     assert_eq!(answers[0].1.unwrap().week, Some(date(2026, 11, 16)));
 }
+
+#[test]
+fn check_ins_and_cycle_days_merge_field_by_field() {
+    use myos_core::cycle::{CycleDayLog, CycleSettings, Flow, Toggle};
+    use myos_core::profile::Sex;
+    use myos_core::wellbeing::{DailyCheckIn, Score};
+    let (mut phone, mut tablet, mut link) = pair();
+    let female = Profile {
+        sex: Some(Sex::Female),
+        ..Profile::default()
+    };
+    let today = date(2026, 12, 1);
+    phone.set_profile(&female, today).unwrap();
+    phone
+        .set_cycle_settings(&CycleSettings {
+            tracking: Some(Toggle::On),
+            ..CycleSettings::default()
+        })
+        .unwrap();
+    for _ in 0..2 {
+        phone.sync_once(&mut link).unwrap();
+        tablet.sync_once(&mut link).unwrap();
+    }
+    // The tablet received the profile and settings: it may log too.
+    assert!(tablet.cycle_unavailable().unwrap().is_none());
+
+    // Same day, different fields on each device: one row with both.
+    let mut energy = DailyCheckIn::new(today);
+    energy.energy = Some(Score::new(2).unwrap());
+    phone.set_check_in(&energy).unwrap();
+    let mut flow = CycleDayLog::new(today);
+    flow.flow = Some(Flow::Medium);
+    phone.set_cycle_day(&flow).unwrap();
+    for _ in 0..2 {
+        phone.sync_once(&mut link).unwrap();
+        tablet.sync_once(&mut link).unwrap();
+    }
+    let mut both = tablet.check_in(today).unwrap().unwrap();
+    both.mood = Some(Score::new(4).unwrap());
+    tablet.set_check_in(&both).unwrap();
+    for _ in 0..2 {
+        tablet.sync_once(&mut link).unwrap();
+        phone.sync_once(&mut link).unwrap();
+    }
+    let span = DaySpan::new(today, today).unwrap();
+    assert_eq!(phone.check_ins(span).unwrap().rows.len(), 1);
+    let merged = phone.check_in(today).unwrap().unwrap();
+    assert_eq!((merged.energy, merged.mood), (Score::new(2), Score::new(4)));
+    assert_eq!(
+        phone.cycle_days(span).unwrap().rows,
+        tablet.cycle_days(span).unwrap().rows
+    );
+}

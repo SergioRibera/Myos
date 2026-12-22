@@ -23,6 +23,7 @@ use crate::ranges::{
 use crate::session::{Session, SetKind, Side};
 use crate::strength::OneRepMax;
 use crate::volume::{DaySpan, VolumeReport};
+use crate::wellbeing::{DayAvailability, capacity_days};
 
 /// Weeks with training among the four before the evaluated one needed
 /// before any finding (cold start).
@@ -52,6 +53,17 @@ const TAPER_LOAD_DROP: f64 = 0.9;
 const DELOAD_AFTER_WEEKS: i64 = 6;
 /// RIR at or below which a set counts as hard.
 const HARD_SET_RIR: f64 = 3.0;
+/// Low-capacity days (a reduced day counts half) from which deficit and
+/// frequency findings lose a confidence level.
+const CAPACITY_SOFTEN_DAYS: f64 = 2.0;
+/// Low-capacity days from which they are not raised at all: a week mostly
+/// at low capacity is not a deficit.
+const CAPACITY_SKIP_DAYS: f64 = 4.0;
+/// Drop in mean reps in reserve at the same or a lighter load that counts
+/// as effort rising.
+const EFFORT_RISE_RIR: f64 = 1.0;
+/// Sets with an effort rating a lift needs in each window to be compared.
+const EFFORT_MIN_SETS: usize = 2;
 
 /// Per session (day, start): volume per muscle and hard sets per main lift.
 type SessionTallies = BTreeMap<(Date, i64), (BTreeMap<Muscle, f64>, BTreeMap<ExerciseId, u16>)>;
@@ -85,6 +97,9 @@ pub struct AnalysisInput<'a, L: ExerciseLookup + ?Sized> {
     pub model: RangeModel,
     /// Today, to tell a finished week from one in progress.
     pub today: Date,
+    /// Training availability of the days of the evaluated week that have
+    /// a check-in or tracked cycle symptoms (others count as usual).
+    pub availability: &'a [DayAvailability],
 }
 
 /// Analyze the evaluated week.
@@ -129,10 +144,16 @@ pub fn analyze<L: ExerciseLookup + ?Sized>(input: &AnalysisInput<'_, L>) -> Anal
     context.balance_rules(&analysis.ranges, &mut findings);
     context.session_rules(analysis.complete, &mut findings);
     context.plan_rules(&mut findings);
+    context.effort_rule(&mut findings);
+    let findings = context.apply_capacity(findings);
+    let mut findings = findings;
     findings.sort_by_key(|finding| (finding.rule, finding.subject));
     analysis.findings = findings;
     analysis
 }
+
+/// Reps in reserve of the rated sets of a lift and its heaviest load (kg).
+type EffortWindow = (Vec<f64>, f64);
 
 /// What every rule shares.
 struct Context<'a, L: ExerciseLookup + ?Sized> {
@@ -1097,6 +1118,133 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
                 );
             }
         }
+    }
+
+    /// Deficit and frequency findings in a week with low-capacity days: a
+    /// day the user reported as hard is not a missed day. Softened (one
+    /// confidence level lower, no notification unless still allowed) from
+    /// [`CAPACITY_SOFTEN_DAYS`], dropped from [`CAPACITY_SKIP_DAYS`].
+    fn apply_capacity(&self, findings: Vec<Finding>) -> Vec<Finding> {
+        let week = self.input.week.span;
+        let days: Vec<DayAvailability> = self
+            .input
+            .availability
+            .iter()
+            .filter(|day| week.contains(day.day))
+            .cloned()
+            .collect();
+        let (low, reduced) = capacity_days(&days);
+        let weight = f64::from(low) + f64::from(reduced) / 2.0;
+        if weight < CAPACITY_SOFTEN_DAYS {
+            return findings;
+        }
+        findings
+            .into_iter()
+            .filter_map(|mut finding| {
+                if !finding.rule.counts_capacity() {
+                    return Some(finding);
+                }
+                if weight >= CAPACITY_SKIP_DAYS {
+                    return None;
+                }
+                finding.confidence = finding.confidence.lowered();
+                finding.notify = may_notify(finding.rule, finding.basis, finding.confidence);
+                finding
+                    .inputs
+                    .push(input(InputKey::LowCapacityDays, i64::from(low)));
+                finding
+                    .inputs
+                    .push(input(InputKey::ReducedCapacityDays, i64::from(reduced)));
+                finding.inputs.sort_by_key(|input| input.key);
+                Some(finding)
+            })
+            .collect()
+    }
+
+    /// Effort at the same work rising: for lifts rated in the evaluated week
+    /// and in the three before, mean reps in reserve dropped by at least
+    /// [`EFFORT_RISE_RIR`] while the heaviest load did not go up, on most
+    /// compared lifts. A coaching signal of accumulated fatigue, outside
+    /// deloads and tapers.
+    fn effort_rule(&self, out: &mut Vec<Finding>) {
+        if matches!(
+            self.phase.kind,
+            PhaseKind::Deload | PhaseKind::Taper | PhaseKind::Calibration
+        ) {
+            return;
+        }
+        let week = self.input.week.span;
+        let Some(window) = self.window_span() else {
+            return;
+        };
+        // Per lift: (rir values, heaviest kg) this week and before.
+        let mut lifts: BTreeMap<ExerciseId, (EffortWindow, EffortWindow)> = BTreeMap::new();
+        for (session, set, exercise, _) in self.resistance_sets(window) {
+            let (Some(effort), Some(load)) = (set.effort, set.load) else {
+                continue;
+            };
+            if set.kind == SetKind::Warmup || load.grams() == 0 {
+                continue;
+            }
+            let entry = lifts.entry(exercise.id).or_default();
+            let side = if week.contains(session.day) {
+                &mut entry.0
+            } else {
+                &mut entry.1
+            };
+            side.0.push(effort.reps_in_reserve());
+            side.1 = side.1.max(load.kg());
+        }
+        let mean = |values: &[f64]| {
+            #[expect(clippy::cast_precision_loss, reason = "a few dozen sets")]
+            let n = values.len() as f64;
+            values.iter().sum::<f64>() / n
+        };
+        let mut compared = 0_usize;
+        let mut rising = 0_usize;
+        let (mut now_sum, mut before_sum) = (0.0, 0.0);
+        for ((now, now_load), (before, before_load)) in lifts.values() {
+            if now.len() < EFFORT_MIN_SETS || before.len() < EFFORT_MIN_SETS {
+                continue;
+            }
+            compared += 1;
+            let (now_rir, before_rir) = (mean(now), mean(before));
+            now_sum += now_rir;
+            before_sum += before_rir;
+            if before_rir - now_rir >= EFFORT_RISE_RIR && now_load <= before_load {
+                rising += 1;
+            }
+        }
+        if compared == 0 || rising * 2 <= compared {
+            return;
+        }
+        #[expect(clippy::cast_precision_loss, reason = "a few lifts")]
+        let lifts = compared as f64;
+        let (now_rir, before_rir) = (now_sum / lifts, before_sum / lifts);
+        let (rising, compared) = (count(rising), count(compared));
+        out.push(
+            Draft {
+                rule: Rule::EffortRising,
+                subject: Subject::Week,
+                basis: Basis::Conventional,
+                confidence: Confidence::Low,
+                estimated: (0.0, 1.0),
+                band: u8::from(rising == compared),
+                explanation: Explanation::EffortRising {
+                    rising,
+                    compared,
+                    rir_now_milli: u32::try_from(to_milli(now_rir)).unwrap_or(0),
+                    rir_before_milli: u32::try_from(to_milli(before_rir)).unwrap_or(0),
+                },
+                inputs: vec![
+                    input(InputKey::LiftsCompared, i64::from(compared)),
+                    input(InputKey::LiftsRising, i64::from(rising)),
+                    input(InputKey::RirThisWeek, to_milli(now_rir)),
+                    input(InputKey::RirBefore, to_milli(before_rir)),
+                ],
+            }
+            .finish(),
+        );
     }
 
     /// Taper loads and deload timing.

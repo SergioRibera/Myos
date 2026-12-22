@@ -12,7 +12,10 @@ use tokio_postgres::{NoTls, Transaction};
 use uuid::Uuid;
 
 /// Migrations, in order. Never edit a shipped entry: append.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_sync.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_sync.sql"),
+    include_str!("../migrations/0002_consent.sql"),
+];
 
 /// Largest payload of one row.
 const PAYLOAD_LIMIT: usize = 1024 * 1024;
@@ -494,4 +497,58 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
     } else {
         PushResult::Applied { server_rev: rev }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use myos_sync_wire::category::{Category, ENTITY_CATEGORIES};
+
+    /// `(a, b)` pairs of the `INSERT INTO {table}` statement of a migration.
+    fn pairs(sql: &str, table: &str) -> Vec<(u16, u16)> {
+        let start = sql
+            .find(&format!("INSERT INTO {table} "))
+            .expect("invariant: the migration seeds the table");
+        let values = &sql[start..];
+        let end = values.find(';').expect("invariant: statement ends");
+        values[..end]
+            .split('(')
+            .skip(2)
+            .filter_map(|tuple| {
+                let mut numbers = tuple
+                    .split([',', ')'])
+                    .map(str::trim)
+                    .filter_map(|part| part.parse::<u16>().ok());
+                Some((numbers.next()?, numbers.next()?))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn category_tables_mirror_the_wire_crate() {
+        let sql = super::MIGRATIONS[1];
+        let entities = pairs(sql, "entity_category");
+        let expected: Vec<(u16, u16)> = ENTITY_CATEGORIES
+            .iter()
+            .map(|&(entity, category)| (entity, category.code()))
+            .collect();
+        assert_eq!(entities, expected);
+        for category in Category::ALL {
+            let row = format!("({}, '", category.code());
+            let line = sql
+                .lines()
+                .find(|line| line.trim_start().starts_with(&row))
+                .expect("invariant: every category is seeded");
+            let flags: Vec<bool> = line
+                .split(',')
+                .skip(2)
+                .filter(|part| part.contains("true") || part.contains("false"))
+                .map(|part| part.contains("true"))
+                .collect();
+            assert_eq!(
+                flags,
+                [category.shareable(), category.in_full_grant()],
+                "{category:?}"
+            );
+        }
+    }
 }

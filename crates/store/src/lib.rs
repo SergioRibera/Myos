@@ -5,6 +5,7 @@
 //! local sequence and queues the row in the sync outbox.
 
 pub mod catalog;
+mod category;
 mod content;
 mod convert;
 mod derived;
@@ -26,18 +27,21 @@ mod spec;
 mod sync;
 pub use myos_sync_wire::tlv;
 mod training;
+mod wellbeing;
 
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior};
 use uuid::Uuid;
 
+pub use category::{CategoryExport, CsvTable};
 pub use derived::RefreshStats;
 pub use diet::{FoodId, MealsRead};
 pub use exercises::{CustomExercise, ExerciseDraft};
 pub use export::EXPORT_KDF_ITER;
 pub use hlc::Hlc;
 pub use key::{DatabaseKey, KeySource, MIN_PASSPHRASE_CHARS};
+pub use myos_sync_wire::category::{Category, CycleAccess};
 pub use plan::Read;
 pub use profile::MeasurementsRead;
 pub use replication::{
@@ -47,6 +51,7 @@ pub use replication::{
 pub use routines::{RoutineSummary, StoredRoutine};
 pub use sync::{Entity, Op, OutboxEntry};
 pub use training::{SessionDraft, SessionsRead, SetsRead, StoredSet};
+pub use wellbeing::{CycleUnavailable, MAX_STATUS_DAYS, Rows};
 
 /// Storage failure.
 #[derive(Debug, thiserror::Error)]
@@ -90,6 +95,15 @@ pub enum Error {
     /// A body measurement is implausible or has the wrong side.
     #[error(transparent)]
     Measurement(#[from] myos_core::body::MeasurementError),
+    /// A check-in is implausible.
+    #[error(transparent)]
+    CheckIn(#[from] myos_core::wellbeing::CheckInError),
+    /// Cycle settings, a period or a day log are implausible.
+    #[error(transparent)]
+    Cycle(#[from] myos_core::cycle::CycleError),
+    /// Cycle data cannot be written for this profile.
+    #[error(transparent)]
+    CycleUnavailable(wellbeing::CycleUnavailable),
     /// The row does not exist or was deleted.
     #[error("{0} not found")]
     NotFound(&'static str),

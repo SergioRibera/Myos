@@ -57,6 +57,20 @@ pub enum Entity {
     SuggestionResponse,
     /// `equipment_profile` with its items.
     EquipmentProfile,
+    /// `daily_checkin`.
+    DailyCheckIn,
+    /// `cycle_settings`.
+    CycleSettings,
+    /// `cycle_context`.
+    CycleContext,
+    /// `cycle_period`.
+    CyclePeriod,
+    /// `cycle_day`.
+    CycleDay,
+    /// `cycle_status`.
+    CycleStatus,
+    /// `body_goal`.
+    BodyGoal,
 }
 
 myos_core::codes!(Entity {
@@ -84,7 +98,25 @@ myos_core::codes!(Entity {
     Suggestion = 22,
     SuggestionResponse = 23,
     EquipmentProfile = 24,
+    DailyCheckIn = 25,
+    CycleSettings = 26,
+    CycleContext = 27,
+    CyclePeriod = 28,
+    CycleDay = 29,
+    CycleStatus = 30,
+    BodyGoal = 31,
 });
+
+impl Entity {
+    /// Consent, export and deletion group of the entity.
+    #[must_use]
+    pub fn category(self) -> myos_sync_wire::category::Category {
+        use myos_sync_wire::category::{Category, of_entity};
+        // Every entity is in the shared table (pinned by a test); preferences
+        // are the safest fallback since they are never shared.
+        of_entity(self.code()).unwrap_or(Category::Settings)
+    }
+}
 
 /// What happened to a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

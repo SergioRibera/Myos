@@ -82,7 +82,8 @@ impl Request {
                 | Rule::HealthFrequency
                 | Rule::SessionsForTarget
                 | Rule::TaperIntensityDrop
-                | Rule::DeloadDue,
+                | Rule::DeloadDue
+                | Rule::EffortRising,
                 _,
             ) => return None,
         };

@@ -29,6 +29,7 @@ use myos_core::ranges::{
 use myos_core::session::{Effort, Rir, Rpe, Session, SetKind, SetRecord, Side};
 use myos_core::units::Mass;
 use myos_core::volume::{DaySpan, NoReferences, VolumeReport};
+use myos_core::wellbeing::{AvailabilityModel, DailyCheckIn, DayAvailability, Score};
 
 fn exercise(
     pattern: MovementPattern,
@@ -167,6 +168,7 @@ struct Scenario {
     events: Vec<Event>,
     overrides: Vec<RangeOverride>,
     today: Date,
+    availability: Vec<DayAvailability>,
 }
 
 impl Scenario {
@@ -181,6 +183,7 @@ impl Scenario {
             overrides: Vec::new(),
             // Tuesday after the evaluated week: it is complete.
             today: date(2026, 11, 24),
+            availability: Vec::new(),
         }
     }
 
@@ -236,6 +239,7 @@ impl Scenario {
             overrides: &self.overrides,
             model: RangeModel::ReferenceV1,
             today: self.today,
+            availability: &self.availability,
         });
         for finding in &analysis.findings {
             check(finding);
@@ -247,7 +251,7 @@ impl Scenario {
 /// Every finding can be explained again from what a suggestion stores.
 fn check(finding: &Finding) {
     assert_eq!(finding.kind, finding.rule.kind());
-    assert_eq!(finding.rule_version, 1);
+    assert_eq!(finding.rule_version, finding.rule.version());
     let rebuilt = Explanation::from_parts(
         finding.explanation.template(),
         finding.subject,
@@ -308,6 +312,7 @@ fn codes_are_pinned() {
         Rule::SessionsForTarget,
         Rule::TaperIntensityDrop,
         Rule::DeloadDue,
+        Rule::EffortRising,
     ]
     .into_iter()
     .enumerate()
@@ -327,14 +332,24 @@ fn codes_are_pinned() {
     {
         assert_eq!(usize::from(pair.code()), index + 1);
     }
-    for code in 1..=17 {
+    for code in 1..=18 {
         assert_eq!(Template::from_code(code).unwrap().code(), code);
     }
-    assert_eq!(Template::from_code(18), None);
-    for code in 1..=32 {
+    assert_eq!(Template::from_code(19), None);
+    for code in 1..=37 {
         assert_eq!(InputKey::from_code(code).unwrap().code(), code);
     }
-    assert_eq!(InputKey::from_code(33), None);
+    assert_eq!(InputKey::from_code(38), None);
+    assert_eq!(InputKey::LowCapacityDays.code(), 33);
+    assert_eq!(InputKey::RirBefore.code(), 37);
+    for rule in [
+        Rule::VolumeBelowMin,
+        Rule::StrengthFrequency,
+        Rule::HealthFrequency,
+        Rule::SessionsForTarget,
+    ] {
+        assert_eq!(rule.version(), 2, "{rule:?} reads capacity");
+    }
     assert_eq!(AsymmetryMeasure::Volume.code(), 1);
     assert_eq!(AsymmetryMeasure::OneRepMax.code(), 2);
 }
@@ -1092,4 +1107,113 @@ fn estimated_volume_is_flagged_and_lowers_confidence() {
     // Session rules never count estimates.
     let long = build(0, 300);
     assert!(!fires(&long, Rule::SessionCeiling));
+}
+
+/// A check-in that reads as low capacity (energy 1).
+fn low_day(day: Date) -> DayAvailability {
+    let mut check_in = DailyCheckIn::new(day);
+    check_in.energy = Some(Score::MIN);
+    AvailabilityModel::V1.assess(day, Some(&check_in), None)
+}
+
+/// A check-in that reads as reduced capacity (short sleep only).
+fn reduced_day(day: Date) -> DayAvailability {
+    let mut check_in = DailyCheckIn::new(day);
+    check_in.sleep = Some(Duration::from_secs(5 * 3600));
+    AvailabilityModel::V1.assess(day, Some(&check_in), None)
+}
+
+#[test]
+fn low_capacity_days_soften_then_drop_deficits() {
+    let mut scenario = Scenario::new();
+    scenario.history(4);
+    let sets = hard(&scenario.gym.bench, 7);
+    scenario.session(0, 0, sets);
+    let plain = chest_deficit(&scenario.analyze()).unwrap().clone();
+    assert_eq!(plain.confidence, Confidence::Moderate);
+
+    // One low day and two reduced ones: 2 day-equivalents, softened.
+    scenario.availability = vec![
+        low_day(monday(0)),
+        reduced_day(monday(0).checked_add(1.days()).unwrap()),
+        reduced_day(monday(0).checked_add(2.days()).unwrap()),
+        // Outside the week: ignored.
+        low_day(monday(1)),
+    ];
+    let analysis = scenario.analyze();
+    let soft = chest_deficit(&analysis).unwrap();
+    assert_eq!(soft.confidence, Confidence::Low);
+    assert!(!soft.notify);
+    assert_eq!(soft.input(InputKey::LowCapacityDays), Some(1));
+    assert_eq!(soft.input(InputKey::ReducedCapacityDays), Some(2));
+    // Excess and balance rules do not read capacity.
+    assert!(
+        analysis
+            .findings
+            .iter()
+            .filter(|finding| !finding.rule.counts_capacity())
+            .all(|finding| finding.input(InputKey::LowCapacityDays).is_none())
+    );
+
+    // Four low days: a mostly-hard week is not a deficit.
+    scenario.availability = (0..4)
+        .map(|offset| low_day(monday(0).checked_add(offset.days()).unwrap()))
+        .collect();
+    let analysis = scenario.analyze();
+    assert!(
+        analysis
+            .findings
+            .iter()
+            .all(|finding| !finding.rule.counts_capacity())
+    );
+}
+
+#[test]
+fn effort_rising_at_the_same_load_suggests_a_lighter_week() {
+    let mut scenario = Scenario::new();
+    let rated = |exercise: &Exercise, rir: u8| -> Vec<SetRecord> {
+        (0..3)
+            .map(|_| {
+                SetRecord::new(exercise.id)
+                    .with_lift(Mass::from_kg(80.0).unwrap(), 5)
+                    .with_effort(Effort::Rir(Rir::new(rir).unwrap()))
+            })
+            .collect()
+    };
+    for back in 1..=3 {
+        let squat = rated(&scenario.gym.squat, 3);
+        scenario.session(back, 0, squat);
+        let bench = rated(&scenario.gym.bench, 3);
+        scenario.session(back, 2, bench);
+    }
+    let squat = rated(&scenario.gym.squat, 1);
+    scenario.session(0, 0, squat);
+    let bench = rated(&scenario.gym.bench, 1);
+    scenario.session(0, 2, bench);
+    let analysis = scenario.analyze();
+    let finding = find(&analysis, Rule::EffortRising, Subject::Week).unwrap();
+    assert_eq!(finding.kind, SuggestionKind::Deload);
+    assert_eq!(
+        (finding.basis, finding.confidence, finding.notify),
+        (Basis::Conventional, Confidence::Low, false)
+    );
+    assert_eq!(finding.input(InputKey::LiftsRising), Some(2));
+    assert_eq!(finding.input(InputKey::RirThisWeek), Some(1_000));
+    assert_eq!(finding.input(InputKey::RirBefore), Some(3_000));
+
+    // Heavier this week: harder sets are expected, no finding.
+    let mut heavier = Scenario::new();
+    for back in 1..=3 {
+        let squat = rated(&heavier.gym.squat, 3);
+        heavier.session(back, 0, squat);
+    }
+    let squat: Vec<SetRecord> = (0..3)
+        .map(|_| {
+            SetRecord::new(heavier.gym.squat.id)
+                .with_lift(Mass::from_kg(90.0).unwrap(), 5)
+                .with_effort(Effort::Rir(Rir::new(1).unwrap()))
+        })
+        .collect();
+    heavier.session(0, 0, squat);
+    assert!(!fires(&heavier.analyze(), Rule::EffortRising));
 }
