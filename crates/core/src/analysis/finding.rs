@@ -85,11 +85,19 @@ impl Rule {
     #[must_use]
     pub const fn version(self) -> u16 {
         match self {
-            // Version 2: softened or dropped in weeks with low-capacity days.
+            // Version 3: muscles not trained at all that week count too.
+            Self::SessionsForTarget => 3,
+            // Version 2: softened or dropped in weeks with low-capacity days
+            // (`VolumeBelowMin`, `StrengthFrequency`, `HealthFrequency`); a
+            // left and a right set of one exercise are one set of work per
+            // side (`SessionCeiling`, `StrengthSessionSets`); two sessions on
+            // one day are two sessions (`AsymmetryOneRepMax`).
             Self::VolumeBelowMin
             | Self::StrengthFrequency
             | Self::HealthFrequency
-            | Self::SessionsForTarget => 2,
+            | Self::SessionCeiling
+            | Self::StrengthSessionSets
+            | Self::AsymmetryOneRepMax => 2,
             Self::VolumeAboveUpper
             | Self::VolumeWellAboveUpper
             | Self::PhaseVolumeAbove
@@ -100,9 +108,6 @@ impl Rule {
             | Self::BalanceQuadsHamstrings
             | Self::BalanceTrunk
             | Self::AsymmetryVolume
-            | Self::AsymmetryOneRepMax
-            | Self::SessionCeiling
-            | Self::StrengthSessionSets
             | Self::TaperIntensityDrop
             | Self::DeloadDue
             | Self::EffortRising => 1,

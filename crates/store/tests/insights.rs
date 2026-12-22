@@ -487,3 +487,18 @@ fn candidates_follow_the_default_equipment() {
         "the bench needs a barbell and a bench"
     );
 }
+
+#[test]
+fn a_new_rule_version_suggests_again() {
+    let (mut store, gym) = trained();
+    let current = analysis(&store, &gym);
+    // What an older build recorded: every rule one version behind.
+    let mut older = current.clone();
+    for finding in &mut older.findings {
+        finding.rule_version -= 1;
+    }
+    store.record_findings(&older, at(0)).unwrap();
+    let recorded = store.record_findings(&current, at(1)).unwrap();
+    assert_eq!(recorded.created.len(), current.findings.len());
+    assert_eq!(recorded.covered, 0);
+}

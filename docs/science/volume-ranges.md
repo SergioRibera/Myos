@@ -281,7 +281,8 @@ likelier cause, and the text says so.
   share × effort, no intensity), ≥ 4 SE across both sides, unilateral work
   in ≥ 2 weeks: fires when `|L − R| / max(L, R) > 10 %`.
 - `AsymmetryOneRepMax` (12): best estimated 1RM per side of one exercise,
-  each side estimated in ≥ 2 sessions: fires above 15 %.
+  each side estimated in ≥ 2 sessions (two sessions on one day are two
+  sessions; version 1 counted days): fires above 15 %.
 
 ### 5.4 Sessions and frequency
 
@@ -306,7 +307,22 @@ availability (daily check-in, tracked cycle symptoms;
 `docs/science/wellbeing.md` §3): from 2 low-capacity day-equivalents
 (reduced days count half) they lose one confidence level and store
 `LowCapacityDays` (33) / `ReducedCapacityDays` (34); from 4 they are not
-raised. Every other rule is still version 1.
+raised. Stored (and synced) suggestions read check-ins only; the cycle part
+is applied on the device when they are shown (`adjust_for_capacity`), so
+nothing derived from the cycle travels with training data.
+
+**Later versions.**
+
+| Rule | Version | Change |
+|---|---|---|
+| `AsymmetryOneRepMax` (12) | 2 | sessions, not days, for the ≥ 2 sessions per side |
+| `SessionCeiling` (13) | 2 | unilateral sets per side: a muscle's session volume is the mean of its sides (as weekly volume), so 3 left + 3 right sets are 3 set equivalents, not 6 |
+| `StrengthSessionSets` (14) | 2 | hard sets of a lift = bilateral sets + the busier side's unilateral sets |
+| `SessionsForTarget` (17) | 3 | every tier A muscle, including one with no session that week (version 2 skipped it) |
+
+Every other rule is still version 1 (`VolumeBelowMin`, `StrengthFrequency`
+and `HealthFrequency` version 2). A stored suggestion of an older version
+is suggested again under the new one (`should_suggest` compares versions).
 
 Training the same muscle hard on consecutive days is never flagged:
 volume-equated frequency data show daily training is not worse for

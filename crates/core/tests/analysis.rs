@@ -348,14 +348,36 @@ fn codes_are_pinned() {
     assert_eq!(InputKey::from_code(38), None);
     assert_eq!(InputKey::LowCapacityDays.code(), 33);
     assert_eq!(InputKey::RirBefore.code(), 37);
-    for rule in [
-        Rule::VolumeBelowMin,
-        Rule::StrengthFrequency,
-        Rule::HealthFrequency,
-        Rule::SessionsForTarget,
-    ] {
-        assert_eq!(rule.version(), 2, "{rule:?} reads capacity");
-    }
+    // Versions are part of every stored suggestion: pinned.
+    let versions: Vec<(Rule, u16)> = (1..=20)
+        .filter_map(Rule::from_code)
+        .map(|rule| (rule, rule.version()))
+        .collect();
+    assert_eq!(
+        versions,
+        [
+            (Rule::VolumeBelowMin, 2),
+            (Rule::VolumeAboveUpper, 1),
+            (Rule::VolumeWellAboveUpper, 1),
+            (Rule::PhaseVolumeAbove, 1),
+            (Rule::VolumeSpike, 1),
+            (Rule::BalanceHorizontalPushPull, 1),
+            (Rule::BalanceDeltoids, 1),
+            (Rule::BalanceVerticalPushPull, 1),
+            (Rule::BalanceQuadsHamstrings, 1),
+            (Rule::BalanceTrunk, 1),
+            (Rule::AsymmetryVolume, 1),
+            (Rule::AsymmetryOneRepMax, 2),
+            (Rule::SessionCeiling, 2),
+            (Rule::StrengthSessionSets, 2),
+            (Rule::StrengthFrequency, 2),
+            (Rule::HealthFrequency, 2),
+            (Rule::SessionsForTarget, 3),
+            (Rule::TaperIntensityDrop, 1),
+            (Rule::DeloadDue, 1),
+            (Rule::EffortRising, 1),
+        ]
+    );
     assert_eq!(AsymmetryMeasure::Volume.code(), 1);
     assert_eq!(AsymmetryMeasure::OneRepMax.code(), 2);
 }
@@ -1048,6 +1070,100 @@ fn hypertrophy_targets_need_enough_sessions() {
         )
         .is_none()
     );
+}
+
+#[test]
+fn a_muscle_not_trained_at_all_needs_sessions_too() {
+    let mut scenario = Scenario::new();
+    scenario.history(4);
+    let sets = hard(&scenario.gym.squat, 6);
+    scenario.session(0, 0, sets);
+    let analysis = scenario.analyze();
+    let hint = find(
+        &analysis,
+        Rule::SessionsForTarget,
+        Subject::Muscle(Muscle::Chest),
+    )
+    .expect("chest got no session this week");
+    assert_eq!(hint.input(InputKey::Sessions), Some(0));
+    assert_eq!(hint.rule_version, 3);
+}
+
+#[test]
+fn left_and_right_sets_count_once_per_side_in_a_session() {
+    use myos_core::session::Side;
+    let sided = |exercise: &Exercise, count: usize| -> Vec<SetRecord> {
+        hard(exercise, count)
+            .into_iter()
+            .enumerate()
+            .map(|(at, set)| set.with_side(if at % 2 == 0 { Side::Left } else { Side::Right }))
+            .collect()
+    };
+    // Strength: 3 lunges per leg (6 sets) are 3 sets of work, not 6.
+    let mut scenario = Scenario::new();
+    scenario.goal = Some((Goal::Strength, Level::Intermediate));
+    scenario.history(4);
+    let sets = sided(&scenario.gym.lunge, 6);
+    scenario.session(0, 0, sets);
+    let analysis = scenario.analyze();
+    assert!(!fires(&analysis, Rule::StrengthSessionSets));
+    // Four per leg are too many.
+    let mut more = Scenario::new();
+    more.goal = scenario.goal;
+    more.history(4);
+    let sets = sided(&more.gym.lunge, 8);
+    more.session(0, 0, sets);
+    let finding = find(
+        &more.analyze(),
+        Rule::StrengthSessionSets,
+        Subject::Exercise(more.gym.lunge.id),
+    )
+    .cloned()
+    .unwrap();
+    assert_eq!(finding.input(InputKey::Sets), Some(4));
+    assert_eq!(finding.rule_version, 2);
+
+    // Hypertrophy: 8 sets per leg are 8 set equivalents for the quads, under
+    // the session ceiling; 12 per leg are over it.
+    let ceiling = |per_side: usize| {
+        let mut scenario = Scenario::new();
+        scenario.history(4);
+        let sets = sided(&scenario.gym.lunge, per_side * 2);
+        scenario.session(0, 0, sets);
+        scenario.analyze()
+    };
+    assert!(!fires(&ceiling(8), Rule::SessionCeiling));
+    assert!(fires(&ceiling(12), Rule::SessionCeiling));
+}
+
+#[test]
+fn one_rep_max_asymmetry_counts_sessions_not_days() {
+    use myos_core::session::Side;
+    let side = |exercise: &Exercise, side: Side, kg: f64| {
+        lifted(exercise, 1, kg)
+            .into_iter()
+            .map(|set| set.with_side(side))
+            .collect::<Vec<_>>()
+    };
+    let mut scenario = Scenario::new();
+    let lunge = scenario.gym.lunge.clone();
+    for back in 1..=3 {
+        scenario.session(back, 0, hard(&scenario.gym.squat.clone(), 3));
+    }
+    // Two sessions on the same day, each side estimated in both.
+    scenario
+        .session(0, 1, side(&lunge, Side::Left, 60.0))
+        .session(0, 1, side(&lunge, Side::Right, 40.0))
+        .session(0, 1, side(&lunge, Side::Left, 60.0))
+        .session(0, 1, side(&lunge, Side::Right, 40.0));
+    let analysis = scenario.analyze();
+    let finding = find(
+        &analysis,
+        Rule::AsymmetryOneRepMax,
+        Subject::Exercise(lunge.id),
+    )
+    .expect("two sessions, even on one day");
+    assert_eq!(finding.rule_version, 2);
 }
 
 #[test]

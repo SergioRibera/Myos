@@ -65,8 +65,69 @@ const EFFORT_RISE_RIR: f64 = 1.0;
 /// Sets with an effort rating a lift needs in each window to be compared.
 const EFFORT_MIN_SETS: usize = 2;
 
-/// Per session (day, start): volume per muscle and hard sets per main lift.
-type SessionTallies = BTreeMap<(Date, i64), (BTreeMap<Muscle, f64>, BTreeMap<ExerciseId, u16>)>;
+/// Per session (day, start): volume per muscle and side, and hard sets per
+/// main lift and side.
+type SessionTallies =
+    BTreeMap<(Date, i64), (BTreeMap<Muscle, SideLoad>, BTreeMap<ExerciseId, SideSets>)>;
+
+/// Best 1RM estimate of one side of a lift and the sessions (day, start)
+/// that estimated it.
+type SideBest = (f64, BTreeSet<(Date, i64)>);
+
+/// Load of one muscle in one session: bilateral sets credit both sides.
+#[derive(Debug, Clone, Copy, Default)]
+struct SideLoad {
+    left: f64,
+    right: f64,
+}
+
+impl SideLoad {
+    fn credit(&mut self, side: Side, amount: f64) {
+        match side {
+            Side::Both => {
+                self.left += amount;
+                self.right += amount;
+            }
+            Side::Left => self.left += amount,
+            Side::Right => self.right += amount,
+        }
+    }
+
+    /// The muscle as a whole: the mean of both sides, as weekly volume.
+    const fn total(self) -> f64 {
+        f64::midpoint(self.left, self.right)
+    }
+}
+
+/// Hard sets of one lift in one session by side.
+#[derive(Debug, Clone, Copy, Default)]
+struct SideSets {
+    both: u16,
+    left: u16,
+    right: u16,
+}
+
+impl SideSets {
+    const fn add(&mut self, side: Side) {
+        let slot = match side {
+            Side::Both => &mut self.both,
+            Side::Left => &mut self.left,
+            Side::Right => &mut self.right,
+        };
+        *slot = slot.saturating_add(1);
+    }
+
+    /// Sets of the lift: a left and a right set are one set of work for
+    /// each side, so the busier side counts.
+    const fn total(self) -> u16 {
+        let busier = if self.left > self.right {
+            self.left
+        } else {
+            self.right
+        };
+        self.both.saturating_add(busier)
+    }
+}
 
 /// Everything the analysis of one week reads.
 #[derive(Debug, Clone, Copy)]
@@ -922,8 +983,9 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
         let Some(window) = self.window_span() else {
             return;
         };
-        // Per exercise and side: best estimate and the sessions with one.
-        let mut best: BTreeMap<(ExerciseId, bool), (f64, BTreeSet<Date>)> = BTreeMap::new();
+        // Per exercise and side: best estimate and the sessions (day,
+        // start) with one.
+        let mut best: BTreeMap<(ExerciseId, bool), SideBest> = BTreeMap::new();
         for (session, set, _, _) in self.resistance_sets(window) {
             let left = match set.side {
                 Side::Left => true,
@@ -937,7 +999,9 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
                 .entry((set.exercise, left))
                 .or_insert((0.0, BTreeSet::new()));
             entry.0 = entry.0.max(estimate.kg);
-            entry.1.insert(session.day);
+            entry
+                .1
+                .insert((session.day, session.started_at.as_millisecond()));
         }
         let exercises: BTreeSet<ExerciseId> = best.keys().map(|(id, _)| *id).collect();
         for exercise in exercises {
@@ -1015,7 +1079,11 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
             for target in &exercise.targets {
                 let amount = base.get() * target.share().get();
                 if amount > 0.0 {
-                    *entry.0.entry(target.muscle).or_default() += amount;
+                    entry
+                        .0
+                        .entry(target.muscle)
+                        .or_default()
+                        .credit(set.side, amount);
                     sessions_per_muscle
                         .entry(target.muscle)
                         .or_default()
@@ -1033,7 +1101,7 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
                         .effort
                         .is_none_or(|effort| effort.reps_in_reserve() <= HARD_SET_RIR);
                 if hard {
-                    *entry.1.entry(exercise.id).or_default() += 1;
+                    entry.1.entry(exercise.id).or_default().add(set.side);
                 }
             }
         }
@@ -1071,9 +1139,9 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
     fn session_ceiling(per_session: &SessionTallies, out: &mut Vec<Finding>) {
         let mut worst: BTreeMap<Muscle, f64> = BTreeMap::new();
         for (volumes, _) in per_session.values() {
-            for (&muscle, &volume) in volumes {
+            for (&muscle, volume) in volumes {
                 let entry = worst.entry(muscle).or_default();
-                *entry = entry.max(volume);
+                *entry = entry.max(volume.total());
             }
         }
         for (muscle, volume) in worst {
@@ -1101,9 +1169,9 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
     fn strength_sets(per_session: &SessionTallies, out: &mut Vec<Finding>) {
         let mut worst: BTreeMap<ExerciseId, u16> = BTreeMap::new();
         for (_, sets) in per_session.values() {
-            for (&exercise, &hard) in sets {
+            for (&exercise, hard) in sets {
                 let entry = worst.entry(exercise).or_default();
-                *entry = (*entry).max(hard);
+                *entry = (*entry).max(hard.total());
             }
         }
         for (exercise, sets) in worst {
@@ -1172,7 +1240,10 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
         out: &mut Vec<Finding>,
     ) {
         let week = self.input.week;
-        for (&muscle, sessions) in sessions_per_muscle {
+        let none = BTreeSet::new();
+        // Every muscle: one not trained at all this week needs sessions too.
+        for muscle in Muscle::ALL {
+            let sessions = sessions_per_muscle.get(&muscle).unwrap_or(&none);
             let range = self.range(muscle, week.span, self.phase);
             if range.tier != Tier::A {
                 continue;
