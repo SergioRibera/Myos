@@ -101,6 +101,7 @@ gallery-week = Week
 gallery-month = Month
 gallery-three-months = 3 months
 gallery-how-felt = How did it feel?
+gallery-days = Days a week
 gallery-feel-light = Easy
 gallery-feel-good = Good
 gallery-feel-hard = Hard

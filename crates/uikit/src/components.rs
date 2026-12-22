@@ -38,7 +38,8 @@ pub use charts::{
 pub use chip::{Chip, ChipKind, Status};
 pub use icon_button::{IconButton, IconButtonKind};
 pub use inputs::{
-    NumberStepper, ScaleSelector, SearchField, SegmentedControl, SegmentedStyle, Slider, TextField,
+    NumberPicker, NumberStepper, ScaleSelector, SearchField, SegmentedControl, SegmentedStyle,
+    Slider, TextField,
 };
 pub use kind_tile::KindTile;
 pub use layout::{Card, Screen, ThemeScope};

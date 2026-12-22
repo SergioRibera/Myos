@@ -601,6 +601,178 @@ impl Component for Segment {
     }
 }
 
+/// A count from a short range picked on a round track ("Días por semana").
+///
+/// Penpot `dias-semana`: a 56 px surface track, 4 px inset, 48 px
+/// circles side by side, the chosen one filled with the ink color. Circles
+/// grow with the text size; when they no longer fit the track's width they
+/// flow into balanced rows, so no number is ever cut.
+#[derive(Clone, PartialEq)]
+pub struct NumberPicker {
+    values: Vec<u32>,
+    selected: Option<u32>,
+    name: Cow<'static, str>,
+    on_select: Option<EventHandler<u32>>,
+    layout: LayoutData,
+}
+
+impl NumberPicker {
+    /// Track height at the default text size (Penpot: 56).
+    pub const TRACK: f32 = 56.;
+    /// Circle diameter at the default text size (Penpot: 48).
+    pub const CIRCLE: f32 = 48.;
+    /// Track inset around the circles (Penpot: 4).
+    pub const INSET: f32 = 4.;
+
+    /// Picker over `values` with `selected` chosen; `name` is what
+    /// assistive technology reads for the group ("Días por semana").
+    #[must_use]
+    pub fn new(
+        values: impl IntoIterator<Item = u32>,
+        selected: Option<u32>,
+        name: impl Into<Cow<'static, str>>,
+    ) -> Self {
+        Self {
+            values: values.into_iter().collect(),
+            selected,
+            name: name.into(),
+            on_select: None,
+            layout: LayoutData::default(),
+        }
+        .width(Size::fill())
+    }
+
+    /// Called with the value pressed.
+    #[must_use]
+    pub fn on_select(mut self, on_select: impl Into<EventHandler<u32>>) -> Self {
+        self.on_select = Some(on_select.into());
+        self
+    }
+}
+
+impl LayoutExt for NumberPicker {
+    fn layout_mut(&mut self) -> &mut LayoutData {
+        &mut self.layout
+    }
+}
+
+impl ContainerExt for NumberPicker {}
+
+/// Circles per row for `count` circles of `circle` px in a track `width` px
+/// wide: all in one row when they fit, else the fewest balanced rows.
+fn picker_columns(count: usize, width: f32, circle: f32) -> usize {
+    let room = 2f32.mul_add(-NumberPicker::INSET, width);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a handful of circles in a few hundred pixels"
+    )]
+    let fit = ((room / circle).floor().max(1.) as usize).min(count.max(1));
+    let rows = count.max(1).div_ceil(fit);
+    count.max(1).div_ceil(rows)
+}
+
+impl Component for NumberPicker {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let scale = use_environment().clamped_text_scale().max(1.);
+        let circle = Self::CIRCLE * scale;
+        let mut width = use_state(|| None::<f32>);
+        let count = self.values.len().max(1);
+        let columns = width().map_or(count, |width| {
+            picker_columns(self.values.len(), width, circle)
+        });
+        let circles: Vec<Element> = self
+            .values
+            .iter()
+            .map(|&value| {
+                NumberCircle {
+                    value,
+                    selected: self.selected == Some(value),
+                    size: circle,
+                    on_press: self
+                        .on_select
+                        .clone()
+                        .map(|handler| Action::new(move || handler.call(value))),
+                }
+                .into_element()
+            })
+            .collect();
+        let rows = circles.chunks(columns).map(|row| {
+            rect()
+                .width(Size::fill())
+                .height(Size::px(circle))
+                .horizontal()
+                .main_align(Alignment::SpaceBetween)
+                .children(row.iter().cloned())
+                .into_element()
+        });
+        let multi = circles.len() > columns;
+        rect()
+            .layout(self.layout.clone())
+            .padding(Self::INSET)
+            .spacing(Self::INSET)
+            .corner_radius(if multi {
+                circle / 2.
+            } else {
+                Self::INSET + circle / 2.
+            })
+            .background(palette.surface)
+            .a11y_role(AccessibilityRole::RadioGroup)
+            .a11y_alt(self.name.to_string())
+            .on_sized(move |e: Event<SizedEventData>| {
+                width.set_if_modified(Some(e.area.width()));
+            })
+            .children(rows)
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct NumberCircle {
+    value: u32,
+    selected: bool,
+    size: f32,
+    on_press: Option<Action>,
+}
+
+impl Component for NumberCircle {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let press = use_press();
+        let (fill, ink) = match (self.selected, press.active()) {
+            (true, _) => (palette.ink, palette.ground),
+            (false, true) => (palette.surface_raised, palette.ink),
+            (false, false) => (palette.surface_raised.with_a(0), palette.ink_muted),
+        };
+        let body = rect()
+            .width(Size::px(self.size))
+            .height(Size::px(self.size))
+            .center()
+            .corner_radius(self.size / 2.)
+            .background(use_color_transition(fill, Motion::FAST))
+            .border(press.focus_border(palette.accent, true))
+            .child(
+                label()
+                    .text(self.value.to_string())
+                    .text_role(TextRole::BodyStrong)
+                    .font_size(16. * self.size / NumberPicker::CIRCLE)
+                    .font_weight(800)
+                    .color(ink)
+                    .max_lines(1),
+            )
+            .a11y_builder({
+                let selected = self.selected;
+                move |node| node.set_selected(selected)
+            });
+        press.wire(
+            body,
+            AccessibilityRole::RadioButton,
+            true,
+            self.on_press.as_ref(),
+        )
+    }
+}
+
 /// The set logger's big − value + control ("PESO 24 kg", "REPS 10"): an
 /// overline, a 34 px value with its unit under it, and 48 px round steps.
 #[derive(Clone, PartialEq)]

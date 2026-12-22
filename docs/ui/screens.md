@@ -34,7 +34,7 @@ phone at 200 % text (`tests/screens.rs`).
 | --- | --- | --- | --- |
 | Bienvenida | onboarding `Welcome` | O1, DB8 | ready; sign-in sheet over it ("Ya tengo cuenta") |
 | Objetivo | `Goal` | O2 | nothing chosen (continue disabled), chosen; options in Penpot's order with strength and endurance beside their closest goal; Recomposición chosen shows its energy and protein guidance (estimates, `myos_core::guidance`) |
-| Qué entrenas | `Training` | O3 | kinds, days per week, level; continue needs a kind and a level; kinds and days saved in the synced preferences (another device's answer shows here) |
+| Qué entrenas | `Training` | O3 | kinds, days per week (kit `NumberPicker`, Penpot's 56 px track with 48 px circles), level; continue needs a kind and a level; kinds and days saved in the synced preferences (another device's answer shows here) |
 | Punto de partida | `StartingPoint` | O3b | chosen; calibration note (and the injury note) when it calibrates — a restart adds a two-week calibration phase |
 | Equipo | `Equipment` | O4 | pieces chosen or "sin equipo"; saved as the default equipment profile |
 | Tu cuerpo | `Body` | O5 | optional (skip); year refused under 16 with the field's error |

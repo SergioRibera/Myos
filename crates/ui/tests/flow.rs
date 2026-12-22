@@ -263,3 +263,29 @@ fn the_starter_routine_is_created_from_the_first_day_and_followed() {
     let name = created.names.get(&first).expect("named").clone();
     assert!(shows(&test, &name), "the first day's exercises are planned");
 }
+
+#[test]
+fn days_per_week_are_picked_on_the_round_track() {
+    use myos_app::settings::OnboardingStep;
+    use myos_core::profile::{Goal, GoalPeriod, Level};
+
+    let harness = start("flow-days", Seed::Fresh, Theme::Dark);
+    let settings = harness.core.settings();
+    settings
+        .pass_step(OnboardingStep::Welcome)
+        .expect("welcome");
+    settings
+        .set_goal(GoalPeriod {
+            from: support::today(),
+            goal: Goal::Hypertrophy,
+            level: Level::Beginner,
+        })
+        .expect("goal");
+    settings.pass_step(OnboardingStep::Goal).expect("goal step");
+    let mut test = support::window(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    assert!(shows(&test, "Days per week") || shows(&test, "DAYS PER WEEK"));
+    press(&mut test, "5");
+    press(&mut test, "Continue");
+    let habits = settings.habits().expect("habits");
+    assert_eq!(habits.days_per_week, 5, "the pressed circle is saved");
+}

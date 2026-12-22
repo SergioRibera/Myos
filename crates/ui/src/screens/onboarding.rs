@@ -9,7 +9,7 @@ use myos_app::{Action, Observable};
 use myos_core::body::{BodyMeasurement, MeasurementKind, MeasurementMethod, MeasurementSource};
 use myos_core::equipment::{Equipment, EquipmentItem, EquipmentProfile};
 use myos_core::exercise::Modality;
-use myos_core::profile::{Goal, GoalPeriod, Level, Profile, Sex};
+use myos_core::profile::{Goal, GoalPeriod, Level, Profile, Sex, TrainingHabits};
 use myos_core::units::Length;
 use myos_uikit::{self as ui, IconName, TextRoleExt};
 
@@ -543,13 +543,13 @@ impl Component for TrainingStep {
         let mut rows = vec![grid.into_element()];
         rows.push(ui::SectionHeader::new(common::t("onboarding-days")).into_element());
         rows.push(
-            ui::SegmentedControl::new(
-                (1..=7).map(|day: u8| day.to_string().into()).collect(),
-                usize::from(now.days_per_week.clamp(1, 7) - 1),
+            ui::NumberPicker::new(
+                TrainingHabits::DAYS.map(u32::from),
+                Some(u32::from(now.days_per_week)),
+                common::t("onboarding-days"),
             )
-            .style(ui::SegmentedStyle::Strong)
-            .on_select(move |index: usize| {
-                habits.write().days_per_week = u8::try_from(index + 1).unwrap_or(3);
+            .on_select(move |days: u32| {
+                habits.write().days_per_week = u8::try_from(days).unwrap_or(3);
             })
             .into_element(),
         );

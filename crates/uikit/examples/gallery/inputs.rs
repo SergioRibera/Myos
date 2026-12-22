@@ -94,6 +94,8 @@ pub fn controls() -> Element {
                 .style(ui::SegmentedStyle::Strong)
                 .on_select(|_| {}),
         )
+        .child(caption("NumberPicker · days a week"))
+        .child(ui::NumberPicker::new(1..=7, Some(4), t("gallery-days")).on_select(|_| {}))
         .child(caption("ScaleSelector · how it felt · RIR"))
         .child(
             ui::ScaleSelector::new(t("gallery-how-felt"), feelings)

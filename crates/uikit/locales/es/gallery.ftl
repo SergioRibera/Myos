@@ -101,6 +101,7 @@ gallery-week = Semana
 gallery-month = Mes
 gallery-three-months = 3 meses
 gallery-how-felt = ¿Cómo te sentiste?
+gallery-days = Días por semana
 gallery-feel-light = Liviano
 gallery-feel-good = Bien
 gallery-feel-hard = Duro

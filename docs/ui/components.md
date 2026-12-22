@@ -40,6 +40,7 @@ the keyboard ring.
 | --- | --- |
 | `TextField` | label, placeholder, helper, error, leading icon, secret with show / hide, focused (accent outline), disabled |
 | `SearchField` | placeholder, shortcut hint while empty (inset like the magnifier), clear button once typed, outlined, focused |
+| `NumberPicker` (dias-semana) | a count on a round track (days per week): Penpot's 56 px track, 4 px inset, 48 px circles, the chosen one in the ink color; circles grow with the text and flow into balanced rows when they no longer fit (`tests/number_picker.rs`); pressed, focus, radio-group semantics |
 | `SegmentedControl` | Soft (mobile) and Strong (B2B site filter); three or more options stack one a row above 150 % text |
 | `NumberStepper` | set logging (PESO / REPS): value, unit, at min / at max |
 | `Stepper` (Stepper) | compact − value +, at min / max |
