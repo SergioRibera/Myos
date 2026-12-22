@@ -223,6 +223,7 @@ fn plan_codes() {
         (K::Deload, 3),
         (K::Intensification, 4),
         (K::Taper, 5),
+        (K::Maintenance, 6),
     ]);
     pinned(&[
         (E::Fight, 1),
@@ -244,8 +245,16 @@ fn plan_codes() {
         (S::Imbalance, 3),
         (S::Deload, 4),
         (S::Exercise, 5),
+        (S::Spike, 6),
+        (S::Frequency, 7),
+        (S::Intensity, 8),
     ]);
-    pinned(&[(R::Accepted, 1), (R::Ignored, 2), (R::NotApplicable, 3)]);
+    pinned(&[
+        (R::Accepted, 1),
+        (R::Ignored, 2),
+        (R::NotApplicable, 3),
+        (R::Snoozed, 4),
+    ]);
     pinned(&[
         (W::Injury, 1),
         (W::TrainedElsewhere, 2),

@@ -25,6 +25,8 @@ pub enum PhaseKind {
     Intensification,
     /// Taper before an event.
     Taper,
+    /// Keeping what was gained with the least volume (travel, busy weeks).
+    Maintenance,
 }
 
 crate::codes!(PhaseKind {
@@ -33,6 +35,7 @@ crate::codes!(PhaseKind {
     Deload = 3,
     Intensification = 4,
     Taper = 5,
+    Maintenance = 6,
 });
 
 /// Multiplier in basis points, `0 ..= 30_000` (0 × to 3 ×).
@@ -206,6 +209,12 @@ pub enum SuggestionKind {
     Deload,
     /// An exercise to try.
     Exercise,
+    /// A big jump compared with recent weeks.
+    Spike,
+    /// How often or how much per session a muscle or lift is trained.
+    Frequency,
+    /// Training intensity (loads) moved against the plan.
+    Intensity,
 }
 
 crate::codes!(SuggestionKind {
@@ -214,6 +223,9 @@ crate::codes!(SuggestionKind {
     Imbalance = 3,
     Deload = 4,
     Exercise = 5,
+    Spike = 6,
+    Frequency = 7,
+    Intensity = 8,
 });
 
 /// Identifier of a [`Suggestion`].
@@ -249,12 +261,15 @@ pub enum Response {
     Ignored,
     /// Said it does not apply.
     NotApplicable,
+    /// Asked to be reminded later.
+    Snoozed,
 }
 
 crate::codes!(Response {
     Accepted = 1,
     Ignored = 2,
     NotApplicable = 3,
+    Snoozed = 4,
 });
 
 /// Why a suggestion does not apply.
@@ -286,4 +301,6 @@ pub struct Answer {
     pub reason: Option<ResponseReason>,
     /// When it was given.
     pub at: Timestamp,
+    /// Until when a snoozed suggestion stays hidden.
+    pub snooze_until: Option<Timestamp>,
 }

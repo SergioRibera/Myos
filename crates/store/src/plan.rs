@@ -363,14 +363,15 @@ impl Store {
             }
             tx.execute(
                 "INSERT INTO suggestion_response
-                   (id, suggestion_id, response, reason, at, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                   (id, suggestion_id, response, reason, at, snooze_until, hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     id.as_bytes().as_slice(),
                     suggestion_id.as_bytes().as_slice(),
                     answer.response.code(),
                     answer.reason.map(ResponseReason::code),
                     answer.at.as_millisecond(),
+                    answer.snooze_until.map(Timestamp::as_millisecond),
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
@@ -388,7 +389,7 @@ impl Store {
     ) -> Result<Read<(SuggestionId, Suggestion, Option<Answer>)>, Error> {
         let mut statement = self.conn().prepare_cached(
             "SELECT s.id, s.created_at, s.rule, s.rule_version, s.model, s.muscle, s.kind,
-                    s.confidence_bp, s.inputs, r.response, r.reason, r.at
+                    s.confidence_bp, s.inputs, r.response, r.reason, r.at, r.snooze_until
              FROM suggestion s
              LEFT JOIN suggestion_response r ON r.id = (
                SELECT id FROM suggestion_response
@@ -406,12 +407,20 @@ impl Store {
                 Some(raw) => {
                     let reason = optional_code::<ResponseReason>(row.get(10)?);
                     let at = Timestamp::from_millisecond(row.get(11)?).ok();
-                    match (code::<Response>(raw), reason, at) {
-                        (Some(response), Ok(reason), Some(at)) => Some(Some(Answer {
-                            response,
-                            reason,
-                            at,
-                        })),
+                    let snooze_until = row
+                        .get::<_, Option<i64>>(12)?
+                        .map(Timestamp::from_millisecond)
+                        .transpose()
+                        .ok();
+                    match (code::<Response>(raw), reason, at, snooze_until) {
+                        (Some(response), Ok(reason), Some(at), Some(snooze_until)) => {
+                            Some(Some(Answer {
+                                response,
+                                reason,
+                                at,
+                                snooze_until,
+                            }))
+                        }
                         // An answer this build cannot read: shown as unanswered
                         // rather than hiding the suggestion.
                         _ => Some(None),

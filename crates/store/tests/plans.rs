@@ -268,11 +268,13 @@ fn suggestions_keep_every_answer_and_show_the_latest() {
         response: Response::Ignored,
         reason: None,
         at: Timestamp::from_second(1_795_000_100).unwrap(),
+        snooze_until: None,
     };
     let not_applicable = Answer {
         response: Response::NotApplicable,
         reason: Some(ResponseReason::TrainedElsewhere),
         at: Timestamp::from_second(1_795_000_200).unwrap(),
+        snooze_until: None,
     };
     store.answer_suggestion(id, ignored).unwrap();
     store.answer_suggestion(id, not_applicable).unwrap();
