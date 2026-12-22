@@ -674,6 +674,7 @@ fn a_note_edit_does_not_undo_a_concurrent_item_replacement() {
         eaten_at: Timestamp::from_second(1_795_000_000).unwrap(),
         day: date(2026, 11, 18),
         slot: None,
+        plan_meal: None,
         content: MealContent::Detailed(vec![item("Arroz")]),
         note: None,
     };

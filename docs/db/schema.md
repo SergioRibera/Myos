@@ -987,6 +987,22 @@ Where `crates/store` refines or departs from the sections above.
   (`NoData`, `TooFewPoints`, `Stale`, goal `Reached` / `Stalled` /
   `WrongDirection` / `OutOfReach` / `Eta`); `weight_trend(span)` reads the
   cache. Method: `docs/science/weight-projection.md`.
+- **Nutrition plans and recipes (`nutrition.rs`).** `create_nutrition_plan`
+  (header: name, dates, default logging mode; `owner` = the professional,
+  `None` = the user), `save_nutrition_plan_version`,
+  `update_nutrition_plan`, `delete_nutrition_plan`, `nutrition_plans`,
+  `nutrition_plan_on(day)` (live plan whose dates contain the day, latest
+  start first). Content TLV (`content.rs`): `1 days[], 2 swaps[]`; day
+  `1 kind (DayKind: training, rest, any), 2 energy_kcal, 3 protein_g,
+  4 carbohydrate_g, 5 fat_g, 6 meals[]`; meal `1 id, 2 slot, 3 name,
+  4 foods[]`; food `1 source, 2 id, 3 barcode, 4 grams_mg, 5 name`; swap
+  group `1 name, 2 foods[]`; unknown tags fail the decode. Planned meal ids
+  stay stable across versions; `meal.plan_meal_id` (`Meal::plan_meal`)
+  links a logged meal. `diet_adherence(day)`: training-day or rest-day plan
+  by whether a session was logged, targets ±10 % and per-meal outcome
+  (`docs/science/nutrition-adherence.md`). Recipes: `create_recipe`,
+  `update_recipe`, `recipe`, `delete_recipe`; `RecipeContent::density` =
+  ingredient totals over the cooked yield.
 - **Reads.** Multi-statement reads (`sessions_in`, `meals_in`) run in one
   read transaction. Rows with unknown codes, out-of-range values or invalid
   instants are counted as undecodable, never fatal; body measurements are

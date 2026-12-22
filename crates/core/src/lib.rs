@@ -11,6 +11,7 @@
 //! - [`profile`]: profile, goals and preferences.
 //! - [`body`]: body measurements.
 //! - [`diet`]: meals, foods and nutrients.
+//! - [`nutrition`]: nutrition plans and daily adherence.
 //! - [`routine`]: routine templates and their versions.
 //! - [`plan`]: phases, events, calibration and suggestions.
 //! - [`wellbeing`]: daily check-in and training availability.
@@ -37,6 +38,7 @@ pub mod id;
 pub mod load;
 pub mod movement;
 pub mod muscle;
+pub mod nutrition;
 pub mod plan;
 pub mod profile;
 pub mod projection;

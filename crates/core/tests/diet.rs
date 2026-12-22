@@ -48,6 +48,7 @@ fn meal_totals_sum_items_and_skip_quick_meals() {
         eaten_at: Timestamp::UNIX_EPOCH,
         day: date(2026, 11, 20),
         slot: None,
+        plan_meal: None,
         content: MealContent::Detailed(vec![rice(), chicken]),
         note: None,
     };

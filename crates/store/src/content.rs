@@ -10,8 +10,11 @@
 use std::time::Duration;
 
 use myos_core::code::Code;
-use myos_core::diet::{Nutrient, Nutrients};
+use myos_core::diet::{FoodRef, MealSlot, Nutrient, Nutrients};
 use myos_core::id::Id;
+use myos_core::nutrition::{
+    DayKind, DayPlan, DayTargets, PlanContent, PlannedFood, PlannedMeal, SwapGroup,
+};
 use myos_core::routine::{
     BlockKind, EffortTarget, RoutineBlock, RoutineContent, RoutineDay, RoutineItem,
 };
@@ -333,6 +336,207 @@ mod tests {
             decode_routine(&root.encode()),
             Err(TlvError::Malformed { tag: 9 })
         );
+        Ok(())
+    }
+}
+
+/// Size limit of a nutrition plan content record.
+pub(crate) const PLAN_LIMIT: usize = 256 * 1024;
+
+fn encode_food(record: &mut Tlv, kind_tag: u16, food: &FoodRef) {
+    match food {
+        FoodRef::Catalog(id) => record
+            .put_uint(kind_tag, 1)
+            .put_bytes(kind_tag + 1, id.uuid().as_bytes()),
+        FoodRef::OpenFoodFacts(barcode) => {
+            record.put_uint(kind_tag, 2).put_text(kind_tag + 2, barcode)
+        }
+        FoodRef::Custom(id) => record
+            .put_uint(kind_tag, 3)
+            .put_bytes(kind_tag + 1, id.uuid().as_bytes()),
+        FoodRef::Recipe(id) => record
+            .put_uint(kind_tag, 4)
+            .put_bytes(kind_tag + 1, id.uuid().as_bytes()),
+    };
+}
+
+fn decode_food(record: &Tlv, kind_tag: u16) -> Result<FoodRef, TlvError> {
+    let id = || uuid_at(record, kind_tag + 1);
+    match record.uint(kind_tag)? {
+        Some(1) => Ok(FoodRef::Catalog(Id::from(id()?))),
+        Some(2) => Ok(FoodRef::OpenFoodFacts(
+            record
+                .text(kind_tag + 2)?
+                .ok_or(TlvError::Malformed { tag: kind_tag + 2 })?
+                .to_owned(),
+        )),
+        Some(3) => Ok(FoodRef::Custom(Id::from(id()?))),
+        Some(4) => Ok(FoodRef::Recipe(Id::from(id()?))),
+        _ => Err(TlvError::Malformed { tag: kind_tag }),
+    }
+}
+
+/// Encode nutrition plan content.
+///
+/// Layout: `1 days[], 2 swaps[]`; day `1 kind, 2 energy_kcal, 3 protein_g,
+/// 4 carbohydrate_g, 5 fat_g, 6 meals[]`; meal `1 id, 2 slot, 3 name,
+/// 4 foods[]`; food `1 source (1 catalog, 2 barcode, 3 custom, 4 recipe),
+/// 2 id, 3 barcode, 4 grams_mg, 5 name`; swap group `1 name, 2 foods[]`
+/// (food layout without amount and name).
+pub(crate) fn encode_plan(content: &PlanContent) -> Result<Vec<u8>, Error> {
+    let mut days = Vec::new();
+    for day in &content.days {
+        let mut record = Tlv::default();
+        record
+            .put_uint(1, u64::from(day.kind.code()))
+            .put_opt_uint(2, day.targets.energy_kcal.map(u64::from))
+            .put_opt_uint(3, day.targets.protein_g.map(u64::from))
+            .put_opt_uint(4, day.targets.carbohydrate_g.map(u64::from))
+            .put_opt_uint(5, day.targets.fat_g.map(u64::from));
+        let mut meals = Vec::new();
+        for meal in &day.meals {
+            let mut item = Tlv::default();
+            item.put_bytes(1, meal.id.uuid().as_bytes())
+                .put_opt_uint(2, meal.slot.map(|slot| u64::from(slot.code())))
+                .put_text(3, &meal.name);
+            let foods = meal.foods.iter().map(|food| {
+                let mut record = Tlv::default();
+                encode_food(&mut record, 1, &food.food);
+                record
+                    .put_uint(4, u64::from(food.grams_mg))
+                    .put_text(5, &food.name);
+                record
+            });
+            put_list(&mut item, 4, foods)?;
+            meals.push(item);
+        }
+        put_list(&mut record, 6, meals)?;
+        days.push(record);
+    }
+    let mut swaps = Vec::new();
+    for group in &content.swaps {
+        let mut record = Tlv::default();
+        record.put_text(1, &group.name);
+        let foods = group.foods.iter().map(|food| {
+            let mut record = Tlv::default();
+            encode_food(&mut record, 1, food);
+            record
+        });
+        put_list(&mut record, 2, foods)?;
+        swaps.push(record);
+    }
+    let mut record = Tlv::default();
+    put_list(&mut record, 1, days)?;
+    put_list(&mut record, 2, swaps)?;
+    Ok(record.encode())
+}
+
+/// Decode nutrition plan content; unknown tags or codes fail the decode
+/// (shown whole or not at all, like routines).
+pub(crate) fn decode_plan(bytes: &[u8]) -> Result<PlanContent, TlvError> {
+    let record = Tlv::decode(bytes, PLAN_LIMIT)?;
+    known_tags(&record, &[1, 2])?;
+    let mut content = PlanContent::default();
+    for day in list(&record, 1)? {
+        known_tags(&day, &[1, 2, 3, 4, 5, 6])?;
+        let kind = code_at::<DayKind>(&day, 1)?.ok_or(TlvError::Malformed { tag: 1 })?;
+        let mut meals = Vec::new();
+        for meal in list(&day, 6)? {
+            known_tags(&meal, &[1, 2, 3, 4])?;
+            let mut foods = Vec::new();
+            for food in list(&meal, 4)? {
+                known_tags(&food, &[1, 2, 3, 4, 5])?;
+                foods.push(PlannedFood {
+                    food: decode_food(&food, 1)?,
+                    grams_mg: narrow::<u32>(&food, 4)?.ok_or(TlvError::Malformed { tag: 4 })?,
+                    name: food
+                        .text(5)?
+                        .ok_or(TlvError::Malformed { tag: 5 })?
+                        .to_owned(),
+                });
+            }
+            meals.push(PlannedMeal {
+                id: Id::from(uuid_at(&meal, 1)?),
+                slot: code_at::<MealSlot>(&meal, 2)?,
+                name: meal
+                    .text(3)?
+                    .ok_or(TlvError::Malformed { tag: 3 })?
+                    .to_owned(),
+                foods,
+            });
+        }
+        content.days.push(DayPlan {
+            kind,
+            targets: DayTargets {
+                energy_kcal: narrow(&day, 2)?,
+                protein_g: narrow(&day, 3)?,
+                carbohydrate_g: narrow(&day, 4)?,
+                fat_g: narrow(&day, 5)?,
+            },
+            meals,
+        });
+    }
+    for group in list(&record, 2)? {
+        known_tags(&group, &[1, 2])?;
+        let foods = list(&group, 2)?
+            .iter()
+            .map(|food| {
+                known_tags(food, &[1, 2, 3])?;
+                decode_food(food, 1)
+            })
+            .collect::<Result<_, _>>()?;
+        content.swaps.push(SwapGroup {
+            name: group
+                .text(1)?
+                .ok_or(TlvError::Malformed { tag: 1 })?
+                .to_owned(),
+            foods,
+        });
+    }
+    Ok(content)
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use myos_core::nutrition::DayTargets;
+
+    use super::*;
+
+    #[test]
+    fn plan_content_round_trips_and_refuses_unknown_tags() -> Result<(), Error> {
+        let content = PlanContent {
+            days: vec![DayPlan {
+                kind: DayKind::Training,
+                targets: DayTargets {
+                    energy_kcal: Some(2_400),
+                    protein_g: Some(150),
+                    carbohydrate_g: None,
+                    fat_g: Some(70),
+                },
+                meals: vec![PlannedMeal {
+                    id: Id::generate(),
+                    slot: Some(MealSlot::Breakfast),
+                    name: "Desayuno".to_owned(),
+                    foods: vec![PlannedFood {
+                        food: FoodRef::OpenFoodFacts("7790001".to_owned()),
+                        grams_mg: 40_000,
+                        name: "Avena".to_owned(),
+                    }],
+                }],
+            }],
+            swaps: vec![SwapGroup {
+                name: "Cereales".to_owned(),
+                foods: vec![
+                    FoodRef::Catalog(Id::generate()),
+                    FoodRef::Custom(Id::generate()),
+                ],
+            }],
+        };
+        let bytes = encode_plan(&content)?;
+        assert_eq!(decode_plan(&bytes)?, content);
+        let mut record = Tlv::decode(&bytes, PLAN_LIMIT)?;
+        record.put_uint(9, 1);
+        assert!(decode_plan(&record.encode()).is_err());
         Ok(())
     }
 }

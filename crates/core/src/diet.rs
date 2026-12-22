@@ -91,6 +91,25 @@ impl Nutrients {
         Self { amounts }
     }
 
+    /// Per-100 g density of a total spread over `grams_mg` milligrams of
+    /// food (a recipe's cooked yield); empty for a zero yield.
+    #[must_use]
+    pub fn density_over(&self, grams_mg: u32) -> Self {
+        if grams_mg == 0 {
+            return Self::default();
+        }
+        let amounts = self
+            .amounts
+            .iter()
+            .map(|(nutrient, total)| {
+                let density = (u128::from(*total) * 100_000 + u128::from(grams_mg) / 2)
+                    / u128::from(grams_mg);
+                (*nutrient, u64::try_from(density).unwrap_or(u64::MAX))
+            })
+            .collect();
+        Self { amounts }
+    }
+
     /// Add `other` into `self`, saturating.
     pub fn add(&mut self, other: &Self) {
         for (nutrient, amount) in &other.amounts {
@@ -230,6 +249,8 @@ pub struct Meal {
     pub day: Date,
     /// Slot, if the user picked one.
     pub slot: Option<MealSlot>,
+    /// Planned meal it was logged against, if any.
+    pub plan_meal: Option<crate::nutrition::PlannedMealId>,
     /// What was eaten.
     pub content: MealContent,
     /// Free note.
@@ -275,4 +296,29 @@ pub struct CustomFood {
     pub density: Nutrients,
     /// Household portions.
     pub portions: Vec<Portion>,
+}
+
+/// A dish the user composes from foods: its density follows from the
+/// ingredients and the cooked yield.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecipeContent {
+    /// Name.
+    pub name: String,
+    /// Weight of the finished dish, milligrams (water lost or gained while
+    /// cooking changes the density).
+    pub yield_mg: u32,
+    /// Ingredients with their snapshots.
+    pub items: Vec<MealItem>,
+}
+
+impl RecipeContent {
+    /// Per-100 g density of the finished dish.
+    #[must_use]
+    pub fn density(&self) -> Nutrients {
+        let mut totals = Nutrients::default();
+        for item in &self.items {
+            totals.add(&item.totals());
+        }
+        totals.density_over(self.yield_mg)
+    }
 }

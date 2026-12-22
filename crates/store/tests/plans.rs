@@ -47,6 +47,7 @@ fn meal(day: i8, content: MealContent) -> Meal {
         eaten_at: Timestamp::from_second(1_795_000_000 + i64::from(day) * 86_400).unwrap(),
         day: date(2026, 11, day),
         slot: Some(MealSlot::Lunch),
+        plan_meal: None,
         content,
         note: None,
     }

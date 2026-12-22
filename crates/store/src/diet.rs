@@ -65,7 +65,7 @@ fn check_grams(grams_mg: u32) -> Result<(), Error> {
 }
 
 /// `(food_src, food_id, barcode)` columns of a food reference.
-const fn food_columns(food: &FoodRef) -> (u8, Option<[u8; 16]>, Option<&str>) {
+pub(crate) const fn food_columns(food: &FoodRef) -> (u8, Option<[u8; 16]>, Option<&str>) {
     match food {
         FoodRef::Catalog(id) => (1, Some(*id.uuid().as_bytes()), None),
         FoodRef::OpenFoodFacts(barcode) => (2, None, Some(barcode.as_str())),
@@ -74,7 +74,11 @@ const fn food_columns(food: &FoodRef) -> (u8, Option<[u8; 16]>, Option<&str>) {
     }
 }
 
-fn food_from(src: i64, id: Option<[u8; 16]>, barcode: Option<String>) -> Option<FoodRef> {
+pub(crate) fn food_from(
+    src: i64,
+    id: Option<[u8; 16]>,
+    barcode: Option<String>,
+) -> Option<FoodRef> {
     let id = id.map(Uuid::from_bytes);
     match (src, id, barcode) {
         (1, Some(id), None) => Some(FoodRef::Catalog(Id::from(id))),
@@ -83,6 +87,20 @@ fn food_from(src: i64, id: Option<[u8; 16]>, barcode: Option<String>) -> Option<
         (4, Some(id), None) => Some(FoodRef::Recipe(Id::from(id))),
         _ => None,
     }
+}
+
+/// Check a recipe's name, yield and items like meal items.
+pub(crate) fn check_recipe(recipe: &myos_core::diet::RecipeContent) -> Result<(), Error> {
+    check_text(&recipe.name, MAX_NAME, "recipe name")?;
+    check_grams(recipe.yield_mg)?;
+    for item in &recipe.items {
+        check_grams(item.grams_mg)?;
+        check_text(&item.name, MAX_NAME, "food name")?;
+        if let FoodRef::OpenFoodFacts(barcode) = &item.food {
+            check_text(barcode, MAX_BARCODE, "barcode")?;
+        }
+    }
+    Ok(())
 }
 
 fn validate_meal(meal: &Meal, tz_offset_min: i16) -> Result<(), Error> {
@@ -244,8 +262,8 @@ impl Store {
             tx.execute(
                 "INSERT INTO meal
                    (id, eaten_at, day, tz_offset_min, slot, mode, quick_size, quick_protein,
-                    note, items_gen, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                    note, items_gen, hlc, node, local_seq, plan_meal_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
                     id.as_bytes().as_slice(),
                     meal.eaten_at.as_millisecond(),
@@ -260,6 +278,7 @@ impl Store {
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
+                    meal.plan_meal.map(|planned| *planned.uuid().as_bytes()),
                 ],
             )?;
             if let MealContent::Detailed(items) = &meal.content {
@@ -294,7 +313,7 @@ impl Store {
             let changed = tx.execute(
                 "UPDATE meal SET eaten_at = ?2, day = ?3, tz_offset_min = ?4, slot = ?5,
                    mode = ?6, quick_size = ?7, quick_protein = ?8, note = ?9, items_gen = ?13,
-                   hlc = ?10, node = ?11, local_seq = ?12
+                   hlc = ?10, node = ?11, local_seq = ?12, plan_meal_id = ?14
                  WHERE id = ?1 AND deleted_at IS NULL",
                 params![
                     id.as_bytes().as_slice(),
@@ -310,6 +329,7 @@ impl Store {
                     stamp.node,
                     stamp.local_seq,
                     generation.as_bytes().as_slice(),
+                    meal.plan_meal.map(|planned| *planned.uuid().as_bytes()),
                 ],
             )?;
             if changed == 0 {
@@ -403,7 +423,7 @@ impl Store {
         }
 
         let mut statement = tx.prepare_cached(
-            "SELECT id, eaten_at, day, slot, mode, quick_size, quick_protein, note
+            "SELECT id, eaten_at, day, slot, mode, quick_size, quick_protein, note, plan_meal_id
              FROM meal WHERE deleted_at IS NULL AND day BETWEEN ?1 AND ?2
              ORDER BY eaten_at, id",
         )?;
@@ -452,6 +472,9 @@ impl Store {
                     eaten_at,
                     day,
                     slot,
+                    plan_meal: row
+                        .get::<_, Option<[u8; 16]>>(8)?
+                        .map(|id| Id::from(Uuid::from_bytes(id))),
                     content,
                     note: row.get(7)?,
                 },
@@ -588,6 +611,7 @@ mod tests {
             eaten_at: Timestamp::UNIX_EPOCH,
             day: date(2026, 11, 18),
             slot: None,
+            plan_meal: None,
             content: MealContent::Detailed(vec![item("Arroz")]),
             note: None,
         };

@@ -18,6 +18,7 @@ mod ids;
 pub mod insights;
 mod key;
 mod migrate;
+mod nutrition;
 mod payload;
 mod plan;
 mod profile;
@@ -42,6 +43,7 @@ pub use export::EXPORT_KDF_ITER;
 pub use hlc::Hlc;
 pub use key::{DatabaseKey, KeySource, MIN_PASSPHRASE_CHARS};
 pub use myos_sync_wire::category::{Category, CycleAccess};
+pub use nutrition::{RecipeId, StoredPlan};
 pub use plan::Read;
 pub use profile::MeasurementsRead;
 pub use replication::{
@@ -101,6 +103,9 @@ pub enum Error {
     /// Cycle settings, a period or a day log are implausible.
     #[error(transparent)]
     Cycle(#[from] myos_core::cycle::CycleError),
+    /// Nutrition plan content is inconsistent.
+    #[error(transparent)]
+    Plan(#[from] myos_core::nutrition::PlanError),
     /// Cycle data cannot be written for this profile.
     #[error(transparent)]
     CycleUnavailable(wellbeing::CycleUnavailable),
