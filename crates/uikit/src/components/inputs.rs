@@ -1,0 +1,1052 @@
+//! Text entry and value pickers: text and search fields, segmented
+//! control, the big set-logging stepper, discrete scales (RIR, how it
+//! felt) and the slider.
+
+use std::borrow::Cow;
+
+use freya::prelude::*;
+
+use super::Action;
+use super::press::use_press;
+use crate::environment::use_environment;
+use crate::icon::{Icon, IconName};
+use crate::motion::{use_color_transition, use_number_transition, use_press_fill};
+use crate::theme::use_theme;
+use crate::tokens::{
+    DISABLED_OPACITY, Dimen, Motion, Radius, Space, Stroke, TextRole, TextRoleExt,
+};
+
+/// The editable text box shared by [`TextField`] and [`SearchField`]:
+/// Freya's input with the kit's colors, no chrome of its own.
+fn editable(
+    value: WritableSetter<String>,
+    a11y_id: AccessibilityId,
+    placeholder: Option<Cow<'static, str>>,
+    secret: bool,
+    enabled: bool,
+    role: TextRole,
+) -> Input {
+    let palette = use_theme().palette;
+    let scale = use_environment().clamped_text_scale();
+    let input = Input::new(value)
+        .a11y_id(a11y_id)
+        .flat()
+        .enabled(enabled)
+        .width(Size::fill())
+        .background(Color::TRANSPARENT)
+        .focus_background(Color::TRANSPARENT)
+        .color(palette.ink)
+        .placeholder_color(palette.ink_subtle)
+        .border_fill(Color::TRANSPARENT)
+        .focus_border_fill(Color::TRANSPARENT)
+        .font_size(role.style().size * scale)
+        .padding(Gaps::new(0., 0., 0., 0.))
+        .mode(if secret {
+            InputMode::Hidden('•')
+        } else {
+            InputMode::Shown
+        });
+    match placeholder {
+        Some(placeholder) => input.placeholder(placeholder),
+        None => input,
+    }
+}
+
+/// Single-line text input with an optional label above, helper or error
+/// text below, a leading icon and a show / hide toggle for secrets.
+///
+/// States: idle (hairline), focused (accent outline), error (excess
+/// outline and message), disabled (dimmed).
+#[derive(Clone, PartialEq)]
+pub struct TextField {
+    value: WritableSetter<String>,
+    label: Option<Cow<'static, str>>,
+    placeholder: Option<Cow<'static, str>>,
+    helper: Option<Cow<'static, str>>,
+    error: Option<Cow<'static, str>>,
+    leading: Option<IconName>,
+    secret: Option<(Cow<'static, str>, Cow<'static, str>)>,
+    enabled: bool,
+    on_submit: Option<EventHandler<String>>,
+    layout: LayoutData,
+}
+
+impl TextField {
+    /// Field editing `value`.
+    #[must_use]
+    pub fn new(value: impl Into<WritableSetter<String>>) -> Self {
+        Self {
+            value: value.into(),
+            label: None,
+            placeholder: None,
+            helper: None,
+            error: None,
+            leading: None,
+            secret: None,
+            enabled: true,
+            on_submit: None,
+            layout: LayoutData::default(),
+        }
+        .width(Size::fill())
+    }
+
+    /// Label above the box ("Escribe BORRAR para confirmar").
+    #[must_use]
+    pub fn label(mut self, label: impl Into<Cow<'static, str>>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Hint inside the empty box.
+    #[must_use]
+    pub fn placeholder(mut self, placeholder: impl Into<Cow<'static, str>>) -> Self {
+        self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Note under the box.
+    #[must_use]
+    pub fn helper(mut self, helper: impl Into<Cow<'static, str>>) -> Self {
+        self.helper = Some(helper.into());
+        self
+    }
+
+    /// Error under the box; replaces the helper while set.
+    #[must_use]
+    pub fn error(mut self, error: Option<impl Into<Cow<'static, str>>>) -> Self {
+        self.error = error.map(Into::into);
+        self
+    }
+
+    /// Icon at the start of the box.
+    #[must_use]
+    pub const fn leading(mut self, icon: IconName) -> Self {
+        self.leading = Some(icon);
+        self
+    }
+
+    /// Hide the text, with a toggle announced as `show` / `hide`.
+    #[must_use]
+    pub fn secret(
+        mut self,
+        show: impl Into<Cow<'static, str>>,
+        hide: impl Into<Cow<'static, str>>,
+    ) -> Self {
+        self.secret = Some((show.into(), hide.into()));
+        self
+    }
+
+    /// Disabled fields are dimmed and read-only.
+    #[must_use]
+    pub const fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Called with the text on Enter.
+    #[must_use]
+    pub fn on_submit(mut self, on_submit: impl Into<EventHandler<String>>) -> Self {
+        self.on_submit = Some(on_submit.into());
+        self
+    }
+}
+
+impl LayoutExt for TextField {
+    fn layout_mut(&mut self) -> &mut LayoutData {
+        &mut self.layout
+    }
+}
+
+impl ContainerExt for TextField {}
+
+impl Component for TextField {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let a11y_id = use_a11y();
+        let focused = use_focus(a11y_id)().is_focused();
+        let mut revealed = use_state(|| false);
+        let error = self.error.is_some();
+        let outline = match (error, focused) {
+            (true, _) => (palette.excess, Stroke::STRONG),
+            (false, true) => (palette.accent, Stroke::STRONG),
+            (false, false) => (palette.line, Stroke::REGULAR),
+        };
+        let outline_color = use_color_transition(outline.0, Motion::FAST);
+        let hidden = self.secret.is_some() && !*revealed.read();
+        let input = editable(
+            self.value.clone(),
+            a11y_id,
+            self.placeholder.clone(),
+            hidden,
+            self.enabled,
+            TextRole::BodyStrong,
+        );
+        let input = match &self.on_submit {
+            Some(on_submit) => input.on_submit(on_submit.clone()),
+            None => input,
+        };
+        let toggle = self.secret.clone().map(|(show, hide)| {
+            let shown = *revealed.read();
+            InlineIconButton {
+                icon: if shown {
+                    IconName::EyeOff
+                } else {
+                    IconName::Eye
+                },
+                name: if shown { hide } else { show },
+                on_press: Action::new(move || revealed.toggle()),
+            }
+        });
+        let message = self
+            .error
+            .clone()
+            .map(|text| (text, palette.excess, Some(IconName::Alert)))
+            .or_else(|| {
+                self.helper
+                    .clone()
+                    .map(|text| (text, palette.ink_subtle, None))
+            })
+            .map(|(text, color, icon)| {
+                rect()
+                    .horizontal()
+                    .spacing(6.)
+                    .cross_align(Alignment::Center)
+                    .maybe_child(icon.map(|icon| Icon::new(icon).size(14.).color(color)))
+                    .child(
+                        label()
+                            .text(text)
+                            .text_role(TextRole::Caption)
+                            .line_height(TextRole::Caption.style().line_height)
+                            .color(color),
+                    )
+            });
+        rect()
+            .layout(self.layout.clone())
+            .spacing(Space::SM)
+            .maybe(!self.enabled, |el| el.opacity(DISABLED_OPACITY))
+            .maybe_child(self.label.clone().map(|text| {
+                label()
+                    .text(text)
+                    .text_role(TextRole::Caption)
+                    .color(palette.ink_muted)
+            }))
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .height(Size::px(Dimen::FIELD))
+                    .padding((0., Space::LG))
+                    .horizontal()
+                    .content(Content::flex())
+                    .cross_align(Alignment::Center)
+                    .spacing(Space::MD)
+                    .corner_radius(Radius::FIELD)
+                    .background(palette.surface)
+                    .border(
+                        Border::new()
+                            .fill(outline_color)
+                            .width(outline.1)
+                            .alignment(BorderAlignment::Inner),
+                    )
+                    .maybe_child(
+                        self.leading
+                            .map(|icon| Icon::new(icon).size(22.).color(palette.ink_subtle)),
+                    )
+                    .child(rect().width(Size::flex(1.)).child(input))
+                    .maybe_child(toggle),
+            )
+            .maybe_child(message)
+    }
+}
+
+/// Small round icon button inside a field (show password, clear search).
+#[derive(Clone, PartialEq)]
+struct InlineIconButton {
+    icon: IconName,
+    name: Cow<'static, str>,
+    on_press: Action,
+}
+
+impl Component for InlineIconButton {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let press = use_press();
+        let body = rect()
+            .width(Size::px(32.))
+            .height(Size::px(32.))
+            .center()
+            .corner_radius(16.)
+            .background(use_press_fill(if press.active() {
+                palette.surface_raised
+            } else {
+                palette.surface_raised.with_a(0)
+            }))
+            .border(press.focus_border(palette.accent, true))
+            .child(Icon::new(self.icon).size(18.).color(palette.ink_subtle))
+            .a11y_alt(self.name.to_string());
+        press.wire(body, AccessibilityRole::Button, true, Some(&self.on_press))
+    }
+}
+
+/// Pill search box: magnifier, placeholder ("Buscar entre 1.300
+/// ejercicios"), a clear button once there is text and, on desktop, the
+/// keyboard shortcut that focuses it.
+#[derive(Clone, PartialEq)]
+pub struct SearchField {
+    value: State<String>,
+    placeholder: Cow<'static, str>,
+    clear_label: Cow<'static, str>,
+    shortcut: Option<Cow<'static, str>>,
+    outlined: bool,
+    on_submit: Option<EventHandler<String>>,
+    layout: LayoutData,
+}
+
+impl SearchField {
+    /// Search editing `value`, hinting `placeholder`.
+    #[must_use]
+    pub fn new(value: State<String>, placeholder: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            value,
+            placeholder: placeholder.into(),
+            clear_label: Cow::Owned(istmo_i18n::t!("uikit-clear-search")),
+            shortcut: None,
+            outlined: false,
+            on_submit: None,
+            layout: LayoutData::default(),
+        }
+        .width(Size::fill())
+    }
+
+    /// Shortcut hint shown at the end while empty ("⌘K").
+    #[must_use]
+    pub fn shortcut(mut self, shortcut: impl Into<Cow<'static, str>>) -> Self {
+        self.shortcut = Some(shortcut.into());
+        self
+    }
+
+    /// Hairline outline, for a search on the ground of a desktop page.
+    #[must_use]
+    pub const fn outlined(mut self) -> Self {
+        self.outlined = true;
+        self
+    }
+
+    /// Called with the query on Enter.
+    #[must_use]
+    pub fn on_submit(mut self, on_submit: impl Into<EventHandler<String>>) -> Self {
+        self.on_submit = Some(on_submit.into());
+        self
+    }
+}
+
+impl LayoutExt for SearchField {
+    fn layout_mut(&mut self) -> &mut LayoutData {
+        &mut self.layout
+    }
+}
+
+impl ContainerExt for SearchField {}
+
+impl Component for SearchField {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let a11y_id = use_a11y();
+        let focused = use_focus(a11y_id)().is_focused();
+        let mut value = self.value;
+        let empty = value.read().is_empty();
+        let input = editable(
+            value.into(),
+            a11y_id,
+            Some(self.placeholder.clone()),
+            false,
+            true,
+            TextRole::Body,
+        );
+        let input = match &self.on_submit {
+            Some(on_submit) => input.on_submit(on_submit.clone()),
+            None => input,
+        };
+        let border = if focused {
+            Some((palette.accent, Stroke::STRONG))
+        } else if self.outlined {
+            Some((palette.line, Stroke::HAIRLINE))
+        } else {
+            None
+        };
+        let trailing = if empty {
+            self.shortcut.clone().map(|keys| {
+                rect()
+                    .height(Size::px(22.))
+                    .padding((0., 6.))
+                    .center()
+                    .corner_radius(6.)
+                    .border(
+                        Border::new()
+                            .fill(palette.line)
+                            .width(Stroke::HAIRLINE)
+                            .alignment(BorderAlignment::Inner),
+                    )
+                    .child(
+                        label()
+                            .text(keys)
+                            .text_role(TextRole::Label)
+                            .letter_spacing(0.)
+                            .color(palette.ink_subtle),
+                    )
+                    .into_element()
+            })
+        } else {
+            Some(
+                InlineIconButton {
+                    icon: IconName::Close,
+                    name: self.clear_label.clone(),
+                    on_press: Action::new(move || value.set(String::new())),
+                }
+                .into_element(),
+            )
+        };
+        rect()
+            .layout(self.layout.clone())
+            .height(Size::px(Dimen::SEARCH))
+            .padding((0., 6., 0., 14.))
+            .horizontal()
+            .content(Content::flex())
+            .cross_align(Alignment::Center)
+            .spacing(Space::SM)
+            .corner_radius(Dimen::SEARCH / 2.)
+            .background(palette.surface)
+            .border(border.map(|(fill, width)| {
+                Border::new()
+                    .fill(fill)
+                    .width(width)
+                    .alignment(BorderAlignment::Inner)
+            }))
+            .child(
+                Icon::new(IconName::Search)
+                    .size(22.)
+                    .color(palette.ink_subtle),
+            )
+            .child(rect().width(Size::flex(1.)).child(input))
+            .maybe_child(trailing)
+            .a11y_role(AccessibilityRole::SearchInput)
+    }
+}
+
+/// How a [`SegmentedControl`] marks its selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SegmentedStyle {
+    /// Sunken segment on the surface track (mobile map period, desktop
+    /// progress range).
+    #[default]
+    Soft,
+    /// Call-to-action segment (B2B site filter).
+    Strong,
+}
+
+/// Two to five mutually exclusive views of the same content ("Semana · Mes
+/// · 3 meses").
+#[derive(Clone, PartialEq)]
+pub struct SegmentedControl {
+    options: Vec<Cow<'static, str>>,
+    selected: usize,
+    style: SegmentedStyle,
+    on_select: Option<EventHandler<usize>>,
+    layout: LayoutData,
+}
+
+impl SegmentedControl {
+    /// Control over `options` with `selected` chosen.
+    #[must_use]
+    pub fn new(options: Vec<Cow<'static, str>>, selected: usize) -> Self {
+        Self {
+            options,
+            selected,
+            style: SegmentedStyle::Soft,
+            on_select: None,
+            layout: LayoutData::default(),
+        }
+        .width(Size::fill())
+    }
+
+    /// Selection style.
+    #[must_use]
+    pub const fn style(mut self, style: SegmentedStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Called with the index pressed.
+    #[must_use]
+    pub fn on_select(mut self, on_select: impl Into<EventHandler<usize>>) -> Self {
+        self.on_select = Some(on_select.into());
+        self
+    }
+}
+
+impl LayoutExt for SegmentedControl {
+    fn layout_mut(&mut self) -> &mut LayoutData {
+        &mut self.layout
+    }
+}
+
+impl ContainerExt for SegmentedControl {}
+
+impl Component for SegmentedControl {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let segments = self.options.iter().enumerate().map(|(index, text)| {
+            Segment {
+                label: text.clone(),
+                selected: index == self.selected,
+                style: self.style,
+                on_press: self
+                    .on_select
+                    .clone()
+                    .map(|handler| Action::new(move || handler.call(index))),
+            }
+            .into_element()
+        });
+        rect()
+            .layout(self.layout.clone())
+            .height(Size::px(Dimen::SEGMENTED))
+            .padding(Space::XS)
+            .horizontal()
+            .content(Content::flex())
+            .corner_radius(Dimen::SEGMENTED / 2.)
+            .background(palette.surface)
+            .a11y_role(AccessibilityRole::RadioGroup)
+            .children(segments)
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct Segment {
+    label: Cow<'static, str>,
+    selected: bool,
+    style: SegmentedStyle,
+    on_press: Option<Action>,
+}
+
+impl Component for Segment {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let press = use_press();
+        let (fill, ink) = match (self.selected, self.style) {
+            (true, SegmentedStyle::Soft) => (palette.surface_sunken, palette.ink),
+            (true, SegmentedStyle::Strong) => (palette.cta, palette.on_cta),
+            (false, _) if press.active() => (palette.surface_raised, palette.ink_muted),
+            (false, _) => (palette.surface_raised.with_a(0), palette.ink_subtle),
+        };
+        let body = rect()
+            .width(Size::flex(1.))
+            .height(Size::fill())
+            .center()
+            .corner_radius(16.)
+            .background(use_color_transition(fill, Motion::FAST))
+            .border(press.focus_border(palette.accent, true))
+            .child(
+                label()
+                    .text(self.label.clone())
+                    .text_role(TextRole::Detail)
+                    .font_weight(700)
+                    .color(ink)
+                    .max_lines(1)
+                    .text_overflow(TextOverflow::Ellipsis),
+            )
+            .a11y_builder({
+                let selected = self.selected;
+                move |node| node.set_selected(selected)
+            });
+        press.wire(
+            body,
+            AccessibilityRole::RadioButton,
+            true,
+            self.on_press.as_ref(),
+        )
+    }
+}
+
+/// The set logger's big − value + control ("PESO 24 kg", "REPS 10"): an
+/// overline, a 34 px value with its unit under it, and 48 px round steps.
+#[derive(Clone, PartialEq)]
+pub struct NumberStepper {
+    label: Cow<'static, str>,
+    value: Cow<'static, str>,
+    unit: Cow<'static, str>,
+    decrement_label: Cow<'static, str>,
+    increment_label: Cow<'static, str>,
+    at_min: bool,
+    at_max: bool,
+    on_decrement: Option<Action>,
+    on_increment: Option<Action>,
+    layout: LayoutData,
+}
+
+impl NumberStepper {
+    /// Stepper titled `label`, showing `value` in `unit` (all localized by
+    /// the caller: "PESO", "24", "kg").
+    #[must_use]
+    pub fn new(
+        label: impl Into<Cow<'static, str>>,
+        value: impl Into<Cow<'static, str>>,
+        unit: impl Into<Cow<'static, str>>,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            value: value.into(),
+            unit: unit.into(),
+            decrement_label: Cow::Owned(istmo_i18n::t!("uikit-decrease")),
+            increment_label: Cow::Owned(istmo_i18n::t!("uikit-increase")),
+            at_min: false,
+            at_max: false,
+            on_decrement: None,
+            on_increment: None,
+            layout: LayoutData::default(),
+        }
+        .width(Size::fill())
+    }
+
+    /// Disables −.
+    #[must_use]
+    pub const fn at_min(mut self, at_min: bool) -> Self {
+        self.at_min = at_min;
+        self
+    }
+
+    /// Disables +.
+    #[must_use]
+    pub const fn at_max(mut self, at_max: bool) -> Self {
+        self.at_max = at_max;
+        self
+    }
+
+    /// Called by −.
+    #[must_use]
+    pub fn on_decrement(mut self, on_decrement: impl Into<Action>) -> Self {
+        self.on_decrement = Some(on_decrement.into());
+        self
+    }
+
+    /// Called by +.
+    #[must_use]
+    pub fn on_increment(mut self, on_increment: impl Into<Action>) -> Self {
+        self.on_increment = Some(on_increment.into());
+        self
+    }
+}
+
+impl LayoutExt for NumberStepper {
+    fn layout_mut(&mut self) -> &mut LayoutData {
+        &mut self.layout
+    }
+}
+
+impl ContainerExt for NumberStepper {}
+
+impl Component for NumberStepper {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let scale = use_environment().clamped_text_scale();
+        let value = rect()
+            .width(Size::flex(1.))
+            .cross_align(Alignment::Center)
+            .child(
+                label()
+                    .text(self.value.clone())
+                    .text_role(TextRole::BigNumber)
+                    .font_size(34. * scale)
+                    .letter_spacing(-1.)
+                    .color(palette.ink)
+                    .max_lines(1),
+            )
+            .child(
+                label()
+                    .text(self.unit.clone())
+                    .text_role(TextRole::Caption)
+                    .color(palette.ink_subtle),
+            )
+            .a11y_role(AccessibilityRole::SpinButton)
+            .a11y_alt(format!("{} {} {}", self.label, self.value, self.unit));
+        rect()
+            .layout(self.layout.clone())
+            .spacing(Space::SM)
+            .child(
+                label()
+                    .text(self.label.to_uppercase())
+                    .text_role(TextRole::Label)
+                    .color(palette.ink_subtle),
+            )
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .cross_align(Alignment::Center)
+                    .child(RoundStep {
+                        icon: IconName::Minus,
+                        name: self.decrement_label.clone(),
+                        enabled: !self.at_min,
+                        on_press: self.on_decrement.clone(),
+                    })
+                    .child(value)
+                    .child(RoundStep {
+                        icon: IconName::Plus,
+                        name: self.increment_label.clone(),
+                        enabled: !self.at_max,
+                        on_press: self.on_increment.clone(),
+                    }),
+            )
+    }
+}
+
+/// 48 px round step of a [`NumberStepper`].
+#[derive(Clone, PartialEq)]
+struct RoundStep {
+    icon: IconName,
+    name: Cow<'static, str>,
+    enabled: bool,
+    on_press: Option<Action>,
+}
+
+impl Component for RoundStep {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let press = use_press();
+        let fill = if self.enabled && press.active() {
+            palette.surface_sunken
+        } else {
+            palette.surface_raised
+        };
+        let body = rect()
+            .width(Size::px(Dimen::TOUCH))
+            .height(Size::px(Dimen::TOUCH))
+            .center()
+            .corner_radius(Dimen::TOUCH / 2.)
+            .background(use_press_fill(fill))
+            .border(press.focus_border(palette.accent, true))
+            .child(
+                Icon::new(self.icon)
+                    .size(26.)
+                    .weight(2.4)
+                    .color(palette.ink),
+            )
+            .a11y_alt(self.name.to_string());
+        press.wire(
+            body,
+            AccessibilityRole::Button,
+            self.enabled,
+            self.on_press.as_ref(),
+        )
+    }
+}
+
+/// A row of equal pills for a short ordered scale: how a session felt
+/// ("Liviano · Bien · Duro · Al límite"), reps in reserve ("0 · 1 · 2 · 3 ·
+/// 4+").
+#[derive(Clone, PartialEq)]
+pub struct ScaleSelector {
+    options: Vec<Cow<'static, str>>,
+    selected: Option<usize>,
+    name: Cow<'static, str>,
+    on_select: Option<EventHandler<usize>>,
+    layout: LayoutData,
+}
+
+impl ScaleSelector {
+    /// Scale announced as `name` over `options`; nothing chosen yet.
+    #[must_use]
+    pub fn new(name: impl Into<Cow<'static, str>>, options: Vec<Cow<'static, str>>) -> Self {
+        Self {
+            options,
+            selected: None,
+            name: name.into(),
+            on_select: None,
+            layout: LayoutData::default(),
+        }
+        .width(Size::fill())
+    }
+
+    /// The chosen option.
+    #[must_use]
+    pub const fn selected(mut self, selected: Option<usize>) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// Called with the index pressed.
+    #[must_use]
+    pub fn on_select(mut self, on_select: impl Into<EventHandler<usize>>) -> Self {
+        self.on_select = Some(on_select.into());
+        self
+    }
+}
+
+impl LayoutExt for ScaleSelector {
+    fn layout_mut(&mut self) -> &mut LayoutData {
+        &mut self.layout
+    }
+}
+
+impl ContainerExt for ScaleSelector {}
+
+impl Component for ScaleSelector {
+    fn render(&self) -> impl IntoElement {
+        let options = self.options.iter().enumerate().map(|(index, text)| {
+            ScaleOption {
+                label: text.clone(),
+                selected: self.selected == Some(index),
+                on_press: self
+                    .on_select
+                    .clone()
+                    .map(|handler| Action::new(move || handler.call(index))),
+            }
+            .into_element()
+        });
+        rect()
+            .layout(self.layout.clone())
+            .horizontal()
+            .content(Content::flex())
+            .spacing(Space::SM)
+            .a11y_role(AccessibilityRole::RadioGroup)
+            .a11y_alt(self.name.to_string())
+            .children(options)
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct ScaleOption {
+    label: Cow<'static, str>,
+    selected: bool,
+    on_press: Option<Action>,
+}
+
+impl Component for ScaleOption {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let press = use_press();
+        let (fill, border, ink) = if self.selected {
+            (palette.surface_raised, palette.ink, palette.ink)
+        } else if press.active() {
+            (palette.surface_raised, palette.line, palette.ink_muted)
+        } else {
+            (
+                palette.surface_raised.with_a(0),
+                palette.line,
+                palette.ink_muted,
+            )
+        };
+        let border = press.focus_border(palette.accent, true).unwrap_or_else(|| {
+            Border::new()
+                .fill(use_color_transition(border, Motion::FAST))
+                .width(Stroke::REGULAR)
+                .alignment(BorderAlignment::Inner)
+        });
+        let body = rect()
+            .width(Size::flex(1.))
+            .height(Size::px(Dimen::SEGMENTED))
+            .center()
+            .corner_radius(Dimen::SEGMENTED / 2.)
+            .background(use_press_fill(fill))
+            .border(border)
+            .child(
+                label()
+                    .text(self.label.clone())
+                    .text_role(TextRole::Detail)
+                    .font_weight(700)
+                    .color(ink)
+                    .max_lines(1)
+                    .text_overflow(TextOverflow::Ellipsis),
+            )
+            .a11y_builder({
+                let selected = self.selected;
+                move |node| node.set_selected(selected)
+            });
+        press.wire(
+            body,
+            AccessibilityRole::RadioButton,
+            true,
+            self.on_press.as_ref(),
+        )
+    }
+}
+
+/// Continuous or stepped value on a track (portion size, target weight
+/// change per week). The caller owns the value in `0.0..=1.0` and the
+/// formatted text the slider announces.
+#[derive(Clone, PartialEq)]
+pub struct Slider {
+    value: f32,
+    steps: Option<u16>,
+    name: Cow<'static, str>,
+    value_text: Cow<'static, str>,
+    enabled: bool,
+    on_change: Option<EventHandler<f32>>,
+    layout: LayoutData,
+}
+
+impl Slider {
+    /// Slider at `value` (clamped to `0.0..=1.0`), announced as `name`.
+    #[must_use]
+    pub fn new(value: f32, name: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            value: value.clamp(0., 1.),
+            steps: None,
+            name: name.into(),
+            value_text: Cow::Borrowed(""),
+            enabled: true,
+            on_change: None,
+            layout: LayoutData::default(),
+        }
+        .width(Size::fill())
+    }
+
+    /// Snap to `steps` equal intervals (4 = 0, ¼, ½, ¾, 1).
+    #[must_use]
+    pub const fn steps(mut self, steps: u16) -> Self {
+        self.steps = Some(steps);
+        self
+    }
+
+    /// What screen readers say for the value ("150 g").
+    #[must_use]
+    pub fn value_text(mut self, value_text: impl Into<Cow<'static, str>>) -> Self {
+        self.value_text = value_text.into();
+        self
+    }
+
+    /// Disabled sliders are dimmed and ignore input.
+    #[must_use]
+    pub const fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Called with the new value while dragging, on click and on arrow
+    /// keys.
+    #[must_use]
+    pub fn on_change(mut self, on_change: impl Into<EventHandler<f32>>) -> Self {
+        self.on_change = Some(on_change.into());
+        self
+    }
+}
+
+impl LayoutExt for Slider {
+    fn layout_mut(&mut self) -> &mut LayoutData {
+        &mut self.layout
+    }
+}
+
+impl ContainerExt for Slider {}
+
+/// Thumb diameter of a [`Slider`].
+const THUMB: f32 = 24.;
+
+/// The round thumb of a [`Slider`], `x` px from the track start.
+fn slider_thumb(fill: Color, ring: Color, x: f32) -> Rect {
+    rect()
+        .position(Position::new_absolute().top((Dimen::ICON_BUTTON - THUMB) / 2.))
+        .offset_x(x)
+        .width(Size::px(THUMB))
+        .height(Size::px(THUMB))
+        .corner_radius(THUMB / 2.)
+        .background(fill)
+        .border(
+            Border::new()
+                .fill(ring)
+                .width(Stroke::STRONG + 1.)
+                .alignment(BorderAlignment::Outer),
+        )
+}
+
+impl Component for Slider {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let a11y_id = use_a11y();
+        let focus = use_focus(a11y_id);
+        let mut area = use_state(Area::default);
+        let mut dragging = use_state(|| false);
+        let value = self.value;
+        let steps = self.steps.filter(|steps| *steps > 0).map(f32::from);
+        let snap = move |raw: f32| {
+            let raw = raw.clamp(0., 1.);
+            steps.map_or(raw, |steps| (raw * steps).round() / steps)
+        };
+        let key_step = steps.map_or(0.05, |steps| 1. / steps);
+        let at = move |x: f64| {
+            let area = *area.peek();
+            let travel = (area.width() - THUMB).max(1.);
+            #[expect(clippy::cast_possible_truncation, reason = "logical px fit in f32")]
+            let x = x as f32;
+            snap((x - area.min_x() - THUMB / 2.) / travel)
+        };
+        let offset = use_number_transition(value, Motion::FAST);
+        let on_change = self.on_change.clone();
+        let interactive = self.enabled && on_change.is_some();
+        let travel = (area.read().width() - THUMB).max(0.);
+        let fill_width = Size::px(travel.mul_add(offset, THUMB / 2.));
+        let thumb_ring = if *focus.read() == Focus::Keyboard {
+            palette.accent
+        } else {
+            palette.ground
+        };
+        let body = rect()
+            .layout(self.layout.clone())
+            .height(Size::px(Dimen::ICON_BUTTON))
+            .content(Content::flex())
+            .main_align(Alignment::Center)
+            .a11y_id(a11y_id)
+            .a11y_role(AccessibilityRole::Slider)
+            .a11y_alt(format!("{} {}", self.name, self.value_text))
+            .a11y_focusable(interactive)
+            .a11y_enabled(self.enabled)
+            .maybe(!self.enabled, |el| el.opacity(DISABLED_OPACITY))
+            .on_sized(move |e: Event<SizedEventData>| area.set_if_modified(e.area))
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .height(Size::px(6.))
+                    .corner_radius(3.)
+                    .background(palette.surface_sunken)
+                    .child(
+                        rect()
+                            .width(fill_width)
+                            .height(Size::fill())
+                            .corner_radius(3.)
+                            .background(palette.accent),
+                    ),
+            )
+            .child(slider_thumb(palette.cta, thumb_ring, travel * offset));
+        let Some(on_change) = on_change.filter(|_| interactive) else {
+            return body;
+        };
+        let on_key = on_change.clone();
+        let on_down = on_change.clone();
+        body.cursor(CursorIcon::Pointer)
+            .on_key_down(move |e: Event<KeyboardEventData>| {
+                let next = match e.key {
+                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => value - key_step,
+                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => value + key_step,
+                    Key::Named(NamedKey::Home) => 0.,
+                    Key::Named(NamedKey::End) => 1.,
+                    _ => return,
+                };
+                e.stop_propagation();
+                on_key.call(snap(next));
+            })
+            .on_pointer_down(move |e: Event<PointerEventData>| {
+                if !e.data().is_primary() {
+                    return;
+                }
+                a11y_id.request_focus();
+                dragging.set(true);
+                on_down.call(at(e.global_location().x));
+            })
+            .on_capture_global_pointer_move(move |e: Event<PointerEventData>| {
+                if *dragging.peek() {
+                    e.prevent_default();
+                    on_change.call(at(e.global_location().x));
+                }
+            })
+            .on_global_pointer_up(move |_| dragging.set_if_modified(false))
+    }
+}

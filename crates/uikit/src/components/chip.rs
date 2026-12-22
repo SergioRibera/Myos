@@ -4,6 +4,7 @@ use freya::prelude::*;
 
 use super::Action;
 use super::press::use_press;
+use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::theme::use_theme;
 use crate::tokens::{Dimen, Palette, Radius, Space, TextRole, TextRoleExt};
@@ -50,6 +51,10 @@ pub enum ChipKind {
 pub struct Chip {
     label: Cow<'static, str>,
     kind: ChipKind,
+    icon: Option<IconName>,
+    count: Option<u32>,
+    outlined: bool,
+    enabled: bool,
     on_press: Option<Action>,
 }
 
@@ -60,8 +65,41 @@ impl Chip {
         Self {
             label: label.into(),
             kind: ChipKind::Neutral,
+            icon: None,
+            count: None,
+            outlined: false,
+            enabled: true,
             on_press: None,
         }
+    }
+
+    /// Icon before the label (meta chips: "45 min", "5 ejercicios").
+    #[must_use]
+    pub const fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Count after the label (filters: "Con alertas 5").
+    #[must_use]
+    pub const fn count(mut self, count: u32) -> Self {
+        self.count = Some(count);
+        self
+    }
+
+    /// Hairline outline and no fill when not selected: filter chips on a
+    /// desktop page ground.
+    #[must_use]
+    pub const fn outlined(mut self) -> Self {
+        self.outlined = true;
+        self
+    }
+
+    /// Disabled chips are dimmed and ignore input.
+    #[must_use]
+    pub const fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
     }
 
     /// Variant.
@@ -100,11 +138,30 @@ impl Component for Chip {
         let palette = use_theme().palette;
         let press = use_press();
         let selected = self.kind == ChipKind::Selected;
-        let (fill, ink) = match (selected, press.active()) {
+        let pressed = self.enabled && press.active();
+        let rest = if self.outlined {
+            palette.surface
+        } else {
+            palette.surface_raised
+        };
+        let (fill, ink) = match (selected, pressed) {
             (true, false) => (palette.cta, palette.on_cta),
             (true, true) => (palette.cta_pressed, palette.on_cta),
-            (false, false) => (palette.surface_raised, palette.ink_muted),
+            (false, false) => (rest, palette.ink_muted),
             (false, true) => (palette.surface_sunken, palette.ink_muted),
+        };
+        let outline = (self.outlined && !selected).then(|| {
+            Border::new()
+                .fill(palette.line)
+                .width(crate::tokens::Stroke::HAIRLINE)
+                .alignment(BorderAlignment::Inner)
+        });
+        // Actions ("Comida", "Mi plan") get an accent icon; metadata
+        // ("45 min") stays quiet.
+        let icon_color = match (self.kind, self.on_press.is_some()) {
+            (ChipKind::Selected, _) => palette.on_cta,
+            (ChipKind::Neutral | ChipKind::Status(_), true) => palette.accent,
+            (ChipKind::Neutral | ChipKind::Status(_), false) => palette.ink_muted,
         };
         let dot = match self.kind {
             ChipKind::Status(status) => Some(status.color(palette)),
@@ -118,7 +175,11 @@ impl Component for Chip {
             .spacing(6.)
             .corner_radius(Radius::CHIP)
             .background(use_press_fill(fill))
-            .border(press.focus_border(palette.accent, false))
+            .border(press.focus_border(palette.accent, false).or(outline))
+            .maybe_child(
+                self.icon
+                    .map(|icon| Icon::new(icon).size(16.).color(icon_color)),
+            )
             .maybe_child(dot.map(|color| {
                 rect()
                     .width(Size::px(8.))
@@ -128,7 +189,10 @@ impl Component for Chip {
             }))
             .child(
                 label()
-                    .text(self.label.clone())
+                    .text(self.count.map_or_else(
+                        || self.label.clone(),
+                        |count| Cow::Owned(format!("{} {count}", self.label)),
+                    ))
                     .text_role(TextRole::Tag)
                     .color(ink)
                     .max_lines(1),
@@ -138,6 +202,11 @@ impl Component for Chip {
         } else {
             AccessibilityRole::Label
         };
-        press.wire(body, role, true, self.on_press.as_ref())
+        let body = body.a11y_builder(move |node| {
+            if selected {
+                node.set_selected(true);
+            }
+        });
+        press.wire(body, role, self.enabled, self.on_press.as_ref())
     }
 }

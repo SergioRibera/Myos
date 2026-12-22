@@ -6,10 +6,12 @@ mod badge;
 mod button;
 mod chip;
 mod icon_button;
+mod inputs;
 mod layout;
 mod muscle_map;
 mod nav;
 mod navigation;
+mod pickers;
 mod press;
 mod select_option;
 mod set_row;
@@ -25,6 +27,9 @@ pub use badge::{Avatar, AvatarSize, Badge, Signal, Tag};
 pub use button::{Button, ButtonKind, ButtonSize};
 pub use chip::{Chip, ChipKind, Status};
 pub use icon_button::{IconButton, IconButtonKind};
+pub use inputs::{
+    NumberStepper, ScaleSelector, SearchField, SegmentedControl, SegmentedStyle, Slider, TextField,
+};
 pub use layout::{Card, Screen, ThemeScope};
 pub use muscle_map::{
     BodyRegion, BodyView, MuscleHit, MuscleMap, MuscleMapState, RegionState, Side,
@@ -34,6 +39,7 @@ pub use navigation::{
     AppShell, Destination, Logo, NavRail, PaneFocus, Sidebar, SplitView, UnderlineTab,
     UnderlineTabs,
 };
+pub use pickers::{DatePicker, PickerField, TimePicker};
 pub use select_option::SelectOption;
 pub use set_row::{SetRow, SetState};
 pub use stepper::Stepper;
