@@ -579,3 +579,55 @@ fn cycle_capacity_stays_on_the_device() {
             .any(|input| input.key == InputKey::LowCapacityDays && input.value == 2)
     );
 }
+
+#[test]
+fn a_profile_no_longer_female_withdraws_shared_cycle_status() {
+    let mut store = with_sex(Sex::Female);
+    tracking(&mut store, false);
+    log_cycles(&mut store);
+    assert!(store.publish_cycle_status(TODAY, 10).unwrap() > 0);
+    let span = DaySpan::new(TODAY, day(10)).unwrap();
+    assert!(!store.published_cycle_status(span).unwrap().is_empty());
+    store
+        .set_profile(
+            &Profile {
+                sex: Some(Sex::Male),
+                birth_year: Some(1995),
+                ..Profile::default()
+            },
+            TODAY,
+        )
+        .unwrap();
+    assert_eq!(store.published_cycle_status(span).unwrap(), []);
+    assert!(
+        store
+            .pending_outbox(500)
+            .unwrap()
+            .iter()
+            .any(
+                |entry| entry.entity == Some(myos_store::Entity::CycleStatus)
+                    && entry.op == Some(myos_store::Op::Delete)
+            )
+    );
+}
+
+#[test]
+fn exported_text_never_runs_as_a_spreadsheet_formula() {
+    let mut store = store();
+    for (offset, note) in ["=HYPERLINK(\"x\")", "+1", "-2", "@SUM(A1)", "\tx", "plain"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut check = DailyCheckIn::new(day(-i64::try_from(offset).unwrap()));
+        check.note = Some(note.to_owned());
+        store.set_check_in(&check).unwrap();
+    }
+    let export = store.export_category(Category::Wellbeing).unwrap();
+    let csv = &export.tables[0].csv;
+    for line in csv.lines().skip(1) {
+        let note = line.rsplit(',').next().unwrap();
+        assert!(!note.starts_with(['=', '+', '-', '@', '\t']), "{line}");
+    }
+    assert!(csv.contains("'=HYPERLINK"));
+    assert!(csv.contains(",plain"));
+}

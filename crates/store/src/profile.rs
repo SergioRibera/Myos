@@ -153,7 +153,8 @@ impl Store {
     }
 
     /// Replace the profile. Rejects users younger than the minimum age on
-    /// `today`.
+    /// `today`. A profile that is not female withdraws the published cycle
+    /// status rows.
     pub fn set_profile(&mut self, profile: &Profile, today: Date) -> Result<(), Error> {
         profile.validate(today)?;
         if let Some(height) = profile.height
@@ -189,7 +190,14 @@ impl Store {
                     stamp.local_seq,
                 ],
             )?;
-            sync::enqueue(tx, Entity::Profile, id, op, stamp)
+            sync::enqueue(tx, Entity::Profile, id, op, stamp)?;
+            // Cycle tracking exists only for a female profile: the shared
+            // status rows go with it (the user's own cycle data stays until
+            // deleted).
+            if profile.sex != Some(Sex::Female) {
+                crate::wellbeing::tombstone_all(tx, "cycle_status", Entity::CycleStatus, stamp)?;
+            }
+            Ok(())
         })
     }
 
