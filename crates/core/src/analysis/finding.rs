@@ -31,7 +31,8 @@ pub enum Rule {
     BalanceVerticalPushPull,
     /// Hamstrings far below quadriceps over four weeks.
     BalanceQuadsHamstrings,
-    /// One side of the trunk untrained for four weeks.
+    /// One side of the trunk untrained for four weeks (side A front, side B
+    /// back).
     BalanceTrunk,
     /// Left and right volume differ over four weeks.
     AsymmetryVolume,

@@ -623,15 +623,11 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
         let one_sided = (f <= 0.0 && b > 0.0 && b >= window_min(&back))
             || (b <= 0.0 && f > 0.0 && f >= window_min(&front));
         if one_sided {
-            let ((a, a_est), (other, other_est)) = if f <= 0.0 {
-                ((f, f_est), (b, b_est))
-            } else {
-                ((b, b_est), (f, f_est))
-            };
+            // Side A is always the front (abs and obliques), side B the back.
             out.push(Self::balance(
                 BalancePair::Trunk,
-                (a, a_est),
-                (other, other_est),
+                (f, f_est),
+                (b, b_est),
                 0.0,
             ));
         }

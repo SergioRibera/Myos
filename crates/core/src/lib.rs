@@ -19,6 +19,7 @@
 //! - [`volume`]: per-muscle, per-side totals over a period.
 //! - [`ranges`]: weekly reference volume ranges per muscle (versioned).
 //! - [`analysis`]: weekly findings (deficits, excess, imbalances, hints).
+//! - [`suggest`]: exercises for a deficit or an imbalance.
 
 pub mod analysis;
 pub mod body;
@@ -37,5 +38,6 @@ pub mod ranges;
 pub mod routine;
 pub mod session;
 pub mod strength;
+pub mod suggest;
 pub mod units;
 pub mod volume;
