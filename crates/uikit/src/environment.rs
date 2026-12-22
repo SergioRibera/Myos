@@ -193,7 +193,7 @@ pub(crate) fn use_consume_insets(insets: Insets) {
 }
 
 /// What ancestors already keep content out of.
-fn use_consumed_insets() -> Insets {
+pub(crate) fn use_consumed_insets() -> Insets {
     try_consume_context::<ConsumedInsets>().map_or_else(Insets::default, |insets| *insets.0.read())
 }
 

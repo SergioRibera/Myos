@@ -167,6 +167,7 @@ pub const SECTIONS: &[Section] = &[
     screen("sheet", 844., WidthClass::Compact, crate::feedback::sheet),
     screen("why", 844., WidthClass::Compact, crate::feedback::why),
     screen("dialog", 620., WidthClass::Compact, crate::feedback::dialog),
+    screen("toast", 420., WidthClass::Compact, crate::feedback::toast),
     screen(
         "dialog-expanded",
         620.,

@@ -170,6 +170,8 @@ gallery-clear-filters = Quitar filtros
 gallery-error-title = No pudimos cargar tu progreso
 gallery-error-body = Tus datos están a salvo en el teléfono. Vuelve a intentarlo en un momento.
 gallery-toast-saved = Serie guardada
+gallery-sheet-open = Abrir la hoja
+gallery-toast-show = Mostrar un aviso
 gallery-toast-dismissed = Sugerencia descartada
 
 gallery-sheet-title = ¿Qué hiciste?

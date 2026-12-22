@@ -170,6 +170,8 @@ gallery-clear-filters = Clear filters
 gallery-error-title = We could not load your progress
 gallery-error-body = Your data is safe on the phone. Try again in a moment.
 gallery-toast-saved = Set saved
+gallery-sheet-open = Open the sheet
+gallery-toast-show = Show a toast
 gallery-toast-dismissed = Suggestion dismissed
 
 gallery-sheet-title = What did you do?

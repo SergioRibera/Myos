@@ -283,10 +283,45 @@ pub fn states() -> Element {
                     ),
                 ),
         )
-        .child(caption("Toast"))
-        .child(ui::Toast::new(t("gallery-toast-saved")).icon(IconName::Check))
-        .child(ui::Toast::new(t("gallery-toast-dismissed")).action(t("gallery-undo"), || {}))
         .into_element()
+}
+
+/// Shows a toast as soon as it mounts, and another one on press.
+#[derive(Clone, PartialEq)]
+struct ToastDemo;
+
+impl Component for ToastDemo {
+    fn render(&self) -> impl IntoElement {
+        let toaster = ui::use_toaster();
+        use_hook(move || {
+            if let Some(toaster) = toaster {
+                toaster.show(
+                    ui::Toast::new(t("gallery-toast-dismissed"))
+                        .action(t("gallery-undo"), || {})
+                        .duration(std::time::Duration::from_secs(3600)),
+                );
+            }
+        });
+        rect()
+            .expanded()
+            .padding(ui::Space::XL)
+            .spacing(ui::Space::LG)
+            .child(ui::LargeTitle::new(t("gallery-hello")).overline(t("gallery-date")))
+            .child(
+                ui::Button::secondary(t("gallery-toast-show")).on_press(move || {
+                    if let Some(toaster) = toaster {
+                        toaster
+                            .show(ui::Toast::new(t("gallery-toast-saved")).icon(IconName::Check));
+                    }
+                }),
+            )
+    }
+}
+
+/// A toast over a screen, at the bottom above the safe area, with an
+/// action.
+pub fn toast() -> Element {
+    ui::ToastHost::new().child(ToastDemo).into_element()
 }
 
 /// The register sheet (M2) over a dimmed screen.
@@ -318,76 +353,83 @@ pub fn sheet() -> Element {
             )
             .into_element()
     };
+    let mut open = use_state(|| true);
+    let sheet = open().then(|| {
+        ui::Sheet::new()
+            .title(t("gallery-sheet-title"))
+            .subtitle(t("gallery-sheet-subtitle"))
+            .presentation(ui::Presentation::Inline)
+            .detents(vec![ui::Detent::Fit, ui::Detent::Expanded], 0)
+            .on_dismiss(move || open.set(false))
+            .child(
+                row()
+                    .width(Size::fill())
+                    .content(Content::flex())
+                    .child(tile(
+                        IconName::Dumbbell,
+                        "gallery-kind-strength",
+                        "gallery-kind-strength-detail",
+                    ))
+                    .child(tile(
+                        IconName::Run,
+                        "gallery-kind-cardio",
+                        "gallery-kind-cardio-detail",
+                    )),
+            )
+            .child(
+                row()
+                    .width(Size::fill())
+                    .content(Content::flex())
+                    .child(tile(
+                        IconName::Calibration,
+                        "gallery-kind-calisthenics",
+                        "gallery-kind-calisthenics-detail",
+                    ))
+                    .child(tile(
+                        IconName::Swim,
+                        "gallery-kind-swim",
+                        "gallery-kind-swim-detail",
+                    )),
+            )
+            .child(
+                row()
+                    .child(
+                        ui::Chip::new(t("gallery-food"))
+                            .icon(IconName::Apple)
+                            .on_press(|| {}),
+                    )
+                    .child(
+                        ui::Chip::new(t("gallery-weight-measures"))
+                            .icon(IconName::Scale)
+                            .on_press(|| {}),
+                    ),
+            )
+            .child(ui::SectionHeader::new(t("gallery-recent")))
+            .child(
+                ui::ListRow::new(t("gallery-recent-push"))
+                    .subtitle(t("gallery-recent-push-detail"))
+                    .leading(ui::Leading::Tile(IconName::Dumbbell, ui::Signal::Neutral))
+                    .trailing(ui::Trailing::Element(
+                        ui::Button::ghost(t("gallery-repeat"))
+                            .size(ui::ButtonSize::Medium)
+                            .on_press(|| {})
+                            .into_element(),
+                    )),
+            )
+    });
     rect()
         .expanded()
         .child(
             rect()
                 .expanded()
                 .padding(ui::Space::XL)
-                .child(ui::LargeTitle::new(t("gallery-hello")).overline(t("gallery-date"))),
+                .spacing(ui::Space::LG)
+                .child(ui::LargeTitle::new(t("gallery-hello")).overline(t("gallery-date")))
+                .maybe_child((!open()).then(|| {
+                    ui::Button::secondary(t("gallery-sheet-open")).on_press(move || open.set(true))
+                })),
         )
-        .child(
-            ui::Sheet::new()
-                .title(t("gallery-sheet-title"))
-                .subtitle(t("gallery-sheet-subtitle"))
-                .presentation(ui::Presentation::Inline)
-                .on_dismiss(|| {})
-                .child(
-                    row()
-                        .width(Size::fill())
-                        .content(Content::flex())
-                        .child(tile(
-                            IconName::Dumbbell,
-                            "gallery-kind-strength",
-                            "gallery-kind-strength-detail",
-                        ))
-                        .child(tile(
-                            IconName::Run,
-                            "gallery-kind-cardio",
-                            "gallery-kind-cardio-detail",
-                        )),
-                )
-                .child(
-                    row()
-                        .width(Size::fill())
-                        .content(Content::flex())
-                        .child(tile(
-                            IconName::Calibration,
-                            "gallery-kind-calisthenics",
-                            "gallery-kind-calisthenics-detail",
-                        ))
-                        .child(tile(
-                            IconName::Swim,
-                            "gallery-kind-swim",
-                            "gallery-kind-swim-detail",
-                        )),
-                )
-                .child(
-                    row()
-                        .child(
-                            ui::Chip::new(t("gallery-food"))
-                                .icon(IconName::Apple)
-                                .on_press(|| {}),
-                        )
-                        .child(
-                            ui::Chip::new(t("gallery-weight-measures"))
-                                .icon(IconName::Scale)
-                                .on_press(|| {}),
-                        ),
-                )
-                .child(ui::SectionHeader::new(t("gallery-recent")))
-                .child(
-                    ui::ListRow::new(t("gallery-recent-push"))
-                        .subtitle(t("gallery-recent-push-detail"))
-                        .leading(ui::Leading::Tile(IconName::Dumbbell, ui::Signal::Neutral))
-                        .trailing(ui::Trailing::Element(
-                            ui::Button::ghost(t("gallery-repeat"))
-                                .size(ui::ButtonSize::Medium)
-                                .on_press(|| {})
-                                .into_element(),
-                        )),
-                ),
-        )
+        .maybe_child(sheet)
         .into_element()
 }
 

@@ -49,7 +49,10 @@ pub use navigation::{
     AppShell, Destination, Logo, NavRail, PaneFocus, Sidebar, SplitView, UnderlineTab,
     UnderlineTabs,
 };
-pub use overlay::{Dialog, DialogKind, Presentation, Reason, Sheet, Toast, WhySheet};
+pub use overlay::{
+    Detent, Dialog, DialogKind, Presentation, Reason, Sheet, TOAST_ACTION_DURATION, TOAST_DURATION,
+    Toast, ToastHost, Toaster, WhySheet, use_toaster,
+};
 pub use pickers::{DatePicker, PickerField, TimePicker};
 pub use progress::{DayState, Meter, ProgressBar, ProgressRing, StepProgress, WeekDay, WeekStrip};
 pub use qr::QrCode;

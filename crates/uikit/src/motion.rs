@@ -78,3 +78,55 @@ pub(crate) fn use_fade_on_change<K: Clone + PartialEq + 'static>(key: &K, from: 
     });
     animation.get().value()
 }
+
+/// Moves `value` to `target` over `duration`, easing out (cubic), one step
+/// per frame, then calls `then`. A tween already running on the same
+/// `task` slot is cancelled first, so a new gesture or target takes over
+/// from wherever the value is. A zero duration (reduced motion) jumps.
+/// The task belongs to `scope` (the component owning the states).
+pub(crate) fn tween(
+    scope: freya::prelude::ScopeId,
+    mut value: freya::prelude::State<f32>,
+    mut task: freya::prelude::State<Option<freya::prelude::TaskHandle>>,
+    target: f32,
+    duration: Duration,
+    then: Option<crate::Action>,
+) {
+    use freya::prelude::{WritableUtils, spawn_in_scope, timer};
+
+    if let Some(running) = task.write().take() {
+        running.cancel();
+    }
+    if duration.is_zero() {
+        value.set_if_modified(target);
+        if let Some(then) = then {
+            then.call();
+        }
+        return;
+    }
+    let handle = spawn_in_scope(
+        async move {
+            let from = *value.peek();
+            let start = std::time::Instant::now();
+            loop {
+                let progress = start.elapsed().as_secs_f32() / duration.as_secs_f32();
+                if progress >= 1. {
+                    value.set_if_modified(target);
+                    break;
+                }
+                let eased = 1. - (1. - progress).powi(3);
+                value.set((target - from).mul_add(eased, from));
+                timer(FRAME).await;
+            }
+            task.set(None);
+            if let Some(then) = then {
+                then.call();
+            }
+        },
+        scope,
+    );
+    task.set(Some(handle));
+}
+
+/// One frame at 60 Hz, the step of [`tween`].
+const FRAME: Duration = Duration::from_millis(16);

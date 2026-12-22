@@ -52,6 +52,11 @@ fn render_section(index: usize, environment: myos_uikit::Environment, suffix: &s
     }
     let width = view::column_width(section.class) * 2.;
     let mut test = runner(app, (width, section.height));
+    // Overlays measure their content before they settle.
+    test.poll(
+        std::time::Duration::from_millis(16),
+        std::time::Duration::from_millis(400),
+    );
     test.sync_and_update();
     let png = test.render();
     assert!(!png.is_empty(), "{} renders", section.id);

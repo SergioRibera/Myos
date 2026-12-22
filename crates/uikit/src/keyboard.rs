@@ -134,6 +134,7 @@ pub struct ScrollArea {
     children: Vec<Element>,
     layout: LayoutData,
     spacing: f32,
+    controller: Option<ScrollController>,
 }
 
 impl Default for ScrollArea {
@@ -142,6 +143,7 @@ impl Default for ScrollArea {
             children: Vec::new(),
             layout: LayoutData::default(),
             spacing: 0.,
+            controller: None,
         }
         .expanded()
     }
@@ -152,6 +154,14 @@ impl ScrollArea {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Scroll through `controller`, to read or drive the position. Pass
+    /// one on every render or on none.
+    #[must_use]
+    pub const fn scroll_controller(mut self, controller: ScrollController) -> Self {
+        self.controller = Some(controller);
+        self
     }
 
     /// Gap between children.
@@ -178,7 +188,9 @@ impl ContainerSizeExt for ScrollArea {}
 
 impl Component for ScrollArea {
     fn render(&self) -> impl IntoElement {
-        let mut controller = use_scroll_controller(ScrollConfig::default);
+        let mut controller = self
+            .controller
+            .unwrap_or_else(|| use_scroll_controller(ScrollConfig::default));
         let mut viewport = use_state(|| (0f32, 0f32));
         let active = try_consume_context::<ActiveField>();
         let field = active.and_then(|active| *active.0.read());
