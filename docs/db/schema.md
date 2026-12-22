@@ -641,7 +641,10 @@ table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
   UNIQUE(exercise_id, lang))` + `exercise_search` FTS5
   (`content_rowid='rid'`, `unicode61 remove_diacritics 2`, `prefix='2 3'`,
   `lang UNINDEXED`), optimized in CI.
-- `exercise_target`, `exercise_alternative`,
+  Every exercise has an `en` name (the source's) and an `es` name
+  (curated, see §10 "Catalog translations").
+- `exercise_target(exercise_id, muscle, role)`: `Muscle` / `MuscleRole`
+  codes (curation in §10 "Catalog targets"), `exercise_alternative`,
   `exercise_text(lang, kind, position)`, `exercise_media`,
   `exercise_provenance(exercise_id, source_id, external_id)`.
 - `measurement_kind(code, unit, lateral, min, max, scale)`. Reference
@@ -859,7 +862,14 @@ Where `crates/store` refines or departs from the sections above.
   entries: patterns from the name first (lift names say what the lift is:
   "row", "pulldown", "overhead press", "lunge"…), then from `force`,
   `mechanic` and the primary muscles, and a curated table by source id for
-  the 24 entries neither rule classifies; cardio entries are locomotion.
+  the 42 entries the rules misread or leave unclassified; cardio entries
+  are locomotion. Name rules match whole words with an optional plural
+  (`row` matches "Rows", not "Narrow"; `hop` not "Wood Chop");
+  "close-grip" names a press only when the name is not a curl or an
+  extension; "chin" is a vertical pull; side bends and heel touches are
+  trunk flexion (lateral); shoulder rotations are isolation. Dips stay
+  horizontal pushes: they train chest and triceps like a decline press,
+  and substitutes for a dip should be presses, not overhead work.
   Equipment from the source field (`body only` = none, `other` = Other),
   plus a pull-up bar when the name says pull-up / chin-up / hanging /
   muscle-up, and a bench for free-weight entries named bench, incline,
@@ -1149,9 +1159,9 @@ Where `crates/store` refines or departs from the sections above.
   images never used), USDA FDC Foundation 2026-10-29 + SR Legacy (CC0;
   Foundation wins on equal names), Open Food Facts daily export (ODbL /
   DbCL, one `off-<cc>.db` per country, one streaming pass). Ids: UUIDv5 of
-  `https://myos.app/catalog/exercise:<slug>` / `food:fdc:<fdcId>`. Names
-  are English only for now (the store falls back to English); Spanish
-  names come from curation. Version = UTC `YYYYMMDDHH`. Output files are
+  `https://myos.app/catalog/exercise:<slug>` / `food:fdc:<fdcId>`. Names:
+  the source's English plus the translations below (the store falls back
+  to English). Version = UTC `YYYYMMDDHH`. Output files are
   journal-less, FTS-optimized, integrity- and FK-checked, then opened by
   the app's store in a smoke test. `manifest` (file, schema, version,
   size, SHA-256) is signed with ed25519. Jobs: `build` (cargo, read-only
@@ -1160,23 +1170,29 @@ Where `crates/store` refines or departs from the sections above.
   `PUBLIC_KEY`) → `publish` (write token): `catalog-v<version>` and the
   moving `catalog` release (files before manifest). Food facts kept from a
   previous run are re-verified against its signed manifest before
-  re-signing. Release builds fetch from the immutable `catalog-v<version>`
-  named by the current manifest and verify signature and hashes
-  (`.github/scripts/catalog-sig.sh`, same bytes as the Rust verifier, pinned
-  by a test). Actions in this workflow are pinned by SHA. Manual trigger only (`workflow_dispatch`); weekly schedule and
-  push-on-pipeline-change triggers are written but commented out.
+  re-signing. Actions in this workflow are pinned by SHA.
 - **Catalog translations (`tools/catalog-build/translations/`).**
   `<lang>.tsv` rows `id, English source, translation, origin`; the build
   inserts them as names of that language with the English name as alias
   (English searches still match), only while the English source is
   unchanged. Origins: `glossary` = exercises composed from the curated
   `glossary-<lang>.tsv` (move + target + adjectives inflected for the
-  move's gender/number + equipment; a name with an uncovered word stays
-  English: general MT mangled gym jargon, e.g. "Dumbbell Lunges" →
-  "Tonta los pulmones"), recomputed every run; `machine` = foods, offline
+  move's gender/number + postures, never inflected because they describe
+  the person: "Curl femoral acostado" + equipment; a modifier or equipment
+  the move already says is not repeated), recomputed every run. A name
+  the glossary cannot say is left to a `human` row: an uncovered word, two
+  moves not joined by "and" ("Clean Deadlift" is a deadlift, not "clean
+  and deadlift"), or two targets. General MT mangled gym jargon ("Dumbbell
+  Lunges" → "Tonta los pulmones"), so exercises never use it; `machine` = foods, offline
   Argos Translate en→es (OPUS data, CTranslate2, pinned by SHA-256, no
   network API), kept while the source is unchanged; `human` = never
-  overwritten. `translate.py` writes them; workflow `catalog translations`
+  overwritten: every exercise the glossary cannot compose (and the ones it
+  composes badly) has one, so every exercise has a Spanish name (smoke
+  test `every_exercise_has_a_spanish_name`). Vocabulary is the neutral one
+  shared by Latin America and Spain: "acostado" (not "tumbado"),
+  "arranque" (not "arrancada"), "mancuerna", "polea", "jalón",
+  "kettlebell", "en prono" / "en supino". Languages: English and Spanish
+  (the product spec lists no other). `translate.py` writes them; workflow `catalog translations`
   (dispatch, monthly, push on pipeline/glossary changes) opens a PR, and
   merging it rebuilds the catalog.
 - **Resumable downloads.** `Source::download` keeps received bytes in
@@ -1188,16 +1204,41 @@ Where `crates/store` refines or departs from the sections above.
 - **Catalog triggers.** `catalog` runs on dispatch, weekly (Mon 05:00
   UTC, OFF refresh) and on pushes to main touching the pipeline,
   translations or catalog schema.
-- **App reference files (`src/reference.rs`).** Release builds download
-  the current `catalog.db` + `manifest` into `assets/catalog/` (bundled as
-  istmo assets); on start the bundled copy replaces the installed one when
-  newer. A background thread fetches the signed manifest and downloads
+- **Catalog targets.** free-exercise-db muscles map to `Muscle`:
+  "shoulders" is the front deltoid unless the name says rear-delt work
+  (rear, reverse fly, face pull, back fly, pull apart, row to neck, bent
+  over lateral); "abdominals" are the obliques in side and rotational
+  trunk work (side bend, oblique, twist, wood chop, cable lift, heel
+  touch, side bridge, windmill, …), with the abs added as secondary.
+  `ROLE_FIXES` corrects source roles that are plainly wrong, by source id:
+  presses filed under triceps (powerlifting / reverse-band bench, floor
+  presses, supine chest throw) are chest-primary, triceps-secondary;
+  jumps filed under hamstrings are quadriceps-primary; the cable hip
+  adduction targets the adductors. A fix naming an id the source lacks
+  fails the build. The model has no lateral deltoid yet: lateral raises
+  count on the front deltoid until a subzone exists.
+- **First catalog (bundled).** `assets/catalog/` (`[[assets]]` in
+  `istmo.toml`, not committed) is filled before each release build by
+  `.github/scripts/fetch-catalog.sh`: the newest `catalog-v<version>`
+  release whose catalog schema equals `CATALOG_SCHEMA_VERSION` (the moving
+  release may carry a newer or older schema), its signature and hashes
+  verified (`.github/scripts/catalog-sig.sh`, same bytes as the Rust
+  verifier, pinned by a test). No matching catalog or no `PUBLIC_KEY` fails
+  the release. `just catalog` builds one locally from the pinned sources
+  with an unsigned manifest for development. About 7 MB uncompressed
+  (8 070 foods, 757 exercises).
+- **App reference files (`src/reference.rs`).** On start the bundled
+  `catalog.db` replaces the installed one when its manifest verifies
+  against `PUBLIC_KEY` (release builds refuse an unsigned or forged
+  manifest; debug builds accept it, for `just catalog`), the file matches
+  the manifest's size and SHA-256, its schema is the one this build
+  reads, and it is newer. A background thread fetches the signed manifest and downloads
   newer files (size + SHA-256 checked, `.part` then rename); the UI loop
   calls `App::poll` to swap them in on its own connection; a file that
   does not attach (newer schema, damage) is dropped and the current one
   stays. Entries of another schema are skipped. `poll` re-checks every
-  24 h and after a country change during a check. Remote updates
-  stay off until `PUBLIC_KEY` holds the signing key's public half.
+  24 h and after a country change during a check. An empty `PUBLIC_KEY`
+  turns remote updates off.
   Food facts follow `App::set_food_facts_country`.
 - **App sync (`src/sync.rs`).** The account (server, user, token, account
   key) lives in the credential store (`sync-account`); `MYOS_SYNC_ACCOUNT`
