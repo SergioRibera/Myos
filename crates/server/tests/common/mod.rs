@@ -90,8 +90,13 @@ impl Cluster {
         Some(cluster)
     }
 
-    /// Run `sql` as the superuser.
+    /// Run `sql` as the superuser on the `postgres` database.
     pub(crate) fn psql(&self, sql: &str) {
+        self.psql_on("postgres", sql);
+    }
+
+    /// Run `sql` as the superuser on `database`.
+    pub(crate) fn psql_on(&self, database: &str, sql: &str) {
         let output = Command::new("psql")
             .args([
                 "-h",
@@ -99,7 +104,7 @@ impl Cluster {
                 "-U",
                 "postgres",
                 "-d",
-                "postgres",
+                database,
                 "-c",
                 sql,
             ])
