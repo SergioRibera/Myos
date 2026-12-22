@@ -748,6 +748,98 @@ pub struct SessionSummary {
     pub muscles: Vec<(MuscleLoad, f64)>,
     /// Kilograms moved (load × reps of strength sets).
     pub tonnage_kg: f64,
+    /// The session's records, the most notable first (an improvement over
+    /// an earlier record before a first one, then loads before reps and
+    /// session volume, then by how much it improved), each with the record
+    /// it beat.
+    pub records: Vec<RecordLine>,
+}
+
+/// A record of a session and the one it beat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordLine {
+    /// The new record.
+    pub record: Record,
+    /// The earlier record of the same kind, if any.
+    pub previous: Option<Record>,
+}
+
+impl RecordLine {
+    /// Improvement over the earlier record, thousandths (0 without one).
+    /// Paces improve downward.
+    #[must_use]
+    pub const fn improvement_permille(&self) -> i64 {
+        use myos_core::records::RecordKind as K;
+        let Some(previous) = self.previous else {
+            return 0;
+        };
+        if previous.value == 0 {
+            return 0;
+        }
+        let gain = match self.record.key.kind {
+            K::FastestPace => previous.value - self.record.value,
+            K::OneRepMax
+            | K::HeaviestForReps
+            | K::MostRepsAtLoad
+            | K::SessionVolume
+            | K::MostReps
+            | K::LongestHold
+            | K::LongestDistance
+            | K::LongestDuration => self.record.value - previous.value,
+        };
+        gain.saturating_mul(1_000) / previous.value.abs()
+    }
+}
+
+/// How notable a kind of record is when several fall in one session.
+const fn kind_rank(kind: myos_core::records::RecordKind) -> u8 {
+    use myos_core::records::RecordKind as K;
+    match kind {
+        K::HeaviestForReps => 9,
+        K::OneRepMax => 8,
+        K::MostRepsAtLoad => 7,
+        K::LongestDistance => 6,
+        K::FastestPace => 5,
+        K::LongestDuration => 4,
+        K::LongestHold => 3,
+        K::MostReps => 2,
+        K::SessionVolume => 1,
+    }
+}
+
+/// The session's records with what they beat, most notable first.
+fn record_lines(store: &Store, records: &[Record]) -> Result<Vec<RecordLine>, myos_store::Error> {
+    let mut progress: HashMap<ExerciseId, Vec<Record>> = HashMap::new();
+    let mut lines = Vec::with_capacity(records.len());
+    for record in records {
+        let history = match progress.entry(record.key.exercise) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(store.record_progress(record.key.exercise)?)
+            }
+        };
+        let previous = history
+            .iter()
+            .filter(|earlier| {
+                earlier.key == record.key
+                    && earlier.session != record.session
+                    && earlier.day <= record.day
+            })
+            .max_by_key(|earlier| earlier.day)
+            .copied();
+        lines.push(RecordLine {
+            record: *record,
+            previous,
+        });
+    }
+    lines.sort_by_key(|line| {
+        std::cmp::Reverse((
+            line.previous.is_some(),
+            kind_rank(line.record.key.kind),
+            line.improvement_permille(),
+        ))
+    });
+    Ok(lines)
 }
 
 impl<B: Backend> Training<B> {
@@ -956,11 +1048,13 @@ impl<B: Backend> Training<B> {
                 .flat_map(|group| &group.sets)
                 .filter_map(|(_, set)| Some(set.load?.kg() * f64::from(set.reps?)))
                 .sum();
+            let records = record_lines(store, &view.records)?;
             Ok(SessionSummary {
                 session: view,
                 ended_at: times.ended_at,
                 muscles,
                 tonnage_kg,
+                records,
             })
         }))
     }

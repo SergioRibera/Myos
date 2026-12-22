@@ -266,6 +266,20 @@ fn logging() {
         .data()
         .and_then(|cards| cards.iter().find(|card| card.day == monday).cloned())
         .expect("monday's session");
+    let summary = trained
+        .core
+        .training()
+        .summary(card.id, monday)
+        .data()
+        .cloned()
+        .expect("summary");
+    let best = summary.records.first().expect("records");
+    assert_eq!(
+        best.record.key.kind,
+        myos_core::records::RecordKind::HeaviestForReps,
+        "a load record that beat an earlier one leads"
+    );
+    assert!(best.previous.is_some() && best.improvement_permille() > 0);
     draw(
         &trained,
         "summary",

@@ -6,7 +6,7 @@ use istmo_i18n::t;
 use jiff::civil::Date;
 use myos_app::Screen as Read;
 use myos_app::quantity::Units;
-use myos_app::training::{MuscleLoad, RangeStatus, SessionCard, SessionSummary};
+use myos_app::training::{MuscleLoad, RangeStatus, RecordLine, SessionCard, SessionSummary};
 use myos_core::records::{Record, RecordKind};
 use myos_core::session::{Feeling, SessionId};
 use myos_core::units::{Distance, Mass};
@@ -69,6 +69,115 @@ pub fn record_text(record: &Record, units: Units) -> (String, String) {
         RecordKind::FastestPace => (
             common::t("record-fastest-pace"),
             crate::format::clock(u64::try_from(record.value / 1_000).unwrap_or(0)),
+        ),
+    }
+}
+
+/// The record shown in full: value with its reps, what it beat.
+fn best_record(line: &RecordLine, name: &str, units: Units, today: Date) -> Element {
+    let palette = ui::use_theme().palette;
+    let (title, value) = record_text(&line.record, units);
+    let value = match line.record.key.kind {
+        RecordKind::HeaviestForReps => format!("{value} \u{00d7} {}", line.record.key.key),
+        _ => value,
+    };
+    let detail = line.previous.map_or(title, |previous| {
+        t!(
+            "summary-record-delta",
+            delta = record_delta(&line.record, &previous, units),
+            when = crate::format::relative_day(previous.day, today)
+        )
+    });
+    let trophy = rect()
+        .width(Size::px(44.))
+        .height(Size::px(44.))
+        .center()
+        .corner_radius(16.)
+        .background(palette.ground)
+        .child(
+            ui::Icon::new(IconName::Trophy)
+                .size(24.)
+                .color(palette.accent),
+        );
+    rect()
+        .width(Size::fill())
+        .padding(ui::Space::LG)
+        .corner_radius(22.)
+        .background(palette.surface)
+        .border(
+            Border::new()
+                .fill(palette.accent)
+                .width(1.)
+                .alignment(BorderAlignment::Inner),
+        )
+        .horizontal()
+        .cross_align(Alignment::Center)
+        .content(Content::flex())
+        .spacing(ui::Space::MD)
+        .child(trophy)
+        .child(
+            rect()
+                .width(Size::flex(1.))
+                .spacing(2.)
+                .child(
+                    ui::Text::new(common::t("summary-new-record").to_uppercase())
+                        .role(ui::TextRole::Label)
+                        .tone(ui::Tone::Accent),
+                )
+                .child(
+                    ui::Text::new(format!("{name} \u{00b7} {value}"))
+                        .role(ui::TextRole::BodyStrong),
+                )
+                .child(
+                    ui::Text::new(detail)
+                        .role(ui::TextRole::Detail)
+                        .tone(ui::Tone::Muted),
+                ),
+        )
+        .a11y_role(AccessibilityRole::Group)
+        .into_element()
+}
+
+/// How much `record` beat `previous`, in the record's unit (`+5 kg`,
+/// `+2 reps`, `−0:08` for a pace).
+fn record_delta(record: &Record, previous: &Record, units: Units) -> String {
+    let gain = record.value - previous.value;
+    let signed = |text: String, negative: bool| {
+        if negative {
+            format!("\u{2212}{text}")
+        } else {
+            format!("+{text}")
+        }
+    };
+    match record.key.kind {
+        RecordKind::OneRepMax | RecordKind::HeaviestForReps => signed(
+            grams(gain.abs()).map_or_else(String::new, |mass| crate::format::load(units, mass)),
+            gain < 0,
+        ),
+        RecordKind::MostRepsAtLoad | RecordKind::MostReps => {
+            signed(t!("set-reps-only", count = gain.abs()), gain < 0)
+        }
+        RecordKind::SessionVolume => signed(
+            crate::format::tonnage(units, gain.abs() as f64 / 1_000.0),
+            gain < 0,
+        ),
+        RecordKind::LongestHold | RecordKind::LongestDuration => signed(
+            crate::format::duration(u64::try_from(gain.abs() / 1_000).unwrap_or(0)),
+            gain < 0,
+        ),
+        RecordKind::LongestDistance => signed(
+            super::live::set_line(
+                &myos_core::session::SetRecord::new(record.key.exercise).with_distance(
+                    Distance::from_meters(u32::try_from(gain.abs()).unwrap_or(0)),
+                ),
+                units,
+            ),
+            gain < 0,
+        ),
+        // Faster = a smaller time.
+        RecordKind::FastestPace => signed(
+            crate::format::clock(u64::try_from(gain.abs() / 1_000).unwrap_or(0)),
+            gain < 0,
         ),
     }
 }
@@ -262,31 +371,45 @@ impl Component for Summary {
                         ))
                         .into_element(),
                 );
-                for record in summary.session.records.iter().take(3) {
-                    let name = summary
+                // Penpot M4: one highlighted record above how it felt;
+                // the rest follow the feeling, so it stays in view.
+                let name_of = |record: &Record| {
+                    summary
                         .session
                         .groups
                         .iter()
                         .find(|group| group.exercise.id == record.key.exercise)
                         .and_then(|group| group.exercise.name.clone())
-                        .unwrap_or_else(|| common::t("exercise-unnamed"));
-                    let (title, value) = record_text(record, units);
+                        .unwrap_or_else(|| common::t("exercise-unnamed"))
+                };
+                let today = crate::context::today();
+                if let Some(best) = summary.records.first() {
+                    children.push(best_record(best, &name_of(&best.record), units, today));
+                }
+                children.push(feeling(&write_shell, &summary.session.card));
+                if summary.records.len() > 1 {
+                    let mut group = ui::ListGroup::new();
+                    for line in summary.records.iter().skip(1) {
+                        let (title, value) = record_text(&line.record, units);
+                        group = group.row(
+                            ui::ListRow::new(format!("{} \u{00b7} {value}", name_of(&line.record)))
+                                .subtitle(title)
+                                .leading(ui::Leading::Tile(IconName::Trophy, ui::Signal::Positive)),
+                        );
+                    }
                     children.push(
-                        ui::Card::new()
-                            .outlined()
+                        rect()
                             .width(Size::fill())
-                            .child(
-                                ui::ListRow::new(format!("{name} \u{00b7} {value}"))
-                                    .subtitle(title)
-                                    .leading(ui::Leading::Tile(
-                                        IconName::Trophy,
-                                        ui::Signal::Positive,
-                                    )),
-                            )
+                            .spacing(ui::Space::SM)
+                            .child(ui::SectionHeader::new(t!(
+                                "summary-more-records",
+                                count =
+                                    i64::try_from(summary.records.len() - 1).unwrap_or(i64::MAX)
+                            )))
+                            .child(group)
                             .into_element(),
                     );
                 }
-                children.push(feeling(&write_shell, &summary.session.card));
             }
             Read::Empty(_) => children.push(
                 ui::EmptyState::new(

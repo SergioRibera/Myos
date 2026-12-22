@@ -351,6 +351,12 @@ summary-sets = series
 summary-volume = volumen
 summary-done = Listo
 summary-see-sets = Ver y editar las series
+summary-new-record = Nuevo récord
+summary-record-delta = { $delta } vs. { $when }
+summary-more-records = { $count ->
+    [one] Un récord más
+   *[other] { $count } récords más
+}
 summary-feeling = ¿Cómo te sentiste?
 feeling-light = Liviano
 feeling-good = Bien

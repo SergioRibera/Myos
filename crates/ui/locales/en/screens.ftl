@@ -351,6 +351,12 @@ summary-sets = sets
 summary-volume = volume
 summary-done = Done
 summary-see-sets = See and edit the sets
+summary-new-record = New record
+summary-record-delta = { $delta } vs. { $when }
+summary-more-records = { $count ->
+    [one] One more record
+   *[other] { $count } more records
+}
 summary-feeling = How did it feel?
 feeling-light = Light
 feeling-good = Good
