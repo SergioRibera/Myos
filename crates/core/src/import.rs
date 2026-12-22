@@ -12,7 +12,7 @@
 //! from two platforms (a run on a Garmin also synced to Strava) is told
 //! apart by [`overlaps`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 use jiff::civil::{Date, DateTime, Time};
@@ -190,6 +190,8 @@ pub struct ImportUnits {
 /// One imported set, its exercise still a name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedSet {
+    /// Line of the file it came from (1 = the header).
+    pub line: usize,
     /// Exercise name as written in the file.
     pub exercise: String,
     /// Set kind.
@@ -242,8 +244,10 @@ pub enum RowProblem {
     Exercise,
     /// A number that is not one, or outside what a set can hold.
     Value,
-    /// Nothing to log (no weight, reps, distance or time).
+    /// Nothing to log (no weight, reps, distance or time above zero).
     Empty,
+    /// Not a set (a rest timer row of a Strong export).
+    NotASet,
 }
 
 /// What a file holds, before anything is written.
@@ -267,8 +271,11 @@ pub enum ImportError {
     Quote,
     /// No column holds the start date or the exercise name.
     MissingColumn(Column),
-    /// More than [`MAX_ROWS`] rows.
+    /// More than [`MAX_ROWS`] rows or [`MAX_BYTES`] bytes.
     TooLarge,
+    /// A row with more than [`MAX_COLUMNS`] fields, or a field longer than
+    /// [`MAX_FIELD_CHARS`].
+    TooWide,
 }
 
 impl std::fmt::Display for ImportError {
@@ -277,7 +284,12 @@ impl std::fmt::Display for ImportError {
             Self::Empty => f.write_str("the file is empty"),
             Self::Quote => f.write_str("a quoted field never closes"),
             Self::MissingColumn(column) => write!(f, "no {column:?} column"),
-            Self::TooLarge => write!(f, "more than {MAX_ROWS} rows"),
+            Self::TooLarge => write!(f, "more than {MAX_ROWS} rows or {MAX_BYTES} bytes"),
+            Self::TooWide => write!(
+                f,
+                "a row with more than {MAX_COLUMNS} fields or a field over {MAX_FIELD_CHARS} \
+                 characters"
+            ),
         }
     }
 }
@@ -286,10 +298,25 @@ impl std::error::Error for ImportError {}
 
 /// Most rows a file may have.
 pub const MAX_ROWS: usize = 200_000;
+/// Largest file read (Strong exports of years of training stay far below).
+pub const MAX_BYTES: usize = 64 * 1024 * 1024;
+/// Most fields in a row.
+pub const MAX_COLUMNS: usize = 64;
+/// Longest field, in characters (a note).
+pub const MAX_FIELD_CHARS: usize = 4_096;
 
 /// Rows of a CSV text (RFC 4180 quoting; comma, semicolon or tab, whichever
-/// the header line uses most).
+/// the header line uses most), within [`MAX_BYTES`], [`MAX_ROWS`],
+/// [`MAX_COLUMNS`] and [`MAX_FIELD_CHARS`].
 pub fn rows(text: &str) -> Result<Vec<Vec<String>>, ImportError> {
+    Ok(records(text)?.into_iter().map(|(_, row)| row).collect())
+}
+
+/// [`rows`] with the line each row starts on (1 = the first line).
+fn records(text: &str) -> Result<Vec<(usize, Vec<String>)>, ImportError> {
+    if text.len() > MAX_BYTES {
+        return Err(ImportError::TooLarge);
+    }
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let first = text.lines().next().ok_or(ImportError::Empty)?;
     let delimiter = [',', ';', '\t']
@@ -299,36 +326,60 @@ pub fn rows(text: &str) -> Result<Vec<Vec<String>>, ImportError> {
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut field = String::new();
+    let mut field_chars = 0_usize;
     let mut quoted = false;
     let mut chars = text.chars().peekable();
+    let mut line = 1_usize;
+    let mut row_line = 1_usize;
+    let end_field = |row: &mut Vec<String>, field: &mut String, count: &mut usize| {
+        row.push(std::mem::take(field));
+        *count = 0;
+        if row.len() > MAX_COLUMNS {
+            Err(ImportError::TooWide)
+        } else {
+            Ok(())
+        }
+    };
     while let Some(c) = chars.next() {
         match (quoted, c) {
             (true, '"') if chars.peek() == Some(&'"') => {
                 field.push('"');
+                field_chars += 1;
                 chars.next();
             }
             (true, '"') => quoted = false,
             (false, '"') if field.is_empty() => quoted = true,
             (false, '\r') => {}
             (false, '\n') => {
-                row.push(std::mem::take(&mut field));
-                rows.push(std::mem::take(&mut row));
+                end_field(&mut row, &mut field, &mut field_chars)?;
+                rows.push((row_line, std::mem::take(&mut row)));
                 if rows.len() > MAX_ROWS {
                     return Err(ImportError::TooLarge);
                 }
+                line += 1;
+                row_line = line;
             }
-            (false, c) if c == delimiter => row.push(std::mem::take(&mut field)),
-            (_, c) => field.push(c),
+            (false, c) if c == delimiter => end_field(&mut row, &mut field, &mut field_chars)?,
+            (_, c) => {
+                if c == '\n' {
+                    line += 1;
+                }
+                field.push(c);
+                field_chars += 1;
+            }
+        }
+        if field_chars > MAX_FIELD_CHARS {
+            return Err(ImportError::TooWide);
         }
     }
     if quoted {
         return Err(ImportError::Quote);
     }
     if !field.is_empty() || !row.is_empty() {
-        row.push(field);
-        rows.push(row);
+        end_field(&mut row, &mut field, &mut field_chars)?;
+        rows.push((row_line, row));
     }
-    rows.retain(|row| row.iter().any(|field| !field.trim().is_empty()));
+    rows.retain(|(_, row)| row.iter().any(|field| !field.trim().is_empty()));
     if rows.is_empty() {
         return Err(ImportError::Empty);
     }
@@ -410,6 +461,30 @@ fn number(value: &str) -> Result<Option<f64>, RowProblem> {
     }
 }
 
+/// What a "Set Order" field says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SetOrder {
+    /// A position (or nothing): the set type column, if any, decides.
+    Position,
+    /// Strong's letters: `W` warm-up, `D` drop set, `F` failure.
+    Kind(SetKind),
+    /// A `Rest Timer` row of a Strong export: not a set.
+    RestTimer,
+}
+
+impl SetOrder {
+    fn read(value: &str) -> Self {
+        let value = value.trim();
+        if value.is_empty() || value.parse::<f64>().is_ok() {
+            Self::Position
+        } else if value.eq_ignore_ascii_case("rest timer") {
+            Self::RestTimer
+        } else {
+            Self::Kind(set_kind(value))
+        }
+    }
+}
+
 fn set_kind(value: &str) -> SetKind {
     match value.trim().to_lowercase().as_str() {
         "warmup" | "warm-up" | "warm up" | "w" | "calentamiento" => SetKind::Warmup,
@@ -427,7 +502,9 @@ fn duration_seconds(value: &str) -> Option<u64> {
     }
     if value.contains(':') {
         return value.split(':').try_fold(0_u64, |total, part| {
-            Some(total * 60 + part.trim().parse::<u64>().ok()?)
+            total
+                .checked_mul(60)?
+                .checked_add(part.trim().parse::<u64>().ok()?)
         });
     }
     if let Ok(seconds) = value.parse::<u64>() {
@@ -437,12 +514,13 @@ fn duration_seconds(value: &str) -> Option<u64> {
     for part in value.split_whitespace() {
         let (amount, unit) = part.split_at(part.find(|c: char| !c.is_ascii_digit())?);
         let amount: u64 = amount.parse().ok()?;
-        total += match unit {
-            "h" => amount * 3_600,
-            "m" | "min" => amount * 60,
+        let seconds = match unit {
+            "h" => amount.checked_mul(3_600)?,
+            "m" | "min" => amount.checked_mul(60)?,
             "s" => amount,
             _ => return None,
         };
+        total = total.checked_add(seconds)?;
     }
     Some(total)
 }
@@ -454,8 +532,8 @@ pub fn parse(
     map: Option<&ColumnMap>,
     units: ImportUnits,
 ) -> Result<ImportPreview, ImportError> {
-    let rows = rows(text)?;
-    let (header, body) = rows.split_first().ok_or(ImportError::Empty)?;
+    let rows = records(text)?;
+    let ((_, header), body) = rows.split_first().ok_or(ImportError::Empty)?;
     let recognized = ColumnMap::from_header(header);
     let map = map.unwrap_or(&recognized);
     let start = map
@@ -475,8 +553,10 @@ pub fn parse(
         exercises: BTreeSet::new(),
         skipped: Vec::new(),
     };
-    for (index, row) in body.iter().enumerate() {
-        let line = index + 2;
+    // Workout of each (start, name), by position in `preview.workouts`.
+    let mut by_start: HashMap<(DateTime, Option<String>), usize> = HashMap::new();
+    for (line, row) in body {
+        let line = *line;
         let Some(begin) = parse_date_time(&field(row, Some(start))) else {
             preview.skipped.push((line, RowProblem::Date));
             continue;
@@ -486,7 +566,21 @@ pub fn parse(
             preview.skipped.push((line, RowProblem::Exercise));
             continue;
         }
-        let set = match read_set(row, map, weight, distance, units, name.clone()) {
+        let order_kind = match SetOrder::read(&field(row, map.at(Column::SetOrder))) {
+            SetOrder::Position => None,
+            SetOrder::Kind(kind) => Some(kind),
+            SetOrder::RestTimer => {
+                preview.skipped.push((line, RowProblem::NotASet));
+                continue;
+            }
+        };
+        let read = Read {
+            weight,
+            distance,
+            units,
+            order_kind,
+        };
+        let set = match read.set(row, map, line, name.clone()) {
             Ok(Some(set)) => set,
             Ok(None) => {
                 preview.skipped.push((line, RowProblem::Empty));
@@ -503,122 +597,149 @@ pub fn parse(
         let end = parse_date_time(&field(row, map.at(Column::End))).or_else(|| {
             let seconds = duration_seconds(&field(row, map.at(Column::Duration)))?;
             begin
-                .checked_add(jiff::Span::new().seconds(i64::try_from(seconds).ok()?))
+                .checked_add(jiff::SignedDuration::from_secs(
+                    i64::try_from(seconds).ok()?,
+                ))
                 .ok()
         });
-        match preview
-            .workouts
-            .iter_mut()
-            .find(|workout| workout.start == begin && workout.name == workout_name)
-        {
-            Some(workout) => workout.sets.push(set),
-            None => preview.workouts.push(ImportedWorkout {
-                start: begin,
-                end,
-                name: workout_name,
-                sets: vec![set],
-            }),
+        match by_start.entry((begin, workout_name.clone())) {
+            std::collections::hash_map::Entry::Occupied(at) => {
+                preview.workouts[*at.get()].sets.push(set);
+            }
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(preview.workouts.len());
+                preview.workouts.push(ImportedWorkout {
+                    start: begin,
+                    end,
+                    name: workout_name,
+                    sets: vec![set],
+                });
+            }
         }
     }
     preview.workouts.sort_by_key(|workout| workout.start);
     Ok(preview)
 }
 
-fn read_set(
-    row: &[String],
-    map: &ColumnMap,
+/// How the values of a row are read.
+#[derive(Debug, Clone, Copy)]
+struct Read {
     weight: Option<(usize, Column)>,
     distance: Option<(usize, Column)>,
     units: ImportUnits,
-    exercise: String,
-) -> Result<Option<ImportedSet>, RowProblem> {
-    let value =
-        |at: Option<usize>| number(at.and_then(|at| row.get(at)).map_or("", String::as_str));
-    let load = match weight {
-        Some((at, Column::Weight(unit))) => match value(Some(at))? {
-            Some(amount) => {
-                let kg = match unit.unwrap_or(units.mass) {
-                    MassUnit::Kilogram => amount,
-                    MassUnit::Pound => amount * 0.453_592_37,
-                };
-                Some(Mass::from_kg(kg).ok_or(RowProblem::Value)?)
-            }
-            None => None,
-        },
-        _ => None,
-    };
-    let reps = value(map.at(Column::Reps))?
-        .map(|reps| {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "range checked"
-            )]
-            let reps = reps.round() as u32;
-            u16::try_from(reps).map_err(|_| RowProblem::Value)
-        })
-        .transpose()?;
-    let meters = match distance {
-        Some((at, Column::Distance(unit))) => value(Some(at))?.map(|amount| {
-            amount
-                * match unit {
-                    Some(DistanceOrMeters::Meters) => 1.0,
-                    Some(DistanceOrMeters::Unit(DistanceUnit::Mile)) => 1_609.344,
-                    Some(DistanceOrMeters::Unit(DistanceUnit::Kilometer)) => 1_000.0,
-                    None => match units.distance {
-                        DistanceUnit::Kilometer => 1_000.0,
-                        DistanceUnit::Mile => 1_609.344,
-                    },
+    /// Kind a non-numeric set order gives.
+    order_kind: Option<SetKind>,
+}
+
+impl Read {
+    fn set(
+        self,
+        row: &[String],
+        map: &ColumnMap,
+        line: usize,
+        exercise: String,
+    ) -> Result<Option<ImportedSet>, RowProblem> {
+        let Self {
+            weight,
+            distance,
+            units,
+            order_kind,
+        } = self;
+        let value =
+            |at: Option<usize>| number(at.and_then(|at| row.get(at)).map_or("", String::as_str));
+        let load = match weight {
+            Some((at, Column::Weight(unit))) => match value(Some(at))? {
+                Some(amount) => {
+                    let kg = match unit.unwrap_or(units.mass) {
+                        MassUnit::Kilogram => amount,
+                        MassUnit::Pound => amount * 0.453_592_37,
+                    };
+                    Some(Mass::from_kg(kg).ok_or(RowProblem::Value)?)
                 }
-        }),
-        _ => None,
-    };
-    let distance = meters
-        .map(|meters| {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "range checked"
-            )]
-            let meters = meters.round() as u64;
-            u32::try_from(meters)
-                .map(Distance::from_meters)
-                .map_err(|_| RowProblem::Value)
-        })
-        .transpose()?;
-    let duration = value(map.at(Column::Seconds))?
-        .filter(|seconds| *seconds > 0.0)
-        .map(Duration::from_secs_f64);
-    let effort = match (value(map.at(Column::Rpe))?, value(map.at(Column::Rir))?) {
-        (Some(rpe), _) => Rpe::new(rpe).map(Effort::Rpe),
-        (None, Some(rir)) => {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "range checked"
-            )]
-            let rir = rir.round() as u8;
-            Rir::new(rir).map(Effort::Rir)
+                None => None,
+            },
+            _ => None,
+        };
+        let reps = value(map.at(Column::Reps))?
+            .map(|reps| {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "range checked"
+                )]
+                let reps = reps.round() as u32;
+                u16::try_from(reps).map_err(|_| RowProblem::Value)
+            })
+            .transpose()?;
+        let meters = match distance {
+            Some((at, Column::Distance(unit))) => value(Some(at))?.map(|amount| {
+                amount
+                    * match unit {
+                        Some(DistanceOrMeters::Meters) => 1.0,
+                        Some(DistanceOrMeters::Unit(DistanceUnit::Mile)) => 1_609.344,
+                        Some(DistanceOrMeters::Unit(DistanceUnit::Kilometer)) => 1_000.0,
+                        None => match units.distance {
+                            DistanceUnit::Kilometer => 1_000.0,
+                            DistanceUnit::Mile => 1_609.344,
+                        },
+                    }
+            }),
+            _ => None,
+        };
+        let distance = meters
+            .map(|meters| {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "range checked"
+                )]
+                let meters = meters.round() as u64;
+                u32::try_from(meters)
+                    .map(Distance::from_meters)
+                    .map_err(|_| RowProblem::Value)
+            })
+            .transpose()?;
+        let duration = value(map.at(Column::Seconds))?
+            .filter(|seconds| *seconds > 0.0)
+            .map(|seconds| Duration::try_from_secs_f64(seconds).map_err(|_| RowProblem::Value))
+            .transpose()?;
+        let effort = match (value(map.at(Column::Rpe))?, value(map.at(Column::Rir))?) {
+            (Some(rpe), _) => Rpe::new(rpe).map(Effort::Rpe),
+            (None, Some(rir)) => {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "range checked"
+                )]
+                let rir = rir.round() as u8;
+                Rir::new(rir).map(Effort::Rir)
+            }
+            (None, None) => None,
+        };
+        let kind = map
+            .at(Column::SetType)
+            .and_then(|at| row.get(at))
+            .map(|value| set_kind(value))
+            .or(order_kind)
+            .unwrap_or(SetKind::Working);
+        // Zero weights, reps, distances and times say nothing was done.
+        let load = load.filter(|load| load.grams() > 0);
+        let reps = reps.filter(|reps| *reps > 0);
+        let distance = distance.filter(|distance| distance.meters() > 0);
+        if load.is_none() && reps.is_none() && distance.is_none() && duration.is_none() {
+            return Ok(None);
         }
-        (None, None) => None,
-    };
-    let kind = map
-        .at(Column::SetType)
-        .and_then(|at| row.get(at))
-        .map_or(SetKind::Working, |value| set_kind(value));
-    let empty = load.is_none() && reps.is_none() && distance.is_none() && duration.is_none();
-    if empty {
-        return Ok(None);
+        Ok(Some(ImportedSet {
+            line,
+            exercise,
+            kind,
+            load,
+            reps,
+            effort,
+            duration,
+            distance,
+        }))
     }
-    Ok(Some(ImportedSet {
-        exercise,
-        kind,
-        load: load.filter(|load| load.grams() > 0),
-        reps: reps.filter(|reps| *reps > 0),
-        effort,
-        duration,
-        distance: distance.filter(|distance| distance.meters() > 0),
-    }))
 }
 
 /// Shortest overlap, as a share of the shorter activity, for two activities

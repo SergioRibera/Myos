@@ -26,7 +26,7 @@ pub struct ImportBatchMarker(std::convert::Infallible);
 pub type ImportBatchId = Id<ImportBatchMarker>;
 
 /// What an import wrote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportReport {
     /// Batch, to revert it.
     pub batch: ImportBatchId,
@@ -39,6 +39,9 @@ pub struct ImportReport {
     pub duplicates: u32,
     /// Sets left out because their exercise was not matched.
     pub unmatched_sets: u32,
+    /// Lines of the file whose set a session cannot hold (a value out of
+    /// range, a time outside the calendar): left out, the rest imported.
+    pub invalid_lines: Vec<usize>,
 }
 
 /// An activity from a wearable or health platform.
@@ -99,20 +102,23 @@ impl Store {
         // Validate everything before the transaction.
         let mut workouts = Vec::new();
         let mut unmatched_sets = 0_u32;
+        let mut invalid_lines = Vec::new();
         for workout in &preview.workouts {
-            let started_at = offset
-                .to_timestamp(workout.start)
-                .map_err(|_| Error::OutOfRange("import start"))?;
+            let Ok(started_at) = offset.to_timestamp(workout.start) else {
+                invalid_lines.extend(workout.sets.iter().map(|set| set.line));
+                continue;
+            };
             let ended_at = workout
                 .end
-                .map(|end| offset.to_timestamp(end))
-                .transpose()
-                .map_err(|_| Error::OutOfRange("import end"))?
+                .and_then(|end| offset.to_timestamp(end).ok())
                 .filter(|end| *end >= started_at);
             let mut sets = Vec::new();
             for set in &workout.sets {
                 match matches.get(&set.exercise) {
-                    Some(&exercise) => sets.push(SetColumns::new(&set.record(exercise))?),
+                    Some(&exercise) => match SetColumns::new(&set.record(exercise)) {
+                        Ok(columns) => sets.push(columns),
+                        Err(_) => invalid_lines.push(set.line),
+                    },
                     None => unmatched_sets += 1,
                 }
             }
@@ -188,6 +194,7 @@ impl Store {
             sets,
             duplicates,
             unmatched_sets,
+            invalid_lines,
         })
     }
 

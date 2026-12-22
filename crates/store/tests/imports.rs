@@ -137,3 +137,20 @@ fn wearable_activities_are_not_duplicated() {
     let day = DaySpan::new(date(2027, 1, 15), date(2027, 1, 15)).unwrap();
     assert_eq!(store.sessions_in(day).unwrap().sessions.len(), 2);
 }
+
+#[test]
+fn a_set_a_session_cannot_hold_is_left_out_with_its_line() {
+    let mut store = store();
+    let file = "Date,Workout Name,Exercise Name,Set Order,Weight,Reps
+2026-05-11 18:30,Upper,Bench,1,80,8
+2026-05-11 18:30,Upper,Bench,2,80,20000
+2026-05-11 18:30,Upper,Bench,3,80,6
+";
+    let preview = parse(file, None, ImportUnits::default()).unwrap();
+    let matches: HashMap<String, _> = [("Bench".to_owned(), Id::generate())].into();
+    let report = store
+        .import_workouts(&preview, &matches, ImportSource::Strong, file.as_bytes(), 0)
+        .unwrap();
+    assert_eq!((report.sessions, report.sets), (1, 2));
+    assert_eq!(report.invalid_lines, [3]);
+}

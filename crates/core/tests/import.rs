@@ -133,3 +133,118 @@ fn activities_overlap_by_half_of_the_shorter_one() {
     assert!(!overlaps((at(0), at(60)), (at(50), at(120))));
     assert!(!overlaps((at(0), at(0)), (at(0), at(10))));
 }
+
+#[test]
+fn hostile_values_are_skipped_not_panics() {
+    let text = "Date,Exercise Name,Weight,Reps,Seconds,Duration
+2026-05-11,Plank,,,1e300,
+2026-05-11,Plank,,,30,99999999999999999999:00:00
+2026-05-11,Plank,,,30,9999999999999999h 9999999999999999h
+2026-05-11,Bench,1e300,5,,
+";
+    let preview = parse(text, None, ImportUnits::default()).unwrap();
+    assert_eq!(
+        preview.skipped,
+        [(2, RowProblem::Value), (5, RowProblem::Value)]
+    );
+    // An overflowing duration leaves the end unknown.
+    assert_eq!(preview.workouts[0].end, None);
+    assert_eq!(preview.workouts[0].sets.len(), 2);
+}
+
+#[test]
+fn files_past_the_limits_are_refused() {
+    use myos_core::import::{MAX_COLUMNS, MAX_FIELD_CHARS};
+    let wide = format!("Date,Exercise Name{}\n", ",x".repeat(MAX_COLUMNS));
+    assert_eq!(rows(&wide), Err(ImportError::TooWide));
+    let long = format!(
+        "Date,Exercise Name\n2026-05-11,\"{}\"\n",
+        "a".repeat(MAX_FIELD_CHARS + 1)
+    );
+    assert_eq!(rows(&long), Err(ImportError::TooWide));
+    let big = "a".repeat(myos_core::import::MAX_BYTES + 1);
+    assert_eq!(rows(&big), Err(ImportError::TooLarge));
+}
+
+#[test]
+fn rows_with_only_zeros_are_empty() {
+    let text = "Date,Exercise Name,Weight,Reps,Distance,Seconds
+2026-05-11,Bench,0,0,0,0
+2026-05-11,Push-up,0,12,,
+";
+    let preview = parse(text, None, ImportUnits::default()).unwrap();
+    assert_eq!(preview.skipped, [(2, RowProblem::Empty)]);
+    let sets = &preview.workouts[0].sets;
+    assert_eq!(sets.len(), 1);
+    assert_eq!(
+        (sets[0].load, sets[0].reps, sets[0].line),
+        (None, Some(12), 3)
+    );
+}
+
+#[test]
+fn strong_set_order_letters_name_the_set_kind() {
+    let text = "Date,Workout Name,Exercise Name,Set Order,Weight,Reps
+2026-05-11 18:30:00,Upper,Bench,W,40,10
+2026-05-11 18:30:00,Upper,Bench,1,80,8
+2026-05-11 18:30:00,Upper,Bench,D,60,10
+2026-05-11 18:30:00,Upper,Bench,F,60,6
+2026-05-11 18:30:00,Upper,Bench,Rest Timer,,
+";
+    let preview = parse(text, None, ImportUnits::default()).unwrap();
+    let kinds: Vec<SetKind> = preview.workouts[0]
+        .sets
+        .iter()
+        .map(|set| set.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            SetKind::Warmup,
+            SetKind::Working,
+            SetKind::Drop,
+            SetKind::Failure
+        ]
+    );
+    assert_eq!(preview.skipped, [(6, RowProblem::NotASet)]);
+}
+
+#[test]
+fn skipped_rows_keep_their_line_in_the_file() {
+    let text = "Date,Exercise Name,Weight,Reps,Notes
+2026-05-11,Bench,80,8,\"first line
+second line\"
+
+bad date,Bench,80,8,
+";
+    let preview = parse(text, None, ImportUnits::default()).unwrap();
+    assert_eq!(preview.skipped, [(5, RowProblem::Date)]);
+    assert_eq!(preview.workouts[0].sets[0].line, 2);
+}
+
+#[test]
+fn many_workouts_group_in_linear_time() {
+    use std::fmt::Write as _;
+    let mut text = String::from("Date,Exercise Name,Weight,Reps\n");
+    let start = date(2000, 1, 1).at(0, 0, 0, 0);
+    for minute in 0..50_000_i64 {
+        let at = start
+            .checked_add(jiff::SignedDuration::from_mins(minute))
+            .unwrap();
+        writeln!(text, "{at},Bench,80,8").unwrap();
+        writeln!(text, "{at},Squat,100,5").unwrap();
+    }
+    let began = std::time::Instant::now();
+    let preview = parse(&text, None, ImportUnits::default()).unwrap();
+    assert_eq!(preview.workouts.len(), 50_000);
+    assert!(
+        preview
+            .workouts
+            .iter()
+            .all(|workout| workout.sets.len() == 2)
+    );
+    assert!(
+        began.elapsed() < Duration::from_secs(20),
+        "grouping is quadratic"
+    );
+}
