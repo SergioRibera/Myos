@@ -5,6 +5,7 @@
 //! catalog-build catalog    --out DIR --version N [--cache DIR]
 //! catalog-build food-facts --out DIR --version N --countries bo,ar [--input FILE.csv.gz] [--cache DIR]
 //! catalog-build names      --catalog FILE --out FILE  (English names, input of translate.py)
+//! catalog-build steps      --catalog FILE --out FILE  (English steps, to translate by hand)
 //! catalog-build manifest   --dir DIR           (signs with $CATALOG_SIGNING_KEY)
 //! catalog-build keygen                          (prints a new seed and its public key)
 //! ```
@@ -93,6 +94,7 @@ const CATALOG_USAGE: &str = "catalog --out DIR --version N [--cache DIR] [--tran
 const FOOD_FACTS_USAGE: &str =
     "food-facts --out DIR --version N --countries bo,ar [--input FILE.csv.gz] [--cache DIR]";
 const NAMES_USAGE: &str = "names --catalog catalog.db --out names.tsv";
+const STEPS_USAGE: &str = "steps --catalog catalog.db --out steps.tsv";
 const MANIFEST_USAGE: &str = "manifest --dir DIR (CATALOG_SIGNING_KEY = hex seed)";
 
 /// Write the manifest of every reference file in `dir` and sign it.
@@ -163,7 +165,7 @@ fn keygen() -> Result<(), BuildError> {
 fn run() -> Result<(), BuildError> {
     let mut raw = std::env::args().skip(1);
     let command = raw.next().ok_or(BuildError::Usage(
-        "catalog | food-facts | names | manifest | keygen",
+        "catalog | food-facts | names | steps | manifest | keygen",
     ))?;
     let args = Args::parse(raw)?;
     match command.as_str() {
@@ -202,9 +204,13 @@ fn run() -> Result<(), BuildError> {
             &args.path("catalog", NAMES_USAGE)?,
             &args.path("out", NAMES_USAGE)?,
         ),
+        "steps" => translations::steps(
+            &args.path("catalog", STEPS_USAGE)?,
+            &args.path("out", STEPS_USAGE)?,
+        ),
         "keygen" => keygen(),
         _ => Err(BuildError::Usage(
-            "catalog | food-facts | names | manifest | keygen",
+            "catalog | food-facts | names | steps | manifest | keygen",
         )),
     }
 }

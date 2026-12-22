@@ -149,10 +149,12 @@ pub(crate) fn build(
         }
     }
     let translated = crate::translations::apply(&tx, translations)?;
+    let translated_steps = crate::translations::apply_steps(&tx, translations)?;
     tx.commit()?;
     finish(&conn, &["exercise_search", "food_search"])?;
     eprintln!(
-        "catalog.db v{version}: {exercise_count} exercises, {food_count} foods, {translated} translated names"
+        "catalog.db v{version}: {exercise_count} exercises, {food_count} foods, \
+         {translated} translated names, {translated_steps} exercises with translated steps"
     );
     Ok(())
 }
@@ -185,6 +187,67 @@ struct FreeExercise {
     level: Option<String>,
     primary_muscles: Vec<String>,
     secondary_muscles: Vec<String>,
+    /// How to do it, one step per entry. The source's images are never
+    /// read: they are not licensed for this use.
+    #[serde(default)]
+    instructions: Vec<String>,
+}
+
+/// Source id of free-exercise-db in the `source` table.
+const FREE_EXERCISE_DB_SOURCE: i64 = 1;
+
+/// Most steps kept per exercise (the schema's position limit).
+const MAX_STEPS: usize = 255;
+
+/// Source steps edited before use, by source id: (text to find, its
+/// replacement). The only one points at a picture the catalog does not
+/// ship.
+const STEP_FIXES: &[(&str, &str, &str)] = &[("Side_Wrist_Pull", ", as pictured.", ".")];
+
+/// A step that only says to repeat for the prescribed repetitions: it
+/// carries no technique, the app shows sets and reps on its own.
+fn is_repeat_boilerplate(step: &str) -> bool {
+    let lower = step.to_lowercase();
+    let lower = lower.trim_end_matches('.');
+    let repeats = lower.starts_with("repeat") || lower.starts_with("perform the amount");
+    let ends = ["repetitions", "times", "program"]
+        .iter()
+        .any(|end| lower.ends_with(end));
+    repeats
+        && ends
+        && ["recommended", "prescribed", "desired", "specified"]
+            .iter()
+            .any(|word| lower.contains(word))
+        && !["side", "arm", "leg"]
+            .iter()
+            .any(|word| lower.contains(word))
+}
+
+/// The steps of a source entry as the catalog keeps them: whitespace
+/// collapsed, a typed-in step number (`6. `) removed, [`STEP_FIXES`]
+/// applied, empty entries and repetition boilerplate dropped.
+fn source_steps(exercise: &FreeExercise) -> Vec<String> {
+    exercise
+        .instructions
+        .iter()
+        .map(|step| {
+            let mut text = step.split_whitespace().collect::<Vec<_>>().join(" ");
+            if let Some((number, rest)) = text.split_once(". ")
+                && !number.is_empty()
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+            {
+                text = rest.to_owned();
+            }
+            for (id, find, replace) in STEP_FIXES {
+                if *id == exercise.id {
+                    text = text.replace(find, replace);
+                }
+            }
+            text
+        })
+        .filter(|step| !step.is_empty() && !is_repeat_boilerplate(step))
+        .take(MAX_STEPS)
+        .collect()
 }
 
 /// Exercise names whose "abdominals" are the obliques (side bends, twists,
@@ -428,6 +491,8 @@ struct Tags {
     movement: MovementSet,
     equipment: EquipmentSet,
     level: Option<Level>,
+    /// How to do it, in English.
+    steps: Vec<String>,
 }
 
 fn insert_exercise(
@@ -464,6 +529,19 @@ fn insert_exercise(
         "INSERT INTO exercise_name (exercise_id, lang, name) VALUES (?1, ?2, ?3)",
         params![id.as_bytes().as_slice(), LANG, name.trim()],
     )?;
+    for (position, text) in (1_i64..).zip(&tags.steps) {
+        tx.execute(
+            "INSERT INTO exercise_step (exercise_id, lang, position, text, origin, source)
+             VALUES (?1, ?2, ?3, ?4, 'source', ?5)",
+            params![
+                id.as_bytes().as_slice(),
+                LANG,
+                position,
+                text,
+                FREE_EXERCISE_DB_SOURCE
+            ],
+        )?;
+    }
     Ok(())
 }
 
@@ -498,6 +576,7 @@ fn insert_exercises(tx: &Transaction<'_>, exercises: &[FreeExercise]) -> Result<
             movement: tags::movement(&source),
             equipment: tags::equipment(&source),
             level: tags::level(&source),
+            steps: source_steps(exercise),
         };
         insert_exercise(
             tx,
@@ -531,6 +610,8 @@ fn insert_exercises(tx: &Transaction<'_>, exercises: &[FreeExercise]) -> Result<
             movement: MovementSet::EMPTY.with(MovementPattern::Locomotion),
             equipment: own.equipment.iter().copied().collect(),
             level: Some(Level::Beginner),
+            // Myos' own rows have no source text: no steps.
+            steps: Vec::new(),
         };
         insert_exercise(
             tx,
@@ -728,7 +809,41 @@ mod tests {
             level: None,
             primary_muscles: vec!["quadriceps".to_owned()],
             secondary_muscles: Vec::new(),
+            instructions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn steps_are_cleaned_and_lose_repetition_boilerplate() {
+        let mut exercise = source("Side_Wrist_Pull", "stretching");
+        exercise.instructions = vec![
+            "  Stand   tall. ".to_owned(),
+            String::new(),
+            "Lift it up to shoulder height, as pictured.".to_owned(),
+            "Repeat the movement for the prescribed amount of repetitions.".to_owned(),
+            "6. Switch arms and repeat the movement.".to_owned(),
+            "Repeat for the recommended amount of repetitions.".to_owned(),
+        ];
+        assert_eq!(
+            source_steps(&exercise),
+            [
+                "Stand tall.",
+                "Lift it up to shoulder height.",
+                "Switch arms and repeat the movement."
+            ]
+        );
+        for boilerplate in [
+            "Repeat the movement for the prescribed amount of repetitions.",
+            "Repeat for the desired number of repetitions.",
+            "Repeat the movement for the prescribed amount of repetitions of your training program.",
+            "Repeat for the recommended amount of times.",
+            "Perform the amount of repetitions prescribed in the program.",
+        ] {
+            assert!(is_repeat_boilerplate(boilerplate), "{boilerplate}");
+        }
+        assert!(!is_repeat_boilerplate(
+            "Repeat for the recommended amount of repetitions on each side."
+        ));
     }
 
     #[test]

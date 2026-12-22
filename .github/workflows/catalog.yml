@@ -206,7 +206,10 @@ jobs:
           cat > NOTES.md <<EON
           Reference data $VERSION.
 
-          - Exercises: free-exercise-db (Unlicense).
+          - Exercises: free-exercise-db (Unlicense): names, muscles and
+            step-by-step instructions (Spanish steps written by hand from
+            them). Its images are not included: they are not licensed for
+            this use.
           - Foods: USDA FoodData Central, Foundation Foods and SR Legacy (CC0).
           - Barcodes: Open Food Facts (ODbL / DbCL), one file per country.
 

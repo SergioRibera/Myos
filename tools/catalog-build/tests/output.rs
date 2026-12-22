@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use myos_core::diet::Nutrient;
 use myos_core::exercise::ExerciseLookup;
-use myos_store::catalog::Reference;
+use myos_store::catalog::{Reference, StepOrigin};
 use myos_store::{DatabaseKey, Store};
 
 #[test]
@@ -86,4 +86,46 @@ fn every_exercise_has_a_spanish_name() {
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(missing, Vec::<String>::new());
+}
+
+#[test]
+fn steps_come_in_english_and_by_hand_in_spanish() {
+    let Some(dist) = std::env::var_os("CATALOG_DIST").map(PathBuf::from) else {
+        return;
+    };
+    let mut store = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
+    store
+        .attach_reference(Reference::Catalog, &dist.join("catalog.db"))
+        .unwrap();
+    let bench = store
+        .search_exercises("barbell bench press medium grip", "en", 1)
+        .unwrap();
+    let english = store.exercise_steps(bench[0].id, "en").unwrap().unwrap();
+    assert!(english.steps.len() >= 3, "{english:?}");
+    assert!(
+        english
+            .steps
+            .iter()
+            .all(|step| step.origin == StepOrigin::Source)
+    );
+    let spanish = store.exercise_steps(bench[0].id, "es").unwrap().unwrap();
+    assert_eq!(spanish.lang, "es");
+    assert_eq!(spanish.steps.len(), english.steps.len());
+    assert!(
+        spanish
+            .steps
+            .iter()
+            .all(|step| step.origin == StepOrigin::Human)
+    );
+
+    // No step points at the source's pictures, which the catalog lacks.
+    let conn = rusqlite::Connection::open(dist.join("catalog.db")).unwrap();
+    let pictured: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM exercise_step WHERE text LIKE '%pictured%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(pictured, 0);
 }
