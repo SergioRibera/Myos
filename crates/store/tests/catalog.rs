@@ -352,3 +352,31 @@ fn an_unreadable_replacement_keeps_the_current_file() {
     assert!(!next.exists());
     assert_eq!(store.catalog().unwrap().version, 1);
 }
+
+#[test]
+fn exercise_names_follow_the_language_and_cover_custom_exercises() {
+    let dir = Dir::new();
+    let path = dir.path("catalog.db");
+    build_catalog(&path, 1);
+    let mut store = store();
+    store.attach_reference(Reference::Catalog, &path).unwrap();
+    let custom = store
+        .create_custom_exercise(&myos_store::ExerciseDraft::new(
+            "Sled push",
+            Modality::Strength,
+        ))
+        .unwrap();
+    let bench = Id::from(BENCH);
+    let unknown = Id::from(Uuid::now_v7());
+    let names = store
+        .exercise_names(&[bench, custom, unknown], "es")
+        .unwrap();
+    assert_eq!(
+        names.get(&bench).map(String::as_str),
+        Some("Press de banca")
+    );
+    assert_eq!(names.get(&custom).map(String::as_str), Some("Sled push"));
+    assert!(!names.contains_key(&unknown));
+    let names = store.exercise_names(&[bench], "de").unwrap();
+    assert_eq!(names.get(&bench).map(String::as_str), Some("Bench press"));
+}

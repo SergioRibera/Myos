@@ -23,6 +23,9 @@ pub struct StoredRoutine {
     pub follow: FollowMode,
     /// Routine it was copied from.
     pub upstream: Option<RoutineId>,
+    /// Upstream version this routine last took (`Follow` routines and
+    /// received shares).
+    pub followed_version: Option<RoutineVersionId>,
     /// Current version.
     pub version: RoutineVersionId,
     /// Version number (1 = first save).
@@ -158,6 +161,18 @@ impl Store {
         routine: RoutineId,
         content: &RoutineContent,
     ) -> Result<RoutineVersionId, Error> {
+        self.next_version(routine, content, None)
+    }
+
+    /// Next version of a live routine; `followed` records the upstream
+    /// version it came from.
+    fn next_version(
+        &mut self,
+        routine: RoutineId,
+        content: &RoutineContent,
+        followed: Option<RoutineVersionId>,
+    ) -> Result<RoutineVersionId, Error> {
+        let followed = followed.map(|version| *version.uuid().as_bytes());
         check_content(content)?;
         let bytes = encode_routine(content)?;
         let routine = routine.uuid();
@@ -178,6 +193,7 @@ impl Store {
             let version = insert_version(tx, routine, number, &bytes, stamp)?;
             tx.execute(
                 "UPDATE routine SET current_version_id = ?2,
+                   followed_version_id = coalesce(?6, followed_version_id),
                    hlc = ?3, node = ?4, local_seq = ?5
                  WHERE id = ?1",
                 params![
@@ -186,6 +202,7 @@ impl Store {
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
+                    followed.as_ref().map(<[u8; 16]>::as_slice),
                 ],
             )?;
             sync::enqueue(tx, Entity::Routine, routine, Op::Upsert, stamp)?;
@@ -224,6 +241,43 @@ impl Store {
             insert_routine(tx, name, follow, upstream, &content, stamp)
         })?;
         Ok(Id::from(id))
+    }
+
+    /// Store a routine received through a share link or a professional's
+    /// delivery: `content` is what the sender's version held,
+    /// `followed_version` the sender's version id (a `Follow` routine takes
+    /// newer versions by comparing it).
+    pub fn receive_routine(
+        &mut self,
+        name: &str,
+        follow: FollowMode,
+        followed_version: RoutineVersionId,
+        content: &RoutineContent,
+    ) -> Result<RoutineId, Error> {
+        check_name(name)?;
+        check_content(content)?;
+        let bytes = encode_routine(content)?;
+        let followed = followed_version.uuid();
+        let id = self.write(|tx, stamp| {
+            let id = insert_routine(tx, name, follow, None, &bytes, stamp)?;
+            tx.execute(
+                "UPDATE routine SET followed_version_id = ?2 WHERE id = ?1",
+                params![id.as_bytes().as_slice(), followed.as_bytes().as_slice()],
+            )?;
+            Ok(id)
+        })?;
+        Ok(Id::from(id))
+    }
+
+    /// Take a newer upstream version into a received `Follow` routine: the
+    /// content becomes its next version and `followed_version` is recorded.
+    pub fn follow_routine_version(
+        &mut self,
+        routine: RoutineId,
+        followed_version: RoutineVersionId,
+        content: &RoutineContent,
+    ) -> Result<RoutineVersionId, Error> {
+        self.next_version(routine, content, Some(followed_version))
     }
 
     /// Rename a live routine.
@@ -274,15 +328,24 @@ impl Store {
 
     /// A live routine with its current content.
     pub fn routine(&self, routine: RoutineId) -> Result<StoredRoutine, Error> {
-        type Head = (String, i64, Option<[u8; 16]>, [u8; 16], u32, Vec<u8>);
+        type Head = (
+            String,
+            i64,
+            Option<[u8; 16]>,
+            [u8; 16],
+            u32,
+            Vec<u8>,
+            Option<[u8; 16]>,
+        );
         let id = routine.uuid();
-        let (name, follow, upstream, version, number, content): Head = self
+        let (name, follow, upstream, version, number, content, followed): Head = self
             .conn()
             // The head may arrive before its current version: fall back to the
             // newest version present. Version numbers can repeat across
             // devices, so order by (n, hlc, node).
             .query_row(
-                "SELECT r.name, r.follow_mode, r.upstream_id, v.id, v.n, v.content
+                "SELECT r.name, r.follow_mode, r.upstream_id, v.id, v.n, v.content,
+                   r.followed_version_id
                  FROM routine r JOIN routine_version v ON v.id = coalesce(
                    (SELECT id FROM routine_version WHERE id = r.current_version_id),
                    (SELECT id FROM routine_version WHERE routine_id = r.id
@@ -297,6 +360,7 @@ impl Store {
                         row.get(3)?,
                         row.get(4)?,
                         row.get(5)?,
+                        row.get::<_, Option<[u8; 16]>>(6)?,
                     ))
                 },
             )
@@ -311,6 +375,7 @@ impl Store {
             name,
             follow,
             upstream: upstream.map(|bytes| Id::from(Uuid::from_bytes(bytes))),
+            followed_version: followed.map(|bytes| Id::from(Uuid::from_bytes(bytes))),
             version: Id::from(Uuid::from_bytes(version)),
             number,
             content: decode_routine(&content)?,

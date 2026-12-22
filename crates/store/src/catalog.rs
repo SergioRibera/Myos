@@ -220,6 +220,48 @@ fn attached(conn: &Connection, reference: Reference) -> Result<bool, Error> {
 }
 
 impl Store {
+    /// Display names of `ids`: custom exercises by their own name, catalog
+    /// exercises in `lang` (English when `lang` has none). Unknown ids are
+    /// left out.
+    pub fn exercise_names(
+        &self,
+        ids: &[ExerciseId],
+        lang: &str,
+    ) -> Result<HashMap<ExerciseId, String>, Error> {
+        let conn = self.conn();
+        let catalog = attached(conn, Reference::Catalog)?;
+        let mut names = HashMap::with_capacity(ids.len());
+        let mut custom = conn.prepare_cached(
+            "SELECT name FROM custom_exercise WHERE id = ?1 AND deleted_at IS NULL",
+        )?;
+        for &id in ids {
+            let key = id.uuid();
+            let name: Option<String> = custom
+                .query_row([key.as_bytes().as_slice()], |row| row.get(0))
+                .optional()?;
+            let name = match name {
+                Some(name) => Some(name),
+                None if catalog => conn
+                    .prepare_cached(
+                        "SELECT name FROM catalog.exercise_name
+                         WHERE exercise_id = ?1 AND lang IN (?2, 'en')
+                         ORDER BY lang = ?2 DESC LIMIT 1",
+                    )?
+                    .query_row(rusqlite::params![key.as_bytes().as_slice(), lang], |row| {
+                        row.get(0)
+                    })
+                    .optional()?,
+                None => None,
+            };
+            if let Some(name) = name {
+                names.insert(id, name);
+            }
+        }
+        Ok(names)
+    }
+}
+
+impl Store {
     /// Whether the exercise catalog is attached.
     pub(crate) fn has_catalog(&self) -> Result<bool, Error> {
         attached(self.conn(), Reference::Catalog)

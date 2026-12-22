@@ -30,6 +30,7 @@ mod spec;
 mod sync;
 pub use myos_sync_wire::tlv;
 mod training;
+pub mod transfer;
 mod wellbeing;
 
 use std::path::{Path, PathBuf};
