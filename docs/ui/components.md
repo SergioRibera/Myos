@@ -75,10 +75,25 @@ controls grow with the text size (`TextRole::control_height`).
 | `ListRow` | leading Icon / Tile / Avatar / Element · subtitle · value · trailing Chevron / Switch / Check / Element · selected · destructive · disabled · pressed, focus · compact density |
 | `StatCard` | Regular (KPI) and Small (session summary); delta with `Signal`; outlined |
 | `Card` | filled or outlined |
-| `SetRow` (Fila de serie) | Hecha, Activa, Pendiente |
+| `SetTable`, `SetColumns`, `SetRow` (tabla-series, Fila de serie) | Hecha, Activa, Pendiente · with reps, or one result column spanning load and reps. See below |
 | `AlertCard` (Tarjeta de alerta) | Déficit, Exceso, Desequilibrio, Resuelta |
 | `SuggestionCard` (Tarjeta de sugerencia) | Normal, Explicada, Descartada |
 | `Badge`, `Tag`, `Avatar` | `Signal`: Neutral, Positive, Deficit, Excess; avatar sizes and strong fill |
+
+### Set table columns
+
+Penpot's `tabla-series` (390 px phone): left-aligned columns starting at
+8 / 62 / 142 / 194 / 248 px of the row (set 54, previous flex = 80 there,
+load 52, reps 54, effort 48, check 28, 10 px trailing inset), header in
+the label role (11/800, tracked, capitals). The fixed columns grow with the
+text size. Rule for larger text: the table measures its width and keeps the
+columns while the previous column is at least 72 px × text scale (the width
+of the widest shipped header, "PREVIOUS" / "ANTERIOR"); otherwise it drops
+the header and every row stacks as labelled lines ("SERIE 3", "KG 24 REPS
+10 RPE 7", "ANTERIOR 22 × 9") that wrap between words. Labels are never
+abbreviated or cut with an ellipsis. `tests/set_table.rs` checks whole
+headers and Penpot's column starts at 390 px (es and en), columns at 820 px
+and 200 %, and the stacked rows at 390 px and 200 %.
 
 ## Feedback and overlays
 

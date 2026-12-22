@@ -157,6 +157,11 @@ gallery-grace = You have 30 days to change your mind: sign in and it is cancelle
 gallery-partial-access = Diego does not share his diet.
 gallery-ask-access = Ask for access
 gallery-revoked = Lucía stopped sharing her data on Nov 15.
+gallery-col-set = Set
+gallery-col-previous = Previous
+gallery-col-load = kg
+gallery-col-reps = Reps
+gallery-col-effort = RPE
 gallery-offline-pill = Offline · saved on the phone
 
 gallery-empty-map = Your map is empty

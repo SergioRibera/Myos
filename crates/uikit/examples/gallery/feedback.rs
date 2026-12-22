@@ -213,21 +213,34 @@ pub fn cards() -> Element {
             )
             .style(ui::BannerStyle::Pill),
         )
-        .child(caption("SetRow"))
+        .child(caption("SetTable · SetRow"))
         .child(
-            ui::SetRow::new(1, "22", "10")
-                .previous("22 × 10")
-                .effort("7")
-                .state(ui::SetState::Done)
-                .on_toggle(|| {}),
+            ui::SetTable::new(
+                ui::SetColumns::new(
+                    t("gallery-col-set"),
+                    t("gallery-col-previous"),
+                    t("gallery-col-load"),
+                    t("gallery-col-effort"),
+                )
+                .reps(t("gallery-col-reps")),
+            )
+            .row(
+                ui::SetRow::new(1, "22")
+                    .reps("10")
+                    .previous("22 × 10")
+                    .effort("7")
+                    .state(ui::SetState::Done)
+                    .on_toggle(|| {}),
+            )
+            .row(
+                ui::SetRow::new(3, "24")
+                    .reps("10")
+                    .previous("22 × 9")
+                    .state(ui::SetState::Active)
+                    .on_toggle(|| {}),
+            )
+            .row(ui::SetRow::new(4, "24").reps("10").on_toggle(|| {})),
         )
-        .child(
-            ui::SetRow::new(3, "24", "10")
-                .previous("22 × 9")
-                .state(ui::SetState::Active)
-                .on_toggle(|| {}),
-        )
-        .child(ui::SetRow::new(4, "24", "10").on_toggle(|| {}))
         .into_element()
 }
 

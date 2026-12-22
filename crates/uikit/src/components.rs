@@ -59,7 +59,7 @@ pub use pickers::{DatePicker, PickerField, TimePicker};
 pub use progress::{DayState, Meter, ProgressBar, ProgressRing, StepProgress, WeekDay, WeekStrip};
 pub use qr::QrCode;
 pub use select_option::SelectOption;
-pub use set_row::{SetRow, SetState};
+pub use set_row::{SetColumns, SetRow, SetState, SetTable};
 pub use states::{Banner, BannerStyle, EmptyArt, EmptyState, ErrorState, Skeleton, Spinner};
 pub use stepper::Stepper;
 pub use suggestion_card::{SuggestionCard, SuggestionLabels, SuggestionState};

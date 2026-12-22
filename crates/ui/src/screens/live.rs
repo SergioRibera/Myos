@@ -751,7 +751,11 @@ impl Component for ExerciseLog {
                 .unwrap_or_else(|| "\u{00b7}".to_owned())
         };
         let strength = matches!(modality, Modality::Strength | Modality::Calisthenics);
-        let mut rows: Vec<Element> = done
+        let row = |number: usize, result: String, reps: String| {
+            let row = ui::SetRow::new(u16::try_from(number).unwrap_or(u16::MAX), result);
+            if strength { row.reps(reps) } else { row }
+        };
+        let mut rows: Vec<ui::SetRow> = done
             .iter()
             .enumerate()
             .map(|(index, (set_id, set))| {
@@ -768,7 +772,7 @@ impl Component for ExerciseLog {
                 } else {
                     (set_line(&set, units), String::new())
                 };
-                ui::SetRow::new(u16::try_from(index + 1).unwrap_or(u16::MAX), weight, reps)
+                row(index + 1, weight, reps)
                     .previous(previous_line(index))
                     .effort(effort_text(&set))
                     .state(if editing() == Some(set_id) {
@@ -780,7 +784,6 @@ impl Component for ExerciseLog {
                         draft.set(draft_of(&set, scale));
                         editing.set(Some(set_id));
                     })
-                    .into_element()
             })
             .collect();
         if editing().is_none() {
@@ -798,54 +801,33 @@ impl Component for ExerciseLog {
                 (set_line(&preview, units), String::new())
             };
             rows.push(
-                ui::SetRow::new(u16::try_from(next + 1).unwrap_or(u16::MAX), weight, reps)
+                row(next + 1, weight, reps)
                     .previous(previous_line(next))
-                    .state(ui::SetState::Active)
-                    .into_element(),
+                    .state(ui::SetState::Active),
             );
         }
-        let table = ui::Card::new()
-            .width(Size::fill())
-            .child(
-                rect()
-                    .width(Size::fill())
-                    .horizontal()
-                    .content(Content::flex())
-                    .children(
-                        [
-                            "sets-col-set",
-                            "sets-col-previous",
-                            if strength {
-                                "sets-col-load"
-                            } else {
-                                "sets-col-result"
-                            },
-                            if strength {
-                                "sets-col-reps"
-                            } else {
-                                "sets-col-empty"
-                            },
-                            if scale == EffortScale::Rir {
-                                "sets-col-rir"
-                            } else {
-                                "sets-col-rpe"
-                            },
-                        ]
-                        .map(|id| {
-                            rect()
-                                .width(Size::flex(1.))
-                                .child(
-                                    ui::Text::new(common::t(id).to_uppercase())
-                                        .role(ui::TextRole::Tag)
-                                        .tone(ui::Tone::Muted)
-                                        .max_lines(1),
-                                )
-                                .into_element()
-                        })
-                        .to_vec(),
-                    ),
+        let effort_column = common::t(if scale == EffortScale::Rir {
+            "sets-col-rir"
+        } else {
+            "sets-col-rpe"
+        });
+        let columns = if strength {
+            ui::SetColumns::new(
+                common::t("sets-col-set"),
+                common::t("sets-col-previous"),
+                crate::format::mass_label(units),
+                effort_column,
             )
-            .children(rows);
+            .reps(common::t("sets-col-reps"))
+        } else {
+            ui::SetColumns::new(
+                common::t("sets-col-set"),
+                common::t("sets-col-previous"),
+                common::t("sets-col-result"),
+                effort_column,
+            )
+        };
+        let table = ui::SetTable::new(columns).rows(rows);
 
         // Entry: steppers by modality, side, effort.
         let mass_label = crate::format::mass_label(units);

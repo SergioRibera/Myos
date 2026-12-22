@@ -157,6 +157,11 @@ gallery-grace = Tienes 30 días para arrepentirte: entra con tu cuenta y se canc
 gallery-partial-access = Diego no comparte su dieta.
 gallery-ask-access = Pedir acceso
 gallery-revoked = Lucía dejó de compartir sus datos el 15 nov.
+gallery-col-set = Serie
+gallery-col-previous = Anterior
+gallery-col-load = kg
+gallery-col-reps = Reps
+gallery-col-effort = RPE
 gallery-offline-pill = Sin conexión · se guarda en el teléfono
 
 gallery-empty-map = Tu mapa está vacío
