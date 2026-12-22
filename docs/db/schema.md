@@ -949,6 +949,16 @@ Where `crates/store` refines or departs from the sections above.
   (16). Energy and protein guidance per goal is data in
   `myos_core::guidance` (`GuidanceModel::V1`, code 1), computed on demand
   and never stored.
+- **Starter routine.** `Store::create_starter_routine(name, content)`
+  saves the starter routine of the first day under a natural-key id
+  (`ids::natural(user_key, Entity::Routine, ["starter"])`): asking again
+  returns the live routine, a deleted one is refused (`NotFound`) and
+  `starter_routine()` reports `Absent` / `Live(id)` / `Deleted`. It is an
+  ordinary routine otherwise (versions, shares, sessions). `attach_account`
+  moves it, its versions, shares and copies' `upstream_id` to the
+  account-key id, so every device of the account mints the same routine
+  and syncing two of them keeps one. No migration. The plan comes from
+  `myos_core::starter` (`docs/science/starter-routine.md`).
 - **Range overrides.** `set_range_override` / `delete_range_override` /
   `range_overrides`: one row per muscle, goal and level (natural key, so
   every device and the account rewrite on `attach_account` agree; the

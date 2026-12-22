@@ -304,6 +304,47 @@ fn rewrite_all_natural_ids(
         Entity::ExternalActivity,
         activities,
     )?;
+    rewrite_starter_routine(tx, account_key)
+}
+
+/// Move the starter routine (natural key, see `routines::starter_id`) to
+/// the id `account_key` mints, with its versions and shares. Runs before
+/// the device key is replaced.
+fn rewrite_starter_routine(
+    tx: &rusqlite::Transaction<'_>,
+    account_key: &[u8; 32],
+) -> Result<(), Error> {
+    let device_key = crate::profile::user_key(tx)?;
+    let old = crate::routines::starter_id(&device_key);
+    let new = crate::routines::starter_id(account_key);
+    if old == new {
+        return Ok(());
+    }
+    let exists: bool = tx.query_row(
+        "SELECT count(*) > 0 FROM routine WHERE id = ?1",
+        [old.as_bytes().as_slice()],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Ok(());
+    }
+    rewrite_natural_ids(
+        tx,
+        account_key,
+        "routine",
+        Entity::Routine,
+        vec![(*old.as_bytes(), vec![crate::routines::STARTER_KEY.to_vec()])],
+    )?;
+    for table in ["routine_version", "routine_share"] {
+        tx.execute(
+            &format!("UPDATE {table} SET routine_id = ?2 WHERE routine_id = ?1"),
+            params![old.as_bytes().as_slice(), new.as_bytes().as_slice()],
+        )?;
+    }
+    tx.execute(
+        "UPDATE routine SET upstream_id = ?2 WHERE upstream_id = ?1",
+        params![old.as_bytes().as_slice(), new.as_bytes().as_slice()],
+    )?;
     Ok(())
 }
 

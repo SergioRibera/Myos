@@ -1037,3 +1037,71 @@ fn an_unscrubbed_tombstone_from_an_older_build_is_erased_on_arrival() {
         .unwrap();
     assert_scrubbed(&Tlv::decode(&rebuilt, 1 << 20).unwrap());
 }
+
+#[test]
+fn the_starter_routine_is_made_once_per_user_on_every_device() {
+    use myos_core::routine::{RoutineBlock, RoutineContent, RoutineDay, RoutineItem};
+    use myos_store::StarterRoutine;
+
+    let content = RoutineContent {
+        days: vec![RoutineDay {
+            name: "Full body A".into(),
+            blocks: vec![RoutineBlock {
+                items: vec![RoutineItem {
+                    id: Id::generate(),
+                    exercise: bench().id,
+                    sets: 3,
+                    reps: Some((8, 12)),
+                    effort: None,
+                    rest: None,
+                    load: None,
+                    progression: myos_core::routine::Progression::DoubleProgression,
+                    step: None,
+                }],
+                ..RoutineBlock::default()
+            }],
+        }],
+    };
+
+    // Before an account: made on the device key, then moved with its
+    // version when the account is attached.
+    let mut store = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
+    assert_eq!(store.starter_routine().unwrap(), StarterRoutine::Absent);
+    let id = store.create_starter_routine("Starter", &content).unwrap();
+    assert_eq!(store.starter_routine().unwrap(), StarterRoutine::Live(id));
+    assert_eq!(
+        store.create_starter_routine("Starter", &content).unwrap(),
+        id,
+        "a second request returns the same routine"
+    );
+    assert_eq!(store.routines().unwrap().len(), 1);
+    let account = Uuid::now_v7();
+    store.attach_account(account, &ACCOUNT_KEY).unwrap();
+    let StarterRoutine::Live(moved) = store.starter_routine().unwrap() else {
+        panic!("the starter routine survives the attach");
+    };
+    assert_ne!(moved, id);
+    assert_eq!(store.routine(moved).unwrap().content, content);
+
+    // Another device of the account mints the same id: syncing both keeps
+    // one routine.
+    let mut link = Link(Rc::new(RefCell::new(Server::default())));
+    let mut other = device(account);
+    assert_eq!(
+        other.create_starter_routine("Starter", &content).unwrap(),
+        moved
+    );
+    store.sync_once(&mut link).unwrap();
+    other.sync_once(&mut link).unwrap();
+    store.sync_once(&mut link).unwrap();
+    assert_eq!(store.routines().unwrap().len(), 1);
+    assert_eq!(other.routines().unwrap().len(), 1);
+
+    // Deleted by the user: never made again.
+    store.delete_routine(moved).unwrap();
+    assert_eq!(store.starter_routine().unwrap(), StarterRoutine::Deleted);
+    assert!(matches!(
+        store.create_starter_routine("Starter", &content),
+        Err(Error::NotFound(_))
+    ));
+}

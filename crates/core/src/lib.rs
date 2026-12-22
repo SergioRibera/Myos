@@ -29,6 +29,8 @@
 //! - [`ranges`]: weekly reference volume ranges per muscle (versioned).
 //! - [`analysis`]: weekly findings (deficits, excess, imbalances, hints).
 //! - [`suggest`]: exercises for a deficit or an imbalance.
+//! - [`starter`]: a starter routine from goal, level, days and equipment
+//!   (versioned).
 
 pub mod alerts;
 pub mod analysis;
@@ -54,6 +56,7 @@ pub mod records;
 pub mod reminder;
 pub mod routine;
 pub mod session;
+pub mod starter;
 pub mod strength;
 pub mod suggest;
 pub mod units;

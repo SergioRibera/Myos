@@ -23,6 +23,10 @@ use crate::backend::Backend;
 use crate::error::AppError;
 use crate::state::{Empty, Screen};
 
+mod starter;
+
+pub use starter::{StarterCreated, StarterOffer, StarterView};
+
 /// Days of history read for "last session" on the home screen.
 const RECENT_DAYS: i64 = 90;
 

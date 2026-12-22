@@ -7,6 +7,7 @@ use myos_core::id::Id;
 use myos_core::routine::{FollowMode, RoutineContent, RoutineId, RoutineVersionId};
 use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::content::{decode_routine, encode_routine};
 use crate::sync::{self, Entity, Op};
@@ -115,7 +116,19 @@ fn insert_routine(
     content: &[u8],
     stamp: Stamp,
 ) -> Result<Uuid, Error> {
-    let id = Uuid::now_v7();
+    insert_routine_as(tx, Uuid::now_v7(), name, follow, upstream, content, stamp)
+}
+
+/// [`insert_routine`] under a given id.
+fn insert_routine_as(
+    tx: &Transaction<'_>,
+    id: Uuid,
+    name: &str,
+    follow: FollowMode,
+    upstream: Option<(Uuid, Option<Uuid>)>,
+    content: &[u8],
+    stamp: Stamp,
+) -> Result<Uuid, Error> {
     let version = insert_version(tx, id, 1, content, stamp)?;
     tx.execute(
         "INSERT INTO routine
@@ -140,7 +153,80 @@ fn insert_routine(
     Ok(id)
 }
 
+/// Natural key of the starter routine: one per user, the same id on every
+/// device of the account ([`crate::ids::natural`]).
+pub(crate) const STARTER_KEY: &[u8] = b"starter";
+
+/// Id of the starter routine under `key`.
+pub(crate) fn starter_id(key: &[u8; 32]) -> Uuid {
+    crate::ids::natural(key, Entity::Routine, &[STARTER_KEY])
+}
+
+/// Where the starter routine stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StarterRoutine {
+    /// Never created.
+    Absent,
+    /// Created and live.
+    Live(RoutineId),
+    /// Created, then deleted by the user: never created again.
+    Deleted,
+}
+
 impl Store {
+    /// Where the starter routine stands.
+    pub fn starter_routine(&self) -> Result<StarterRoutine, Error> {
+        let key: Zeroizing<[u8; 32]> = Zeroizing::new(self.conn().query_row(
+            "SELECT user_key FROM sync_state WHERE k = 1",
+            [],
+            |row| row.get(0),
+        )?);
+        let id = starter_id(&key);
+        let deleted: Option<Option<i64>> = self
+            .conn()
+            .query_row(
+                "SELECT deleted_at FROM routine WHERE id = ?1",
+                [id.as_bytes().as_slice()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(match deleted {
+            None => StarterRoutine::Absent,
+            Some(None) => StarterRoutine::Live(Id::from(id)),
+            Some(Some(_)) => StarterRoutine::Deleted,
+        })
+    }
+
+    /// Create the starter routine once: a live one is returned as it is
+    /// (another device may have made it), a deleted one stays deleted
+    /// ([`Error::NotFound`]).
+    pub fn create_starter_routine(
+        &mut self,
+        name: &str,
+        content: &RoutineContent,
+    ) -> Result<RoutineId, Error> {
+        check_name(name)?;
+        check_content(content)?;
+        let bytes = encode_routine(content)?;
+        let id = self.write(|tx, stamp| {
+            let key = crate::profile::user_key(tx)?;
+            let id = starter_id(&key);
+            let deleted: Option<Option<i64>> = tx
+                .query_row(
+                    "SELECT deleted_at FROM routine WHERE id = ?1",
+                    [id.as_bytes().as_slice()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match deleted {
+                Some(None) => Ok(id),
+                Some(Some(_)) => Err(Error::NotFound("starter routine")),
+                None => insert_routine_as(tx, id, name, FollowMode::Own, None, &bytes, stamp),
+            }
+        })?;
+        Ok(Id::from(id))
+    }
+
     /// Create one of the user's own routines.
     pub fn create_routine(
         &mut self,

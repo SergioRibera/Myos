@@ -641,6 +641,19 @@ fn a_routine_day_reports_its_progress() {
 }
 
 #[test]
+fn without_a_catalog_there_is_no_starter_routine() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let training = harness.app.training();
+    assert_eq!(training.starter(), Screen::Empty(Empty::NoCatalog));
+    assert!(training.create_starter("Starter", &|_| "A".into()).is_err());
+    assert!(matches!(
+        training.routines(),
+        Screen::Empty(Empty::NothingYet)
+    ));
+}
+
+#[test]
 fn snoozing_into_the_past_is_refused() {
     let parts = Parts::new();
     let harness = parts.start();
