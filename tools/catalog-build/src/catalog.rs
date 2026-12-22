@@ -187,11 +187,48 @@ struct FreeExercise {
     secondary_muscles: Vec<String>,
 }
 
+/// Exercise names whose "abdominals" are the obliques (side bends, twists,
+/// lateral and rotational trunk work).
+const OBLIQUE_HINTS: &[&str] = &[
+    "side bend",
+    "oblique",
+    "twist",
+    "judo flip",
+    "wood chop",
+    "woodchop",
+    "cable lift",
+    "heel touch",
+    "side bridge",
+    "side jackknife",
+    "windmill",
+    "landmine 180",
+    "spell caster",
+    "cross-body crunch",
+    "elbow to knee",
+];
+
+/// Exercise names whose "shoulders" are the rear deltoid.
+const REAR_DELT_HINTS: &[&str] = &[
+    "rear",
+    "reverse fly",
+    "reverse flye",
+    "reverse machine fly",
+    "reverse pec",
+    "face pull",
+    "back fly",
+    "pull apart",
+    "row to neck",
+    "bent over low-pulley side lateral",
+];
+
 /// free-exercise-db muscle names → Myos muscles. "shoulders" is the front
-/// deltoid unless the exercise works the rear one.
+/// deltoid unless the exercise works the rear one; "abdominals" are the
+/// obliques in side and rotational trunk work.
 fn muscle(name: &str, exercise: &str) -> Option<Muscle> {
     let exercise = exercise.to_lowercase();
+    let hinted = |hints: &[&str]| hints.iter().any(|hint| exercise.contains(hint));
     Some(match name {
+        "abdominals" if hinted(OBLIQUE_HINTS) => Muscle::Obliques,
         "abdominals" => Muscle::Abs,
         "abductors" => Muscle::Abductors,
         "adductors" => Muscle::Adductors,
@@ -207,22 +244,76 @@ fn muscle(name: &str, exercise: &str) -> Option<Muscle> {
         "quadriceps" => Muscle::Quadriceps,
         "traps" => Muscle::Trapezius,
         "triceps" => Muscle::Triceps,
-        "shoulders"
-            if [
-                "rear",
-                "reverse fly",
-                "reverse flye",
-                "face pull",
-                "reverse pec",
-            ]
-            .iter()
-            .any(|hint| exercise.contains(hint)) =>
-        {
-            Muscle::RearDeltoids
-        }
+        "shoulders" if hinted(REAR_DELT_HINTS) => Muscle::RearDeltoids,
         "shoulders" => Muscle::FrontDeltoids,
         _ => return None,
     })
+}
+
+/// A muscle and its corrected role (`None` drops it).
+type RoleFix = (Muscle, Option<MuscleRole>);
+
+/// Source roles that are plainly wrong, by source id: each listed muscle
+/// takes the listed role (`None` drops it). Presses the source files under
+/// triceps work the chest first; jumps it files under hamstrings are
+/// driven by the quadriceps; a hip adduction lists the quadriceps.
+const ROLE_FIXES: &[(&str, &[RoleFix])] = &[
+    ("Bench_Press_-_Powerlifting", CHEST_FIRST),
+    ("Reverse_Band_Bench_Press", CHEST_FIRST),
+    ("Floor_Press", CHEST_FIRST),
+    ("Dumbbell_Floor_Press", CHEST_FIRST),
+    ("One_Arm_Floor_Press", CHEST_FIRST),
+    ("Floor_Press_with_Chains", CHEST_FIRST),
+    ("Supine_Chest_Throw", CHEST_FIRST),
+    ("Box_Jump_Multiple_Response", QUADS_FIRST),
+    ("Box_Skip", QUADS_FIRST),
+    ("Front_Box_Jump", QUADS_FIRST),
+    ("Knee_Tuck_Jump", QUADS_FIRST),
+    ("Hurdle_Hops", QUADS_FIRST),
+    (
+        "Cable_Hip_Adduction",
+        &[
+            (Muscle::Adductors, Some(MuscleRole::Primary)),
+            (Muscle::Quadriceps, None),
+        ],
+    ),
+];
+const CHEST_FIRST: &[RoleFix] = &[
+    (Muscle::Chest, Some(MuscleRole::Primary)),
+    (Muscle::Triceps, Some(MuscleRole::Secondary)),
+];
+const QUADS_FIRST: &[RoleFix] = &[
+    (Muscle::Quadriceps, Some(MuscleRole::Primary)),
+    (Muscle::Hamstrings, Some(MuscleRole::Secondary)),
+];
+
+/// Muscles and roles of a source entry, with [`ROLE_FIXES`] applied.
+fn source_targets(exercise: &FreeExercise) -> BTreeMap<Muscle, MuscleRole> {
+    // Strongest role per muscle (two source muscles can map to one).
+    let mut targets: BTreeMap<Muscle, MuscleRole> = BTreeMap::new();
+    for (names, role) in [
+        (&exercise.primary_muscles, MuscleRole::Primary),
+        (&exercise.secondary_muscles, MuscleRole::Secondary),
+    ] {
+        for name in names {
+            if let Some(muscle) = muscle(name, &exercise.name) {
+                targets.entry(muscle).or_insert(role);
+            }
+        }
+    }
+    // Oblique work still loads the rectus abdominis.
+    if targets.contains_key(&Muscle::Obliques) {
+        targets.entry(Muscle::Abs).or_insert(MuscleRole::Secondary);
+    }
+    if let Some((_, fixes)) = ROLE_FIXES.iter().find(|(id, _)| *id == exercise.id) {
+        for &(muscle, role) in *fixes {
+            match role {
+                Some(role) => targets.insert(muscle, role),
+                None => targets.remove(&muscle),
+            };
+        }
+    }
+    targets
 }
 
 fn modality(exercise: &FreeExercise) -> Option<Modality> {
@@ -378,18 +469,7 @@ fn insert_exercises(tx: &Transaction<'_>, exercises: &[FreeExercise]) -> Result<
                 "duplicate exercise slug {slug}"
             )));
         }
-        // Strongest role per muscle (two source muscles can map to one).
-        let mut targets: BTreeMap<Muscle, MuscleRole> = BTreeMap::new();
-        for (names, role) in [
-            (&exercise.primary_muscles, MuscleRole::Primary),
-            (&exercise.secondary_muscles, MuscleRole::Secondary),
-        ] {
-            for name in names {
-                if let Some(muscle) = muscle(name, &exercise.name) {
-                    targets.entry(muscle).or_insert(role);
-                }
-            }
-        }
+        let targets = source_targets(exercise);
         let activity = (modality == Modality::Cardio)
             .then(|| cardio_activity(exercise))
             .flatten();
@@ -418,6 +498,15 @@ fn insert_exercises(tx: &Transaction<'_>, exercises: &[FreeExercise]) -> Result<
             &tags,
         )?;
         count += 1;
+    }
+    let ids: HashSet<&str> = exercises
+        .iter()
+        .map(|exercise| exercise.id.as_str())
+        .collect();
+    if let Some((id, _)) = ROLE_FIXES.iter().find(|(id, _)| !ids.contains(id)) {
+        return Err(BuildError::Invalid(format!(
+            "role fix for {id}, which the source lacks"
+        )));
     }
     for own in &OWN_EXERCISES {
         if !slugs.insert(own.slug.to_owned()) {
@@ -644,6 +733,78 @@ mod tests {
             let exercise = source(id, "cardio");
             assert_eq!(modality(&exercise), Some(Modality::Cardio));
             assert_eq!(cardio_activity(&exercise), activity, "{id}");
+        }
+    }
+
+    fn with_muscles(id: &str, name: &str, primary: &[&str], secondary: &[&str]) -> FreeExercise {
+        let mut exercise = source(id, "strength");
+        exercise.name = name.to_owned();
+        exercise.primary_muscles = primary.iter().map(|&m| m.to_owned()).collect();
+        exercise.secondary_muscles = secondary.iter().map(|&m| m.to_owned()).collect();
+        exercise
+    }
+
+    #[test]
+    fn side_and_rotational_trunk_work_targets_the_obliques() {
+        let bend = with_muscles(
+            "Dumbbell_Side_Bend",
+            "Dumbbell Side Bend",
+            &["abdominals"],
+            &[],
+        );
+        assert_eq!(
+            source_targets(&bend).into_iter().collect::<Vec<_>>(),
+            [
+                (Muscle::Abs, MuscleRole::Secondary),
+                (Muscle::Obliques, MuscleRole::Primary),
+            ]
+        );
+        let crunch = with_muscles("Crunches", "Crunches", &["abdominals"], &[]);
+        assert_eq!(
+            source_targets(&crunch).into_iter().collect::<Vec<_>>(),
+            [(Muscle::Abs, MuscleRole::Primary)]
+        );
+    }
+
+    #[test]
+    fn rear_delt_work_is_told_apart_from_front_delt_work() {
+        let apart = with_muscles("Band_Pull_Apart", "Band Pull Apart", &["shoulders"], &[]);
+        assert!(source_targets(&apart).contains_key(&Muscle::RearDeltoids));
+        let raise = with_muscles(
+            "Front_Plate_Raise",
+            "Front Plate Raise",
+            &["shoulders"],
+            &[],
+        );
+        assert!(source_targets(&raise).contains_key(&Muscle::FrontDeltoids));
+    }
+
+    #[test]
+    fn role_fixes_override_the_source() {
+        let press = with_muscles(
+            "Floor_Press",
+            "Floor Press",
+            &["triceps"],
+            &["chest", "shoulders"],
+        );
+        let targets = source_targets(&press);
+        assert_eq!(targets.get(&Muscle::Chest), Some(&MuscleRole::Primary));
+        assert_eq!(targets.get(&Muscle::Triceps), Some(&MuscleRole::Secondary));
+        let adduction = with_muscles(
+            "Cable_Hip_Adduction",
+            "Cable Hip Adduction",
+            &["quadriceps"],
+            &[],
+        );
+        assert_eq!(
+            source_targets(&adduction).into_iter().collect::<Vec<_>>(),
+            [(Muscle::Adductors, MuscleRole::Primary)]
+        );
+        for (index, (id, _)) in ROLE_FIXES.iter().enumerate() {
+            assert!(
+                ROLE_FIXES[index + 1..].iter().all(|(other, _)| other != id),
+                "{id}"
+            );
         }
     }
 

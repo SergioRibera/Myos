@@ -65,21 +65,58 @@ const CURATED: &[(&str, MovementPattern)] = &[
     ("Standing_Cable_Lift", MovementPattern::Rotation),
     ("Tire_Flip", MovementPattern::Hinge),
     ("Wind_Sprints", MovementPattern::TrunkFlexion),
+    // Names the rules would misread: a fly with bands, a calf raise on the
+    // leg press, a front squat that is not a clean, a rotational swing,
+    // jumps named like ab work, a press to the chin, a sled push.
+    ("Bent-Knee_Hip_Raise", MovementPattern::TrunkFlexion),
+    (
+        "Calf_Press_On_The_Leg_Press_Machine",
+        MovementPattern::Isolation,
+    ),
+    ("Cross_Over_-_With_Bands", MovementPattern::Isolation),
+    ("Downward_Facing_Balance", MovementPattern::TrunkStability),
+    ("Front_Squat_Clean_Grip", MovementPattern::Squat),
+    ("Incline_Bench_Pull", MovementPattern::HorizontalPull),
+    ("Isometric_Chest_Squeezes", MovementPattern::Isolation),
+    ("Keg_Load", MovementPattern::Hinge),
+    ("Kettlebell_Pirate_Ships", MovementPattern::Rotation),
+    (
+        "Knee_Hip_Raise_On_Parallel_Bars",
+        MovementPattern::TrunkFlexion,
+    ),
+    ("Knee_Tuck_Jump", MovementPattern::Jump),
+    ("Kneeling_Squat", MovementPattern::Hinge),
+    ("London_Bridges", MovementPattern::VerticalPull),
+    (
+        "Lying_Close-Grip_Barbell_Triceps_Press_To_Chin",
+        MovementPattern::Isolation,
+    ),
+    ("Rope_Climb", MovementPattern::VerticalPull),
+    ("Scissors_Jump", MovementPattern::Jump),
+    ("Sled_Push", MovementPattern::Carry),
+    ("Smith_Machine_Hip_Raise", MovementPattern::TrunkFlexion),
 ];
 
+/// Whether `name` holds one of `words` as whole words: the phrase starts
+/// at a word boundary and ends at one, allowing a plural `s` / `es`
+/// ("row" matches "Rows" but not "Narrow"; "hop" not "Wood Chop").
 fn has(name: &str, words: &[&str]) -> bool {
-    words.iter().any(|word| name.contains(word))
+    let boundary = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    words.iter().any(|word| {
+        name.match_indices(word).any(|(at, _)| {
+            let before = name[..at].chars().next_back();
+            let rest = &name[at + word.len()..];
+            let rest = rest
+                .strip_prefix("es")
+                .filter(|after| boundary(after.chars().next()))
+                .or_else(|| rest.strip_prefix('s'))
+                .unwrap_or(rest);
+            boundary(before) && boundary(rest.chars().next())
+        })
+    })
 }
 
-const CARRY: &[&str] = &[
-    "carry",
-    "farmer",
-    "yoke",
-    "sled drag",
-    "suitcase",
-    "conan",
-    "keg load",
-];
+const CARRY: &[&str] = &["carry", "farmer", "yoke", "sled drag", "suitcase", "conan"];
 /// Shoulder and wrist rotations are isolation work, not trunk rotation.
 const NOT_ROTATION: &[&str] = &[
     "internal rotation",
@@ -106,8 +143,14 @@ const TRUNK_STABILITY: &[&str] = &[
     "side bridge",
     "l-sit",
 ];
+/// Lateral flexion (side bends) counts as trunk flexion.
 const TRUNK_FLEXION: &[&str] = &[
     "crunch",
+    "side bend",
+    "heel touch",
+    "heel toucher",
+    "leg tuck",
+    "fallout",
     "sit-up",
     "situp",
     "sit up",
@@ -178,6 +221,7 @@ const VERTICAL_PULL: &[&str] = &[
     "pull-down",
     "muscle up",
     "muscle-up",
+    "chin",
 ];
 const VERTICAL_PUSH: &[&str] = &[
     "overhead press",
@@ -253,18 +297,15 @@ pub(crate) fn movement(source: &Source<'_>) -> MovementSet {
         set.insert(P::VerticalPull);
     } else if name.contains("upright") && name.contains("row") {
         set.insert(P::Isolation);
-    } else if name.contains(" row")
-        || name.contains("row ")
-        || name.starts_with("row")
-        || has(name, &["face pull", "renegade"])
-    {
+    } else if has(name, &["row", "face pull", "renegade"]) {
         set.insert(P::HorizontalPull);
     }
     // "Pulldown behind the neck" is a pull, not a press.
     if !set.contains(P::VerticalPull) {
         if has(name, VERTICAL_PUSH) {
             set.insert(P::VerticalPush);
-        } else if has(name, HORIZONTAL_PUSH) {
+        // "Close-grip" also names curls and triceps extensions.
+        } else if has(name, HORIZONTAL_PUSH) && !has(name, &["curl", "extension"]) {
             set.insert(P::HorizontalPush);
         }
     }
@@ -301,6 +342,8 @@ fn by_mechanics(source: &Source<'_>, name: &str) -> MovementSet {
                 "crossover",
                 "pec deck",
                 "calf",
+                "internal rotation",
+                "external rotation",
             ],
         ) {
         Some(P::Isolation)
@@ -448,7 +491,15 @@ mod tests {
             ("Plank", vec![P::TrunkStability]),
             ("Crunches", vec![P::TrunkFlexion]),
             ("Russian Twist", vec![P::Rotation]),
-            ("External Rotation with Band", vec![]),
+            ("External Rotation with Band", vec![P::Isolation]),
+            ("Narrow Stance Squats", vec![P::Squat]),
+            ("Kneeling High Pulley Row", vec![P::HorizontalPull]),
+            ("Close-Grip EZ Bar Curl", vec![P::Isolation]),
+            ("Close-Grip Barbell Bench Press", vec![P::HorizontalPush]),
+            ("Standing Cable Wood Chop", vec![P::Rotation]),
+            ("Mixed Grip Chin", vec![P::VerticalPull]),
+            ("Dumbbell Side Bend", vec![P::TrunkFlexion]),
+            ("Dips - Triceps Version", vec![P::HorizontalPush]),
         ] {
             assert_eq!(patterns(&source("x", name, &none)), expected, "{name}");
         }
