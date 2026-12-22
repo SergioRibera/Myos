@@ -7,7 +7,7 @@
 targets:
   MyosApp:
     sources:
-      - path: "../../../../../../.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/istmo-share-0.1.1-alpha.6/native/ios"
+      - path: "../.istmo/plugins/ISTMO_SHARE"
         name: ISTMO_SHARE
         type: group
         createIntermediateGroups: true

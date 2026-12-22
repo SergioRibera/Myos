@@ -22,7 +22,7 @@ releaseAbis?.let { abis -> istmo { defaultAbis.set(abis) } }
 
 android {
     namespace  = "rs.sergioribera.myos"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         targetSdk = 34
@@ -73,11 +73,16 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     packaging { jniLibs { useLegacyPackaging = false } }
+
+    // The Kotlin runtime from the istmo checkout the Rust crates come from
+    // (`settings.gradle.kts`): sources only, its manifest is empty and its
+    // dependencies are the ones below.
+    sourceSets.getByName("main").java.srcDir(
+        File(gradle.extensions.extraProperties["istmoRoot"] as String, "runtime/android/src/main/java"),
+    )
 }
 
 dependencies {
-    // Kotlin runtime; shares its version with the istmo crates and the Gradle plugin.
-    implementation("io.github.sergioribera:istmo-runtime:0.1.1-alpha.6")
     // `IstmoGameActivity` extends GameActivity.
     implementation("androidx.games:games-activity:4.4.0")
     implementation("androidx.core:core-ktx:1.13.1")

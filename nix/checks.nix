@@ -26,7 +26,10 @@ in
   crates = pkgs.rustPlatform.buildRustPackage {
     pname = "${app.pname}-crates-check";
     inherit (app) version src;
-    cargoLock.lockFile = app.lockFile;
+    cargoLock = {
+      inherit (app) lockFile;
+      allowBuiltinFetchGit = true;
+    };
     # perl: the vendored OpenSSL behind SQLCipher.
     nativeBuildInputs = [ pkgs.perl ];
     cargoBuildFlags = packageFlags;

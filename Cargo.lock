@@ -2455,9 +2455,8 @@ dependencies = [
 
 [[package]]
 name = "istmo"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48cd2d49bbc6677c2dec3bfd8526d338f7a561d124307484a9b415c26c8a72f6"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "istmo-android",
  "istmo-core",
@@ -2468,9 +2467,8 @@ dependencies = [
 
 [[package]]
 name = "istmo-android"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70f6449f4ddb4cae309540f46f1b6dc592966a48ecc693e11bb12dfc39bf646e"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "android-activity",
  "flume",
@@ -2483,9 +2481,8 @@ dependencies = [
 
 [[package]]
 name = "istmo-build"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c2b2c6a1814e206eb79c403a914467c2377e8bcc0a09b8a4a5296e12875045a"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "embed-resource",
  "globset",
@@ -2502,13 +2499,14 @@ dependencies = [
 
 [[package]]
 name = "istmo-core"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "330695de5b9aa91a424f00386ff56b6198efa99b75960ed3ebf9ae9fc1dbeb04"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "flume",
+ "futures-core",
  "oneshot",
  "pollster",
+ "rustix 1.1.6",
  "tracing",
  "wasm-bindgen-futures",
  "wincode",
@@ -2516,9 +2514,8 @@ dependencies = [
 
 [[package]]
 name = "istmo-ios"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d0cbb56bf6ea02b7a105005742b29e413ce6710ed315d4ef06a0adc33227f07"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "flume",
  "istmo-core",
@@ -2529,9 +2526,8 @@ dependencies = [
 
 [[package]]
 name = "istmo-macros"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0889dc3b436af5ca69f5d78503de2803f21c35d95cec80825253debfe1186b21"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2540,9 +2536,8 @@ dependencies = [
 
 [[package]]
 name = "istmo-plugins"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8b7a8342f52dd5ba0afed517c5dd3f9882a4f5f8e92440852594d26c1110825"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "block2 0.6.2",
  "flume",
@@ -2554,6 +2549,7 @@ dependencies = [
  "libc",
  "objc2 0.6.5",
  "pollster",
+ "signal-hook",
  "tracing",
  "wincode",
  "windows-sys 0.60.2",
@@ -2562,18 +2558,16 @@ dependencies = [
 
 [[package]]
 name = "istmo-plugins-schema"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1cb09228c2c72faa9926ae52ca0c6c9cac3cc5261d830262627e8cf35a2551ec"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "istmo-build",
 ]
 
 [[package]]
 name = "istmo-share"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c00c6f9fdcce1e8fce6068ffb24e75dcd842c43e1f41fefeb819a4bf95452158"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "dispatch2",
  "flume",
@@ -2592,9 +2586,8 @@ dependencies = [
 
 [[package]]
 name = "istmo-window"
-version = "0.1.1-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54d7639aa4ed40c3114efd756e1648ffb7338f032fe9ade94d84c1eadea63cf5"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44#0c3d564b80ea4bc32d93a9db69377a8cc7ee9f44"
 dependencies = [
  "raw-window-handle",
 ]
@@ -4815,6 +4808,16 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "signal-hook"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49f7447afd772ca79ad17ae0a3972a6b0df0cb4b80990fd82707593e9e012a74"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
 
 [[package]]
 name = "signal-hook-registry"

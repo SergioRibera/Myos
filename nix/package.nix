@@ -1,8 +1,8 @@
 # Desktop build of the app for the host system.
 #
 # Needs a committed Cargo.lock (`cargo generate-lockfile` once). Git
-# dependencies, e.g. a `[patch.crates-io]` pointing at an istmo checkout,
-# also need their hash in `cargoLock.outputHashes`.
+# dependencies (istmo through `[patch.crates-io]`) are fetched by their
+# locked revision (`allowBuiltinFetchGit`), so no hash list to keep.
 {
   pkgs,
   lib,
@@ -55,7 +55,10 @@ let
 
   unwrapped = pkgs.rustPlatform.buildRustPackage {
     inherit pname version src;
-    cargoLock = { inherit lockFile; };
+    cargoLock = {
+      inherit lockFile;
+      allowBuiltinFetchGit = true;
+    };
     # perl: the vendored OpenSSL behind SQLCipher (myos-store).
     nativeBuildInputs = [
       pkgs.pkg-config
