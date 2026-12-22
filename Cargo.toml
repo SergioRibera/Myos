@@ -68,3 +68,11 @@ missing_panics_doc = "allow"
 # Plugin traits are async; sync backends implement them with `async fn`
 # rather than hand-built `std::future::ready` futures.
 unused_async_trait_impl = "allow"
+
+# Line tables keep backtraces readable while cutting the debug info that
+# dominates the size of `target/` for this many crates.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
