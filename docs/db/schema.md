@@ -1024,6 +1024,33 @@ Where `crates/store` refines or departs from the sections above.
   deduplicated by hash, verified on read. `add_attachment(owner, mime,
   bytes)`, `attachments_of`, `attachment_bytes`, `delete_attachment` (bytes
   dropped with the last reference). Meal photos attach to `meal` rows.
+- **CSV imports (`myos_core::import`, `imports.rs`).** `parse(text, map,
+  units)` reads RFC 4180 CSV (comma, semicolon or tab, BOM tolerated,
+  ≤ 200 000 rows) and finds columns by header name (Strong's `Date,
+  Workout Name, Duration, Exercise Name, Set Order, Weight, Reps, Distance,
+  Seconds, Notes, Workout Notes, RPE`; Hevy-style `start_time,
+  exercise_title, set_type, weight_kg, distance_km, duration_seconds`;
+  Spanish spreadsheet names), or by a hand-made `ColumnMap` when the
+  headers are not recognized. Unit-less weight and distance columns take
+  the user's units; decimal commas are read. Rows grouped by start and
+  workout name; skipped rows keep their line and problem (date, exercise,
+  value, empty). Review: `exercise_candidates_for(names, lang, limit)`
+  (user exercises with the same name, then catalog FTS matches).
+  `import_workouts(preview, matches, source, file, tz_offset_min)` writes
+  in one transaction an `import_batch` (`ImportSource`, file SHA-256,
+  status committed) and one session per workout (origin import,
+  `import_batch_id`) with the matched sets; unmatched sets are counted,
+  a workout starting at the same instant as a live session is skipped, the
+  same file twice is `Error::AlreadyImported` until `revert_import`
+  (sessions tombstoned, batch reverted).
+- **Wearable activities.** `record_external_activity` keys
+  `external_activity` by `HMAC(user_key, source u16 BE ‖ external id)`
+  (rewritten by `attach_account`): the same platform id again returns its
+  session; an activity from another platform whose time range overlaps a
+  wearable session by at least half of the shorter one
+  (`import::SAME_ACTIVITY_OVERLAP`, a convention) is linked to that session
+  instead of creating another; otherwise a session (origin wearable, with
+  its end) and its sets are created.
 - **Reads.** Multi-statement reads (`sessions_in`, `meals_in`) run in one
   read transaction. Rows with unknown codes, out-of-range values or invalid
   instants are counted as undecodable, never fatal; body measurements are

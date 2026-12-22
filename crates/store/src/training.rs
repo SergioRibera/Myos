@@ -122,7 +122,7 @@ fn id_from<T>(bytes: [u8; 16]) -> Id<T> {
 }
 
 /// A set as stored columns, validated against the table's checks.
-struct SetColumns {
+pub(crate) struct SetColumns {
     exercise: [u8; 16],
     kind: u16,
     side: u16,
@@ -143,7 +143,7 @@ struct SetColumns {
 }
 
 impl SetColumns {
-    fn new(set: &SetRecord) -> Result<Self, Error> {
+    pub(crate) fn new(set: &SetRecord) -> Result<Self, Error> {
         let grams = |mass: Option<Mass>, max: u32, what| match mass.map(Mass::grams) {
             Some(grams) if grams > max => Err(Error::OutOfRange(what)),
             grams => Ok(grams),
@@ -301,32 +301,107 @@ fn reference_exercise(tx: &Transaction<'_>, exercise: [u8; 16]) -> Result<(), Er
     Ok(())
 }
 
+/// Insert a validated set at the end of a live session, in `tx`.
+pub(crate) fn insert_set(
+    tx: &Transaction<'_>,
+    session_id: Uuid,
+    columns: &SetColumns,
+    stamp: crate::Stamp,
+) -> Result<Uuid, Error> {
+    let id = Uuid::now_v7();
+
+    let (day, position): (i64, i64) = tx
+        .query_row(
+            "SELECT w.day, coalesce(
+               (SELECT max(position) + 1 FROM set_entry WHERE session_id = w.id), 0)
+             FROM workout_session w WHERE w.id = ?1 AND w.deleted_at IS NULL",
+            [blob(session_id)],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|err| match err {
+            rusqlite::Error::QueryReturnedNoRows => Error::NotFound("live session"),
+            other => Error::Sqlite(other),
+        })?;
+    tx.execute(
+        "INSERT INTO set_entry
+           (id, session_id, day, position, exercise_id, kind, side, load_g, reps,
+            rir, rpe_half, duration_ms, distance_m, hr_avg_bpm, superset, assist_g,
+            bodyweight_g, hr_max_bpm, stroke, rest_ms, hr_zones, completed_at,
+            hlc, node, local_seq)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+            ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+        params![
+            blob(id),
+            blob(session_id),
+            day,
+            position,
+            columns.exercise,
+            columns.kind,
+            columns.side,
+            columns.load_g,
+            columns.reps,
+            columns.rir,
+            columns.rpe_half,
+            columns.duration_ms,
+            columns.distance_m,
+            columns.hr_avg_bpm,
+            columns.superset,
+            columns.assist_g,
+            columns.bodyweight_g,
+            columns.hr_max_bpm,
+            columns.stroke,
+            columns.rest_ms,
+            columns.hr_zones,
+            stamp.now_millis,
+            sync::sql_hlc(stamp.hlc)?,
+            stamp.node,
+            stamp.local_seq,
+        ],
+    )?;
+    reference_exercise(tx, columns.exercise)?;
+    sync::enqueue(tx, Entity::SetEntry, id, Op::Upsert, stamp)?;
+    Ok(id)
+}
+
+/// Insert a session in `tx` (origin, optional end and import batch).
+pub(crate) fn insert_session(
+    tx: &Transaction<'_>,
+    draft: SessionDraft,
+    ended_at: Option<Timestamp>,
+    import_batch: Option<Uuid>,
+    stamp: crate::Stamp,
+) -> Result<Uuid, Error> {
+    let id = Uuid::now_v7();
+    let day = day_number(draft.day)?;
+    if !(-840..=840).contains(&draft.tz_offset_min) {
+        return Err(Error::OutOfRange("tz_offset_min"));
+    }
+    tx.execute(
+        "INSERT INTO workout_session
+           (id, started_at, ended_at, day, tz_offset_min, origin, import_batch_id, hlc, node,
+            local_seq)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            blob(id),
+            draft.started_at.as_millisecond(),
+            ended_at.map(Timestamp::as_millisecond),
+            day,
+            draft.tz_offset_min,
+            draft.origin.code(),
+            import_batch.map(blob),
+            sync::sql_hlc(stamp.hlc)?,
+            stamp.node,
+            stamp.local_seq,
+        ],
+    )?;
+    sync::enqueue(tx, Entity::WorkoutSession, id, Op::Upsert, stamp)?;
+    Ok(id)
+}
+
 impl Store {
     /// Start a session.
     pub fn start_session(&mut self, draft: SessionDraft) -> Result<SessionId, Error> {
-        let id = Uuid::now_v7();
-        let day = day_number(draft.day)?;
-        if !(-840..=840).contains(&draft.tz_offset_min) {
-            return Err(Error::OutOfRange("tz_offset_min"));
-        }
-        self.write(|tx, stamp| {
-            tx.execute(
-                "INSERT INTO workout_session
-                   (id, started_at, day, tz_offset_min, origin, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    blob(id),
-                    draft.started_at.as_millisecond(),
-                    day,
-                    draft.tz_offset_min,
-                    draft.origin.code(),
-                    sync::sql_hlc(stamp.hlc)?,
-                    stamp.node,
-                    stamp.local_seq,
-                ],
-            )?;
-            sync::enqueue(tx, Entity::WorkoutSession, id, Op::Upsert, stamp)
-        })?;
+        let id = self.write(|tx, stamp| insert_session(tx, draft, None, None, stamp))?;
         Ok(Id::from(id))
     }
 
@@ -377,61 +452,8 @@ impl Store {
 
     /// Append a set to a live session.
     pub fn log_set(&mut self, session: SessionId, set: &SetRecord) -> Result<SetId, Error> {
-        let id = Uuid::now_v7();
-        let session_id = session.uuid();
         let columns = SetColumns::new(set)?;
-        self.write(|tx, stamp| {
-            let (day, position): (i64, i64) = tx
-                .query_row(
-                    "SELECT w.day, coalesce(
-                       (SELECT max(position) + 1 FROM set_entry WHERE session_id = w.id), 0)
-                     FROM workout_session w WHERE w.id = ?1 AND w.deleted_at IS NULL",
-                    [blob(session_id)],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .map_err(|err| match err {
-                    rusqlite::Error::QueryReturnedNoRows => Error::NotFound("live session"),
-                    other => Error::Sqlite(other),
-                })?;
-            tx.execute(
-                "INSERT INTO set_entry
-                   (id, session_id, day, position, exercise_id, kind, side, load_g, reps,
-                    rir, rpe_half, duration_ms, distance_m, hr_avg_bpm, superset, assist_g,
-                    bodyweight_g, hr_max_bpm, stroke, rest_ms, hr_zones, completed_at,
-                    hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                    ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
-                params![
-                    blob(id),
-                    blob(session_id),
-                    day,
-                    position,
-                    columns.exercise,
-                    columns.kind,
-                    columns.side,
-                    columns.load_g,
-                    columns.reps,
-                    columns.rir,
-                    columns.rpe_half,
-                    columns.duration_ms,
-                    columns.distance_m,
-                    columns.hr_avg_bpm,
-                    columns.superset,
-                    columns.assist_g,
-                    columns.bodyweight_g,
-                    columns.hr_max_bpm,
-                    columns.stroke,
-                    columns.rest_ms,
-                    columns.hr_zones,
-                    stamp.now_millis,
-                    sync::sql_hlc(stamp.hlc)?,
-                    stamp.node,
-                    stamp.local_seq,
-                ],
-            )?;
-            reference_exercise(tx, columns.exercise)?;
-            sync::enqueue(tx, Entity::SetEntry, id, Op::Upsert, stamp)
-        })?;
+        let id = self.write(|tx, stamp| insert_set(tx, session.uuid(), &columns, stamp))?;
         Ok(Id::from(id))
     }
 

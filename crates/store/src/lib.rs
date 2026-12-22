@@ -15,6 +15,7 @@ mod exercises;
 mod export;
 mod hlc;
 mod ids;
+mod imports;
 pub mod insights;
 mod key;
 mod local;
@@ -42,6 +43,7 @@ pub use diet::{FoodId, MealsRead};
 pub use exercises::{CustomExercise, ExerciseDraft};
 pub use export::EXPORT_KDF_ITER;
 pub use hlc::Hlc;
+pub use imports::{ActivityOutcome, ExternalActivity, ImportBatchId, ImportReport};
 pub use key::{DatabaseKey, KeySource, MIN_PASSPHRASE_CHARS};
 pub use local::{Attachment, AttachmentId, AttachmentOwner, MAX_ATTACHMENT_BYTES, ReminderId};
 pub use myos_sync_wire::category::{Category, CycleAccess};
@@ -105,6 +107,10 @@ pub enum Error {
     /// Cycle settings, a period or a day log are implausible.
     #[error(transparent)]
     Cycle(#[from] myos_core::cycle::CycleError),
+    /// This file was imported before (revert that import to import it
+    /// again).
+    #[error("this file was already imported")]
+    AlreadyImported,
     /// A reminder schedule cannot be stored.
     #[error(transparent)]
     Schedule(#[from] myos_core::reminder::ScheduleError),

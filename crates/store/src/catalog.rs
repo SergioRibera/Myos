@@ -219,6 +219,13 @@ fn attached(conn: &Connection, reference: Reference) -> Result<bool, Error> {
         .is_some())
 }
 
+impl Store {
+    /// Whether the exercise catalog is attached.
+    pub(crate) fn has_catalog(&self) -> Result<bool, Error> {
+        attached(self.conn(), Reference::Catalog)
+    }
+}
+
 fn meta_number(conn: &Connection, reference: Reference, key: &str) -> Result<Option<u32>, Error> {
     let value: Option<String> = conn
         .query_row(

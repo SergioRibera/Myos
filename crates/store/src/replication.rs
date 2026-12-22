@@ -196,6 +196,96 @@ fn rewrite_natural_ids(
     Ok(())
 }
 
+/// Rewrite every natural-key row to the ids `account_key` mints.
+fn rewrite_all_natural_ids(
+    tx: &rusqlite::Transaction<'_>,
+    account_key: &[u8; 32],
+) -> Result<(), Error> {
+    let goals: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
+        .prepare("SELECT id, from_day FROM profile_goal")?
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                vec![row.get::<_, i64>(1)?.to_be_bytes().to_vec()],
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    rewrite_natural_ids(tx, account_key, "profile_goal", Entity::ProfileGoal, goals)?;
+    let overrides: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
+        .prepare("SELECT id, muscle, goal, level FROM volume_range_override")?
+        .query_map([], |row| {
+            let code = |at| -> rusqlite::Result<Vec<u8>> {
+                Ok(u16::try_from(row.get::<_, i64>(at)?)
+                    .unwrap_or(0)
+                    .to_be_bytes()
+                    .to_vec())
+            };
+            Ok((row.get(0)?, vec![code(1)?, code(2)?, code(3)?]))
+        })?
+        .collect::<Result<_, _>>()?;
+    rewrite_natural_ids(
+        tx,
+        account_key,
+        "volume_range_override",
+        Entity::VolumeRangeOverride,
+        overrides,
+    )?;
+    // Day-keyed rows: the day as i64 BE, like goals.
+    for (table, entity, column) in [
+        ("daily_checkin", Entity::DailyCheckIn, "day"),
+        ("cycle_context", Entity::CycleContext, "from_day"),
+        ("cycle_period", Entity::CyclePeriod, "start_day"),
+        ("cycle_day", Entity::CycleDay, "day"),
+        ("cycle_status", Entity::CycleStatus, "day"),
+    ] {
+        let rows: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
+            .prepare(&format!("SELECT id, {column} FROM {table}"))?
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    vec![row.get::<_, i64>(1)?.to_be_bytes().to_vec()],
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        rewrite_natural_ids(tx, account_key, table, entity, rows)?;
+    }
+    let body_goals: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
+        .prepare("SELECT id, kind, from_day FROM body_goal")?
+        .query_map([], |row| {
+            let kind = u16::try_from(row.get::<_, i64>(1)?).unwrap_or(0);
+            Ok((
+                row.get(0)?,
+                vec![
+                    kind.to_be_bytes().to_vec(),
+                    row.get::<_, i64>(2)?.to_be_bytes().to_vec(),
+                ],
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    rewrite_natural_ids(tx, account_key, "body_goal", Entity::BodyGoal, body_goals)?;
+    let activities: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
+        .prepare("SELECT id, source, external_id FROM external_activity")?
+        .query_map([], |row| {
+            let source = u16::try_from(row.get::<_, i64>(1)?).unwrap_or(0);
+            Ok((
+                row.get(0)?,
+                vec![
+                    source.to_be_bytes().to_vec(),
+                    row.get::<_, String>(2)?.into_bytes(),
+                ],
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    rewrite_natural_ids(
+        tx,
+        account_key,
+        "external_activity",
+        Entity::ExternalActivity,
+        activities,
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// Return entries a crash left in flight to the queue (run at open).
     pub(crate) fn recover_in_flight(conn: &mut Connection) -> Result<(), Error> {
@@ -224,70 +314,7 @@ impl Store {
         let tx = self
             .conn_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let goals: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
-            .prepare("SELECT id, from_day FROM profile_goal")?
-            .query_map([], |row| {
-                Ok((
-                    row.get(0)?,
-                    vec![row.get::<_, i64>(1)?.to_be_bytes().to_vec()],
-                ))
-            })?
-            .collect::<Result<_, _>>()?;
-        rewrite_natural_ids(&tx, account_key, "profile_goal", Entity::ProfileGoal, goals)?;
-        let overrides: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
-            .prepare("SELECT id, muscle, goal, level FROM volume_range_override")?
-            .query_map([], |row| {
-                let code = |at| -> rusqlite::Result<Vec<u8>> {
-                    Ok(u16::try_from(row.get::<_, i64>(at)?)
-                        .unwrap_or(0)
-                        .to_be_bytes()
-                        .to_vec())
-                };
-                Ok((row.get(0)?, vec![code(1)?, code(2)?, code(3)?]))
-            })?
-            .collect::<Result<_, _>>()?;
-        rewrite_natural_ids(
-            &tx,
-            account_key,
-            "volume_range_override",
-            Entity::VolumeRangeOverride,
-            overrides,
-        )?;
-        // Day-keyed rows: the day as i64 BE, like goals.
-        for (table, entity, column) in [
-            ("daily_checkin", Entity::DailyCheckIn, "day"),
-            ("cycle_context", Entity::CycleContext, "from_day"),
-            ("cycle_period", Entity::CyclePeriod, "start_day"),
-            ("cycle_day", Entity::CycleDay, "day"),
-            ("cycle_status", Entity::CycleStatus, "day"),
-        ] {
-            let rows: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
-                .prepare(&format!("SELECT id, {column} FROM {table}"))?
-                .query_map([], |row| {
-                    Ok((
-                        row.get(0)?,
-                        vec![row.get::<_, i64>(1)?.to_be_bytes().to_vec()],
-                    ))
-                })?
-                .collect::<Result<_, _>>()?;
-            rewrite_natural_ids(&tx, account_key, table, entity, rows)?;
-        }
-        let body_goals: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
-            .prepare("SELECT id, kind, from_day FROM body_goal")?
-            .query_map([], |row| {
-                let kind = u16::try_from(row.get::<_, i64>(1)?).unwrap_or(0);
-                Ok((
-                    row.get(0)?,
-                    vec![
-                        kind.to_be_bytes().to_vec(),
-                        row.get::<_, i64>(2)?.to_be_bytes().to_vec(),
-                    ],
-                ))
-            })?
-            .collect::<Result<_, _>>()?;
-        rewrite_natural_ids(&tx, account_key, "body_goal", Entity::BodyGoal, body_goals)?;
-        // External activities have no writer yet; their rewrite lands with
-        // their API.
+        rewrite_all_natural_ids(&tx, account_key)?;
         tx.execute(
             "UPDATE sync_state SET user_id = ?1, user_key = ?2, id_epoch = id_epoch + 1
              WHERE k = 1",

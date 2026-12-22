@@ -19,6 +19,7 @@
 //! - [`records`]: personal records over the logged sets (versioned).
 //! - [`projection`]: body-weight trend and projection.
 //! - [`reminder`]: local reminders and notification preferences.
+//! - [`import`]: workout history from CSV exports and wearable activities.
 //! - [`code`]: stable storage codes for the enums above.
 //! - [`load`]: weighted load (versioned), the per-set metric behind the map.
 //! - [`strength`]: estimated one-rep max.
@@ -36,6 +37,7 @@ pub mod diet;
 pub mod equipment;
 pub mod exercise;
 pub mod id;
+pub mod import;
 pub mod load;
 pub mod movement;
 pub mod muscle;
