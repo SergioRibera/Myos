@@ -49,8 +49,8 @@ fn pressing_a_muscle_reports_its_anatomical_side() {
 
     // 220 × 420 fits the 1000 × 2000 model at 0.21, 5 px from the left. The
     // pecs sit around model (390, 500) and (610, 500).
-    test.click_cursor((87., 105.));
-    test.click_cursor((133., 105.));
+    test.click_at((87., 105.));
+    test.click_at((133., 105.));
 
     // Front view: the viewer's left is the person's right.
     assert_eq!(

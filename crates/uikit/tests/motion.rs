@@ -32,7 +32,7 @@ fn switch_knob_slides_on_toggle() {
     test.sync_and_update();
     let start = knob_x(&test);
 
-    test.click_cursor((24., 14.));
+    test.click_at((24., 14.));
     assert!(*on.peek(), "press toggles the value");
 
     test.poll(Duration::from_millis(1), Duration::from_millis(40));
@@ -68,7 +68,7 @@ fn reduced_motion_moves_the_knob_without_sliding() {
     test.sync_and_update();
     let start = knob_x(&test);
 
-    test.click_cursor((24., 14.));
+    test.click_at((24., 14.));
     test.poll(Duration::from_millis(1), Duration::from_millis(10));
     test.sync_and_update();
     let end = knob_x(&test);
