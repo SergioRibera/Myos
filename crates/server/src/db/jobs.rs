@@ -133,7 +133,7 @@ impl Db {
             let rows = tx
                 .query(
                     "SELECT DISTINCT user_id FROM sync_row
-                     WHERE op = 2 AND received_at < now() - make_interval(days => $1)
+                     WHERE deleted AND received_at < now() - make_interval(days => $1)
                      LIMIT $2",
                     &[&days, &BATCH],
                 )
@@ -151,7 +151,7 @@ impl Db {
                 .query_one(
                     "WITH gone AS (
                        DELETE FROM sync_row
-                       WHERE user_id = $1 AND op = 2
+                       WHERE user_id = $1 AND deleted
                          AND received_at < now() - make_interval(days => $2)
                        RETURNING rev
                      )

@@ -837,7 +837,7 @@ BEGIN
         LEFT JOIN public.sync_row p
           ON d.parent_entity IS NOT NULL AND p.user_id = r.user_id
          AND p.entity = d.parent_entity AND p.row_id = r.parent_id
-        WHERE r.user_id = p_client AND r.rev > p_after AND r.op <> 2
+        WHERE r.user_id = p_client AND r.rev > p_after AND NOT r.deleted
           AND public.entity_readable(r.entity, g.category, g.access)
           AND (g.data_from IS NULL OR d.entity IS NULL
                OR coalesce(r.day, p.day) >= (g.data_from - date '1970-01-01'))

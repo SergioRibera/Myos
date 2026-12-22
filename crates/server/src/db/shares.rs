@@ -46,6 +46,7 @@ struct Fetched {
 
 fn live(row: &Fetched) -> bool {
     u16::try_from(row.op).is_ok_and(|code| code != op::DELETE)
+        && !row.payload.contains(myos_sync_wire::merge::TAG_DELETED_AT)
 }
 
 /// Resolve `hash` inside `tx`; `None` when the share does not exist, was

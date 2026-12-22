@@ -439,7 +439,7 @@ impl Db {
             let rev = next_rev(&tx, user).await?;
             tx.execute(
                 "UPDATE sync_row SET op = $4, hlc = $5, node = $6, rev = $7, payload = $8,
-                   day = NULL, parent_id = NULL, received_at = now()
+                   day = NULL, parent_id = NULL, deleted = true, received_at = now()
                  WHERE user_id = $1 AND entity = $2 AND row_id = $3",
                 &[
                     &user,
@@ -915,6 +915,7 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
         });
     };
     let entity = push.entity;
+    let deleted = payload.contains(merge::TAG_DELETED_AT);
     let day = dating::row_day(entity, &payload);
     let parent = dating::row_parent(entity, &payload);
     let share = (entity == share::entity::ROUTINE_SHARE)
@@ -933,12 +934,14 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
     let op_code = i16::try_from(op_code).map_err(|_| DbError::Corrupt)?;
     tx.execute(
         "INSERT INTO sync_row
-           (user_id, entity, row_id, op, hlc, node, rev, payload_ver, payload, day, parent_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           (user_id, entity, row_id, op, hlc, node, rev, payload_ver, payload, day, parent_id,
+            deleted)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT (user_id, entity, row_id) DO UPDATE SET
            op = excluded.op, hlc = excluded.hlc, node = excluded.node, rev = excluded.rev,
            payload_ver = excluded.payload_ver, payload = excluded.payload,
-           day = excluded.day, parent_id = excluded.parent_id, received_at = now()",
+           day = excluded.day, parent_id = excluded.parent_id, deleted = excluded.deleted,
+           received_at = now()",
         &[
             &user,
             &valid.entity,
@@ -951,6 +954,7 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
             &payload,
             &day,
             &parent,
+            &deleted,
         ],
     )
     .await?;

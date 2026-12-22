@@ -150,12 +150,15 @@ ALTER TABLE user_rev ADD COLUMN horizon bigint NOT NULL DEFAULT 0 CHECK (horizon
 
 -- Day of a row (from its payload) and the row it belongs to: consent
 -- windows (`data_from`) and share resolution read them.
+-- `deleted`: the stored version is a tombstone (`deleted_at` set; a
+-- per-field merge stores tombstones with op 1, so `op` alone does not say).
 ALTER TABLE sync_row ADD COLUMN day integer;
 ALTER TABLE sync_row ADD COLUMN parent_id uuid;
+ALTER TABLE sync_row ADD COLUMN deleted boolean NOT NULL DEFAULT false;
 CREATE INDEX sync_row_parent ON sync_row (user_id, parent_id) WHERE parent_id IS NOT NULL;
-CREATE INDEX sync_row_tombstones ON sync_row (received_at) WHERE op = 2;
+CREATE INDEX sync_row_tombstones ON sync_row (received_at) WHERE deleted;
 
 -- Maintenance finds the accounts that hold old tombstones; the purge
 -- itself runs as each account.
 CREATE POLICY maintenance_tombstones ON sync_row FOR SELECT TO myos_runtime
-  USING (current_setting('app.maintenance', true) = 'on' AND op = 2);
+  USING (current_setting('app.maintenance', true) = 'on' AND deleted);

@@ -184,7 +184,7 @@ fn old_tombstones_are_purged_and_raise_the_horizon() {
     assert_eq!(server.runtime.block_on(db.purge_tombstones(30)).unwrap(), 0);
     superuser(
         &server,
-        "UPDATE sync_row SET received_at = now() - interval '40 days' WHERE op = 2",
+        "UPDATE sync_row SET received_at = now() - interval '40 days' WHERE deleted",
     );
     assert_eq!(server.runtime.block_on(db.purge_tombstones(30)).unwrap(), 1);
     // A device whose cursor is below the horizon gets no rows and the

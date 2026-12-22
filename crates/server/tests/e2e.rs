@@ -777,3 +777,65 @@ fn unauthenticated_requests_are_refused_before_their_body() {
     stream.read_exact(&mut answer).unwrap();
     assert_eq!(&answer, b"HTTP/1.1 401");
 }
+
+#[test]
+fn a_device_below_the_horizon_starts_over_and_drops_purged_deletes() {
+    let Some(cluster) = Cluster::start() else {
+        return;
+    };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let db = cluster.db(&runtime, 4);
+    let alice = Uuid::now_v7();
+    let base = serve(
+        &runtime,
+        db.clone(),
+        DevTokens::default().with("alice", alice),
+    );
+    let mut phone = device(alice);
+    let mut tablet = device(alice);
+    let mut phone_link = HttpTransport::new(&base, "alice").unwrap();
+    let mut tablet_link = HttpTransport::new(&base, "alice").unwrap();
+    let start = |store: &mut Store, second: i64| {
+        store
+            .start_session(SessionDraft {
+                started_at: Timestamp::from_second(second).unwrap(),
+                day: date(2026, 11, 18),
+                tz_offset_min: 0,
+                origin: SessionOrigin::Manual,
+            })
+            .unwrap()
+    };
+    let doomed = start(&mut phone, 1_795_000_000);
+    let kept = start(&mut phone, 1_795_003_600);
+    phone.sync_once(&mut phone_link).unwrap();
+    tablet.sync_once(&mut tablet_link).unwrap();
+    assert_eq!(tablet.sessions_in(week()).unwrap().sessions.len(), 2);
+
+    // The phone deletes one; the tombstone is purged before the tablet
+    // comes back, and the phone adds another.
+    phone.delete_session(doomed).unwrap();
+    phone.sync_once(&mut phone_link).unwrap();
+    cluster.psql_on(
+        "myos",
+        "UPDATE sync_row SET received_at = now() - interval '500 days' WHERE deleted",
+    );
+    assert!(runtime.block_on(db.purge_tombstones(400)).unwrap() > 0);
+    let added = start(&mut phone, 1_795_007_200);
+    phone.sync_once(&mut phone_link).unwrap();
+
+    // The tablet's cursor is below the horizon: it pulls everything again
+    // and erases what did not come back.
+    tablet.sync_once(&mut tablet_link).unwrap();
+    let ids: Vec<_> = tablet
+        .sessions_in(week())
+        .unwrap()
+        .sessions
+        .iter()
+        .map(|session| session.id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert!(ids.contains(&kept) && ids.contains(&added));
+    assert!(!ids.contains(&doomed));
+    // Later syncs are incremental again.
+    tablet.sync_once(&mut tablet_link).unwrap();
+}
