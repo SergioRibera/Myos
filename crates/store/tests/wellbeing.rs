@@ -587,7 +587,7 @@ fn a_profile_no_longer_female_withdraws_shared_cycle_status() {
     log_cycles(&mut store);
     assert!(store.publish_cycle_status(TODAY, 10).unwrap() > 0);
     let span = DaySpan::new(TODAY, day(10)).unwrap();
-    assert!(!store.published_cycle_status(span).unwrap().is_empty());
+    assert_ne!(store.published_cycle_status(span).unwrap().len(), 0);
     store
         .set_profile(
             &Profile {
