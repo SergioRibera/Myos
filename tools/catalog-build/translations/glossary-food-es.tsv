@@ -196,8 +196,8 @@ noun	wing	ala	f
 noun	fried chicken	pollo frito	m
 noun	sausage	salchicha	f
 noun	brisket	pecho	m
-noun	bottom round	pierna, parte inferior (bottom round)	f
-noun	top round	pierna, parte superior (top round)	f
+noun	bottom round	pierna inferior (bottom round)	f
+noun	top round	pierna superior (top round)	f
 adj	fluid	líquido
 fix	alaska native	comida tradicional de Alaska
 fix	with iron	con hierro
@@ -300,7 +300,7 @@ adj	refrigerated	refrigerado
 fix	with skin	con piel
 fix	without skin	sin piel
 adj	skinless	sin piel
-adj	regular pack	envasado normal
+fix	regular pack	en envase normal
 fix	microwaved	al microondas
 adj	grass-fed	alimentado con pasto
 noun	flank	vacío (flank)	m
@@ -309,7 +309,7 @@ adj	carbonated	gaseoso
 noun	refrigerated dough	masa refrigerada	f
 adj	salted	salado
 fix	unsalted	sin sal
-noun	back	lomo	m
+noun	back	espalda	f
 adj	soft	blando
 noun	lima beans	frijoles de lima	mp
 noun	onions	cebollas	fp
@@ -493,6 +493,9 @@ fix	94 proof	47 % vol.
 fix	100 proof	50 % vol.
 noun	gin	ginebra	f
 noun	cheese, cream	queso crema	m
+noun	tart, breakfast	pastelito para desayuno	m
+noun	beans, snap	judías verdes	fp
+noun	spices, pepper	pimienta	f
 # Every other segment of the catalog (foods, varieties, dishes, products)
 fix	(alaska native)	(comida tradicional de Alaska)
 fix	(approx. 65%)	(aprox. 65 %)
@@ -1010,8 +1013,8 @@ fix	boston brown	moreno estilo Boston
 noun	boston cream pie	pastel Boston cream pie	m
 fix	bottles	en botella
 noun	bottom	parte inferior	f
-noun	bottom round roast	asado de pierna, parte inferior (bottom round)	m
-noun	bottom round steak/roast	bistec o asado de pierna, parte inferior (bottom round)	m
+noun	bottom round roast	asado de pierna inferior (bottom round)	m
+noun	bottom round steak/roast	bistec o asado de pierna inferior (bottom round)	m
 noun	bottom sirloin butt	cadera baja (bottom sirloin butt)	f
 fix	bouillon	caldo
 fix	bouillon cubes and granules	caldo en cubos y gránulos
@@ -1185,7 +1188,7 @@ noun	carrot juice	jugo de zanahoria	m
 noun	carrots and beef	zanahorias con carne de res	fp
 fix	casaba	casaba
 noun	cashew butter	mantequilla de marañón	f
-noun	cashew nuts	anacardos	mp
+noun	cashew nuts	marañones	mp
 noun	cassava	yuca	f
 noun	catfish	bagre	m
 fix	catjang	catjang

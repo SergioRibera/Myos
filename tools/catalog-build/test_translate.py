@@ -110,9 +110,22 @@ class Glossary(unittest.TestCase):
             ("inglés", "f", "inglesa"),
             ("común", "mp", "comunes"),
             ("feliz", "fp", "felices"),
+            ("muy maduro", "mp", "muy maduros"),
+            ("con sal", "f", "con sal"),
         ]
         for word, gender, expected in cases:
             self.assertEqual(translate.inflect_food(word, gender), expected, (word, gender))
+
+    def test_coordinated_adjectives_agree(self):
+        self.assertEqual(translate.inflect_adjective("escurrido y enjuagado", "mp"), "escurridos y enjuagados")
+        self.assertEqual(translate.inflect_adjective("americano o cheddar", "f"), "americana o cheddar")
+
+    def test_a_noun_restating_the_head_replaces_it(self):
+        self.assertEqual(translate.compose_food("Cheese, cottage, lowfat", self.foods)[0], "Queso cottage, bajo en grasa")
+
+    def test_a_qualifier_heading_the_name_becomes_the_food(self):
+        self.assertEqual(translate.compose_food("Mustard, prepared, yellow", self.foods)[0], "Mostaza, preparada, amarilla")
+        self.assertEqual(translate.inflect_food("preendulzado, con frutos secos", "mp"), "preendulzados, con frutos secos")
 
     def test_machine_segments_are_remembered(self):
         rows = {

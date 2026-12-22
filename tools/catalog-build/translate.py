@@ -226,7 +226,7 @@ def load_food_glossary(path: Path) -> dict:
 
 
 ACCENTED = str.maketrans("áéíóú", "aeiou")
-ADVERBS = {"muy", "más", "menos", "poco", "bien", "mal", "recién", "ligeramente", "parcialmente", "totalmente", "extra"}
+ADVERBS = {"no", "muy", "más", "menos", "poco", "bien", "mal", "recién", "ligeramente", "parcialmente", "totalmente", "extra"}
 INVARIABLE_LEADS = {"a", "al", "con", "de", "del", "en", "para", "por", "sin", "tipo", "estilo"}
 
 
@@ -239,7 +239,11 @@ def inflect_food(phrase: str, gender: str) -> str:
         return phrase
     if lead in ADVERBS and tail:
         return f"{lead} {inflect_food(tail, gender)}"
-    word, rest = lead, tail
+    # "preendulzado, con frutos secos": the comma stays after the word.
+    word, rest = lead.rstrip(","), tail
+    if lead.endswith(","):
+        rest = "," + (" " + tail if tail else "")
+        return inflect_food(word, gender) + rest
     if gender.startswith("f"):
         if word.endswith("o"):
             word = word[:-1] + "a"
@@ -257,6 +261,20 @@ def inflect_food(phrase: str, gender: str) -> str:
                 word = word[:-2] + word[-2].translate(ACCENTED) + word[-1]
             word += "es"
     return f"{word} {rest}" if rest else word
+
+
+def inflect_adjective(phrase: str, gender: str) -> str:
+    """An adjective phrase, coordinated ones included: "escurrido y
+    enjuagado" → "escurridas y enjuagadas". Coordinated words agree only
+    when they end in -o ("americano o cheddar" → "americana o cheddar")."""
+    parts = re.split(r" (y|o) ", phrase)
+    out = [inflect_food(parts[0], gender)]
+    for at in range(1, len(parts), 2):
+        word = parts[at + 1]
+        if word.split(" ")[0].endswith("o"):
+            word = inflect_food(word, gender)
+        out.append(f"{parts[at]} {word}")
+    return " ".join(out)
 
 
 def segments_of(name: str) -> list:
@@ -339,9 +357,17 @@ def compose_food(name: str, glossary: dict, machine: dict | None = None) -> tupl
         if role == "noun":
             gender = kind
         elif role == "adj":
-            spanish = inflect_food(spanish, gender)
-        if spanish in parts:
+            spanish = inflect_adjective(spanish, gender)
+        if spanish in parts or (parts and spanish == f"({parts[-1].lower()})"):
             continue
+        # A qualifier ("de mostaza") naming the food on its own: "Mostaza";
+        # its gender comes from the first word's ending.
+        if not parts and role != "noun" and spanish.startswith(("de ", "con ")):
+            spanish = spanish.partition(" ")[2]
+            head = spanish.split(" ")[0]
+            gender = {"a": "f", "as": "fp", "os": "mp", "es": "mp"}.get(
+                head[-2:] if head.endswith("s") else head[-1:], "m"
+            )
         # "Cheese, cottage" with "cottage" = "queso cottage": one part.
         if parts and role == "noun" and spanish.startswith(parts[-1] + " "):
             parts[-1] = spanish
