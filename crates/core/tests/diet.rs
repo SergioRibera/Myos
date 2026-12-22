@@ -65,3 +65,54 @@ fn meal_totals_sum_items_and_skip_quick_meals() {
     };
     assert_eq!(quick.totals(), None);
 }
+
+#[test]
+fn a_nutrient_one_food_lacks_is_unknown_not_zero() {
+    use myos_core::diet::RecipeContent;
+    use myos_core::nutrition::{DayAdherence, DayKind, DayPlan, DayTargets, PlanContent};
+    let mut chicken = rice();
+    // A food whose label gives protein only.
+    chicken.density = Nutrients::default().with(Nutrient::Protein, 31_000);
+    let meal = Meal {
+        eaten_at: Timestamp::UNIX_EPOCH,
+        day: date(2026, 11, 20),
+        slot: None,
+        plan_meal: None,
+        content: MealContent::Detailed(vec![rice(), chicken.clone()]),
+        note: None,
+    };
+    let totals = meal.totals().unwrap_or_default();
+    assert_eq!(totals.get(Nutrient::Energy), None);
+    assert_eq!(totals.get(Nutrient::Carbohydrate), None);
+    assert_eq!(totals.get(Nutrient::Protein), Some(4_050 + 46_500));
+
+    // The day's energy target is not judged (v1 read it as far under).
+    let plan = DayPlan {
+        kind: DayKind::Any,
+        targets: DayTargets {
+            energy_kcal: Some(2_000),
+            protein_g: Some(50),
+            carbohydrate_g: None,
+            fat_g: None,
+        },
+        meals: Vec::new(),
+    };
+    let content = PlanContent {
+        days: vec![plan.clone()],
+        swaps: Vec::new(),
+    };
+    let day = DayAdherence::compare(&content, &plan, &[(None, &meal)]);
+    assert!(day.totals_known);
+    let judged: Vec<Nutrient> = day.targets.iter().map(|target| target.nutrient).collect();
+    assert_eq!(judged, [Nutrient::Protein]);
+
+    // A recipe with that ingredient has no energy density either.
+    let recipe = RecipeContent {
+        name: "Arroz con pollo".into(),
+        yield_mg: 300_000,
+        items: vec![rice(), chicken],
+    };
+    assert_eq!(recipe.density().get(Nutrient::Energy), None);
+    assert!(recipe.density().get(Nutrient::Protein).is_some());
+    assert_eq!(Nutrients::sum_known(&[]), Nutrients::default());
+}

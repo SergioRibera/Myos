@@ -110,6 +110,26 @@ impl Nutrients {
         Self { amounts }
     }
 
+    /// Sum of `parts` with only the nutrients every part knows: a food
+    /// without a fat value does not make the meal's fat lower, it makes it
+    /// unknown. No parts: nothing known.
+    #[must_use]
+    pub fn sum_known<'a>(parts: impl IntoIterator<Item = &'a Self>) -> Self {
+        let mut parts = parts.into_iter();
+        let Some(first) = parts.next() else {
+            return Self::default();
+        };
+        let mut sum = first.clone();
+        for part in parts {
+            sum.amounts
+                .retain(|nutrient, _| part.amounts.contains_key(nutrient));
+            for (nutrient, amount) in &mut sum.amounts {
+                *amount = amount.saturating_add(part.amounts.get(nutrient).copied().unwrap_or(0));
+            }
+        }
+        sum
+    }
+
     /// Add `other` into `self`, saturating.
     pub fn add(&mut self, other: &Self) {
         for (nutrient, amount) in &other.amounts {
@@ -258,17 +278,15 @@ pub struct Meal {
 }
 
 impl Meal {
-    /// Nutrients of a detailed meal; `None` for quick meals.
+    /// Nutrients of a detailed meal (each known only when every item knows
+    /// it); `None` for quick meals.
     #[must_use]
     pub fn totals(&self) -> Option<Nutrients> {
         match &self.content {
             MealContent::Quick { .. } => None,
             MealContent::Detailed(items) => {
-                let mut totals = Nutrients::default();
-                for item in items {
-                    totals.add(&item.totals());
-                }
-                Some(totals)
+                let totals: Vec<Nutrients> = items.iter().map(MealItem::totals).collect();
+                Some(Nutrients::sum_known(&totals))
             }
         }
     }
@@ -312,13 +330,11 @@ pub struct RecipeContent {
 }
 
 impl RecipeContent {
-    /// Per-100 g density of the finished dish.
+    /// Per-100 g density of the finished dish (a nutrient known only when
+    /// every ingredient knows it).
     #[must_use]
     pub fn density(&self) -> Nutrients {
-        let mut totals = Nutrients::default();
-        for item in &self.items {
-            totals.add(&item.totals());
-        }
-        totals.density_over(self.yield_mg)
+        let totals: Vec<Nutrients> = self.items.iter().map(MealItem::totals).collect();
+        Nutrients::sum_known(&totals).density_over(self.yield_mg)
     }
 }

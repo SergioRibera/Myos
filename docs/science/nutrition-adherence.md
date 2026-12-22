@@ -1,4 +1,4 @@
-# Nutrition plan adherence (v1)
+# Nutrition plan adherence (v2)
 
 How a day's logged meals compare with the nutrition plan in force. Tags as
 in `volume-ranges.md`. Code: `crates/core/src/nutrition.rs`
@@ -14,7 +14,11 @@ in `volume-ranges.md`. Code: `crates/core/src/nutrition.rs`
   outcome study sets an adherence band; ±10 % is a common dietetic
   tolerance and sits above the error of food-label energy values and of
   weighing portions, so it does not flag noise. It is shown as "≈" like
-  every estimate.
+  every estimate. A nutrient is known for a meal, a recipe or a day only
+  when every food in it gives it (`Nutrients::sum_known`): a food label
+  without a fat value makes the day's fat unknown and its fat target is not
+  judged. Version 1 summed the foods that had it, so a missing value read
+  as zero and the day as far under target.
 - **Meals.** Each planned meal is *followed* (logged against it with only
   the planned foods), *swapped* (with foods from an allowed swap group),
   *changed* (with other foods, or as a quick log) or *missed*. Logged meals

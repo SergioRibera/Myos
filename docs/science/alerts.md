@@ -1,15 +1,20 @@
-# Client alerts and substitutes (v1)
+# Client alerts and substitutes (v2)
 
 Alerts a professional sees on a client's card, and how Myos proposes a
 replacement for an exercise the equipment at hand does not allow. Tags as
 in `volume-ranges.md`. Every alert reuses an engine the client also sees,
 so its explanation is the client's own: nothing here is a diagnosis.
 
-Code: `crates/core/src/alerts.rs` (`AlertModel::V1`, code 1),
+Code: `crates/core/src/alerts.rs` (`AlertModel::V2`, code 2; v1 = code 1),
 `crates/core/src/suggest.rs` (`substitutes`), `Store::client_alerts`,
 `Store::substitutes_for`.
 
-## 1. Alerts (v1)
+## 1. Alerts (v2)
+
+v2 changes only what DietOffPlan reads: plan adherence v2
+(`nutrition-adherence.md`), where an energy value a logged food lacks
+leaves the day's energy target unjudged instead of missed. Alerts are
+computed when shown and never stored.
 
 | Alert (code) | Fires when | Tag |
 |---|---|---|

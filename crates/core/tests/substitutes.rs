@@ -112,6 +112,8 @@ fn routine_adherence_counts_sets_per_item_and_days() {
 #[test]
 fn alerts_need_their_thresholds() {
     assert_eq!(AlertModel::V1.code(), 1);
+    assert_eq!(AlertModel::V2.code(), 2);
+    assert_eq!(AlertModel::default(), AlertModel::V2);
     assert_eq!(
         [
             AlertKind::NoTraining,
@@ -130,14 +132,14 @@ fn alerts_need_their_thresholds() {
         weight: None,
         diet: &[],
     };
-    let alerts = AlertModel::V1.alerts(&input(Some(date(2026, 12, 3))));
+    let alerts = AlertModel::V2.alerts(&input(Some(date(2026, 12, 3))));
     assert_eq!(alerts.len(), 1);
     assert_eq!(
         (alerts[0].kind, alerts[0].value),
         (AlertKind::NoTraining, 7)
     );
-    assert_eq!(AlertModel::V1.alerts(&input(Some(date(2026, 12, 4)))), []);
-    assert_eq!(AlertModel::V1.alerts(&input(None)), []);
+    assert_eq!(AlertModel::V2.alerts(&input(Some(date(2026, 12, 4)))), []);
+    assert_eq!(AlertModel::V2.alerts(&input(None)), []);
 }
 
 #[test]

@@ -1,11 +1,12 @@
-# Body-weight trend and projection (trend model v1)
+# Body-weight trend and projection (trend model v2)
 
 Myos shows a smoothed body-weight trend, the current rate of change and
 where weight is heading toward the user's weight goal, always labelled as
 an estimate ("≈ estimado"). It is not medical advice. Tags as in
 `volume-ranges.md`.
 
-Code: `crates/core/src/projection.rs` (`TrendModel::EwmaV1`, code 1);
+Code: `crates/core/src/projection.rs` (`TrendModel::EwmaV2`, code 2; v1 =
+code 1, see §6);
 `Store::weight_outlook`, cache `derived.weight_trend`.
 
 ## 1. Trend
@@ -25,7 +26,10 @@ Code: `crates/core/src/projection.rs` (`TrendModel::EwmaV1`, code 1);
 - Least-squares line through the daily weights of the last **42 days**
   **[convention]**, with a 95 % interval from Student's t on n − 2 degrees
   of freedom (ordinary regression; it ignores day-to-day correlation, so the
-  interval is, if anything, too narrow) **[derived]**.
+  interval is, if anything, too narrow) **[derived]**. The 0.975 quantiles
+  come from the standard table for 1–60 degrees of freedom (the window
+  gives at most 41); past 60, the Cornish–Fisher expansion
+  `z + (z³ + z)/4ν + (5z⁵ + 16z³ + 3z)/96ν²` with z = 1.959964.
 - Needs **8 days** with weigh-ins spanning **14 days** **[convention]**;
   fewer is the typed state `TooFewPoints`. A last weigh-in older than **14
   days** is `Stale`. Confidence: high with ≥ 20 days over ≥ 28 days,
@@ -40,9 +44,14 @@ Code: `crates/core/src/projection.rs` (`TrendModel::EwmaV1`, code 1);
   **100 kJ per day** leads to an eventual weight change of about **1 kg**,
   with about **half** of it reached in **one year** and 95 % in about three
   years (adults with overweight) [3] **[evidence]**.
-- Myos uses the simplest model with that behaviour **[derived]**: at
-  unchanged intake, weight approaches a new steady state exponentially with
-  a half-time of one year (time constant τ = 365.25 / ln 2 ≈ 527 days).
+- Myos uses the simplest model that reaches half of the change in one year
+  **[derived]**: at unchanged intake, weight approaches a new steady state
+  exponentially with a half-time of one year (time constant
+  τ = 365.25 / ln 2 ≈ 527 days). A single exponential is slower at the far
+  end than Hall's description: after three years it has covered
+  1 − 0.5³ = 87.5 % of the change, and 95 % only after about 4.3 years
+  (log₂ 20 ≈ 4.32), not three. Within the 26 weeks Myos projects the
+  difference is small, and it errs toward a slower change.
   From today's rate `r` (kg/day), weight after `t` days is
   `W(t) = W₀ + r·τ·(1 − e^(−t/τ))`. It starts with today's slope and
   flattens, instead of extending the line forever.
@@ -76,6 +85,16 @@ Typed outcomes, never errors:
   detail (quick logs carry no energy), their mean intake is shown and
   `intake − ΔE` estimates expenditure. A missed snack in the log moves
   this number directly, so it is labelled as an estimate **[convention]**.
+
+## 6. Versions
+
+| Version | Change |
+|---|---|
+| `EwmaV1` (1) | first version: Student's t from the table up to 30 degrees of freedom, 1.96 above (a 42-day window with 33 or more weigh-ins got a band about 3 % too narrow); the intake mean summed the foods that gave an energy value |
+| `EwmaV2` (2) | the table to 60 degrees of freedom, then the expansion above; the intake mean skips days where a logged food gives no energy (plan adherence v2) |
+
+The smoothed trend and the cached `weight_trend` are the same in both;
+the cache records the version and rebuilds when it changes.
 
 ## References
 

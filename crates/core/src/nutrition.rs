@@ -283,13 +283,10 @@ impl DayAdherence {
         plan: &DayPlan,
         meals: &[(Option<PlannedMealId>, &Meal)],
     ) -> Self {
-        let totals_known = meals.iter().all(|(_, meal)| meal.totals().is_some());
-        let mut sum = Nutrients::default();
-        for (_, meal) in meals {
-            if let Some(totals) = meal.totals() {
-                sum.add(&totals);
-            }
-        }
+        let totals: Vec<Nutrients> = meals.iter().filter_map(|(_, meal)| meal.totals()).collect();
+        let totals_known = totals.len() == meals.len();
+        // A nutrient missing from any meal leaves its target unjudged.
+        let sum = Nutrients::sum_known(&totals);
         let targets = if totals_known && !meals.is_empty() {
             targets(&plan.targets, &sum)
         } else {
@@ -322,15 +319,19 @@ impl DayAdherence {
     }
 }
 
+/// Targets the day's known totals can be judged against; a nutrient the
+/// log does not know is left out (not counted as zero).
 fn targets(targets: &DayTargets, sum: &Nutrients) -> Vec<TargetResult> {
     let grams = |nutrient| {
-        u32::try_from((sum.get(nutrient).unwrap_or(0) + 500) / 1_000).unwrap_or(u32::MAX)
+        sum.get(nutrient)
+            .map(|amount| u32::try_from(amount.saturating_add(500) / 1_000).unwrap_or(u32::MAX))
     };
-    let kcal = u32::try_from(
-        (sum.get(Nutrient::Energy).unwrap_or(0) + crate::diet::JOULES_PER_KCAL / 2)
-            / crate::diet::JOULES_PER_KCAL,
-    )
-    .unwrap_or(u32::MAX);
+    let kcal = sum.get(Nutrient::Energy).map(|joules| {
+        u32::try_from(
+            joules.saturating_add(crate::diet::JOULES_PER_KCAL / 2) / crate::diet::JOULES_PER_KCAL,
+        )
+        .unwrap_or(u32::MAX)
+    });
     [
         (Nutrient::Energy, targets.energy_kcal, kcal),
         (
@@ -348,6 +349,7 @@ fn targets(targets: &DayTargets, sum: &Nutrients) -> Vec<TargetResult> {
     .into_iter()
     .filter_map(|(nutrient, target, actual)| {
         let target = target?;
+        let actual = actual?;
         let tolerance = u64::from(target) * u64::from(DayAdherence::TOLERANCE_BP) / 10_000;
         let met = u64::from(actual.abs_diff(target)) <= tolerance;
         Some(TargetResult {

@@ -27,11 +27,18 @@ use crate::ranges::Confidence;
 pub enum TrendModel {
     /// EWMA 0.1 per day, 42-day regression window, exponential approach
     /// with a one-year half-time.
-    #[default]
     EwmaV1,
+    /// v1 with Student's t up to 60 degrees of freedom (v1 used 1.96 past
+    /// 30, so windows of 33 to 42 weigh-ins got a band slightly too narrow),
+    /// and an intake mean that skips days a logged food lacks energy for.
+    #[default]
+    EwmaV2,
 }
 
-crate::codes!(TrendModel { EwmaV1 = 1 });
+crate::codes!(TrendModel {
+    EwmaV1 = 1,
+    EwmaV2 = 2,
+});
 
 /// One weigh-in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,7 +103,8 @@ pub struct ProjectedPoint {
 pub enum GoalOutlook {
     /// No weight goal.
     NoGoal,
-    /// The trend is within [`TrendModel::REACHED_KG`] of the target.
+    /// The fitted weight of today (the regression's level, not the EWMA
+    /// trend) is within [`TrendModel::REACHED_KG`] of the target.
     Reached,
     /// The rate's interval includes zero: no direction yet.
     Stalled,
@@ -181,18 +189,32 @@ pub enum WeightOutlook {
     Projected(Projection),
 }
 
-/// Two-sided 95 % Student t for 1 ..= 30 degrees of freedom.
-const T95: [f64; 30] = [
+/// Two-sided 95 % Student t (0.975 quantile) for 1 ..= 60 degrees of
+/// freedom, to three decimals (standard tables; the 42-day window gives at
+/// most 41).
+const T95: [f64; 60] = [
     12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160,
     2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056,
-    2.052, 2.048, 2.045, 2.042,
+    2.052, 2.048, 2.045, 2.042, 2.040, 2.037, 2.035, 2.032, 2.030, 2.028, 2.026, 2.024, 2.023,
+    2.021, 2.020, 2.018, 2.017, 2.015, 2.014, 2.013, 2.012, 2.011, 2.010, 2.009, 2.008, 2.007,
+    2.006, 2.005, 2.004, 2.003, 2.002, 2.002, 2.001, 2.000,
 ];
 
+/// The 0.975 quantile of the normal distribution.
+const Z975: f64 = 1.959_964;
+
+/// Student t for `df` degrees of freedom: the table, then the
+/// Cornish-Fisher expansion `z + (z³ + z) / 4ν + (5z⁵ + 16z³ + 3z) / 96ν²`
+/// (within 0.001 of the exact value past 60).
 fn t95(df: usize) -> f64 {
-    df.checked_sub(1)
-        .and_then(|at| T95.get(at))
-        .copied()
-        .unwrap_or(1.96)
+    if let Some(value) = df.checked_sub(1).and_then(|at| T95.get(at)) {
+        return *value;
+    }
+    #[expect(clippy::cast_precision_loss, reason = "degrees of freedom are small")]
+    let nu = df.max(1) as f64;
+    let z = Z975;
+    z + (z.powi(3) + z) / (4.0 * nu)
+        + (5.0 * z.powi(5) + 16.0 * z.powi(3) + 3.0 * z) / (96.0 * nu * nu)
 }
 
 fn days_between(from: Date, to: Date) -> i64 {
@@ -300,7 +322,7 @@ impl TrendModel {
                 need_span: Self::MIN_SPAN_DAYS,
             };
         }
-        let Some(fit) = Fit::new(&window, last.day) else {
+        let Some(fit) = Fit::new(self, &window, last.day) else {
             return WeightOutlook::TooFewPoints {
                 have,
                 need: Self::MIN_POINTS,
@@ -457,7 +479,7 @@ struct Fit {
 }
 
 impl Fit {
-    fn new(points: &[&TrendPoint], last: Date) -> Option<Self> {
+    fn new(model: TrendModel, points: &[&TrendPoint], last: Date) -> Option<Self> {
         let n = points.len();
         if n < 3 {
             return None;
@@ -487,7 +509,11 @@ impl Fit {
             .map(|(x, y)| (y - intercept - slope * x).powi(2))
             .sum();
         let s2 = sse / (nf - 2.0);
-        let t = t95(n - 2);
+        let t = match model {
+            // v1 read the table up to 30 degrees of freedom, 1.96 after.
+            TrendModel::EwmaV1 if n - 2 > 30 => 1.96,
+            TrendModel::EwmaV1 | TrendModel::EwmaV2 => t95(n - 2),
+        };
         let se_slope = (s2 / sxx).sqrt();
         // x = 0 is the last day.
         let se_level = (s2 * (1.0 / nf + mean_x * mean_x / sxx)).sqrt();
@@ -503,5 +529,23 @@ impl Fit {
                 high: slope + t * se_slope,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::t95;
+
+    #[test]
+    fn student_t_covers_the_whole_window() {
+        assert!((t95(1) - 12.706).abs() < 1e-9);
+        assert!((t95(30) - 2.042).abs() < 1e-9);
+        // 40 weigh-ins over the 42-day window: no longer 1.96.
+        assert!((t95(38) - 2.024).abs() < 1e-9);
+        assert!((t95(60) - 2.000).abs() < 1e-9);
+        // Past the table the expansion joins it smoothly.
+        assert!((t95(61) - 2.000).abs() < 0.001);
+        assert!((t95(120) - 1.980).abs() < 0.001);
+        assert!(t95(10_000) > 1.96);
     }
 }

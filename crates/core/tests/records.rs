@@ -38,6 +38,27 @@ fn codes_are_pinned() {
     }
     assert_eq!(RecordModel::V1.code(), 1);
     assert_eq!(TrendModel::EwmaV1.code(), 1);
+    assert_eq!(TrendModel::EwmaV2.code(), 2);
+    assert_eq!(TrendModel::default(), TrendModel::EwmaV2);
+}
+
+#[test]
+fn a_full_window_uses_its_own_t_value() {
+    // 40 daily weigh-ins: 38 degrees of freedom, t = 2.024 (v1 used 1.96).
+    let from = date(2026, 1, 1);
+    let data = samples(from, 40, 90.0, -0.07, &NOISE);
+    let today = date(2026, 2, 9);
+    let band = |model: TrendModel| {
+        let WeightOutlook::Projected(projection) = model.outlook(&data, None, None, today) else {
+            panic!("expected a projection");
+        };
+        assert_eq!(projection.points, 40);
+        projection.rate_kg_per_week
+    };
+    let (v1, v2) = (band(TrendModel::EwmaV1), band(TrendModel::EwmaV2));
+    assert!((v1.mid - v2.mid).abs() < 1e-12, "same line");
+    let ratio = (v2.high - v2.mid) / (v1.high - v1.mid);
+    assert!((ratio - 2.024 / 1.96).abs() < 1e-6, "{ratio}");
 }
 
 struct Log {
@@ -249,7 +270,7 @@ fn projection_follows_the_rate_and_slows_down() {
         days: 20,
     };
     let WeightOutlook::Projected(projection) =
-        TrendModel::EwmaV1.outlook(&data, Some(target), Some(intake), today)
+        TrendModel::EwmaV2.outlook(&data, Some(target), Some(intake), today)
     else {
         panic!("expected a projection");
     };
@@ -284,7 +305,7 @@ fn projection_follows_the_rate_and_slows_down() {
 
 #[test]
 fn projection_states_are_typed() {
-    let model = TrendModel::EwmaV1;
+    let model = TrendModel::EwmaV2;
     let from = date(2026, 1, 1);
     let today = date(2026, 2, 5);
     assert_eq!(model.outlook(&[], None, None, today), WeightOutlook::NoData);

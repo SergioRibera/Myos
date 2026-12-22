@@ -18,11 +18,16 @@ use crate::projection::{GoalOutlook, WeightOutlook};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum AlertModel {
     /// `docs/science/alerts.md` v1.
-    #[default]
     V1,
+    /// v1 with plan adherence that leaves a nutrient unjudged when a logged
+    /// food lacks it (v1 counted it as zero, so such days read as missed).
+    /// Alerts are computed when shown, never stored: the rules in this
+    /// build are v2's.
+    #[default]
+    V2,
 }
 
-crate::codes!(AlertModel { V1 = 1 });
+crate::codes!(AlertModel { V1 = 1, V2 = 2 });
 
 /// What an alert is about. Codes are stable (summary flags).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
