@@ -34,6 +34,8 @@ let
         ../tools
         # `[app.icon]` in istmo.toml: build.rs reads the icons.
         ../brand/app-icon
+        # The translations build.rs checks and the crate embeds.
+        ../locales
       ]
       ++ lib.optional (builtins.pathExists ../assets) ../assets
     );

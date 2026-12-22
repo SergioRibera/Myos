@@ -165,7 +165,7 @@ impl IstmoSignIn {
             }
             other => SignInError::Failed(other.to_string()),
         })?;
-        Ok(Credential::IdToken(Secret(account.id_token.clone())))
+        Ok(Credential::IdToken(Secret(account.id_token)))
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
