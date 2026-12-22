@@ -516,6 +516,7 @@ impl Db {
             more,
             server_time_ms: now_ms(),
             min_proto,
+            horizon: 0,
         })
     }
 

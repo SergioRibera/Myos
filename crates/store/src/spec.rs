@@ -598,6 +598,100 @@ mod tests {
         Ok(names)
     }
 
+    /// Tag of `column` in the payload of `entity`.
+    fn tag_of(entity: u16, column: &str) -> Option<u16> {
+        use myos_core::code::Code as _;
+        let spec = TABLES.iter().find(|spec| spec.entity.code() == entity)?;
+        let index = spec.columns.iter().position(|name| *name == column)?;
+        Some(TableSpec::tag(index))
+    }
+
+    #[test]
+    fn server_dating_tables_match_the_payload_spec() {
+        use myos_core::code::Code as _;
+        use myos_sync_wire::dating::{ENTITY_DAY_TAGS, ENTITY_PARENTS};
+        use myos_sync_wire::share;
+        let day_columns = [
+            "day",
+            "from_day",
+            "starts_on",
+            "on_day",
+            "week_day",
+            "start_day",
+        ];
+        for &(entity, tag) in ENTITY_DAY_TAGS {
+            let column = day_columns
+                .iter()
+                .find(|column| tag_of(entity, column) == Some(tag));
+            assert!(column.is_some(), "entity {entity}: tag {tag} is not a day");
+        }
+        // Every table with a day column is listed; a nutrition plan's dates
+        // bound a plan, they do not date what happened.
+        for spec in TABLES.iter().filter(|spec| spec.table != "nutrition_plan") {
+            let dated = spec
+                .columns
+                .iter()
+                .any(|column| day_columns.contains(column));
+            let listed = ENTITY_DAY_TAGS
+                .iter()
+                .any(|&(entity, _)| entity == spec.entity.code());
+            assert_eq!(dated, listed, "{}", spec.table);
+        }
+        let parent_columns = [
+            "session_id",
+            "meal_id",
+            "routine_id",
+            "plan_id",
+            "suggestion_id",
+        ];
+        for &(entity, tag, _) in ENTITY_PARENTS {
+            assert!(
+                parent_columns
+                    .iter()
+                    .any(|column| tag_of(entity, column) == Some(tag)),
+                "entity {entity}: tag {tag} is not a parent id"
+            );
+        }
+        let share = share::entity::ROUTINE_SHARE;
+        assert_eq!(tag_of(share, "routine_id"), Some(share::share_tag::ROUTINE));
+        assert_eq!(tag_of(share, "mode"), Some(share::share_tag::MODE));
+        assert_eq!(
+            tag_of(share, "include_loads"),
+            Some(share::share_tag::INCLUDE_LOADS)
+        );
+        assert_eq!(
+            tag_of(share, "token_hash"),
+            Some(share::share_tag::TOKEN_HASH)
+        );
+        assert_eq!(
+            tag_of(share, "expires_at"),
+            Some(share::share_tag::EXPIRES_AT)
+        );
+        assert_eq!(
+            tag_of(share, "revoked_at"),
+            Some(share::share_tag::REVOKED_AT)
+        );
+        let routine = share::entity::ROUTINE;
+        assert_eq!(tag_of(routine, "name"), Some(share::routine_tag::NAME));
+        assert_eq!(
+            tag_of(routine, "current_version_id"),
+            Some(share::routine_tag::CURRENT_VERSION)
+        );
+        assert_eq!(
+            tag_of(share::entity::ROUTINE_VERSION, "content"),
+            Some(share::version_tag::CONTENT)
+        );
+        for mode in [
+            myos_core::routine::ShareMode::Copy,
+            myos_core::routine::ShareMode::Follow,
+        ] {
+            assert_eq!(
+                share::ShareMode::from_code(mode.code()).map(share::ShareMode::code),
+                Some(mode.code())
+            );
+        }
+    }
+
     #[test]
     fn every_column_of_every_synced_table_is_in_its_spec() -> Result<(), Error> {
         let store = Store::open_in_memory(&DatabaseKey::generate()?)?;

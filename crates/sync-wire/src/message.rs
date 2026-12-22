@@ -6,7 +6,7 @@
 //!   2 superseded, 3 rejected, 4 merged), 3 revision, 4 code; 2 server time, 3 min proto.
 //! - `PullPage`: 1 rows list; row: 1 entity, 2 row id, 3 op, 4 hlc, 5 node,
 //!   6 revision, 7 payload version, 8 payload; 2 next, 3 more, 4 server time,
-//!   5 min proto.
+//!   5 min proto, 6 horizon (0 when absent).
 //!
 //! Lists are records whose tag `n` (from 1) holds element `n`.
 
@@ -217,7 +217,8 @@ impl PullPage {
             .put_int(2, self.next)
             .put_uint(3, u64::from(self.more))
             .put_int(4, self.server_time_ms)
-            .put_uint(5, u64::from(self.min_proto));
+            .put_uint(5, u64::from(self.min_proto))
+            .put_int(6, self.horizon);
         Ok(record.encode())
     }
 
@@ -245,6 +246,8 @@ impl PullPage {
             more: required(record.uint(3)?, 3)? != 0,
             server_time_ms: required(record.int(4)?, 4)?,
             min_proto: narrow(&record, 5)?,
+            // Absent from servers that never purged tombstones.
+            horizon: record.int(6)?.unwrap_or(0),
         })
     }
 }
@@ -310,6 +313,7 @@ mod tests {
             more: true,
             server_time_ms: 5,
             min_proto: 1,
+            horizon: 3,
         };
         assert_eq!(PullPage::decode(&page.encode()?)?, page);
         assert_eq!(

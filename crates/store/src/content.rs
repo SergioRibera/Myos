@@ -283,6 +283,21 @@ mod tests {
     }
 
     #[test]
+    fn server_load_stripping_matches_the_domain() -> Result<(), Error> {
+        let content = sample();
+        let stripped = myos_sync_wire::share::strip_loads(&encode_routine(&content)?)
+            .map_err(Error::Payload)?;
+        assert_eq!(
+            decode_routine(&stripped).map_err(Error::Payload)?,
+            content.without_loads()
+        );
+        let size = myos_sync_wire::share::content_size(&encode_routine(&content)?)
+            .map_err(Error::Payload)?;
+        assert_eq!((size.days, size.exercises), (2, 3));
+        Ok(())
+    }
+
+    #[test]
     fn routine_content_round_trips() -> Result<(), Error> {
         let content = sample();
         let bytes = encode_routine(&content)?;

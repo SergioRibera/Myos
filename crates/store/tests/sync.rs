@@ -211,6 +211,7 @@ impl Transport for Link {
             more,
             server_time_ms: Timestamp::now().as_millisecond(),
             min_proto: server.min_proto,
+            horizon: 0,
         })
     }
 }

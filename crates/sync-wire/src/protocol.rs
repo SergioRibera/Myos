@@ -131,4 +131,8 @@ pub struct PullPage {
     pub server_time_ms: i64,
     /// Oldest protocol the server still accepts writes from.
     pub min_proto: u32,
+    /// Revision below which tombstones were purged: a device whose cursor
+    /// is above 0 and below it missed deletes and must resynchronise from
+    /// the start ([`PullPage::rows`] is empty then).
+    pub horizon: i64,
 }
