@@ -11,9 +11,9 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use myos_catalog_update::{Entry, Manifest, Source};
+use myos_catalog_update::{Entry, Kind, Manifest, Source};
 use myos_store::Store;
-use myos_store::catalog::{Reference, ReferenceInfo, SCHEMA_VERSION};
+use myos_store::catalog::{Reference, ReferenceInfo};
 
 /// Where the catalog pipeline publishes.
 const PUBLISH_URL: &str = "https://github.com/SergioRibera/myos/releases/download/catalog";
@@ -186,7 +186,11 @@ pub struct Installed {
 
 /// Whether this build reads the entry's schema.
 const fn readable(entry: &Entry) -> bool {
-    entry.schema == SCHEMA_VERSION
+    let reference = match entry.kind {
+        Kind::Catalog => Reference::Catalog,
+        Kind::FoodFacts(_) => Reference::FoodFacts,
+    };
+    entry.schema == reference.schema_version()
 }
 
 fn newer(entry: Option<&Entry>, installed: Option<u32>) -> Option<&Entry> {

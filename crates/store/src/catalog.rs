@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use myos_core::cardio::CardioActivity;
 use myos_core::code::Code;
 use myos_core::diet::Nutrients;
 use myos_core::exercise::{Exercise, ExerciseId, ExerciseLookup, Modality};
@@ -24,8 +25,11 @@ use crate::{Error, FoodId, Store};
 pub const CATALOG_SCHEMA: &str = include_str!("../migrations/catalog/catalog.sql");
 /// Schema of `off-<cc>.db`.
 pub const FOOD_FACTS_SCHEMA: &str = include_str!("../migrations/catalog/food_facts.sql");
-/// `schema_version` this build reads, in both files' meta tables.
-pub const SCHEMA_VERSION: u32 = 1;
+/// `schema_version` of `catalog.db` this build reads (2 added
+/// `exercise.cardio_activity`).
+pub const CATALOG_SCHEMA_VERSION: u32 = 2;
+/// `schema_version` of `off-<cc>.db` this build reads.
+pub const FOOD_FACTS_SCHEMA_VERSION: u32 = 1;
 
 /// Language searched when the requested one has no match (the source
 /// names of the catalog).
@@ -48,6 +52,15 @@ impl Reference {
         match self {
             Self::Catalog => "catalog",
             Self::FoodFacts => "off",
+        }
+    }
+
+    /// `schema_version` this build reads for the file.
+    #[must_use]
+    pub const fn schema_version(self) -> u32 {
+        match self {
+            Self::Catalog => CATALOG_SCHEMA_VERSION,
+            Self::FoodFacts => FOOD_FACTS_SCHEMA_VERSION,
         }
     }
 
@@ -229,7 +242,9 @@ impl Store {
             let schema = meta_number(conn, reference, "schema_version")?;
             let version = meta_number(conn, reference, "version")?;
             match (schema, version) {
-                (Some(SCHEMA_VERSION), Some(version)) => Ok(ReferenceInfo { version }),
+                (Some(schema), Some(version)) if schema == reference.schema_version() => {
+                    Ok(ReferenceInfo { version })
+                }
                 _ => Err(Error::ReferenceUnreadable),
             }
         })();
@@ -326,7 +341,8 @@ impl Store {
                 _ => *slot = None,
             }
         }
-        let mut statement = conn.prepare("SELECT id, modality FROM catalog.exercise")?;
+        let mut statement =
+            conn.prepare("SELECT id, modality, cardio_activity FROM catalog.exercise")?;
         let mut rows = statement.query([])?;
         let mut exercises = HashMap::new();
         while let Some(row) = rows.next()? {
@@ -344,6 +360,10 @@ impl Store {
                     Exercise {
                         id,
                         modality,
+                        activity: row
+                            .get::<_, Option<i64>>(2)?
+                            .and_then(|code| u16::try_from(code).ok())
+                            .and_then(CardioActivity::from_code),
                         targets,
                     },
                 );

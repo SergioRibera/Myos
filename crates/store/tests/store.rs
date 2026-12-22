@@ -47,6 +47,7 @@ fn bench() -> Exercise {
     Exercise {
         id: Id::generate(),
         modality: Modality::Strength,
+        activity: None,
         targets: vec![MuscleTarget::new(Muscle::Chest, MuscleRole::Primary)],
     }
 }

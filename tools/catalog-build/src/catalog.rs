@@ -5,11 +5,12 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 
+use myos_core::cardio::CardioActivity;
 use myos_core::code::Code;
 use myos_core::diet::{JOULES_PER_KCAL, Nutrient};
 use myos_core::exercise::Modality;
 use myos_core::muscle::{Muscle, MuscleRole};
-use myos_store::catalog::{CATALOG_SCHEMA, SCHEMA_VERSION};
+use myos_store::catalog::{CATALOG_SCHEMA, CATALOG_SCHEMA_VERSION};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -120,7 +121,7 @@ pub(crate) fn build(
         &tx,
         "catalog_meta",
         &[
-            ("schema_version", SCHEMA_VERSION.to_string()),
+            ("schema_version", CATALOG_SCHEMA_VERSION.to_string()),
             ("version", version.to_string()),
             ("built_at", now_iso()),
         ],
@@ -228,6 +229,117 @@ fn modality(exercise: &FreeExercise) -> Option<Modality> {
     }
 }
 
+/// Cardio activity of a free-exercise-db cardio entry, by source id. The
+/// prowler sprint (a sled push) has none: its muscle targets split the load.
+fn cardio_activity(exercise: &FreeExercise) -> Option<CardioActivity> {
+    Some(match exercise.id.as_str() {
+        "Walking_Treadmill" => CardioActivity::Walking,
+        "Trail_Running_Walking" => CardioActivity::Hiking,
+        "Jogging_Treadmill" | "Running_Treadmill" => CardioActivity::Running,
+        "Bicycling" | "Bicycling_Stationary" | "Recumbent_Bike" => CardioActivity::Cycling,
+        "Rowing_Stationary" => CardioActivity::Rowing,
+        "Elliptical_Trainer" => CardioActivity::Elliptical,
+        "Stairmaster" | "Step_Mill" => CardioActivity::StairClimbing,
+        "Rope_Jumping" => CardioActivity::JumpRope,
+        "Skating" => CardioActivity::Skating,
+        _ => return None,
+    })
+}
+
+/// A Myos exercise the source catalog lacks (outdoor cardio, swimming).
+struct OwnExercise {
+    slug: &'static str,
+    name: &'static str,
+    modality: Modality,
+    activity: Option<CardioActivity>,
+    targets: &'static [(Muscle, MuscleRole)],
+}
+
+/// Swimming's load splits by the stroke of each set; its targets only
+/// serve search filters.
+const OWN_EXERCISES: [OwnExercise; 4] = [
+    OwnExercise {
+        slug: "myos-running",
+        name: "Running",
+        modality: Modality::Cardio,
+        activity: Some(CardioActivity::Running),
+        targets: &[
+            (Muscle::Calves, MuscleRole::Primary),
+            (Muscle::Soleus, MuscleRole::Primary),
+            (Muscle::Quadriceps, MuscleRole::Secondary),
+            (Muscle::Glutes, MuscleRole::Secondary),
+            (Muscle::Hamstrings, MuscleRole::Secondary),
+        ],
+    },
+    OwnExercise {
+        slug: "myos-walking",
+        name: "Walking",
+        modality: Modality::Cardio,
+        activity: Some(CardioActivity::Walking),
+        targets: &[
+            (Muscle::Soleus, MuscleRole::Primary),
+            (Muscle::Calves, MuscleRole::Secondary),
+            (Muscle::Glutes, MuscleRole::Secondary),
+            (Muscle::Quadriceps, MuscleRole::Secondary),
+        ],
+    },
+    OwnExercise {
+        slug: "myos-hiking",
+        name: "Hiking",
+        modality: Modality::Cardio,
+        activity: Some(CardioActivity::Hiking),
+        targets: &[
+            (Muscle::Glutes, MuscleRole::Primary),
+            (Muscle::Quadriceps, MuscleRole::Primary),
+            (Muscle::Hamstrings, MuscleRole::Secondary),
+            (Muscle::Calves, MuscleRole::Secondary),
+        ],
+    },
+    OwnExercise {
+        slug: "myos-swimming",
+        name: "Swimming",
+        modality: Modality::Swimming,
+        activity: None,
+        targets: &[
+            (Muscle::UpperBack, MuscleRole::Primary),
+            (Muscle::Chest, MuscleRole::Secondary),
+            (Muscle::Triceps, MuscleRole::Secondary),
+            (Muscle::Quadriceps, MuscleRole::Secondary),
+        ],
+    },
+];
+
+fn insert_exercise(
+    tx: &Transaction<'_>,
+    slug: &str,
+    name: &str,
+    modality: Modality,
+    activity: Option<CardioActivity>,
+    targets: &BTreeMap<Muscle, MuscleRole>,
+) -> Result<(), BuildError> {
+    let id = catalog_id(&format!("exercise:{slug}"));
+    tx.execute(
+        "INSERT INTO exercise (id, slug, modality, cardio_activity) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            id.as_bytes().as_slice(),
+            slug,
+            modality.code(),
+            activity.map(CardioActivity::code)
+        ],
+    )?;
+    for (muscle, role) in targets {
+        tx.execute(
+            "INSERT INTO exercise_target (exercise_id, muscle, role) VALUES (?1, ?2, ?3)",
+            params![id.as_bytes().as_slice(), muscle.code(), role.code()],
+        )?;
+    }
+    tx.execute(
+        "INSERT INTO exercise_name (exercise_id, lang, name) VALUES (?1, ?2, ?3)",
+        params![id.as_bytes().as_slice(), LANG, name.trim()],
+    )?;
+    Ok(())
+}
+
 fn insert_exercises(tx: &Transaction<'_>, exercises: &[FreeExercise]) -> Result<usize, BuildError> {
     let mut count = 0;
     let mut slugs = HashSet::new();
@@ -253,21 +365,21 @@ fn insert_exercises(tx: &Transaction<'_>, exercises: &[FreeExercise]) -> Result<
                 }
             }
         }
-        let id = catalog_id(&format!("exercise:{slug}"));
-        tx.execute(
-            "INSERT INTO exercise (id, slug, modality) VALUES (?1, ?2, ?3)",
-            params![id.as_bytes().as_slice(), slug, modality.code()],
-        )?;
-        for (muscle, role) in targets {
-            tx.execute(
-                "INSERT INTO exercise_target (exercise_id, muscle, role) VALUES (?1, ?2, ?3)",
-                params![id.as_bytes().as_slice(), muscle.code(), role.code()],
-            )?;
+        let activity = (modality == Modality::Cardio)
+            .then(|| cardio_activity(exercise))
+            .flatten();
+        insert_exercise(tx, &slug, &exercise.name, modality, activity, &targets)?;
+        count += 1;
+    }
+    for own in &OWN_EXERCISES {
+        if !slugs.insert(own.slug.to_owned()) {
+            return Err(BuildError::Invalid(format!(
+                "duplicate exercise slug {}",
+                own.slug
+            )));
         }
-        tx.execute(
-            "INSERT INTO exercise_name (exercise_id, lang, name) VALUES (?1, ?2, ?3)",
-            params![id.as_bytes().as_slice(), LANG, exercise.name.trim()],
-        )?;
+        let targets = own.targets.iter().copied().collect();
+        insert_exercise(tx, own.slug, own.name, own.modality, own.activity, &targets)?;
         count += 1;
     }
     Ok(count)
@@ -438,4 +550,52 @@ fn insert_food(tx: &Transaction<'_>, food: &FdcFood) -> Result<bool, BuildError>
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(id: &str, category: &str) -> FreeExercise {
+        FreeExercise {
+            id: id.to_owned(),
+            name: id.replace('_', " "),
+            category: category.to_owned(),
+            equipment: Some("machine".to_owned()),
+            primary_muscles: vec!["quadriceps".to_owned()],
+            secondary_muscles: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn source_cardio_entries_map_to_activities() {
+        for (id, activity) in [
+            ("Running_Treadmill", Some(CardioActivity::Running)),
+            ("Bicycling_Stationary", Some(CardioActivity::Cycling)),
+            ("Rowing_Stationary", Some(CardioActivity::Rowing)),
+            ("Step_Mill", Some(CardioActivity::StairClimbing)),
+            ("Trail_Running_Walking", Some(CardioActivity::Hiking)),
+            ("Prowler_Sprint", None),
+        ] {
+            let exercise = source(id, "cardio");
+            assert_eq!(modality(&exercise), Some(Modality::Cardio));
+            assert_eq!(cardio_activity(&exercise), activity, "{id}");
+        }
+    }
+
+    #[test]
+    fn own_exercises_are_consistent() {
+        let mut slugs = HashSet::new();
+        for own in &OWN_EXERCISES {
+            assert!(slugs.insert(own.slug), "{}", own.slug);
+            assert!(own.slug.starts_with("myos-"));
+            assert_eq!(
+                own.activity.is_some(),
+                own.modality == Modality::Cardio,
+                "{}",
+                own.slug
+            );
+            assert_ne!(own.targets.len(), 0, "{}", own.slug);
+        }
+    }
 }

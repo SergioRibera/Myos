@@ -2,17 +2,19 @@
 #![expect(clippy::unwrap_used, reason = "tests: a panic is the failure report")]
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::civil::{Date, date};
+use myos_core::cardio::CardioActivity;
 use myos_core::exercise::{Exercise, ExerciseId, Modality};
 use myos_core::id::Id;
-use myos_core::load::LoadModel;
+use myos_core::load::{LoadModel, Skipped};
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget};
 use myos_core::routine::RoutineContent;
-use myos_core::session::{Effort, Rir, SessionOrigin, SetRecord};
-use myos_core::units::Mass;
-use myos_core::volume::{DaySpan, VolumeReport};
+use myos_core::session::{Effort, HeartRateZones, Rir, Rpe, SessionOrigin, SetRecord, Stroke};
+use myos_core::units::{Distance, Mass};
+use myos_core::volume::{DaySpan, SkipReason, VolumeReport};
 use myos_store::{DatabaseKey, Entity, SessionDraft, Store};
 
 fn store() -> Store {
@@ -23,6 +25,7 @@ fn catalog_bench() -> Exercise {
     Exercise {
         id: Id::generate(),
         modality: Modality::Strength,
+        activity: None,
         targets: vec![
             MuscleTarget::new(Muscle::Chest, MuscleRole::Primary),
             MuscleTarget::new(Muscle::Triceps, MuscleRole::Secondary),
@@ -65,7 +68,7 @@ fn computed(store: &Store, day: Date, exercises: &HashMap<ExerciseId, Exercise>)
     let sessions = store.sessions_in(week).unwrap().sessions;
     VolumeReport::compute(
         week,
-        LoadModel::WeightedV1,
+        LoadModel::WeightedV2,
         &sessions,
         exercises,
         &references,
@@ -128,6 +131,174 @@ fn cached_weeks_match_the_engine_and_refresh_incrementally() {
     assert_eq!(store.cached_week(date(2025, 1, 1)).unwrap(), None);
 }
 
+fn log(store: &mut Store, day: Date, sets: &[SetRecord]) {
+    let session = store
+        .start_session(SessionDraft {
+            started_at: Timestamp::from_second(1_790_000_000).unwrap(),
+            day,
+            tz_offset_min: 0,
+            origin: SessionOrigin::Wearable,
+        })
+        .unwrap();
+    for set in sets {
+        store.log_set(session, set).unwrap();
+    }
+}
+
+#[test]
+fn cardio_and_swimming_feed_the_cached_week_as_estimates() {
+    let mut store = store();
+    let bench = catalog_bench();
+    let run = Exercise {
+        id: Id::generate(),
+        modality: Modality::Cardio,
+        activity: Some(CardioActivity::Running),
+        targets: vec![MuscleTarget::new(Muscle::Quadriceps, MuscleRole::Primary)],
+    };
+    let swim = Exercise {
+        id: Id::generate(),
+        modality: Modality::Swimming,
+        activity: None,
+        targets: Vec::new(),
+    };
+    let exercises = catalog(&[bench.clone(), run.clone(), swim.clone()]);
+    let rower = store
+        .create_custom_exercise(
+            "Remo en el lago",
+            Modality::Cardio,
+            Some(CardioActivity::Rowing),
+            &[MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary)],
+        )
+        .unwrap();
+    let day = date(2026, 11, 18);
+    train(&mut store, day, bench.id, 80.0, 8);
+    let minutes = |value: u64| Duration::from_secs(value * 60);
+    log(
+        &mut store,
+        day,
+        &[
+            // 30 min: 10 in zone 2, 20 in zone 4.
+            SetRecord::new(run.id)
+                .with_duration(minutes(30))
+                .with_heart_rate_zones(HeartRateZones([
+                    Duration::ZERO,
+                    minutes(10),
+                    Duration::ZERO,
+                    minutes(20),
+                    Duration::ZERO,
+                ])),
+            SetRecord::new(swim.id)
+                .with_distance(Distance::from_meters(1_000))
+                .with_stroke(Stroke::Breaststroke),
+            SetRecord::new(rower)
+                .with_duration(minutes(15))
+                .with_effort(Effort::Rpe(Rpe::new(9.0).unwrap())),
+            // Nothing to measure.
+            SetRecord::new(run.id),
+        ],
+    );
+
+    store.refresh_derived(&exercises, 1).unwrap();
+    let cached = store.cached_week(day).unwrap().unwrap();
+    assert_eq!(cached.model, LoadModel::WeightedV2);
+    let mut layered = exercises.clone();
+    let custom = store.custom_exercises(false).unwrap();
+    assert_eq!(custom[0].exercise.activity, Some(CardioActivity::Rowing));
+    layered.insert(rower, custom[0].exercise.clone());
+    let expected = computed(&store, day, &layered);
+    for muscle in Muscle::ALL {
+        for (cached, expected) in [
+            (cached.volume.get(muscle), expected.volume.get(muscle)),
+            (cached.estimated.get(muscle), expected.estimated.get(muscle)),
+        ] {
+            let (a, b) = (cached.total().get(), expected.total().get());
+            assert!((a - b).abs() < 1e-3, "{muscle:?}: {a} vs {b}");
+        }
+    }
+    // Run: 30 × (10 × 0.25 + 20 × 0.8) / 30 / 15 ≈ 1.233 × 0.75 on the
+    // quadriceps; breaststroke 25 min × 0.3 / 15 = 0.5 × 1.0; rowing 1.0.
+    let quads = cached.volume.get(Muscle::Quadriceps).total().get();
+    let run_quads = 18.5 / 15.0 * 0.75;
+    assert!((quads - run_quads - 1.5).abs() < 1e-3);
+    // Chest: the bench press is counted (1.0), the breaststroke estimated
+    // (0.75 × 0.5).
+    let chest = (
+        cached.volume.get(Muscle::Chest).total().get(),
+        cached.estimated.get(Muscle::Chest).total().get(),
+    );
+    assert!((chest.0 - 1.375).abs() < 1e-3 && (chest.1 - 0.375).abs() < 1e-3);
+    assert_eq!(cached.counted_sets, 4);
+    assert_eq!(cached.estimated_sets, 3);
+    assert_eq!(cached.pace_assumed_sets, 1);
+    assert_eq!(cached.stroke_assumed_sets, 0);
+    assert_eq!(cached.effort_assumed_sets, 1);
+    assert_eq!(cached.skipped[&SkipReason::Load(Skipped::NoVolume)], 1);
+    assert_eq!(cached, expected_report(&expected, &cached));
+}
+
+#[test]
+fn user_cardio_activity_is_stored_and_moves_the_load() {
+    let mut store = store();
+    let rower = store
+        .create_custom_exercise(
+            "Remo en el lago",
+            Modality::Cardio,
+            Some(CardioActivity::Rowing),
+            &[MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary)],
+        )
+        .unwrap();
+    let day = date(2026, 11, 18);
+    log(
+        &mut store,
+        day,
+        &[SetRecord::new(rower)
+            .with_duration(Duration::from_secs(900))
+            .with_effort(Effort::Rpe(Rpe::new(9.0).unwrap()))],
+    );
+    let empty = HashMap::new();
+    store.refresh_derived(&empty, 1).unwrap();
+    let cached = store.cached_week(day).unwrap().unwrap();
+    assert!((cached.estimated.get(Muscle::UpperBack).total().get() - 0.75).abs() < 1e-3);
+
+    // Changing the user exercise's activity recomputes its week.
+    store
+        .update_custom_exercise(
+            rower,
+            "Remo en el lago",
+            Modality::Cardio,
+            Some(CardioActivity::Cycling),
+            &[],
+        )
+        .unwrap();
+    assert_eq!(store.refresh_derived(&empty, 1).unwrap().weeks, 1);
+    let week = store.cached_week(day).unwrap().unwrap();
+    assert!(
+        week.volume.get(Muscle::UpperBack).total().get()
+            < cached.volume.get(Muscle::UpperBack).total().get()
+    );
+
+    // An activity on a strength exercise is refused.
+    assert!(
+        store
+            .create_custom_exercise(
+                "Press",
+                Modality::Strength,
+                Some(CardioActivity::Running),
+                &[]
+            )
+            .is_err()
+    );
+}
+
+/// `expected` with the cached volume (milli-rounded) so whole reports compare.
+fn expected_report(expected: &VolumeReport, cached: &VolumeReport) -> VolumeReport {
+    VolumeReport {
+        volume: cached.volume,
+        estimated: cached.estimated,
+        ..expected.clone()
+    }
+}
+
 #[test]
 fn editing_a_user_exercise_recomputes_its_weeks() {
     let mut store = store();
@@ -135,6 +306,7 @@ fn editing_a_user_exercise_recomputes_its_weeks() {
         .create_custom_exercise(
             "Remo en polea",
             Modality::Strength,
+            None,
             &[MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary)],
         )
         .unwrap();
@@ -149,6 +321,7 @@ fn editing_a_user_exercise_recomputes_its_weeks() {
             exercise,
             "Remo en polea",
             Modality::Strength,
+            None,
             &[MuscleTarget::new(Muscle::Biceps, MuscleRole::Primary)],
         )
         .unwrap();

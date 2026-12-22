@@ -6,7 +6,7 @@ use std::path::Path;
 
 use myos_core::code::Code;
 use myos_core::diet::Nutrient;
-use myos_store::catalog::{FOOD_FACTS_SCHEMA, SCHEMA_VERSION};
+use myos_store::catalog::{FOOD_FACTS_SCHEMA, FOOD_FACTS_SCHEMA_VERSION};
 use myos_sync_wire::tlv::Tlv;
 use rusqlite::{Connection, params};
 
@@ -136,7 +136,7 @@ fn open_outputs(
             &tx,
             "meta",
             &[
-                ("schema_version", SCHEMA_VERSION.to_string()),
+                ("schema_version", FOOD_FACTS_SCHEMA_VERSION.to_string()),
                 ("version", version.to_string()),
                 ("country", country.clone()),
                 ("built_at", now_iso()),

@@ -26,7 +26,7 @@ use crate::convert::{day_from_number, day_number};
 use crate::{Error, KeySource, Store};
 
 /// Bump when the cache layout changes: the cache is then rebuilt.
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE derived.derived_meta (
@@ -49,17 +49,23 @@ CREATE TABLE derived.week_volume (
   muscle      INTEGER NOT NULL,
   left_milli  INTEGER NOT NULL,
   right_milli INTEGER NOT NULL,
+  est_left_milli  INTEGER NOT NULL,  -- estimated part (cardio, swimming)
+  est_right_milli INTEGER NOT NULL,
   PRIMARY KEY (week_day, model, muscle)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE derived.week_summary (
   week_day          INTEGER NOT NULL,
   model             INTEGER NOT NULL,
   counted           INTEGER NOT NULL,
+  estimated         INTEGER NOT NULL,
   effort_assumed    INTEGER NOT NULL,
   intensity_unknown INTEGER NOT NULL,
+  pace_assumed      INTEGER NOT NULL,
+  stroke_assumed    INTEGER NOT NULL,
   skipped_warmup    INTEGER NOT NULL,
   skipped_cardio    INTEGER NOT NULL,
   skipped_swimming  INTEGER NOT NULL,
+  skipped_no_volume INTEGER NOT NULL,
   unknown_exercise  INTEGER NOT NULL,
   PRIMARY KEY (week_day, model)
 ) STRICT, WITHOUT ROWID;
@@ -468,33 +474,49 @@ impl Store {
         }
         for (week, report) in weeks {
             let week_day = day_number(week.first())?;
-            for (muscle, volume) in report.volume.iter() {
+            for ((muscle, volume), (_, estimated)) in
+                report.volume.iter().zip(report.estimated.iter())
+            {
                 let (left, right) = (volume.left.to_milli(), volume.right.to_milli());
                 if left == 0 && right == 0 {
                     continue;
                 }
                 tx.execute(
                     "INSERT INTO derived.week_volume
-                       (week_day, model, muscle, left_milli, right_milli)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![week_day, model.code(), muscle.code(), left, right],
+                       (week_day, model, muscle, left_milli, right_milli,
+                        est_left_milli, est_right_milli)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        week_day,
+                        model.code(),
+                        muscle.code(),
+                        left,
+                        right,
+                        estimated.left.to_milli(),
+                        estimated.right.to_milli(),
+                    ],
                 )?;
             }
             let skipped = |reason| report.skipped.get(&reason).copied().unwrap_or(0);
             tx.execute(
                 "INSERT INTO derived.week_summary
-                   (week_day, model, counted, effort_assumed, intensity_unknown,
-                    skipped_warmup, skipped_cardio, skipped_swimming, unknown_exercise)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                   (week_day, model, counted, estimated, effort_assumed, intensity_unknown,
+                    pace_assumed, stroke_assumed, skipped_warmup, skipped_cardio,
+                    skipped_swimming, skipped_no_volume, unknown_exercise)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     week_day,
                     model.code(),
                     report.counted_sets,
+                    report.estimated_sets,
                     report.effort_assumed_sets,
                     report.intensity_unknown_sets,
+                    report.pace_assumed_sets,
+                    report.stroke_assumed_sets,
                     skipped(SkipReason::Load(Skipped::Warmup)),
                     skipped(SkipReason::Load(Skipped::Cardio)),
                     skipped(SkipReason::Load(Skipped::Swimming)),
+                    skipped(SkipReason::Load(Skipped::NoVolume)),
                     skipped(SkipReason::UnknownExercise),
                 ],
             )?;
@@ -519,12 +541,13 @@ impl Store {
         let summary = self
             .conn()
             .query_row(
-                "SELECT counted, effort_assumed, intensity_unknown, skipped_warmup,
-                        skipped_cardio, skipped_swimming, unknown_exercise
+                "SELECT counted, estimated, effort_assumed, intensity_unknown, pace_assumed,
+                        stroke_assumed, skipped_warmup, skipped_cardio, skipped_swimming,
+                        skipped_no_volume, unknown_exercise
                  FROM derived.week_summary WHERE week_day = ?1 AND model = ?2",
                 params![week_day, model.code()],
                 |row| {
-                    let mut counts = [0_u32; 7];
+                    let mut counts = [0_u32; 11];
                     for (at, count) in counts.iter_mut().enumerate() {
                         *count = row.get(at)?;
                     }
@@ -532,13 +555,29 @@ impl Store {
                 },
             )
             .optional()?;
-        let Some(counts) = summary else {
+        let Some(
+            [
+                counted,
+                estimated_sets,
+                effort_assumed,
+                intensity_unknown,
+                pace_assumed,
+                stroke_assumed,
+                warmup,
+                cardio,
+                swimming,
+                no_volume,
+                unknown_exercise,
+            ],
+        ) = summary
+        else {
             return Ok(None);
         };
         let mut volume = MuscleVolume::default();
+        let mut estimated = MuscleVolume::default();
         let mut statement = self.conn().prepare_cached(
-            "SELECT muscle, left_milli, right_milli FROM derived.week_volume
-             WHERE week_day = ?1 AND model = ?2",
+            "SELECT muscle, left_milli, right_milli, est_left_milli, est_right_milli
+             FROM derived.week_volume WHERE week_day = ?1 AND model = ?2",
         )?;
         let mut rows = statement.query(params![week_day, model.code()])?;
         while let Some(row) = rows.next()? {
@@ -553,13 +592,21 @@ impl Store {
                         right: SetEquivalents::from_milli(row.get(2)?),
                     },
                 );
+                estimated.set(
+                    muscle,
+                    SideVolume {
+                        left: SetEquivalents::from_milli(row.get(3)?),
+                        right: SetEquivalents::from_milli(row.get(4)?),
+                    },
+                );
             }
         }
         let skipped = [
-            (SkipReason::Load(Skipped::Warmup), counts[3]),
-            (SkipReason::Load(Skipped::Cardio), counts[4]),
-            (SkipReason::Load(Skipped::Swimming), counts[5]),
-            (SkipReason::UnknownExercise, counts[6]),
+            (SkipReason::Load(Skipped::Warmup), warmup),
+            (SkipReason::Load(Skipped::Cardio), cardio),
+            (SkipReason::Load(Skipped::Swimming), swimming),
+            (SkipReason::Load(Skipped::NoVolume), no_volume),
+            (SkipReason::UnknownExercise, unknown_exercise),
         ]
         .into_iter()
         .filter(|(_, count)| *count > 0)
@@ -568,9 +615,13 @@ impl Store {
             span,
             model,
             volume,
-            counted_sets: counts[0],
-            effort_assumed_sets: counts[1],
-            intensity_unknown_sets: counts[2],
+            estimated,
+            counted_sets: counted,
+            estimated_sets,
+            effort_assumed_sets: effort_assumed,
+            intensity_unknown_sets: intensity_unknown,
+            pace_assumed_sets: pace_assumed,
+            stroke_assumed_sets: stroke_assumed,
             skipped,
         }))
     }

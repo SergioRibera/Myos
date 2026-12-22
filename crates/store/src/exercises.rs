@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use myos_core::cardio::CardioActivity;
 use myos_core::code::Code;
 use myos_core::exercise::{Exercise, ExerciseId, Modality};
 use myos_core::id::Id;
@@ -23,9 +24,19 @@ pub struct CustomExercise {
 
 const MAX_NAME: usize = 120;
 
-fn check(name: &str, targets: &[MuscleTarget]) -> Result<(), Error> {
+fn check(
+    name: &str,
+    modality: Modality,
+    activity: Option<CardioActivity>,
+    targets: &[MuscleTarget],
+) -> Result<(), Error> {
     if name.is_empty() || name.chars().count() > MAX_NAME {
         return Err(Error::OutOfRange("exercise name"));
+    }
+    if activity.is_some() && modality != Modality::Cardio {
+        return Err(Error::OutOfRange(
+            "cardio activity on a non-cardio exercise",
+        ));
     }
     let mut seen = std::collections::HashSet::new();
     if targets.iter().any(|target| !seen.insert(target.muscle)) {
@@ -63,22 +74,26 @@ fn touch(tx: &Transaction<'_>, id: Uuid, stamp: Stamp) -> Result<(), Error> {
 }
 
 impl Store {
-    /// Create a user exercise.
+    /// Create a user exercise. `activity` (cardio only) decides how its
+    /// estimated load splits across muscles; without one, `targets` do.
     pub fn create_custom_exercise(
         &mut self,
         name: &str,
         modality: Modality,
+        activity: Option<CardioActivity>,
         targets: &[MuscleTarget],
     ) -> Result<ExerciseId, Error> {
-        check(name, targets)?;
+        check(name, modality, activity, targets)?;
         let id = Uuid::now_v7();
         self.write(|tx, stamp| {
             tx.execute(
-                "INSERT INTO custom_exercise (id, modality, name, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO custom_exercise
+                   (id, modality, cardio_activity, name, hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     id.as_bytes().as_slice(),
                     modality.code(),
+                    activity.map(CardioActivity::code),
                     name,
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
@@ -98,19 +113,21 @@ impl Store {
         exercise: ExerciseId,
         name: &str,
         modality: Modality,
+        activity: Option<CardioActivity>,
         targets: &[MuscleTarget],
     ) -> Result<(), Error> {
-        check(name, targets)?;
+        check(name, modality, activity, targets)?;
         let id = exercise.uuid();
         self.write(|tx, stamp| {
             let changed = tx.execute(
-                "UPDATE custom_exercise SET name = ?2, modality = ?3, hlc = ?4, node = ?5,
-                   local_seq = ?6
+                "UPDATE custom_exercise SET name = ?2, modality = ?3, cardio_activity = ?4,
+                   hlc = ?5, node = ?6, local_seq = ?7
                  WHERE id = ?1 AND deleted_at IS NULL",
                 params![
                     id.as_bytes().as_slice(),
                     name,
                     modality.code(),
+                    activity.map(CardioActivity::code),
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
@@ -187,7 +204,7 @@ impl Store {
         }
 
         let mut statement = self.conn().prepare_cached(
-            "SELECT id, modality, name FROM custom_exercise
+            "SELECT id, modality, name, cardio_activity FROM custom_exercise
              WHERE ?1 OR deleted_at IS NULL ORDER BY name COLLATE NOCASE, id",
         )?;
         let mut rows = statement.query([include_deleted])?;
@@ -203,6 +220,12 @@ impl Store {
                     exercise: Exercise {
                         id: Id::from(Uuid::from_bytes(id)),
                         modality,
+                        // A code from a newer build reads as none: the
+                        // targets split the load.
+                        activity: row
+                            .get::<_, Option<i64>>(3)?
+                            .and_then(|code| u16::try_from(code).ok())
+                            .and_then(CardioActivity::from_code),
                         targets,
                     },
                     name: row.get(2)?,

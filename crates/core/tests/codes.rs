@@ -27,6 +27,22 @@ fn modality_codes() {
 }
 
 #[test]
+fn cardio_activity_codes() {
+    use myos_core::cardio::CardioActivity;
+    pinned(&[
+        (CardioActivity::Walking, 1),
+        (CardioActivity::Hiking, 2),
+        (CardioActivity::Running, 3),
+        (CardioActivity::Cycling, 4),
+        (CardioActivity::Rowing, 5),
+        (CardioActivity::Elliptical, 6),
+        (CardioActivity::StairClimbing, 7),
+        (CardioActivity::JumpRope, 8),
+        (CardioActivity::Skating, 9),
+    ]);
+}
+
+#[test]
 fn set_codes() {
     pinned(&[
         (SetKind::Warmup, 1),
@@ -39,7 +55,7 @@ fn set_codes() {
 
 #[test]
 fn formula_codes() {
-    pinned(&[(LoadModel::WeightedV1, 1)]);
+    pinned(&[(LoadModel::WeightedV1, 1), (LoadModel::WeightedV2, 2)]);
     pinned(&[(OneRepMaxFormula::EpleyRirV1, 1)]);
 }
 

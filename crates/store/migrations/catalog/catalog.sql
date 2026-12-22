@@ -20,6 +20,7 @@ CREATE TABLE exercise (
   id          BLOB PRIMARY KEY CHECK (length(id) = 16),   -- UUIDv5(slug)
   slug        TEXT NOT NULL UNIQUE,
   modality    INTEGER NOT NULL CHECK (modality BETWEEN 1 AND 65535),
+  cardio_activity INTEGER CHECK (cardio_activity BETWEEN 1 AND 65535),  -- cardio only
   status      INTEGER NOT NULL DEFAULT 1 CHECK (status IN (1, 2)),  -- active, retired
   replaced_by BLOB REFERENCES exercise (id)
 ) STRICT, WITHOUT ROWID;

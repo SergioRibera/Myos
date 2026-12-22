@@ -4,13 +4,19 @@
 //! to failure (RIR ≤ 3), with the muscle as prime mover, at a reference
 //! intensity. The model is versioned; every stored derivative carries the
 //! [`LoadModel`] that produced it so history can be recomputed from raw sets.
+//!
+//! Cardio and swimming have no repetitions: from [`LoadModel::WeightedV2`]
+//! on their load is an estimate built from minutes, intensity and a fixed
+//! per-activity muscle table ([`crate::cardio`]), and is always marked as
+//! one ([`SetLoad::is_estimate`]).
 
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Mul};
 
+use crate::cardio::{self, CardioActivity};
 use crate::exercise::{Exercise, Modality};
 use crate::muscle::{Muscle, Share};
-use crate::session::{SetKind, SetRecord};
+use crate::session::{SetKind, SetRecord, Stroke};
 use crate::strength::OneRepMax;
 
 /// Load expressed in set equivalents.
@@ -85,19 +91,55 @@ impl Mul<Share> for SetEquivalents {
 pub enum LoadModel {
     /// `load = role × effort(RIR/RPE) × intensity(%1RM)`.
     /// See [`LoadModel::effort_factor`] and
-    /// [`LoadModel::intensity_factor`].
-    #[default]
+    /// [`LoadModel::intensity_factor`]. Cardio and swimming are skipped.
     WeightedV1,
+    /// [`LoadModel::WeightedV1`] for sets of reps, plus the estimated load
+    /// of cardio and swimming:
+    /// `minutes × intensity(HR zones | effort) / 15 × share(activity, muscle)`.
+    /// See [`crate::cardio`].
+    #[default]
+    WeightedV2,
 }
 
 /// What was assumed while computing a set's load, so callers can mark it
 /// as an estimate.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags, each counted on its own in reports"
+)]
 pub struct Assumptions {
-    /// No effort rating: the effort factor used the default.
+    /// No effort rating: the effort factor used the default. For cardio and
+    /// swimming: neither heart-rate zones nor an effort rating, so the
+    /// default intensity was used.
     pub effort: bool,
     /// No reference 1RM: intensity was taken as neutral.
     pub intensity: bool,
+    /// No duration: minutes were derived from the distance at the
+    /// activity's reference pace.
+    pub pace: bool,
+    /// Swimming set without a stroke: freestyle was assumed.
+    pub stroke: bool,
+}
+
+/// How a set's load was obtained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LoadBasis {
+    /// Counted from a set of repetitions or a hold.
+    Sets,
+    /// Estimated from the time and intensity of a continuous effort.
+    Activity,
+}
+
+/// Which muscles a set's load goes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Distribution {
+    /// The exercise's muscle targets.
+    Targets,
+    /// The fixed table of a cardio activity.
+    Activity(CardioActivity),
+    /// The fixed table of a swimming stroke.
+    Stroke(Stroke),
 }
 
 /// Load of one set before it is split across muscles.
@@ -109,20 +151,46 @@ pub struct SetLoad {
     pub assumed: Assumptions,
     /// Formula version.
     pub model: LoadModel,
+    /// Counted or estimated.
+    pub basis: LoadBasis,
+    /// Which muscles receive it.
+    pub distribution: Distribution,
 }
 
 impl SetLoad {
-    /// The set's load per muscle the exercise works (zero-share muscles
-    /// skipped).
+    /// Whether the value is an estimate the UI must label as such (cardio
+    /// and swimming).
+    #[must_use]
+    pub const fn is_estimate(&self) -> bool {
+        matches!(self.basis, LoadBasis::Activity)
+    }
+
+    /// The set's load per muscle it works (zero-share muscles skipped):
+    /// the exercise's targets, in their order, or the activity's table in
+    /// [`Muscle::ALL`] order.
     pub fn per_muscle<'a>(
         &self,
         exercise: &'a Exercise,
     ) -> impl Iterator<Item = (Muscle, SetEquivalents)> + 'a {
         let base = self.base;
-        exercise.targets.iter().filter_map(move |target| {
-            let share = target.share();
-            (share > Share::NONE).then(|| (target.muscle, base * share))
-        })
+        let distribution = self.distribution;
+        let targets = matches!(distribution, Distribution::Targets)
+            .then_some(exercise.targets.iter())
+            .into_iter()
+            .flatten()
+            .map(|target| (target.muscle, target.share()));
+        let table = Muscle::ALL.into_iter().filter_map(move |muscle| {
+            let share = match distribution {
+                Distribution::Targets => return None,
+                Distribution::Activity(activity) => activity.share(muscle),
+                Distribution::Stroke(stroke) => stroke.share(muscle),
+            };
+            Some((muscle, share))
+        });
+        targets
+            .chain(table)
+            .filter(|&(_, share)| share > Share::NONE)
+            .map(move |(muscle, share)| (muscle, base * share))
     }
 }
 
@@ -131,10 +199,14 @@ impl SetLoad {
 pub enum Skipped {
     /// Warm-ups are logged but never counted.
     Warmup,
-    /// Cardio has no load model yet.
+    /// Cardio is not counted by this model version.
     Cardio,
-    /// Swimming has no load model yet.
+    /// Swimming is not counted by this model version.
     Swimming,
+    /// Cardio or swimming set without time to measure: no duration, no
+    /// heart-rate zones and no distance the activity has a pace for, or
+    /// all of them zero.
+    NoVolume,
 }
 
 impl LoadModel {
@@ -146,21 +218,19 @@ impl LoadModel {
         exercise: &Exercise,
         reference: Option<OneRepMax>,
     ) -> Result<SetLoad, Skipped> {
-        match self {
-            Self::WeightedV1 => Self::weighted_v1(set, exercise, reference),
+        match (self, exercise.modality) {
+            (Self::WeightedV1 | Self::WeightedV2, Modality::Strength | Modality::Calisthenics) => {
+                self.sets_v1(set, reference)
+            }
+            (Self::WeightedV1, Modality::Cardio) => Err(Skipped::Cardio),
+            (Self::WeightedV1, Modality::Swimming) => Err(Skipped::Swimming),
+            (Self::WeightedV2, Modality::Cardio | Modality::Swimming) => {
+                self.activity_v1(set, exercise)
+            }
         }
     }
 
-    fn weighted_v1(
-        set: &SetRecord,
-        exercise: &Exercise,
-        reference: Option<OneRepMax>,
-    ) -> Result<SetLoad, Skipped> {
-        match exercise.modality {
-            Modality::Strength | Modality::Calisthenics => {}
-            Modality::Cardio => return Err(Skipped::Cardio),
-            Modality::Swimming => return Err(Skipped::Swimming),
-        }
+    fn sets_v1(self, set: &SetRecord, reference: Option<OneRepMax>) -> Result<SetLoad, Skipped> {
         if set.kind == SetKind::Warmup {
             return Err(Skipped::Warmup);
         }
@@ -178,8 +248,75 @@ impl LoadModel {
             assumed: Assumptions {
                 effort: effort_assumed,
                 intensity: relative.is_none(),
+                ..Assumptions::default()
             },
-            model: Self::WeightedV1,
+            model: self,
+            basis: LoadBasis::Sets,
+            distribution: Distribution::Targets,
+        })
+    }
+
+    /// Activity model v1 (cardio and swimming): minutes × intensity weight
+    /// / [`cardio::REFERENCE_MINUTES_PER_SET`]. Minutes come from the
+    /// duration, else the time in heart-rate zones, else the distance at
+    /// the reference pace. Intensity comes from the heart-rate zones, else
+    /// the effort rating, else [`cardio::DEFAULT_INTENSITY`].
+    fn activity_v1(self, set: &SetRecord, exercise: &Exercise) -> Result<SetLoad, Skipped> {
+        if set.kind == SetKind::Warmup {
+            return Err(Skipped::Warmup);
+        }
+        let mut assumed = Assumptions::default();
+        let distribution = match exercise.modality {
+            Modality::Swimming => {
+                assumed.stroke = set.stroke.is_none();
+                Distribution::Stroke(set.stroke.unwrap_or(Stroke::Freestyle))
+            }
+            Modality::Cardio | Modality::Strength | Modality::Calisthenics => exercise
+                .activity
+                .map_or(Distribution::Targets, Distribution::Activity),
+        };
+        let pace = match (exercise.modality, exercise.activity) {
+            (Modality::Swimming, _) => Some(cardio::SWIM_PACE),
+            (_, Some(activity)) => activity.reference_pace(),
+            (_, None) => None,
+        };
+
+        let zone_time: f64 = set
+            .zones
+            .iter()
+            .flat_map(|zones| zones.0)
+            .map(|time| time.as_secs_f64() / 60.0)
+            .sum();
+        let minutes = if let Some(duration) = set.duration {
+            duration.as_secs_f64() / 60.0
+        } else if zone_time > 0.0 {
+            zone_time
+        } else if let Some((distance, pace)) = set.distance.zip(pace) {
+            assumed.pace = true;
+            pace.minutes_for(distance)
+        } else {
+            return Err(Skipped::NoVolume);
+        };
+        if minutes <= 0.0 {
+            return Err(Skipped::NoVolume);
+        }
+
+        let zones = set.zones.as_ref().and_then(cardio::zone_intensity);
+        let intensity = match (zones, set.effort) {
+            (Some(weight), _) => weight,
+            (None, Some(effort)) => cardio::effort_intensity(effort),
+            (None, None) => {
+                assumed.effort = true;
+                cardio::DEFAULT_INTENSITY
+            }
+        };
+
+        Ok(SetLoad {
+            base: SetEquivalents(minutes * intensity / cardio::REFERENCE_MINUTES_PER_SET),
+            assumed,
+            model: self,
+            basis: LoadBasis::Activity,
+            distribution,
         })
     }
 
@@ -222,4 +359,7 @@ impl LoadModel {
     }
 }
 
-crate::codes!(LoadModel { WeightedV1 = 1 });
+crate::codes!(LoadModel {
+    WeightedV1 = 1,
+    WeightedV2 = 2,
+});

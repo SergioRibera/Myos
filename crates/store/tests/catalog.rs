@@ -3,12 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
+use myos_core::cardio::CardioActivity;
 use myos_core::code::Code;
 use myos_core::diet::{Nutrient, Nutrients};
 use myos_core::exercise::{ExerciseLookup, Modality};
 use myos_core::id::Id;
 use myos_core::muscle::{Muscle, MuscleRole};
-use myos_store::catalog::{CATALOG_SCHEMA, FOOD_FACTS_SCHEMA, Reference};
+use myos_store::catalog::{
+    CATALOG_SCHEMA, CATALOG_SCHEMA_VERSION, FOOD_FACTS_SCHEMA, FOOD_FACTS_SCHEMA_VERSION, Reference,
+};
 use myos_store::{DatabaseKey, Error, Store};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
@@ -37,25 +40,53 @@ impl Drop for Dir {
 const BENCH: Uuid = Uuid::from_u128(0x5a7e_0000_0000_5000_8000_0000_0000_0001);
 const SQUAT: Uuid = Uuid::from_u128(0x5a7e_0000_0000_5000_8000_0000_0000_0002);
 const OATS: Uuid = Uuid::from_u128(0x5a7e_0000_0000_5000_8000_0000_0000_0003);
+const RUN: Uuid = Uuid::from_u128(0x5a7e_0000_0000_5000_8000_0000_0000_0004);
 
 fn build_catalog(path: &Path, version: u32) {
     let conn = Connection::open(path).unwrap();
     conn.execute_batch(CATALOG_SCHEMA).unwrap();
     conn.execute(
-        "INSERT INTO catalog_meta (key, value) VALUES ('schema_version', '1'), ('version', ?1)",
-        [version.to_string()],
+        "INSERT INTO catalog_meta (key, value) VALUES ('schema_version', ?1), ('version', ?2)",
+        [CATALOG_SCHEMA_VERSION.to_string(), version.to_string()],
     )
     .unwrap();
-    for (id, slug, status, en, es) in [
-        (BENCH, "bench-press", 1, "Bench press", "Press de banca"),
-        (SQUAT, "back-squat", 2, "Back squat", "Sentadilla"),
+    for (id, slug, status, modality, activity, en, es) in [
+        (
+            BENCH,
+            "bench-press",
+            1,
+            Modality::Strength,
+            None,
+            "Bench press",
+            "Press de banca",
+        ),
+        (
+            SQUAT,
+            "back-squat",
+            2,
+            Modality::Strength,
+            None,
+            "Back squat",
+            "Sentadilla",
+        ),
+        (
+            RUN,
+            "running",
+            1,
+            Modality::Cardio,
+            Some(CardioActivity::Running),
+            "Running",
+            "Correr",
+        ),
     ] {
         conn.execute(
-            "INSERT INTO exercise (id, slug, modality, status) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO exercise (id, slug, modality, cardio_activity, status)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 id.as_bytes().as_slice(),
                 slug,
-                Modality::Strength.code(),
+                modality.code(),
+                activity.map(CardioActivity::code),
                 status
             ],
         )
@@ -109,8 +140,8 @@ fn build_food_facts(path: &Path) {
     let conn = Connection::open(path).unwrap();
     conn.execute_batch(FOOD_FACTS_SCHEMA).unwrap();
     conn.execute(
-        "INSERT INTO meta (key, value) VALUES ('schema_version', '1'), ('version', '7')",
-        [],
+        "INSERT INTO meta (key, value) VALUES ('schema_version', ?1), ('version', '7')",
+        [FOOD_FACTS_SCHEMA_VERSION.to_string()],
     )
     .unwrap();
     // Protein (code 2) 25 000 mg per 100 g as a nutrient TLV.
@@ -147,9 +178,15 @@ fn catalog_exercises_and_foods_are_found() {
     );
 
     let catalog = store.catalog().unwrap();
-    assert_eq!((catalog.version, catalog.len()), (3, 2));
+    assert_eq!((catalog.version, catalog.len()), (3, 3));
     let bench = catalog.exercise(Id::from(BENCH)).unwrap();
     assert_eq!(bench.targets[0].muscle, Muscle::Chest);
+    assert_eq!(bench.activity, None);
+    let run = catalog.exercise(Id::from(RUN)).unwrap();
+    assert_eq!(
+        (run.modality, run.activity),
+        (Modality::Cardio, Some(CardioActivity::Running))
+    );
     // Retired exercises still resolve for history but are not searchable.
     assert!(catalog.exercise(Id::from(SQUAT)).is_some());
     assert_eq!(store.search_exercises("sentad", "es", 10).unwrap(), []);
@@ -207,21 +244,25 @@ fn catalog_files_are_never_written_and_can_be_replaced() {
 #[test]
 fn files_of_another_schema_are_refused() {
     let dir = Dir::new();
-    let path = dir.path("other.db");
-    let conn = Connection::open(&path).unwrap();
-    conn.execute_batch(CATALOG_SCHEMA).unwrap();
-    conn.execute(
-        "INSERT INTO catalog_meta (key, value) VALUES ('schema_version', '99'), ('version', '1')",
-        [],
-    )
-    .unwrap();
-    drop(conn);
+    // 1: catalogs from before exercises carried a cardio activity.
+    for schema in ["99", "1"] {
+        let path = dir.path(&format!("other-{schema}.db"));
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(CATALOG_SCHEMA).unwrap();
+        conn.execute(
+            "INSERT INTO catalog_meta (key, value) VALUES ('schema_version', ?1), ('version', '1')",
+            [schema],
+        )
+        .unwrap();
+        drop(conn);
+        let mut store = store();
+        assert!(matches!(
+            store.attach_reference(Reference::Catalog, &path),
+            Err(Error::ReferenceUnreadable)
+        ));
+        assert!(store.catalog().unwrap().is_empty(), "left detached");
+    }
     let mut store = store();
-    assert!(matches!(
-        store.attach_reference(Reference::Catalog, &path),
-        Err(Error::ReferenceUnreadable)
-    ));
-    assert!(store.catalog().unwrap().is_empty(), "left detached");
     assert!(matches!(
         store.attach_reference(Reference::Catalog, &dir.path("missing.db")),
         Err(Error::NotFound(_))

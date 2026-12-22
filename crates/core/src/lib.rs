@@ -4,6 +4,7 @@
 //!
 //! - [`muscle`]: the muscle taxonomy shared with the anatomical map.
 //! - [`exercise`]: exercises and how they involve each muscle.
+//! - [`cardio`]: cardio activities and the factors of their estimated load.
 //! - [`session`]: sets and sessions with the raw values the user logged.
 //! - [`profile`]: profile, goals and preferences.
 //! - [`body`]: body measurements.
@@ -16,6 +17,7 @@
 //! - [`volume`]: per-muscle, per-side totals over a period.
 
 pub mod body;
+pub mod cardio;
 pub mod code;
 pub mod diet;
 pub mod exercise;

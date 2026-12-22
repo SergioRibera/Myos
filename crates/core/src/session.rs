@@ -248,6 +248,13 @@ impl SetRecord {
         self
     }
 
+    /// Set the time spent in each heart-rate zone.
+    #[must_use]
+    pub const fn with_heart_rate_zones(mut self, zones: HeartRateZones) -> Self {
+        self.zones = Some(zones);
+        self
+    }
+
     /// Set the swimming stroke.
     #[must_use]
     pub const fn with_stroke(mut self, stroke: Stroke) -> Self {

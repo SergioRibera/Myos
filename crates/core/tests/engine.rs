@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::civil::{Date, date};
+use myos_core::cardio::CardioActivity;
 use myos_core::exercise::{Exercise, ExerciseId, Modality};
 use myos_core::id::Id;
 use myos_core::load::{LoadModel, Skipped};
@@ -35,6 +36,7 @@ fn bench() -> Exercise {
     Exercise {
         id: Id::generate(),
         modality: Modality::Strength,
+        activity: None,
         targets: vec![
             MuscleTarget::new(Muscle::Chest, MuscleRole::Primary),
             MuscleTarget::new(Muscle::Triceps, MuscleRole::Secondary),
@@ -49,6 +51,7 @@ fn lunge() -> Exercise {
     Exercise {
         id: Id::generate(),
         modality: Modality::Strength,
+        activity: None,
         targets: vec![MuscleTarget::new(Muscle::Quadriceps, MuscleRole::Primary)],
     }
 }
@@ -57,6 +60,7 @@ fn run() -> Exercise {
     Exercise {
         id: Id::generate(),
         modality: Modality::Cardio,
+        activity: Some(CardioActivity::Running),
         targets: vec![MuscleTarget::new(Muscle::Quadriceps, MuscleRole::Primary)],
     }
 }

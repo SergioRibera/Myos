@@ -1,10 +1,12 @@
 //! Exercises: what is trained and which muscles it works.
 //!
-//! Only what the load engine needs: id, modality and muscle targets.
+//! Only what the load engine needs: id, modality, cardio activity and muscle
+//! targets.
 
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 
+use crate::cardio::CardioActivity;
 use crate::id::Id;
 use crate::muscle::MuscleTarget;
 
@@ -32,6 +34,9 @@ pub struct Exercise {
     pub id: ExerciseId,
     /// How it is measured.
     pub modality: Modality,
+    /// Which cardio activity it is, for cardio exercises. Decides how the
+    /// load splits across muscles; without one the targets are used.
+    pub activity: Option<CardioActivity>,
     /// Muscles it works, with role and weight.
     pub targets: Vec<MuscleTarget>,
 }

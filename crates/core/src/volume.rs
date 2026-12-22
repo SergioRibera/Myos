@@ -180,14 +180,24 @@ pub struct VolumeReport {
     pub span: DaySpan,
     /// Formula used.
     pub model: LoadModel,
-    /// Load per muscle and side.
+    /// Load per muscle and side, estimated load included.
     pub volume: MuscleVolume,
+    /// The part of [`VolumeReport::volume`] that is an estimate (cardio and
+    /// swimming): the UI labels it as such.
+    pub estimated: MuscleVolume,
     /// Sets that contributed load.
     pub counted_sets: u32,
-    /// Counted sets without an effort rating.
+    /// Counted sets whose load is an estimate (cardio and swimming).
+    pub estimated_sets: u32,
+    /// Counted sets without an effort rating (cardio and swimming: without
+    /// heart-rate zones or an effort rating).
     pub effort_assumed_sets: u32,
     /// Counted sets without a reference 1RM (intensity taken as neutral).
     pub intensity_unknown_sets: u32,
+    /// Counted cardio and swimming sets timed from their distance.
+    pub pace_assumed_sets: u32,
+    /// Counted swimming sets without a stroke (freestyle assumed).
+    pub stroke_assumed_sets: u32,
     /// Sets left out, by reason.
     pub skipped: BTreeMap<SkipReason, u32>,
 }
@@ -216,9 +226,13 @@ impl VolumeReport {
             span,
             model,
             volume: MuscleVolume::default(),
+            estimated: MuscleVolume::default(),
             counted_sets: 0,
+            estimated_sets: 0,
             effort_assumed_sets: 0,
             intensity_unknown_sets: 0,
+            pace_assumed_sets: 0,
+            stroke_assumed_sets: 0,
             skipped: BTreeMap::new(),
         };
         let sets = sessions
@@ -232,11 +246,18 @@ impl VolumeReport {
             };
             match model.set_load(set, exercise, references.reference(set.exercise)) {
                 Ok(load) => {
+                    let estimate = load.is_estimate();
                     report.counted_sets += 1;
+                    report.estimated_sets += u32::from(estimate);
                     report.effort_assumed_sets += u32::from(load.assumed.effort);
                     report.intensity_unknown_sets += u32::from(load.assumed.intensity);
+                    report.pace_assumed_sets += u32::from(load.assumed.pace);
+                    report.stroke_assumed_sets += u32::from(load.assumed.stroke);
                     for (muscle, amount) in load.per_muscle(exercise) {
                         report.volume.credit(muscle, set.side, amount);
+                        if estimate {
+                            report.estimated.credit(muscle, set.side, amount);
+                        }
                     }
                 }
                 Err(skipped) => report.skip(SkipReason::Load(skipped)),
