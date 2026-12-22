@@ -58,11 +58,14 @@ pub enum BodyRegion {
     Calves,
     /// Soleus.
     Soleus,
+    /// Lateral (middle) deltoids: the outer cap of the shoulder, seen in
+    /// both views.
+    LateralDeltoids,
 }
 
 impl BodyRegion {
     /// Number of regions.
-    pub const COUNT: usize = 21;
+    pub const COUNT: usize = 22;
 
     /// Whether the region is a muscle (can be highlighted and pressed).
     #[must_use]

@@ -67,3 +67,53 @@ fn pressing_a_muscle_reports_its_anatomical_side() {
         ]
     );
 }
+
+fn back_map() -> impl IntoElement {
+    let mut hits = use_consume::<State<Vec<MuscleHit>>>();
+    MuscleMap::new(BodyView::Back).on_region_press(move |hit| hits.write().push(hit))
+}
+
+#[test]
+fn lateral_deltoids_are_their_own_region_in_both_views() {
+    // The outer cap of the shoulder, model (205, 460): 5 + 205 × 0.21 px
+    // from the left, 460 × 0.21 px down. Inside it, model (250, 440),
+    // stays the front head.
+    let (mut front, front_hits) = TestingRunner::new(
+        front_map,
+        (220., 420.).into(),
+        |runner| runner.provide_root_context(|| State::create(Vec::<MuscleHit>::new())),
+        1.,
+    );
+    front.sync_and_update();
+    front.click_at((48., 97.));
+    front.click_at((57.5, 92.4));
+    assert_eq!(
+        *front_hits.peek(),
+        vec![
+            MuscleHit {
+                region: BodyRegion::LateralDeltoids,
+                side: Side::Right,
+            },
+            MuscleHit {
+                region: BodyRegion::FrontDeltoids,
+                side: Side::Right,
+            },
+        ]
+    );
+
+    let (mut back, back_hits) = TestingRunner::new(
+        back_map,
+        (220., 420.).into(),
+        |runner| runner.provide_root_context(|| State::create(Vec::<MuscleHit>::new())),
+        1.,
+    );
+    back.sync_and_update();
+    back.click_at((45., 99.));
+    assert_eq!(
+        *back_hits.peek(),
+        vec![MuscleHit {
+            region: BodyRegion::LateralDeltoids,
+            side: Side::Left,
+        }]
+    );
+}

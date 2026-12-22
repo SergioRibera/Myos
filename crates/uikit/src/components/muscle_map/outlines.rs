@@ -1,7 +1,14 @@
 //! Polygon outlines of the body map, generated from
 //! [react-body-highlighter](https://github.com/giavinh79/react-body-highlighter)
 //! (MIT, Copyright (c) 2020 GV79; see `assets/licenses/react-body-highlighter.txt`).
-//! Coordinates live in a 1000 × 2000 box; do not edit by hand.
+//! Coordinates live in a 1000 × 2000 box; do not edit by hand, except the
+//! lateral deltoid split below.
+//!
+//! The source draws each deltoid as one polygon per view. The lateral
+//! (middle) head is cut out of the outer third of those polygons, along a
+//! line from the top of the shoulder cap to the deltoid insertion, in both
+//! views, so the front or rear head keeps the inner part and the
+//! lateral head reads as the rounded edge of the shoulder.
 
 use super::{BodyRegion, Shape};
 
@@ -20,8 +27,10 @@ pub(super) const FRONT: &[Shape] = &[
     Shape { region: BodyRegion::Triceps, points: &[(224.0, 694.0), (298.0, 555.0), (298.0, 608.0), (229.0, 731.0)] },
     Shape { region: BodyRegion::Neck, points: &[(555.0, 237.0), (506.0, 335.0), (506.0, 392.0), (616.0, 400.0), (706.0, 449.0), (694.0, 367.0), (633.0, 351.0), (584.0, 306.0)] },
     Shape { region: BodyRegion::Neck, points: &[(290.0, 449.0), (302.0, 371.0), (363.0, 351.0), (412.0, 302.0), (445.0, 245.0), (490.0, 339.0), (486.0, 392.0), (380.0, 396.0)] },
-    Shape { region: BodyRegion::FrontDeltoids, points: &[(784.0, 531.0), (796.0, 478.0), (792.0, 412.0), (759.0, 380.0), (710.0, 363.0), (722.0, 429.0), (714.0, 473.0)] },
-    Shape { region: BodyRegion::FrontDeltoids, points: &[(282.0, 473.0), (212.0, 531.0), (200.0, 478.0), (204.0, 408.0), (245.0, 371.0), (286.0, 371.0), (269.0, 433.0)] },
+    Shape { region: BodyRegion::FrontDeltoids, points: &[(714.0, 473.0), (752.0, 505.0), (762.0, 440.0), (736.0, 370.0), (710.0, 363.0), (722.0, 429.0)] },
+    Shape { region: BodyRegion::LateralDeltoids, points: &[(736.0, 370.0), (759.0, 380.0), (792.0, 412.0), (796.0, 478.0), (784.0, 531.0), (752.0, 505.0), (762.0, 440.0)] },
+    Shape { region: BodyRegion::FrontDeltoids, points: &[(282.0, 473.0), (242.0, 506.0), (236.0, 440.0), (258.0, 374.0), (286.0, 371.0), (269.0, 433.0)] },
+    Shape { region: BodyRegion::LateralDeltoids, points: &[(258.0, 374.0), (245.0, 371.0), (204.0, 408.0), (200.0, 478.0), (212.0, 531.0), (242.0, 506.0), (236.0, 440.0)] },
     Shape { region: BodyRegion::Head, points: &[(424.0, 29.0), (400.0, 118.0), (420.0, 196.0), (461.0, 233.0), (498.0, 253.0), (547.0, 224.0), (576.0, 192.0), (592.0, 102.0), (571.0, 24.0), (498.0, 0.0)] },
     Shape { region: BodyRegion::Abductors, points: &[(527.0, 1102.0), (543.0, 1249.0), (600.0, 1102.0), (620.0, 1000.0), (649.0, 943.0), (600.0, 927.0), (567.0, 1045.0)] },
     Shape { region: BodyRegion::Abductors, points: &[(478.0, 1106.0), (449.0, 1253.0), (420.0, 1159.0), (404.0, 1131.0), (396.0, 1073.0), (380.0, 1024.0), (347.0, 939.0), (396.0, 922.0), (416.0, 992.0), (437.0, 1053.0)] },
@@ -49,8 +58,10 @@ pub(super) const BACK: &[Shape] = &[
     Shape { region: BodyRegion::Head, points: &[(506.0, 0.0), (460.0, 9.0), (409.0, 55.0), (404.0, 128.0), (451.0, 200.0), (557.0, 200.0), (591.0, 136.0), (596.0, 47.0), (557.0, 13.0)] },
     Shape { region: BodyRegion::Trapezius, points: &[(447.0, 217.0), (477.0, 217.0), (472.0, 383.0), (477.0, 647.0), (383.0, 532.0), (353.0, 409.0), (311.0, 366.0), (391.0, 332.0), (438.0, 272.0)] },
     Shape { region: BodyRegion::Trapezius, points: &[(523.0, 217.0), (557.0, 217.0), (566.0, 272.0), (609.0, 328.0), (689.0, 366.0), (647.0, 404.0), (617.0, 532.0), (523.0, 647.0), (532.0, 383.0)] },
-    Shape { region: BodyRegion::BackDeltoids, points: &[(294.0, 370.0), (230.0, 391.0), (174.0, 443.0), (183.0, 536.0), (243.0, 494.0), (272.0, 464.0)] },
-    Shape { region: BodyRegion::BackDeltoids, points: &[(711.0, 370.0), (783.0, 396.0), (826.0, 447.0), (817.0, 536.0), (749.0, 489.0), (723.0, 451.0)] },
+    Shape { region: BodyRegion::BackDeltoids, points: &[(294.0, 370.0), (250.0, 383.0), (212.0, 448.0), (213.0, 515.0), (243.0, 494.0), (272.0, 464.0)] },
+    Shape { region: BodyRegion::LateralDeltoids, points: &[(250.0, 383.0), (230.0, 391.0), (174.0, 443.0), (183.0, 536.0), (213.0, 515.0), (212.0, 448.0)] },
+    Shape { region: BodyRegion::BackDeltoids, points: &[(711.0, 370.0), (752.0, 385.0), (790.0, 450.0), (785.0, 514.0), (749.0, 489.0), (723.0, 451.0)] },
+    Shape { region: BodyRegion::LateralDeltoids, points: &[(752.0, 385.0), (783.0, 396.0), (826.0, 447.0), (817.0, 536.0), (785.0, 514.0), (790.0, 450.0)] },
     Shape { region: BodyRegion::UpperBack, points: &[(311.0, 387.0), (281.0, 489.0), (285.0, 553.0), (340.0, 753.0), (472.0, 711.0), (472.0, 664.0), (366.0, 540.0), (336.0, 413.0)] },
     Shape { region: BodyRegion::UpperBack, points: &[(689.0, 387.0), (719.0, 494.0), (715.0, 562.0), (660.0, 753.0), (528.0, 711.0), (528.0, 664.0), (634.0, 545.0), (664.0, 417.0)] },
     Shape { region: BodyRegion::Triceps, points: &[(268.0, 498.0), (179.0, 557.0), (145.0, 723.0), (166.0, 817.0), (217.0, 638.0), (268.0, 557.0)] },
