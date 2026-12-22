@@ -16,6 +16,7 @@ use myos_api::{ErrorCode, Secret};
 use myos_server::auth::DevTokens;
 use myos_server::limit::{Rate, Rates};
 use myos_sync_http::api::{ApiClient, apple_nonce};
+use uuid::Uuid;
 
 /// Builds a token for a nonce.
 type MakeToken<'a> = Box<dyn Fn(&str) -> String + 'a>;
@@ -445,9 +446,14 @@ fn requests_carry_ids_and_health_answers() {
         .http_status_as_error(false)
         .build()
         .new_agent();
-    let health = agent.get(format!("{}/health", server.base)).call().unwrap();
+    let health = agent
+        .get(format!("{}/health", server.base))
+        .header("x-request-id", "client-chosen-id")
+        .call()
+        .unwrap();
     assert_eq!(health.status().as_u16(), 200);
-    assert!(health.headers().contains_key("x-request-id"));
+    let id = health.headers()["x-request-id"].to_str().unwrap();
+    assert!(Uuid::parse_str(id).is_ok(), "the server's own id");
     let ready = agent.get(format!("{}/ready", server.base)).call().unwrap();
     assert_eq!(ready.status().as_u16(), 200);
     // Errors are JSON with a code.

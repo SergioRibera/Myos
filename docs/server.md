@@ -68,8 +68,8 @@ every job is idempotent):
 
 ## Logs
 
-One span per request with the request id (`x-request-id`, generated when
-absent and echoed back), method and route template; the response logs
+One span per request with the request id (`x-request-id`, always generated
+by the server, a client-sent one is dropped, and echoed back), method and route template; the response logs
 status and latency. Tokens, codes, addresses, bodies and query strings are
 never logged; database failures are logged by SQLSTATE only, since their
 messages may quote values.
