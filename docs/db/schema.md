@@ -960,7 +960,7 @@ Where `crates/store` refines or departs from the sections above.
   `withdraw_cycle_status` tombstones them when the last grant ends.
   `delete_cycle_data` tombstones every `cycle_*` row (settings included)
   and clears `cycle_index` at once; check-ins stay. Rules and numbers:
-  `docs/science/cycle.md` (`CycleRules::V1`). No fertile-window or
+  `docs/science/cycle.md` (`CycleRules::V2`). No fertile-window or
   ovulation prediction (product decision).
 - **Availability.** `Store::availability(span)` = `AvailabilityModel::V1`
   over check-ins and, for a female profile tracking with "adjust training"

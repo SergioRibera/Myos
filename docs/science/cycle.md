@@ -7,7 +7,8 @@ window, never diagnoses, and is not a contraception or fertility tool.
 Tags as in `volume-ranges.md`: **[evidence]**, **[derived]**,
 **[convention]**.
 
-Code: `crates/core/src/cycle.rs` (`CycleRules::V1`, code 1). Changing a
+Code: `crates/core/src/cycle.rs` (`CycleRules::V2`, code 2; v1 = code 1).
+Changing a
 number here is a new `CycleRules` version; `cycle_status.rule_version`
 records which rules produced each shared status.
 
@@ -36,12 +37,18 @@ records which rules produced each shared status.
 - The 12 most recent counted cycles are used **[convention]**: recent
   cycles say more than old ones (cycle length changes with age [2]).
 
-## 3. Forecast (v1)
+## 3. Forecast (v2)
 
 - **Median** of the counted lengths **[derived]**: robust to a single
   unusual cycle, unlike the mean.
 - **Spread** (half-width of the window) = 1.5 × the median absolute
-  deviation, rounded up, between 2 and 10 days **[derived]**. With fewer
+  deviation, rounded up, between 2 and 10 days **[derived]**. The
+  deviations are taken from the exact median (half a day with an even
+  number of cycles) and only the final value is rounded up: lengths 26, 28,
+  31, 33 have median 29.5, MAD 2.5 and spread ⌈3.75⌉ = 4 days. Version 1
+  rounded the median (to 30) and the MAD (to 3) first and got 5, a window
+  one day wider than its own rule; that is the only change of v2, so the
+  shared status of a day changes only where the window edge moved. With fewer
   than 3 cycles the spread is at least 4 days, and at least 5 when the user
   says her cycles are irregular or she is perimenopausal **[convention]**.
 - No logged cycle but a typical length declared at setup: the forecast is

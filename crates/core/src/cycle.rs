@@ -427,7 +427,7 @@ impl CycleDayLog {
     #[must_use]
     pub fn capacity(&self, rules: CycleRules) -> Capacity {
         match rules {
-            CycleRules::V1 => {
+            CycleRules::V1 | CycleRules::V2 => {
                 let pain = self.pain.map_or(0, Score::get);
                 if pain >= 4 {
                     Capacity::Low
@@ -478,11 +478,16 @@ pub enum CycleRules {
     /// Median of the recent cycle lengths of the current context, window
     /// from their spread (`docs/science/cycle.md` §3); symptom capacity
     /// from pain and heavy flow.
-    #[default]
     V1,
+    /// v1 with the spread computed once from exact values: deviations from
+    /// the unrounded median, in half days, and `ceil(1.5 × MAD)` at the
+    /// end (v1 rounded the median and the MAD first, so an even number of
+    /// cycles could widen the window by a day).
+    #[default]
+    V2,
 }
 
-crate::codes!(CycleRules { V1 = 1 });
+crate::codes!(CycleRules { V1 = 1, V2 = 2 });
 
 /// Why there is no forecast.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -599,7 +604,7 @@ impl CycleRules {
         today: Date,
     ) -> Outlook {
         match self {
-            Self::V1 => outlook_v1(*settings, contexts, periods, today),
+            Self::V1 | Self::V2 => outlook_v1(self, *settings, contexts, periods, today),
         }
     }
 
@@ -682,8 +687,39 @@ fn median(sorted: &[i32]) -> i32 {
     }
 }
 
+/// Twice the median of `sorted` (exact: half days).
+fn median_twice(sorted: &[i32]) -> i32 {
+    let mid = sorted.len() / 2;
+    match (
+        sorted.len() % 2,
+        sorted.get(mid),
+        mid.checked_sub(1).and_then(|at| sorted.get(at)),
+    ) {
+        (1, Some(&value), _) => value * 2,
+        (_, Some(&high), Some(&low)) => high + low,
+        _ => 0,
+    }
+}
+
+/// `ceil(1.5 × MAD)` days of sorted cycle lengths, with the deviations
+/// taken from the exact median and nothing rounded before the end.
+fn exact_spread(sorted: &[i32]) -> i32 {
+    let center = median_twice(sorted);
+    // Deviations in half days.
+    let mut deviations: Vec<i32> = sorted
+        .iter()
+        .map(|days| (days * 2 - center).abs())
+        .collect();
+    deviations.sort_unstable();
+    // Twice the median of half days: the MAD in quarter days.
+    let mad_quarters = median_twice(&deviations);
+    // ceil(1.5 × mad_quarters / 4) = ceil(3 × mad_quarters / 8).
+    (mad_quarters * 3 + 7) / 8
+}
+
 #[expect(clippy::too_many_lines, reason = "one rule read top to bottom")]
 fn outlook_v1(
+    rules: CycleRules,
     settings: CycleSettings,
     contexts: &[CycleContext],
     periods: &[Period],
@@ -751,14 +787,19 @@ fn outlook_v1(
         let mut ordered = lengths.clone();
         ordered.sort_unstable();
         let median_days = median(&ordered);
-        let mut deviations: Vec<i32> = ordered
-            .iter()
-            .map(|days| (days - median_days).abs())
-            .collect();
-        deviations.sort_unstable();
-        // 1.5 × the median absolute deviation, rounded up.
-        let mad = median(&deviations);
-        let spread = (mad * 3 + 1) / 2;
+        let spread = match rules {
+            CycleRules::V1 => {
+                let mut deviations: Vec<i32> = ordered
+                    .iter()
+                    .map(|days| (days - median_days).abs())
+                    .collect();
+                deviations.sort_unstable();
+                // 1.5 × the median absolute deviation, rounded up.
+                let mad = median(&deviations);
+                (mad * 3 + 1) / 2
+            }
+            CycleRules::V2 => exact_spread(&ordered),
+        };
         let spread = if lengths.len() < 3 {
             spread.max(FEW_CYCLES_SPREAD)
         } else {
@@ -793,7 +834,7 @@ fn outlook_v1(
         return Outlook::None(NoForecast::NotEnoughData);
     };
     Outlook::Forecast(Forecast {
-        rules: CycleRules::V1,
+        rules,
         cycles: to_u16(i32::try_from(lengths.len()).unwrap_or(i32::MAX)),
         median_days: to_u16(median_days),
         spread_days: to_u16(spread),

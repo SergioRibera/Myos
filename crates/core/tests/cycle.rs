@@ -103,7 +103,23 @@ fn codes_are_pinned() {
         (DayState::Period, 2),
         (DayState::PeriodExpected, 3),
     ]);
-    pinned(&[(CycleRules::V1, 1)]);
+    pinned(&[(CycleRules::V1, 1), (CycleRules::V2, 2)]);
+    assert_eq!(CycleRules::default(), CycleRules::V2);
+}
+
+#[test]
+fn the_spread_is_rounded_once_from_exact_values() {
+    // Lengths 26, 28, 31, 33: median 29.5, deviations 3.5, 1.5, 1.5, 3.5,
+    // MAD 2.5, 1.5 × 2.5 = 3.75 → 4 days.
+    let days = starts(&[26, 28, 31, 33]);
+    let last = *days.last().unwrap();
+    let today = last.checked_add(10.days()).unwrap();
+    let v2 = forecast(CycleRules::V2.outlook(&tracking(), &[], &periods(&days), today));
+    assert_eq!((v2.spread_days, v2.rules), (4, CycleRules::V2));
+    // v1 rounded the median to 30 and the MAD to 3 first: 5 days.
+    let v1 = forecast(CycleRules::V1.outlook(&tracking(), &[], &periods(&days), today));
+    assert_eq!((v1.spread_days, v1.rules), (5, CycleRules::V1));
+    assert_eq!(v1.median_days, v2.median_days);
 }
 
 #[test]
