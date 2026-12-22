@@ -1078,6 +1078,19 @@ Where `crates/store` refines or departs from the sections above.
   `routine_shares`, `shared_content` (current content, loads and load steps
   stripped unless included; never history or body data). Redeeming a token
   is server work.
+- **Received routines and transfer bytes.** `receive_routine` stores a
+  routine from a redeemed share or a professional's delivery (`Copy` or
+  `Follow`, no upstream id, `followed_version_id` = the sender's version);
+  `follow_routine_version` saves newer upstream content as the next version
+  and moves `followed_version_id` in the same transaction; own edits keep
+  it. `StoredRoutine::followed_version` exposes it. `myos_store::transfer`
+  encodes and decodes what leaves the database whole: routine content and
+  nutrition plan content (the stored version encodings) and a
+  periodization (member `n` = phase `n`: start day, end day, kind code,
+  volume and intensity multipliers in basis points; unknown fields or
+  kinds refuse the whole plan, at most 256 phases). `exercise_names(ids,
+  lang)` names custom exercises by their own name and catalog ones in
+  `lang`, English when `lang` has none.
 - **Reminders (local).** `reminder.rrule` holds an RFC 5545 `RRULE` subset
   written by `myos_core::reminder::Schedule` (`FREQ=DAILY` or
   `FREQ=WEEKLY;BYDAY=…`, with `BYHOUR` / `BYMINUTE`; period reminders as

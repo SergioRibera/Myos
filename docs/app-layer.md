@@ -1,0 +1,168 @@
+# App use-case layer (`crates/app`, `myos-app`)
+
+Everything the screens of the mobile app, the desktop app and the
+professional panel call. The UI renders state and dispatches intents; it
+never touches the database, the server client or platform APIs itself.
+
+## Shape
+
+```text
+App<B: Backend>
+├── changes()      Observable<u64>        local data changed: re-read device screens
+├── auth_state()   Observable<AuthState>  sign-in and account lifecycle
+├── sync_status()  Observable<SyncStatus> sync phase, last sync, pending changes
+├── perform(action, intent)               run a server intent on a worker
+├── load(slot, call)                      run a server read into a Remote slot
+└── training() insights() plan() diet() body() wellbeing() settings()
+    sharing() consent() pro() orgs() account() health() reminders() catalog()
+```
+
+- **Reads of device data** return `Screen<T>` at once (SQLite reads take
+  milliseconds): `Ready(T)`, `Empty(Empty)` with the reason, or
+  `Failed(UserError)`. A screen subscribes to `App::changes()` and reads
+  again when it moves (after local writes, after sync applied rows, after
+  an erase, after a reference update or a language change).
+- **Reads of server data** fill an `Observable<Remote<T>>` the screen owns,
+  on the shell's `Executor`: `Idle`, `Loading { previous }`,
+  `Ready { data, fetched_at_ms }`, `Offline { previous, fetched_at_ms }`,
+  `Failed { error, previous }`, `SignInRequired`. The last answer stays on
+  screen while loading, offline or failed.
+- **Device writes** are methods that return at once with typed results.
+  Each bumps `changes()` and asks sync to run (debounced).
+- **Server intents** are blocking methods; the UI runs them through
+  `App::perform(&action, |app| ...)`, which reports `Action::{Running,
+  Done, Failed(UserError)}`.
+- **Errors**: `AppError` keeps the cause for logs; `user_error()` gives a
+  `UserError { id: ErrorId, params }`. `ErrorId::message_id()` is the key
+  in the app's translation catalogs (`error-offline`, `error-no-grant`,
+  ...), parameters are typed (`Count`, `Day`, `Instant`, `Key`). No
+  user-facing text is built in the layer. `ErrorId::retryable()` tells the
+  UI to offer "retry".
+- **Quantities** stay metric in view models (`Mass`, `Distance`, kcal).
+  `quantity::Units` (from the preferences) converts to the user's unit and
+  parses typed input back; formatting with the locale is the UI's
+  (istmo-i18n).
+
+## Platform services (implemented by the shell)
+
+| Trait | Purpose | Shell implementation |
+|---|---|---|
+| `SecretStore` | refresh token, account key, follow tokens | `myos_vault` credential store (`src/shell.rs`) |
+| `KeyValue` | onboarding progress, health anchors, followed routines, device id | file in the private app directory |
+| `SignInProvider` | Google / Apple ID token or a browser flow's code bound to the server nonce | istmo google-sign-in, Sign in with Apple, web-auth (not wired yet: no methods offered) |
+| `Notifier` | reminders | istmo notifications (not wired yet: unsupported) |
+| `health::HealthSource` | Health Connect / `HealthKit` records and change anchors | istmo-health (not wired yet: `NoHealth`) |
+| `StoreOpener` | second connection for sync, erase-and-reopen, catalog attach for client copies | `src/storage.rs` + `src/reference.rs` |
+| `Clock` | now and the user's UTC offset | `SystemClock` (offset from istmo system info) |
+| `Executor` | worker threads | `ThreadExecutor` (`InlineExecutor` in tests) |
+| `Backend` | every server call and a sync round | `HttpBackend` (`ApiClient` + `HttpTransport`) |
+
+## Session (`auth`)
+
+- `AuthState`: `SignedOut`, `SigningIn(Starting | WaitingForProvider |
+  Verifying)`, `CodeSent`, `SignedIn(AccountView)`, `AccountMismatch`,
+  `SignInRequired`, `AccountDeleted`.
+- Provider sign-in: server nonce, then `SignInProvider::credential` with the
+  nonce (and its SHA-256 hex for native Apple), then `/v1/auth/oidc` or
+  `/v1/auth/oidc/code`. The provider dialog runs without holding the
+  client. Mailed code: `start_email` then `verify_email`; a wrong code keeps
+  `CodeSent`.
+- Tokens: the refresh token and the 32-byte account key are stored before
+  use; the access token lives in memory and is renewed 30 s before it
+  expires. A refresh rotates the refresh token and stores the new one
+  before anything else uses it. A call refused with `401` refreshes once
+  and retries; a refused refresh ends in `SignInRequired` with local data
+  kept. `410` from any call or the sync feed forgets the account, erases
+  local data (`StoreOpener::reset`, account device settings, follow tokens)
+  and ends in `AccountDeleted`.
+- Bootstrap: after sign-in the database is attached to the account
+  (`Store::attach_account` rewrites natural-key ids under the account key
+  once). A database holding another account's data stops at
+  `AccountMismatch`; `erase_and_continue` erases it and attaches.
+- Sign-out ends this session (or every one) on the server; offline it
+  simply expires. `erase_local` also erases the device's data.
+
+## Sync scheduling (`sync`)
+
+A `myos-sync` thread with its own connection and server client. It syncs
+at start, on `set_foreground(true)`, when the network comes back
+(`set_online`), 2 s after the last of a burst of writes, every 5 minutes in
+the foreground, and after a failure with backoff from 30 s doubling to 30
+minutes. Offline it waits for the network. `SyncPhase`: `NotSignedIn`,
+`Idle`, `Syncing`, `Offline`, `Failing { error, retry_at_ms }`,
+`UpdateRequired` (the server needs a newer app; writes are refused),
+`SignInRequired`. `pending_changes` counts the outbox (capped at 1000).
+
+## Services and view models
+
+| Service | Reads | Intents |
+|---|---|---|
+| `training` | `home()` → `HomeView` (ISO week, body map `MuscleLoad` per muscle with volume, estimated part, sides, range and `RangeStatus`, last session, open suggestions, `notices`: `NoCatalog`, `NoGoal`, `NothingRecent`); `history(span)`; `session(id, day, plan)` → `SessionView` (sets by exercise with best 1RM, records, routine day progress); `exercise(id)` → `ExerciseDetail` (1RM, records, progress, substitutes for the user's equipment); `routines()`, `routine(id)` | start / end / delete session, log / edit / delete set (tied to a routine item), create / save / rename / duplicate / delete routine |
+| `insights` | `suggestions()` → `SuggestionCard` (suggestion, explanation template and parameters, basis, inputs, proposed exercises: the "why?" sheet) | `evaluate_week()`, `answer(id, Reply)` (accept, ignore, not applicable with reason, snooze until) |
+| `plan` | `plan(span)` → phases, events, current phase; `calibrations(exercise)` | add / delete phase and event, `propose_toward(event)`, record calibration |
+| `diet` | `day(date)` → meals, plan in force, adherence | log / edit / delete meal, foods, nutrition plans, recipes |
+| `body` | `weight()` → trend, outlook, goal; `measurements(kind, span)` | record / delete measurement, body goals |
+| `wellbeing` | `check_in(day)` with availability; `cycle()` (`Empty::NotEnabled` when the profile does not track it) | check-in, cycle settings and context, periods, day logs, erase cycle data; the day status shared with professionals is republished after each change |
+| `settings` | `view()` → profile, preferences, units, goal, equipment; `onboarding()` → next step | profile (checked: minimum age), preferences, goal, equipment, `pass_step` |
+| `sharing` | `shares(routine)`, `load_uses` | `create` → link and QR payload (shown once), revoke, limit, `preview(link)` (no account), `redeem(link)` (follow mode keeps the token), `update_followed()` |
+| `consent` | `load_links`, `load_audit`, `load_deliveries` (pending first) | `preview(invitation)`, `accept(invitation, choices)` (all or nothing; cycle is never part of `GrantChoice::everything()`), add grant, change cycle level, revoke, end link, accept delivery (routine, nutrition plan or periodization added here, then the server is told) or dismiss |
+| `pro` | `load_clients` (alerts first, shared categories), `load_alerts`, `load_client(id)` → `ClientDetail`, `load_sent` | profile, invite client (link and QR payload), withdraw invitation, send routine / plan / periodization / comment, withdraw delivery, private notes |
+| `orgs` | `load_list`, `load(org)` → `OrgView` (members, sites, invitations and metrics for owners and admins, seat and client limits reached) | create, rename, sites, member role and site, remove or leave, invite, revoke invitation, join; `Permissions::of(role)` |
+| `account` | `load_sessions`, `load_identities`, `load_server_export`; `summary()` | end session, link provider or address, unlink, `export_local(path, passphrase)`, schedule / cancel deletion (the date shows in `AccountView`), `publish_summary()` |
+| `health` | `availability()` | `request_access()`, `import()`, `export_weights()` |
+| `reminders` | `view()` with the notification permission | add / update / delete (each reschedules), `request_permission`, `reschedule()` |
+| `catalog` | `state()` (`Empty::NoCatalog`), search exercises and foods, products | `update(…)` for the shell's installer |
+
+## Professional reads
+
+`pro::load_client` reads a client's granted rows page by page through
+`GET /v1/pro/clients/{id}/rows` (audited) and applies them to an in-memory
+SQLCipher database per client with the same payload spec and sync code as
+the device's own data, so every read of the app works on the client's data
+unchanged (body map, sessions, weight trend, check-ins, published cycle
+status). The copy is refreshed incrementally; when the live grants change
+(a category revoked, another `data_from`, another cycle level) it is
+discarded and read again from scratch, so nothing outside the live grants
+stays. It never touches disk and is forgotten with `forget_clients`.
+Categories the client does not share are `None` in `ClientDetail`.
+
+## Health import
+
+Shaped after istmo-health (Health Connect, `HealthKit`): units in grams,
+millimeters, basis points and Unix milliseconds; a change feed per kind
+with an opaque anchor kept in the device settings.
+
+| Record | Becomes | Dedupe |
+|---|---|---|
+| Workout (running, walking, hiking, cycling, rowing, elliptical, stairs, swimming) | a session with one cardio set of the catalog's exercise for that activity: duration, distance, average and max heart rate | platform id, and overlap with another platform's copy (`record_external_activity`) |
+| Strength, HIIT, yoga and other workouts | skipped: they carry no sets | — |
+| Body mass, body fat | measurements (source Health Connect / `HealthKit`) | same kind, instant and value |
+| Sleep | the check-in of the wake-up day: time asleep (stages that are sleep, else the session) | a check-in that already has sleep |
+| Menstrual period, flow | periods (source import, the record id as reference) and day logs; only while cycle tracking is on | same start day; a day log that already has flow |
+| Records the app wrote, deletions | skipped (the user's log keeps its copy) | — |
+
+An expired anchor reads the kind from the start; dedupe keeps that
+idempotent. Weigh-ins entered by hand in the last 30 days are written back
+with stable ids (`myos-weight-<id>`), so writing again replaces them.
+
+## Reminders
+
+Every change cancels the app's notifications and schedules the next 14
+days of each enabled reminder on the user's clock (daily, weekdays, or a
+number of days before the forecast period start). Without permission
+nothing is scheduled.
+
+## Tests
+
+- `src/tests.rs` over `src/fakes.rs` (a fake of every platform trait and a
+  fake server with token rotation, scripted sync failures and a small sync
+  feed): sign-in and restore, cancel, mailed code, refresh rotation and
+  retry, ended session, deleted account erase, account mismatch, sync
+  rounds and the sync thread, logging and history, routine progress,
+  consent and deliveries, followed shares, the professional's client copy
+  and grant changes, health import with anchors and expiry, reminders,
+  onboarding, offline reads, deletion and summary.
+- `tests/e2e.rs` against the real server over a throwaway PostgreSQL
+  cluster: Google sign-in with a signed ID token, logging and sync,
+  invitation, consent, audited professional reads, a routine delivery,
+  revocation, sign-out with erase.
