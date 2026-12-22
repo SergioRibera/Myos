@@ -968,7 +968,11 @@ Where `crates/store` refines or departs from the sections above.
 - **Availability.** `Store::availability(span)` = `AvailabilityModel::V1`
   over check-ins and, for a female profile tracking with "adjust training"
   on, the capacity of logged symptoms (`docs/science/wellbeing.md`).
-  `analyze_week` passes the week's availability to the analysis: deficit
+  `analyze_week` passes the week's check-in availability
+  (`check_in_availability`, nothing from the cycle) to the analysis, since
+  its findings are stored and synced as training data; the cycle part is
+  applied on the device only (`device_findings`, and `open_suggestions`
+  hides or softens what it shows; `analysis::adjust_for_capacity`): deficit
   and frequency rules (version 2) soften from 2 low-capacity
   day-equivalents and are dropped from 4. New rule `EffortRising` (20,
   template 18, input keys 35–37); capacity input keys 33–34.
@@ -978,16 +982,50 @@ Where `crates/store` refines or departs from the sections above.
   shared). A limited cycle grant reads only `cycle_status` (entity 30).
   `Store::export_category` returns one RFC 4180 CSV per table and member
   table (live rows, blobs hex, codes as stored); `Store::delete_category`
-  tombstones every live row of the group (synced like any delete).
+  tombstones every live row of the group (synced like any delete). The
+  export also lists the files attached to live rows (`attachment` table,
+  `CategoryExport::attachments` with their bytes); text a spreadsheet
+  would run as a formula (`=`, `+`, `-`, `@`, tab, CR first) gets a
+  leading `'`.
+- **Erasure.** A delete erases the row on the device (`sync::enqueue` with
+  `Op::Delete`): data columns become NULL, their default or a neutral
+  placeholder that satisfies the checks (`payload::scrub_row`; a test
+  inserts a placeholder row into every table), `extra` and members go, the
+  natural-key columns stay (the id already says the same to whoever holds
+  the key, and the login rewrite reads them), the day it was on goes to
+  `derived_touched_day`, its local attachments and unused blob bytes are
+  deleted, and the rows that belong to it are tombstoned too
+  (`sync::CHILDREN`: a session's sets and external activities, a meal's
+  items, a routine's shares and versions no live session or following
+  routine uses, a plan's versions, a suggestion's answers). A tombstone
+  payload is `deleted_at` and its field clocks with "absent" hashes only
+  (`merge::scrub`); a pulled tombstone erases the local copy and is not
+  created when the row was never here. A per-field merge whose
+  `deleted_at` stays set drops every other field, so a newer edit of one
+  field cannot bring deleted data back. A user exercise that live sets use
+  is archived instead (`custom_exercise.archived_at`, migration 0008,
+  payload tag appended): it leaves the pickers, history keeps resolving it;
+  `delete_custom_exercise` returns whether it was erased. Changing the
+  profile away from female withdraws the published `cycle_status` rows.
 - **Server consent (`crates/server/migrations/0002_consent.sql`).**
   `data_category` and `entity_category` mirror the wire table (unit test
   compares them); `consent_grant` (one live grant per client,
   professional and category; `access` only and always on cycle grants,
   1 limited / 2 full; settings never granted) and append-only
   `consent_event`; `entity_readable(entity, category, access)` mirrors
-  `category::readable`. RLS forced: the client reads and writes own
-  grants, the professional reads grants held. The endpoints that issue
-  and revoke grants and the `SECURITY DEFINER` reads are service work.
+  `category::readable`. RLS forced. Migration 0003: grants are
+  written only through `SECURITY DEFINER` functions owned by the
+  migration role, which take the caller from `app.user_id` and the time
+  from the database: `consent_grant_create`, `consent_grant_set_access`
+  (cycle grants), `consent_grant_revoke` (client or professional),
+  `consent_revoke_all` (account erasure); each appends its
+  `consent_event`. Triggers refuse deleting a grant, changing anything but
+  the access level and a first revocation, any change to a revoked grant,
+  and any update, delete or truncate of `consent_event`, the owner
+  included. Client and professional read the grants; events are read by
+  their client and their actor. Professional reads (service work) must
+  check `revoked_at`, `expires_at` and `data_from` of a live grant and
+  skip tombstones.
 - **`derived.db` (schema 4).** Adds `record_progress` / `personal_record`
   (`RecordModel::V1`, `docs/science/records.md`), `day_availability`,
   `cycle_index` (from each period start to the next, the last one 60 days
@@ -1044,9 +1082,11 @@ Where `crates/store` refines or departs from the sections above.
   deduplicated by hash, verified on read. `add_attachment(owner, mime,
   bytes)`, `attachments_of`, `attachment_bytes`, `delete_attachment` (bytes
   dropped with the last reference). Meal photos attach to `meal` rows.
+  Deleting the owner row (or its category) deletes its attachments.
 - **CSV imports (`myos_core::import`, `imports.rs`).** `parse(text, map,
   units)` reads RFC 4180 CSV (comma, semicolon or tab, BOM tolerated,
-  ≤ 200 000 rows) and finds columns by header name (Strong's `Date,
+  ≤ 200 000 rows, ≤ 64 MiB, ≤ 64 fields per row, ≤ 4 096 characters per
+  field) and finds columns by header name (Strong's `Date,
   Workout Name, Duration, Exercise Name, Set Order, Weight, Reps, Distance,
   Seconds, Notes, Workout Notes, RPE`; Hevy-style `start_time,
   exercise_title, set_type, weight_kg, distance_km, duration_seconds`;
@@ -1054,12 +1094,19 @@ Where `crates/store` refines or departs from the sections above.
   headers are not recognized. Unit-less weight and distance columns take
   the user's units; decimal commas are read. Rows grouped by start and
   workout name; skipped rows keep their line and problem (date, exercise,
-  value, empty). Review: `exercise_candidates_for(names, lang, limit)`
+  value, empty, not a set); lines are the file's own, multi-line quoted
+  fields and blank lines included. Strong's `Set Order` letters name the
+  set kind (`W` warm-up, `D` drop, `F` failure) and its `Rest Timer` rows
+  are skipped; a row whose weight, reps, distance and time are all zero is
+  empty. Overflowing durations leave the end unknown instead of panicking;
+  grouping is linear (hash by start and name). Review: `exercise_candidates_for(names, lang, limit)`
   (user exercises with the same name, then catalog FTS matches).
   `import_workouts(preview, matches, source, file, tz_offset_min)` writes
   in one transaction an `import_batch` (`ImportSource`, file SHA-256,
   status committed) and one session per workout (origin import,
   `import_batch_id`) with the matched sets; unmatched sets are counted,
+  sets a session cannot hold (a value out of range) are left out by line
+  (`ImportReport::invalid_lines`),
   a workout starting at the same instant as a live session is skipped, the
   same file twice is `Error::AlreadyImported` until `revert_import`
   (sessions tombstoned, batch reverted).
@@ -1275,15 +1322,35 @@ Where `crates/store` refines or departs from the sections above.
   decodable, row and field clocks ≤ 60 s ahead, payloads ≤ 1 MiB; a merge
   error rejects the op instead of failing the batch. ≤ 500 ops per push;
   pull pages ≤ 1000 rows and ~6 MiB of payload (under the 8 MiB message
-  limit). HTTP: 64 requests at once, 30 s timeout. Open: separate
-  migration-owner and runtime roles (the runtime role owns the tables today,
-  so RLS guards against app bugs, not against its credentials) and a
-  migration checksum.
+  limit). A merged row that would exceed those limits is refused
+  (`too_large`), and a stored row this build cannot read refuses the op
+  (`stored_unreadable`, 5) instead of failing the batch. Tombstones are
+  stored without data (`merge::scrub`). HTTP: the bearer token is checked
+  before the body is read and before a shared slot is taken; each user has
+  at most 4 requests in flight (`429` past that), 64 run at once across
+  every route, a body must arrive within 10 s, 30 s per request. Roles:
+  the migration role owns the schema (`MYOS_MIGRATE_URL`, migrations run
+  at start when set); the server connects as a member of `myos_runtime`
+  (`MYOS_DATABASE_URL`) and refuses to start as a superuser, a BYPASSRLS
+  role or the tables' owner, or on an unmigrated schema
+  (`Db::check_runtime`). The runtime role may read and write `sync_row`,
+  `user_rev` and `push_receipt` (under RLS) and only read the consent
+  tables. A database on another host is reached over TLS (rustls, Mozilla
+  roots plus `MYOS_DATABASE_CA`), `sslmode` raised to `require`; plain
+  connections only to a unix socket or loopback. Erasure: `POST
+  /v1/erase?category=<code>` replaces every row of the category with a
+  tombstone without data (server node 0, clock past every stored one, new
+  revision), so devices pull the deletes and older writes lose;
+  `DELETE /v1/account` deletes the user's rows, receipts and revision
+  counter and revokes every live grant the user gave or holds (grants and
+  their history stay as the consent record; they hold ids and times, no
+  health data). Open: a migration checksum.
   Messages are TLV (`sync-wire::message`) over `POST /v1/push` and
   `GET /v1/pull`; auth is a pluggable `Authenticator` (static
   `MYOS_DEV_TOKENS` behind the `dev-auth` feature only). Client transport:
   `crates/sync-http` (ureq + rustls with webpki roots; plain `http://` only
-  to loopback, so the token never travels in clear). Typed projections
+  to loopback, so the token never travels in clear; the URL is parsed,
+  and user info, a query or a fragment is refused). Typed projections
   for the professional panel and analytics read from `sync_row` later.
   `tests/e2e.rs` runs two devices against a throwaway cluster from the
   devshell (`initdb` / `pg_ctl`).
