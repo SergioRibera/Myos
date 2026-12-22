@@ -102,8 +102,12 @@ pub enum LoadModel {
     /// or swimming set read as a zone when no zones were recorded and the
     /// maximum heart rate is known (entered or predicted from age):
     /// zones, else average heart rate, else effort, else the default.
-    #[default]
     WeightedV3,
+    /// [`LoadModel::WeightedV3`], with a zero duration read as no duration:
+    /// a cardio set logged with `0` minutes but heart-rate zones counts the
+    /// time in the zones (v3 skipped it as having no volume).
+    #[default]
+    WeightedV4,
 }
 
 /// What was assumed while computing a set's load, so callers can mark it
@@ -241,7 +245,7 @@ impl LoadModel {
     ) -> Result<SetLoad, Skipped> {
         match (self, exercise.modality) {
             (
-                Self::WeightedV1 | Self::WeightedV2 | Self::WeightedV3,
+                Self::WeightedV1 | Self::WeightedV2 | Self::WeightedV3 | Self::WeightedV4,
                 Modality::Strength | Modality::Calisthenics,
             ) => self.sets_v1(set, reference),
             (Self::WeightedV1, Modality::Cardio) => Err(Skipped::Cardio),
@@ -249,7 +253,7 @@ impl LoadModel {
             (Self::WeightedV2, Modality::Cardio | Modality::Swimming) => {
                 self.activity_v1(set, exercise, None)
             }
-            (Self::WeightedV3, Modality::Cardio | Modality::Swimming) => {
+            (Self::WeightedV3 | Self::WeightedV4, Modality::Cardio | Modality::Swimming) => {
                 self.activity_v1(set, exercise, heart)
             }
         }
@@ -285,7 +289,7 @@ impl LoadModel {
     /// / [`cardio::REFERENCE_MINUTES_PER_SET`]. Minutes come from the
     /// duration, else the time in heart-rate zones, else the distance at
     /// the reference pace. Intensity comes from the heart-rate zones, else
-    /// the average heart rate when `heart` is given (v3), else the effort
+    /// the average heart rate when `heart` is given (v3, v4), else the effort
     /// rating, else [`cardio::DEFAULT_INTENSITY`].
     fn activity_v1(
         self,
@@ -318,7 +322,11 @@ impl LoadModel {
             .flat_map(|zones| zones.0)
             .map(|time| time.as_secs_f64() / 60.0)
             .sum();
-        let minutes = if let Some(duration) = set.duration {
+        // v4: a zero duration says nothing about the time spent.
+        let duration = set
+            .duration
+            .filter(|duration| self != Self::WeightedV4 || !duration.is_zero());
+        let minutes = if let Some(duration) = duration {
             duration.as_secs_f64() / 60.0
         } else if zone_time > 0.0 {
             zone_time
@@ -399,4 +407,5 @@ crate::codes!(LoadModel {
     WeightedV1 = 1,
     WeightedV2 = 2,
     WeightedV3 = 3,
+    WeightedV4 = 4,
 });

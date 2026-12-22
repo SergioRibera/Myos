@@ -59,6 +59,7 @@ fn formula_codes() {
         (LoadModel::WeightedV1, 1),
         (LoadModel::WeightedV2, 2),
         (LoadModel::WeightedV3, 3),
+        (LoadModel::WeightedV4, 4),
     ]);
     pinned(&[(OneRepMaxFormula::EpleyRirV1, 1)]);
 }

@@ -75,7 +75,7 @@ fn split(load: &SetLoad, exercise: &Exercise) -> Vec<(Muscle, f64)> {
 
 #[test]
 fn default_model_counts_cardio() {
-    assert_eq!(LoadModel::default(), LoadModel::WeightedV3);
+    assert_eq!(LoadModel::default(), LoadModel::WeightedV4);
 }
 
 #[test]
@@ -571,6 +571,29 @@ fn version_3_reads_the_average_heart_rate() {
         .set_load_with(&rated, &run, None, Some(heart))
         .unwrap();
     approx(rated.base.get(), 1.6);
+}
+
+#[test]
+fn version_4_reads_zones_behind_a_zero_duration() {
+    let run = cardio(Some(CardioActivity::Running));
+    // Logged as 0 minutes, 20 of them in zone 2 (weight 0.25).
+    let set = SetRecord::new(run.id)
+        .with_duration(minutes(0))
+        .with_heart_rate_zones(zones([0, 20, 0, 0, 0]));
+    let v4 = LoadModel::WeightedV4.set_load(&set, &run, None).unwrap();
+    approx(v4.base.get(), 20.0 * 0.25 / 15.0);
+    // Version 3 skipped it: the same history differs, so it is a new model
+    // and the cache recomputes everything under it.
+    assert_eq!(
+        LoadModel::WeightedV3.set_load(&set, &run, None),
+        Err(Skipped::NoVolume)
+    );
+    // A zero duration with nothing else still has no volume.
+    let empty = SetRecord::new(run.id).with_duration(minutes(0));
+    assert_eq!(
+        LoadModel::WeightedV4.set_load(&empty, &run, None),
+        Err(Skipped::NoVolume)
+    );
 }
 
 #[test]

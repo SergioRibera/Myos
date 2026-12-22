@@ -75,7 +75,7 @@ fn computed(store: &Store, day: Date, exercises: &HashMap<ExerciseId, Exercise>)
     let sessions = store.sessions_in(week).unwrap().sessions;
     VolumeReport::compute(
         week,
-        LoadModel::WeightedV3,
+        LoadModel::WeightedV4,
         &sessions,
         exercises,
         &references,
@@ -212,7 +212,7 @@ fn cardio_and_swimming_feed_the_cached_week_as_estimates() {
 
     store.refresh_derived(&exercises, 1).unwrap();
     let cached = store.cached_week(day).unwrap().unwrap();
-    assert_eq!(cached.model, LoadModel::WeightedV3);
+    assert_eq!(cached.model, LoadModel::WeightedV4);
     let mut layered = exercises.clone();
     let custom = store.custom_exercises(false).unwrap();
     assert_eq!(custom[0].exercise.activity, Some(CardioActivity::Rowing));

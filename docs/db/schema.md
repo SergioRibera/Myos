@@ -816,7 +816,7 @@ Where `crates/store` refines or departs from the sections above.
   and every week from the earliest of them on, since a new estimate moves
   later intensity references. A different load model, catalog version or
   heart-rate fingerprint, or an unreadable file, rebuilds everything.
-- **Weighted load v2 (`LoadModel::WeightedV2`, code 2, the default).**
+- **Weighted load v2 (`LoadModel::WeightedV2`, code 2).**
   Sets of reps and holds are counted exactly as v1 (code 1). Cardio and
   swimming, skipped by v1, get an estimated load:
   `minutes × intensity / 15 × share(activity or stroke, muscle)`.
@@ -834,7 +834,7 @@ Where `crates/store` refines or departs from the sections above.
   (`myos_core::cardio`), versioned with the model, not in a catalog
   `cardio_factor` table: a catalog update must never change history. `SetLoad::is_estimate` and
   `VolumeReport::estimated` carry the "estimate" flag to the UI.
-- **Weighted load v3 (`LoadModel::WeightedV3`, code 3, the default).** v2
+- **Weighted load v3 (`LoadModel::WeightedV3`, code 3).** v2
   plus the average heart rate (`hr_avg_bpm`) of a cardio or swimming set
   without zones, read as a zone against the maximum heart rate: the
   entered `profile.hr_max_bpm`, else Tanaka's `208 − 0.7 × age` from the
@@ -844,6 +844,11 @@ Where `crates/store` refines or departs from the sections above.
   zones change from v2, which is why it is a new version. Derivation and
   sources in `docs/science/cardio-load.md` §3.1; references reach the
   engine through `ReferenceLookup::heart_rate_max` (`WithHeartRate`).
+- **Weighted load v4 (`LoadModel::WeightedV4`, code 4, the default).** v3
+  with a zero `duration_ms` read as no duration: a cardio or swimming set
+  with zones and a zero duration loads its time in the zones instead of
+  being skipped (`docs/science/cardio-load.md` §3.2). The derived cache
+  rebuilds on the model change.
 - **Catalog schema 2.** `catalog.db` `schema_version` 2 adds
   `exercise.cardio_activity`; the food-facts files stay at 1 (each file has
   its own `Reference::schema_version`). The pipeline maps the

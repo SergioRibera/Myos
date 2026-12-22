@@ -5,11 +5,12 @@ is one set close to failure (RIR ≤ 3) with the muscle as prime mover. Cardio
 and swimming have no repetitions to count, so their contribution is an
 **estimate**, labelled "≈ estimado" everywhere it appears. This document
 derives every number the estimate uses. The numbers are version 1 of the
-activity model, used by load model `WeightedV2` (code 2) and
-`WeightedV3` (code 3, the default). `WeightedV1` (code 1) is the same
-model without cardio and swimming. `WeightedV3` adds one input: the
-average heart rate of a set, read as a zone when the maximum heart rate is
-known (§3.1). Changing any number here needs a new `LoadModel` version,
+activity model, used by load models `WeightedV2` (code 2), `WeightedV3`
+(code 3) and `WeightedV4` (code 4, the default). `WeightedV1` (code 1) is
+the same model without cardio and swimming. `WeightedV3` adds one input:
+the average heart rate of a set, read as a zone when the maximum heart
+rate is known (§3.1). `WeightedV4` reads a zero duration as no duration
+(§3.2). Changing any number here needs a new `LoadModel` version,
 so history can be recomputed from the raw sets.
 
 Code: `crates/core/src/cardio.rs` (tables and weights) and
@@ -24,8 +25,8 @@ base       = minutes × intensity / 15
 load(m)    = base × share(activity or stroke, m)
 ```
 
-- `minutes`: the logged duration. Without one, the time summed over the
-  heart-rate zones. Without that, the distance at the activity's reference
+- `minutes`: the logged duration (v4: a duration of zero counts as none).
+  Without one, the time summed over the heart-rate zones. Without that, the distance at the activity's reference
   pace (§5), flagged `pace`. With none of them, or zero, the set is
   skipped as `NoVolume`.
 - `intensity`: the time-weighted mean of the zone weights (§3) when
@@ -135,8 +136,8 @@ much contractile work the muscle does:
    interpolated linearly: 1.15, 1.93, 2.7, 5.99, and ≥ 7.4 above 84 %.
 3. Divided by 7.4 and rounded: 0.15, 0.25, 0.35, 0.8, 1.0.
 
-Effect: an hour of easy zone-2 running weighs as much as about 19 minutes
-in zone 5. Low-intensity steady state counts far less than hard work,
+Effect: an hour of easy zone-2 running weighs as much as 15 minutes in
+zone 5 (60 × 0.25 = 15 × 1.0). Low-intensity steady state counts far less than hard work,
 which is what the fibre-recruitment data predict.
 
 ### 3.1 Average heart rate (`WeightedV3`)
@@ -171,7 +172,7 @@ converted the zone mid-points (rest 60, max 190): 41.5, 56.2, 70.8 and
 moves the same average into a higher zone, which is the point of asking
 for it.
 
-Order of precedence in `WeightedV3`: recorded zones, then the average heart
+Order of precedence in `WeightedV3` and `WeightedV4`: recorded zones, then the average heart
 rate, then the effort rating, then the default 0.3. A measured heart rate
 goes before a rating because it does not depend on recall. Sets that
 already had zones, or no average heart rate, load exactly as in
@@ -179,6 +180,18 @@ already had zones, or no average heart rate, load exactly as in
 which is why v3 is a new model version and the derived cache rebuilds.
 It also rebuilds whenever the birth year, the entered maximum or the
 resting rate changes.
+
+### 3.2 A zero duration (`WeightedV4`)
+
+A set logged with a duration of `0` and recorded heart-rate zones (an
+export that leaves the duration field at zero) was skipped by `WeightedV3`
+as having no volume, although the zones say how long it lasted. From
+`WeightedV4` a zero duration counts as no duration, so the minutes come
+from the zones (§1), like a set logged without one. No number changes;
+only those sets load differently, which is why v4 is a new model version
+and the derived cache rebuilds. (The device store refuses zones longer
+than a logged duration, so such sets reach the model only from other
+sources.)
 
 ## 4. Effort rating instead of heart rate
 
