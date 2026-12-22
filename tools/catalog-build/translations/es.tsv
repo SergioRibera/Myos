@@ -1,16 +1,19 @@
 # id	English source	translation	origin (machine | glossary | human)
+42feda2f-6c3c-50ae-aa29-dd57828c12d0	3/4 Sit-Up	Abdominal a 3/4	human
 1a994033-8559-552c-a7fe-d04f935a02c4	Ab Crunch Machine	Crunch abdominal en máquina	glossary
 d5ff355b-8726-567d-881b-0c4443e15dcd	Ab Roller	Rueda abdominal	glossary
 16ab9012-805b-5c66-8a9c-8dbab7208b95	Abiyuch, raw	Abiyuch, crudo	machine
 21729aa3-5352-55e9-9dca-d930fe4e9240	Acerola juice, raw	Zumo de acero, crudo	machine
 4cd7d006-471e-55bf-99fd-e4cfead7855a	Acerola, (west indian cherry), raw	Acerola, (Cereza india occidental), crudo	machine
 be223896-d928-505f-ae46-433dab435b32	Acorn stew (Apache)	Un guiso de bellota (apache)	machine
+eef2767f-77bb-5457-837b-014993b45970	Advanced Kettlebell Windmill	Molino avanzado con kettlebell	human
 3e952841-d4fc-5a02-b8fb-cc79e533db39	Agave, cooked (Southwest)	Agave, cocidos (sudoeste)	machine
 f17cae98-9354-5dd7-89a3-e70cf6c744c2	Agave, dried (Southwest)	Agave, seca (sudoeste)	machine
 8fe9618e-003c-5098-9395-5e299052b540	Agave, raw (Southwest)	Agave, crudo (sudoeste)	machine
 15eea574-07b7-5daf-b55b-9aeac3faad3c	Agutuk, fish with shortening (Alaskan ice cream) (Alaska Native)	Agutuk, pescado con acortamiento (crema de hielo de los talascanos) (alaska nativa)	machine
 c89b1fec-b376-5ca6-b3d8-5ab8e7b9166c	Agutuk, fish/berry with seal oil (Alaskan ice cream) (Alaska Native)	Agutuk, pescado / arándanos con aceite de foca (hielo de los talascanos) (alaska nativa)	machine
 cd1a6f4d-25c6-5d87-8100-19a487502f99	Agutuk, meat-caribou (Alaskan ice cream) (Alaska Native)	Agutuk, carne-caribou (hielo de alskan) (alaska nativa)	machine
+aea2c117-cbbd-534d-bd59-583ccd887814	Air Bike	Bicicleta abdominal	human
 4dd16609-b999-5d7a-82e2-3fe89a50be4c	Alaska Pollock, raw	Alaska pollock, crudo	machine
 90c2c737-b1d9-5ba0-bd5d-54830d044045	Alcoholic beverage, beer, light	Bebida alcohólica, cerveza, light	machine
 24a39fca-12e6-532f-8c75-9258f69aae37	Alcoholic beverage, beer, light, BUD LIGHT	Bebida alcohólica, cerveza, light, BUD LIGHT	machine
@@ -84,8 +87,11 @@ c0b433cd-73e0-5dc5-9ca9-48d364d55edb	Alcoholic beverages, beer, higher alcohol	B
 27ca8e1e-31fa-502c-8fae-60278e426d26	Almond milk, unsweetened, plain, refrigerated	Leche de almendras, sin azúcar, natural, refrigerado	machine
 041f7ace-af79-5fd9-b6b3-2b336e5949fd	Almond milk, unsweetened, plain, shelf stable	Leche de almendras, sin azúcar, natural, larga duración	machine
 e364952d-8f9c-50bf-81ef-1f5aa0d9d8ec	Alternate Hammer Curl	Curl martillo alterno	glossary
+31c43afb-44ee-5ac3-b688-54cc9fe3ceef	Alternate Heel Touchers	Toques de talón alternos	human
 412cdb56-77a6-5b9f-97e4-884262bb1e99	Alternate Incline Dumbbell Curl	Curl alterno inclinado con mancuernas	glossary
+ef01b20f-2359-56af-8822-a9bfcf20efa9	Alternate Leg Diagonal Bound	Salto diagonal alterno	human
 839a3729-75b7-5270-9f57-d682e149a57e	Alternating Cable Shoulder Press	Press de hombros alterno en polea	glossary
+44ecc8b6-b85f-549d-8f12-3c1d33d4607b	Alternating Deltoid Raise	Elevación alterna de deltoides	human
 9375a047-bf30-5fb5-bbe0-d1dc0f8d975d	Alternating Floor Press	Press en el suelo alterno	glossary
 61c822e2-e384-541e-8e56-1e761709693f	Alternating Hang Clean	Cargada colgante alterna	glossary
 a34802ef-9a72-5b90-95a0-7099edbe0989	Alternating Kettlebell Press	Press alterno con kettlebell	glossary
@@ -101,6 +107,7 @@ c0d2b5d1-3fe8-5905-9e12-be22f93d5ba2	Amaranth, flour, pre-gelatinized, organic	A
 93c6253c-af2e-56ed-8fcd-84eb2f790539	Anchovies, canned in olive oil, with salt, drained	Anchoas, enlatado en aceite de oliva, con sal, escurrido	machine
 b0eae047-f496-50b8-b0b4-0dcad5e4ad9d	Andrea's, Gluten Free Soft Dinner Roll	Andrea, Rollo de cena suave sin gluten	machine
 67a10c3a-03c9-5499-9b97-2b4784d7ece2	Animal fat, bacon grease	Grasa animal, grasa de tocino	machine
+3d31b303-17b9-5edd-bf35-03933bd23c44	Anti-Gravity Press	Press antigravedad	human
 b664c03f-4c78-5627-a508-e2e8e9ec43fb	Apple juice, canned or bottled, unsweetened, with added ascorbic acid	Jugo de manzana, enlatado o embotellado, sin azúcar, con ácido ascórbico añadido	machine
 d57b80dc-bde5-58a5-96d4-9336d855b803	Apple juice, canned or bottled, unsweetened, with added ascorbic acid, calcium, and potassium	Jugo de manzana, enlatado o embotellado, sin azúcar, con ácido ascórbico añadido, calcio, y potasio	machine
 2d57f65f-aef8-5e89-9dd0-d3317e3aa67e	Apple juice, canned or bottled, unsweetened, without added ascorbic acid	Jugo de manzana, enlatado o embotellado, sin azúcar, sin añadir ácido ascórbico	machine
@@ -183,6 +190,8 @@ a0b4dc01-089a-5e39-868e-1540e63efb99	Archway Home Style Cookies, Raspberry Fille
 875c25fe-41e3-5b68-8e7f-f433953e9c40	Archway Home Style Cookies, Reduced Fat Ginger Snaps	Galletas de estilo casero, Reducción de las broches de jengibre grasa	machine
 ac4d9b10-7505-5db5-b12f-62d40af58b75	Archway Home Style Cookies, Strawberry Filled	Galletas de estilo casero, Fresa llena	machine
 04e8c96d-d943-5d2c-9595-9dbe9053ea9e	Archway Home Style Cookies, Sugar Free Oatmeal	Galletas de estilo casero, Avena libre de azúcar	machine
+f9671b28-1d92-5164-9233-41b8c8581914	Arnold Dumbbell Press	Press Arnold con mancuernas	human
+0e9269ab-fc66-5db1-a77d-e5777c6f73e7	Around The Worlds	Vuelta al mundo con mancuernas	human
 0378082b-98b6-5ce1-9f39-4ffb0b61eeb6	Arrowhead, cooked, boiled, drained, with salt	Punta de flecha, cocido, hervido, escurrido, con sal	machine
 d1837512-78e4-5ddc-a18d-1b8e7d2549dd	Arrowhead, cooked, boiled, drained, without salt	Punta de flecha, cocido, hervido, escurrido, sin sal	machine
 0cfb8428-9aed-51ae-9c13-5a11c110ec69	Arrowhead, raw	Punta de flecha, crudo	machine
@@ -208,10 +217,13 @@ c6abea09-a856-5749-8244-b9c3c74926e4	Asparagus, cooked, boiled, drained	Espárra
 7098feb9-d98f-55f9-9757-c57af332d450	Asparagus, frozen, unprepared	Espárragos, congelado, sin preparar	machine
 4cff6405-7049-5a8a-9718-c36a3b3d5142	Asparagus, green, raw	Espárragos, verde, crudo	machine
 f83cb074-12b8-593f-b548-6fbb22d93f30	Asparagus, raw	Espárragos, crudo	machine
+9d6b7c95-39f4-5b1b-9963-7cd22ec6fa6e	Atlas Stone Trainer	Entrenador de piedra Atlas	human
+bc3915e7-6336-5368-9d54-0c0566470bdf	Atlas Stones	Piedras Atlas	human
 4a28395e-671a-510f-bd92-808da1265298	Avocado, Hass, peeled, raw	Avocado, Hass, pelado, crudo	machine
 63af837c-aa10-576f-ac68-0f2542319c3e	Avocados, raw, all commercial varieties	Avocados, crudo, todas las variedades comerciales	machine
 9edca9dc-e0da-55a7-a75e-b0b388070521	Avocados, raw, California	Avocados, crudo, California	machine
 88ad3d8d-8d4b-5e52-9615-7ea6ec90a456	Avocados, raw, Florida	Avocados, crudo, Florida	machine
+441e79e6-76f1-58b0-a7b7-7a2ed7e3cd22	Axle Deadlift	Peso muerto con barra axle	human
 67f4c815-7371-565e-92f3-e4563f89dfe6	Babyfood, apple yogurt dessert, strained	Alimento infantil, postre de yogur de manzana, colado	machine
 c8c1d60d-dfe3-526b-bf6b-459f1552b068	Babyfood, apple-banana juice	Alimento infantil, jugo de manzana-banana	machine
 c5e3b25f-542e-51f2-9eba-628b1fe582d0	Babyfood, apples with ham, strained	Alimento infantil, manzanas con jamón, colado	machine
@@ -448,7 +460,9 @@ a31cc987-d22b-5299-9709-1203bb53bca2	Babyfood, vegetables, squash, strained	Alim
 596e14e7-8126-5302-92cb-a5f1532a3bfe	Babyfood, water, bottled, GERBER, without added fluoride	Alimento infantil, agua, embotellado, GERBER, sin fluoruro añadido	machine
 c093e25d-6089-5480-aea7-1a5da1d8e8dd	Babyfood, yogurt, whole milk, with fruit, multigrain cereal and added DHA fortified	Alimento infantil, yogur, leche entera, con fruta, cereal multigrano y añadido DHA fortificado	machine
 185fa058-6fa6-512c-9462-9e2e1c87c8ba	Babyfood, yogurt, whole milk, with fruit, multigrain cereal and added iron fortified	Alimento infantil, yogur, leche entera, con fruta, cereal multigrano y fortificado de hierro añadido	machine
-d7c1d15b-c535-55fe-b5ee-cc1d3cc44a7b	Back Flyes - With Bands	Aperturas de espalda con bandas elásticas	glossary
+d7c1d15b-c535-55fe-b5ee-cc1d3cc44a7b	Back Flyes - With Bands	Aperturas inversas con bandas elásticas	human
+f7c64a50-75ea-58c6-aa14-0a570c0dfeba	Backward Drag	Arrastre hacia atrás	human
+647949d9-0bd9-5129-a36b-a740345bfb6b	Backward Medicine Ball Throw	Lanzamiento hacia atrás con balón medicinal	human
 8da33df0-7aad-5505-9fe4-c4fb9c95dce2	Bacon and beef sticks	Bacon y palos de carne	machine
 a0c52982-7785-5ce8-a056-61f2bb272446	Bacon bits, meatless	Bits de tocino, carne sin carne	machine
 81bde4a5-8b36-5063-a2bd-336e9e44685b	Bacon, meatless	Tocino, carne sin carne	machine
@@ -474,6 +488,7 @@ f721bb64-56ae-55b1-8f01-1dd0948e0ef5	Bagels, wheat	Bagels, trigo	machine
 733c8515-c06f-5466-8592-c1a084075a14	Baking chocolate, mexican, squares	Chocolate horneado, mexicano, cuadrados	machine
 73c886fd-b4c4-5224-9a25-28978fc5f109	Baking chocolate, unsweetened, liquid	Chocolate horneado, sin azúcar, líquido	machine
 d9b1ae1e-10f5-5a21-b0b3-89562420b59e	Baking chocolate, unsweetened, squares	Chocolate horneado, sin azúcar, cuadrados	machine
+ef6ba735-1591-56b9-819b-55c073708d34	Balance Board	Tabla de equilibrio	human
 052bbbae-f853-516e-a564-625b7399a2b4	Ball Leg Curl	Curl femoral con balón	glossary
 8a258fcd-e720-5177-b438-f7daab0d9593	Balsam-pear (bitter gourd), leafy tips, cooked, boiled, drained, with salt	Balsam-pear (bitter gourd), frondosos consejos, cocido, hervido, escurrido, con sal	machine
 39ce2f40-07a4-5676-8f7a-8924f55fb8ff	Balsam-pear (bitter gourd), leafy tips, cooked, boiled, drained, without salt	Balsam-pear (bitter gourd), frondosos consejos, cocido, hervido, escurrido, sin sal	machine
@@ -489,37 +504,48 @@ f1c96f0d-a060-5602-a0d9-87ee839a9fd0	Bamboo shoots, cooked, boiled, drained, wit
 458fed4e-6812-5acf-98ec-d7c6b9f403f7	Bananas, overripe, raw	Bananas, overripe, crudo	machine
 94c17f0e-3b0a-58de-ba00-f67dd24013b7	Bananas, raw	Bananas, crudo	machine
 38611940-6518-5870-809b-c21d690a499e	Bananas, ripe and slightly ripe, raw	Bananas, madura y ligeramente madura, crudo	machine
-0c9151af-e8dd-5b03-bbc4-2d59f5fc75d7	Band Assisted Pull-Up	Dominada asistido con banda	glossary
+0c9151af-e8dd-5b03-bbc4-2d59f5fc75d7	Band Assisted Pull-Up	Dominada con banda de asistencia	glossary
 663bff05-336c-57a7-8de8-2c06126d910f	Band Good Morning	Buenos días con banda elástica	glossary
-a21f9885-5297-5ca5-88fa-7543fb646c83	Band Good Morning (Pull Through)	Buenos días y pull-through con banda elástica	glossary
+a21f9885-5297-5ca5-88fa-7543fb646c83	Band Good Morning (Pull Through)	Pull-through con banda elástica	human
+bf1de841-10dc-5dc1-bd62-5e844510592e	Band Hip Adductions	Aducción de cadera con banda elástica	human
+f10a70b1-fb41-5eb7-84f2-6a38169b5710	Band Pull Apart	Separación de banda elástica	human
 0a9d9d34-6754-5d6d-ae67-cbb31ac5f24c	Band Skull Crusher	Rompecráneos con banda elástica	glossary
 135740ca-d07c-5cba-8849-485079974527	BANQUET, Salisbury Steak With Gravy, family size, frozen, unprepared	BANQUET, Salisbury file con salsa, tamaño de la familia, congelado, sin preparar	machine
 2c4ef694-7681-590a-9523-6a2c201953bb	Baobab powder	Polvo de baobab	machine
 944655a4-a455-5093-9d0d-a836ff6998a9	Barbecue loaf, pork, beef	Pan de barbacoa, cerdo, carne de res	machine
 c9a623a5-f1dc-5c09-a19a-9f4794a7dcd2	Barbell Ab Rollout	Rueda abdominal con barra	glossary
+3b6a69df-d1ed-5458-aea8-39b51581864d	Barbell Ab Rollout - On Knees	Rueda abdominal con barra de rodillas	human
+c0fab467-5f98-5a6f-9b6d-9ca04b17a176	Barbell Bench Press - Medium Grip	Press de banca con barra y agarre medio	human
 0e448511-c7b9-5a85-9669-cce81b8120c7	Barbell Curl	Curl con barra	glossary
+ffef1a53-3db4-5086-9575-b08dae6b63dd	Barbell Curls Lying Against An Incline	Curl con barra en banco inclinado	human
 b872716e-5bf9-56db-bf5e-ddd5d6c85b41	Barbell Deadlift	Peso muerto con barra	glossary
+b34e68c8-cbc5-504c-b449-481db5a3cbf5	Barbell Full Squat	Sentadilla profunda con barra	human
 81da580f-3587-5fdf-ba88-9d14a3e66767	Barbell Glute Bridge	Puente de glúteos con barra	glossary
+9f94162e-1cce-5268-8de7-02e7e9020f5b	Barbell Guillotine Bench Press	Press guillotina con barra	human
 974b0c7a-10ca-510e-b1e7-933922040137	Barbell Hack Squat	Sentadilla hack con barra	glossary
 0af9adfd-a5cf-5fd7-9303-ec68756f5df1	Barbell Hip Thrust	Hip thrust con barra	glossary
+e8ebb82e-0f2b-55f2-a03d-389ee9fd5f24	Barbell Incline Bench Press - Medium Grip	Press inclinado con barra y agarre medio	human
 281b8250-08a3-5a29-873b-5a93bac7f697	Barbell Incline Shoulder Raise	Elevación de hombros inclinada con barra	glossary
 28eac802-1600-50d2-943b-9a46688d4165	Barbell Lunge	Zancada con barra	glossary
 5c7c8f18-33a0-5564-8d03-3528ba871956	Barbell Rear Delt Row	Remo de deltoides posterior con barra	glossary
-337719cd-b854-56e2-84de-f1fef9879d23	Barbell Seated Calf Raise	Elevación de talones sentada con barra	glossary
+30610507-03e2-5f31-8a91-6511a80f89c1	Barbell Rollout from Bench	Rueda abdominal con barra desde banco	human
+337719cd-b854-56e2-84de-f1fef9879d23	Barbell Seated Calf Raise	Elevación de talones sentado con barra	glossary
 fabed848-0df5-58cf-b7ef-efdb9bfbf04f	Barbell Shoulder Press	Press de hombros con barra	glossary
 b5bfb246-8d76-56af-b0ca-b3ecd56fe214	Barbell Shrug	Encogimiento de hombros con barra	glossary
-f28c6a6a-c6d3-5325-b487-b20e61c8386d	Barbell Shrug Behind The Back	Encogimiento de hombros por detrás de la espalda con barra	glossary
+f28c6a6a-c6d3-5325-b487-b20e61c8386d	Barbell Shrug Behind The Back	Encogimiento de hombros por detrás con barra	glossary
+74fb50ce-e710-5b72-843e-64b135133484	Barbell Side Bend	Flexión lateral con barra	human
 6e9c1b4d-5445-55de-b0aa-690a072192dd	Barbell Side Split Squat	Sentadilla dividida lateral con barra	glossary
 0cf2eed0-5b0c-535e-9455-b8234e2033fe	Barbell Squat	Sentadilla con barra	glossary
-faa28e07-d43a-5503-90a7-5cc7341c8bbf	Barbell Squat To A Bench	Sentadilla con barra en banco	glossary
+faa28e07-d43a-5503-90a7-5cc7341c8bbf	Barbell Squat To A Bench	Sentadilla al banco con barra	human
 dbdc1dc3-0526-53a3-afbb-29b84a798803	Barbell Step Ups	Subidas al cajón con barra	glossary
-1aedf889-d1fd-5a24-9592-f432da64643c	Barbell Walking Lunge	Zancada caminanda con barra	glossary
+1aedf889-d1fd-5a24-9592-f432da64643c	Barbell Walking Lunge	Zancada caminando con barra	glossary
 80cd1aff-91ff-519e-a766-39b1e5026fd6	Barley flour or meal	Harina de cebada o comida	machine
 a015d74f-d80a-54d4-bc28-27a1c9d4c535	Barley malt flour	Harina de malta de cebada	machine
 478dedba-3cc4-5cb4-935b-3de52704ceb0	Barley, hulled	Barley, hulled	machine
 25a617dd-7d93-5842-9e75-bb4a6bb2d632	Barley, pearled, cooked	Barley, perla perlada, cocido	machine
 768c81dd-3f58-5a95-a38f-92a9ef555c31	Barley, pearled, raw	Barley, perla perlada, crudo	machine
 d3c1b39e-a8e2-5578-b84d-c0f43abc365f	Basil, fresh	Basil, fresco	machine
+01aae750-1f21-5c52-b79a-a37902300c89	Battling Ropes	Cuerdas de batalla	human
 cfb98c3e-1fad-5aeb-b0f3-bcfa4ff409fe	Beans, adzuki, mature seed, cooked, boiled, with salt	Frijoles, adzuki, semilla madura, cocido, hervido, con sal	machine
 341067e0-6d55-5e57-b76f-155b27597b74	Beans, adzuki, mature seeds, canned, sweetened	Frijoles, adzuki, semillas maduras, enlatado, endulzado	machine
 af3f22ca-c411-569d-8973-d41b6769e269	Beans, adzuki, mature seeds, cooked, boiled, without salt	Frijoles, adzuki, semillas maduras, cocido, hervido, sin sal	machine
@@ -642,6 +668,7 @@ cfb83415-9532-5c80-9372-a23a2acc7ea2	Beans, white, mature seeds, canned	Frijoles
 cf43a5ce-ea41-527d-b5b8-c2eeff099f8a	Beans, yellow, mature seeds, cooked, boiled, with salt	Frijoles, amarillo, semillas maduras, cocido, hervido, con sal	machine
 75761e25-c2d1-5c98-8e36-6173c117610a	Beans, yellow, mature seeds, cooked, boiled, without salt	Frijoles, amarillo, semillas maduras, cocido, hervido, sin sal	machine
 a829085f-4ba5-51eb-84ca-0f74f42b64b5	Beans, yellow, mature seeds, raw	Frijoles, amarillo, semillas maduras, crudo	machine
+af290e7c-843c-54d5-8e50-7cc7a7fba702	Bear Crawl Sled Drags	Arrastre de trineo en gateo de oso	human
 3a1ab58a-9dcb-5736-afc6-33353333d0d9	Bear, black, meat (Alaska Native)	Oso, negro, carne (alaska nativa)	machine
 3828ab05-b56f-5c33-82a5-4c55421e3c6c	Bear, polar, meat, raw (Alaska Native)	Oso, polar, carne, crudo (alaska nativa)	machine
 3aa036f2-7c8f-56be-8b8c-67d1fbe2e5c3	Beef composite, separable lean only, trimmed to 1/8" fat, choice, cooked	Beef composite, solo magro separable, recortado a 1/8" de grasa, calidad choice, cocido	machine
@@ -1631,10 +1658,20 @@ c9259bf3-11b0-5cba-ab4f-b2a01246ead2	Beets, harvard, canned, solids and liquids	
 b94be962-7ab9-516a-a64d-dce45229e130	Beets, raw	Beets, crudo	machine
 c1791267-21e3-5107-8bcb-90d8b0066307	Bench Dips	Fondos en banco	glossary
 107500b5-025f-5517-9b9e-56580641fd5e	Bench Jump	Salto en banco	glossary
+347699e5-c40c-5fb1-a32a-71c36a8405c8	Bench Press - Powerlifting	Press de banca de powerlifting	human
 6071952a-9ae4-5cdb-8c3d-e64240a865eb	Bench Press - With Bands	Press de banca con bandas elásticas	glossary
 da30885b-c3ad-5b0b-b8b6-a9ffd2429f1a	Bench Press with Chains	Press de banca con cadenas	glossary
-5b21dca0-6430-5796-a40f-ea57122d7552	Bench Sprint	Sprint en banco	glossary
+5b21dca0-6430-5796-a40f-ea57122d7552	Bench Sprint	Subidas rápidas al banco	human
 bcc33ec1-6bf9-5d3d-9a8b-2e784ea2731e	Bent Over Barbell Row	Remo inclinado con barra	glossary
+a26a3184-d7f2-51a1-8933-670e26b5ea2b	Bent Over Dumbbell Rear Delt Raise With Head On Bench	Pájaro con mancuernas con la cabeza apoyada	human
+d0b3a9d2-1c70-5165-a944-de7318bfa1e9	Bent Over Low-Pulley Side Lateral	Pájaro en polea baja	human
+4f8dfcb2-4b8e-5800-b505-50c7f8cab7e7	Bent Over One-Arm Long Bar Row	Remo inclinado con barra landmine a una mano	human
+94729e8e-f3ae-519d-927e-cc78258c2aea	Bent Over Two-Arm Long Bar Row	Remo inclinado con barra landmine a dos manos	human
+362faa18-1fa6-5085-9dba-097e4e3b96ce	Bent Over Two-Dumbbell Row	Remo inclinado con mancuernas	human
+282f3442-a768-52d3-ba8a-afddeb834c67	Bent Over Two-Dumbbell Row With Palms In	Remo inclinado con mancuernas y agarre neutro	human
+b588bff8-49ce-58ba-a860-50258707f9c8	Bent Press	Press inclinado lateral	human
+0bb2025c-5eab-5f62-892f-8825363b1a93	Bent-Arm Barbell Pullover	Pullover con barra y brazos flexionados	human
+7bc7cbaa-5f71-513e-b756-b687957c28fe	Bent-Arm Dumbbell Pullover	Pullover con mancuerna y brazos flexionados	human
 70244352-7782-506b-9d8d-cd9902be6f9a	Bent-Knee Hip Raise	Elevación de cadera con rodillas flexionadas	glossary
 49f94b2d-a47a-5f8d-9023-32dab9fe78b7	Beverage, instant breakfast powder, chocolate, not reconstituted	Bebidas, desayuno instantáneo, chocolate, sin reconstituir	machine
 134903b7-9cce-56b5-8bbc-2120f72306f5	Beverage, instant breakfast powder, chocolate, sugar-free, not reconstituted	Bebidas, desayuno instantáneo, chocolate, sin azúcar, sin reconstituir	machine
@@ -1947,10 +1984,14 @@ c9a5ab9d-a683-5fc4-83a0-f6c7db4340cb	Blueberries, wild, canned, heavy syrup, dra
 b6f6b0ad-7699-5da2-91f1-d4f874c5b999	Blueberries, wild, frozen (Alaska Native)	Arándanos, silvestre, congelado (analícano dealaska)	machine
 61372e1b-5758-5c65-a380-b4f5a2f3b410	Blueberries, wild, frozen (Includes foods for USDA's Food Distribution Program)	Arándanos, silvestre, congelado (incluye alimentos para el programa de distribución de alimentos de usda)	machine
 86b49653-8318-5151-823e-e070705db0f9	Blueberries, wild, raw (Alaska Native)	Arándanos, silvestre, crudo (alaska nativa)	machine
+5ad6f5db-6cc2-57cd-8dc5-661724695bd8	Board Press	Press de banca con tabla	human
 7a7bd511-c410-5d65-8cc6-5d85a420372c	Bockwurst, pork, veal, raw	Bockwurst, cerdo, ternera, crudo	machine
+4794851d-0328-5f2e-b5f0-aa0d3525135d	Body Tricep Press	Extensión de tríceps con peso corporal	human
+5e06b6f6-6446-5d6d-ab63-5ceb50a968fd	Body-Up	Body-up	human
 ee933c82-38a6-538b-a8a4-9167ed408da0	Bodyweight Flyes	Aperturas con peso corporal	glossary
+6c138c37-ceef-5bbd-a540-f9524771b763	Bodyweight Mid Row	Remo con peso corporal	human
 b37d59a7-9490-538b-b4aa-188c4b45d404	Bodyweight Squat	Sentadilla con peso corporal	glossary
-5f992ad4-8c68-5df5-b29b-b2dcdcf6c6df	Bodyweight Walking Lunge	Zancada caminanda con peso corporal	glossary
+5f992ad4-8c68-5df5-b29b-b2dcdcf6c6df	Bodyweight Walking Lunge	Zancada caminando con peso corporal	glossary
 50dfb0b7-5748-5071-a3ba-f2947443ed90	Bologna, beef	Mortadela, carne de res	machine
 898dbe76-dde1-5f97-80d9-b82c637265d1	Bologna, beef and pork	Mortadela, carne de res y cerdo	machine
 734d0e93-b75b-5b10-845d-3a284215940b	Bologna, beef and pork, low fat	Mortadela, carne de res y cerdo, bajo en grasa	machine
@@ -1967,11 +2008,17 @@ f6d70309-47bf-55fd-858f-2f672ecef046	Bologna, pork, turkey and beef	Mortadela, c
 005bae23-d8bc-5f8d-bcad-87c8bc29b302	Borage, cooked, boiled, drained, with salt	Borage, cocido, hervido, escurrido, con sal	machine
 10ec1c9f-f406-59e2-bde7-7266989e8051	Borage, cooked, boiled, drained, without salt	Borage, cocido, hervido, escurrido, sin sal	machine
 ae9f98a6-5d42-5c82-ad41-2ee473d7b192	Borage, raw	Borage, crudo	machine
+2d8a61be-e7ea-5cd7-ab0d-e27ef6a9fe5e	Bosu Ball Cable Crunch With Side Bends	Crunch en polea sobre bosu con flexión lateral	human
+b698b6a3-2d0b-5243-93fa-32165db4c5f6	Bottoms Up	Elevación de piernas y cadera acostado	human
+4dfdc5fb-cde3-5b9e-80d7-14917275ad71	Bottoms-Up Clean From The Hang Position	Cargada bottoms-up colgante con kettlebell	human
+81a3141e-093b-573a-9d9b-2b3722f958c4	Box Jump (Multiple Response)	Saltos al cajón continuos	human
+4b6663ed-7d55-5e5c-8de2-16f5146a1f09	Box Skip	Skipping al cajón	human
 c5bd7504-121a-5cdf-83b1-3754948f56ac	Box Squat	Sentadilla al cajón	glossary
 56d948a1-0548-5189-9f67-da15f2edb072	Box Squat with Bands	Sentadilla al cajón con bandas elásticas	glossary
 43908459-75d6-5131-80cf-702f991dba54	Box Squat with Chains	Sentadilla al cajón con cadenas	glossary
 d4702c9d-d55b-5949-b8d6-f77763718619	Boysenberries, canned, heavy syrup	Artículos para niños, enlatado, almíbar espeso	machine
 bb4d9be7-ff19-5594-bf9d-9096b6d1f0cd	Boysenberries, frozen, unsweetened	Artículos para niños, congelado, sin azúcar	machine
+004a6029-aa7e-566e-92b4-f2a5cf1389d5	Bradford/Rocky Presses	Press Bradford	human
 d42af258-747a-564c-841c-e69682af9bb2	Bratwurst, beef and pork, smoked	Bratwurst, carne de res y cerdo, ahumado	machine
 2cb0e610-343b-5116-8925-a5edf2d2a1ce	Bratwurst, chicken, cooked	Bratwurst, pollo, cocido	machine
 635231e8-7d8f-5c57-801e-80c76b7d0bae	Bratwurst, pork, beef and turkey, lite, smoked	Bratwurst, cerdo, carne de res y pavo, lite, ahumado	machine
@@ -2131,6 +2178,8 @@ b01ecb27-3c54-5285-a564-7487877b01f9	BURGER KING, WHOPPER, with cheese	BURGER KI
 a6426acb-01e7-53d2-a663-fb8dfe35fb0d	Burrito, bean and cheese, frozen	Burrito, frijol y queso, congelado	machine
 c5ed4cca-b3fa-573a-bfb5-e230b8ac8364	Burrito, beef and bean, frozen	Burrito, carne de res y frijol, congelado	machine
 5f243332-10cf-5cfe-bf7d-bbe726e99c62	Burrito, beef and bean, microwaved	Burrito, carne de res y frijol, al microondas	machine
+7c85bfd4-0cd6-57de-9d1c-a9bce83a9720	Butt Lift (Bridge)	Puente de glúteos	human
+bbe3762f-2a59-5854-9253-5741b81ce91b	Butt-Ups	Elevación de cadera en plancha	human
 a50b371d-0251-5cd9-b6c4-73d0181bd83e	Butter oil, anhydrous	Aceite de mantequilla, anhídrido	machine
 18b62bb1-819a-5499-8c97-5b8b54df2e37	Butter replacement, without fat, powder	Sustitución de mantequilla, sin grasa, en polvo	machine
 3265af08-37da-5aab-841c-54cb0d7d4d34	Butter, Clarified butter (ghee)	Mantequilla, Mantequilla aclarada (ghee)	machine
@@ -2143,6 +2192,7 @@ fc7d43e0-cb56-5ffe-a6f0-243974e8370f	Butter, light, stick, with salt	Mantequilla
 7c04c83a-a959-55fb-907b-bc14e3f41946	Butterbur, canned	Mantequilla, enlatado	machine
 3e11c470-45f1-5620-bffd-6866dfdf567e	Butterbur, cooked, boiled, drained, with salt	Mantequilla, cocido, hervido, escurrido, con sal	machine
 8e6017bf-311e-585b-82b1-ba1768635bc3	Butterbur, cooked, boiled, drained, without salt	Mantequilla, cocido, hervido, escurrido, sin sal	machine
+5ae7ebfd-65f0-5de9-ab54-adab5a2fc96f	Butterfly	Aperturas en máquina contractora	human
 321991d8-9e37-56ed-b2d9-e332bc289a94	Buttermilk, low fat	Leche de mantequilla, bajo en grasa	machine
 da899c83-e562-5f70-90a7-c2d070648a10	Cabbage, bok choy, raw	Repollo, bok Choy, crudo	machine
 506ee4fb-44a4-59f7-9616-c1705c195a3b	Cabbage, chinese (pak-choi), cooked, boiled, drained, with salt	Repollo, chino (pak-choi), cocido, hervido, escurrido, con sal	machine
@@ -2168,22 +2218,26 @@ b0001532-f28e-5065-a1a9-ff99f7b48b05	Cabbage, savoy, cooked, boiled, drained, wi
 79a000fc-f388-5a11-adc0-59c4ca5d8036	Cabbage, savoy, cooked, boiled, drained, without salt	Repollo, savoy, cocido, hervido, escurrido, sin sal	machine
 4449915a-77e1-5e53-a657-b56f3cebeaac	Cabbage, savoy, raw	Repollo, savoy, crudo	machine
 dcdd917c-5858-54ce-b78f-c5da0fe7cb57	Cable Chest Press	Press de pecho en polea	glossary
-6908dd7f-2dad-50bc-87ca-f05e2b1c2056	Cable Crossover	Cruce en polea en polea	glossary
+6908dd7f-2dad-50bc-87ca-f05e2b1c2056	Cable Crossover	Cruce en polea	glossary
 d5bb9e64-0fd2-5f63-aef7-f2a5204153b4	Cable Crunch	Crunch en polea	glossary
 972eaeb3-2105-5bf6-a3e6-0559e6fb3775	Cable Deadlifts	Peso muerto en polea	glossary
+6839eede-23c2-5bfa-b037-9f2d8aedbda0	Cable Hammer Curls - Rope Attachment	Curl martillo en polea con cuerda	human
 2864c887-f5a9-53ae-8c7e-7f930c2b050a	Cable Hip Adduction	Aducción de cadera en polea	glossary
-3ce820d0-faab-5c46-ac50-f8ee81b30527	Cable Incline Pushdown	Extensión en polea inclinada en polea	glossary
+3ce820d0-faab-5c46-ac50-f8ee81b30527	Cable Incline Pushdown	Jalón con brazos rectos en banco inclinado	human
 4bfd4bc5-2b11-5f32-9af4-08a57f7d1a54	Cable Incline Triceps Extension	Extensión de tríceps inclinada en polea	glossary
 8d5076b7-e4ba-5b12-8741-e7b18b00a9a9	Cable Internal Rotation	Rotación interna en polea	glossary
-2efb4b74-b0ea-5d19-856d-c78b71592067	Cable Lying Triceps Extension	Extensión de tríceps tumbada en polea	glossary
+5be6719e-268a-57ff-9352-4a9714167e31	Cable Iron Cross	Cruce de hierro en polea	human
+f04e4835-5ce9-5610-9c4d-f4a2977e6bcf	Cable Judo Flip	Rotación de judo en polea	human
+2efb4b74-b0ea-5d19-856d-c78b71592067	Cable Lying Triceps Extension	Extensión de tríceps acostado en polea	glossary
 1c90865f-9ec3-5151-87e3-8aa4699253d5	Cable One Arm Tricep Extension	Extensión de tríceps a una mano en polea	glossary
 b044c541-2ea7-5d67-9a9d-d77cba662ee2	Cable Preacher Curl	Curl predicador en polea	glossary
 88acb312-edae-57e7-9bc2-48639b901859	Cable Rear Delt Fly	Apertura de deltoides posterior en polea	glossary
 d709f3ce-a970-5c64-be2f-5aa17ba803cd	Cable Reverse Crunch	Crunch inverso en polea	glossary
-c6600a6a-aa16-57a8-ba15-d3c055111a07	Cable Rope Overhead Triceps Extension	Extensión de tríceps por encima de la cabeza en polea con cuerda	glossary
+c6600a6a-aa16-57a8-ba15-d3c055111a07	Cable Rope Overhead Triceps Extension	Extensión de tríceps sobre la cabeza en polea con cuerda	glossary
 6ecae107-5725-5f64-a754-86ad74c6a497	Cable Rope Rear-Delt Rows	Remo de deltoides posterior en polea con cuerda	glossary
+5feff53a-e4fa-5cc1-93c5-925b86ec1dd4	Cable Russian Twists	Giro ruso en polea	human
 65327597-3d49-572c-8218-f7bcc4e11159	Cable Seated Crunch	Crunch sentado en polea	glossary
-99a222d6-1dcd-51fe-83bd-8f2715eb4c6e	Cable Seated Lateral Raise	Elevación lateral sentada en polea	glossary
+99a222d6-1dcd-51fe-83bd-8f2715eb4c6e	Cable Seated Lateral Raise	Elevación lateral sentado en polea	glossary
 6f3da2e4-3a43-57a4-b17c-6766770fb7d0	Cable Shoulder Press	Press de hombros en polea	glossary
 c8e616b4-fb8b-5aaf-8b19-db6379aa9006	Cable Shrugs	Encogimientos de hombros en polea	glossary
 804b4b97-dd1e-5ce2-9585-64a67386af23	Cable Wrist Curl	Curl de muñeca en polea	glossary
@@ -2232,10 +2286,10 @@ a23dc34b-48d4-5f2f-836e-bf00cc0c55a1	Cake, white, prepared from recipe without f
 9cdd18cf-3c43-59b9-86d4-f890016f11ee	Cake, yellow, prepared from recipe without frosting	Torta, amarillo, preparado a partir de receta sin frosting	machine
 16cfb619-29c3-5870-b9b9-740e1bb0a5cb	Cake, yellow, unenriched, dry mix	Torta, amarillo, sin enriquecer, mezcla seca	machine
 e8551f9c-7197-53b8-8cca-9adcc7cce598	Calf Press	Press de gemelos	glossary
-2422fcfd-7920-58cd-8a06-03b90e5af3b9	Calf Press On The Leg Press Machine	Press y prensa de piernas de gemelos en máquina	glossary
-bf4baf34-7ea2-5ac6-adb3-a0baec89bf67	Calf Raise On A Dumbbell	Elevación de talones con mancuernas	glossary
+2422fcfd-7920-58cd-8a06-03b90e5af3b9	Calf Press On The Leg Press Machine	Press de gemelos en prensa	human
+bf4baf34-7ea2-5ac6-adb3-a0baec89bf67	Calf Raise On A Dumbbell	Elevación de talones sobre mancuerna	human
 8ce61d05-8de9-5d06-a5fb-e22657065376	Calf Raises - With Bands	Elevaciones de talones con bandas elásticas	glossary
-30ae7fc4-e899-5ed8-a538-1e42c402ff71	Calf-Machine Shoulder Shrug	Encogimiento de hombros de gemelos de hombros en máquina	glossary
+30ae7fc4-e899-5ed8-a538-1e42c402ff71	Calf-Machine Shoulder Shrug	Encogimiento de hombros en máquina de gemelos	human
 2cd05185-7a38-5f80-973d-a77eee91e98c	CAMPBELL'S CHUNKY, Classic Chicken Noodle Soup	CAMPBELL'S CHUNKY, Clásica sopa de pollo	machine
 29e8feaf-bf2c-56cd-bfa4-9c280ad65e17	CAMPBELL'S CHUNKY, Hearty Beef Barley Soup	CAMPBELL'S CHUNKY, Sopa de cebada caliente	machine
 2c761511-72f8-5814-a202-0ee07c5b7fe5	CAMPBELL'S CHUNKY, New England Clam Chowder	CAMPBELL'S CHUNKY, Nuevo england clam chowder	machine
@@ -2383,6 +2437,8 @@ a2a086d9-d80b-5af7-9853-7c036e40e5b1	Candies, WHATCHAMACALLIT Candy Bar	Golosina
 4f7b62c7-3411-5dc5-a755-236e4ab9c3b4	Candies, YORK BITES	Golosinas, YORK BITES	machine
 d980f274-b7e8-51d5-b361-c08061f7a7d4	Candies, YORK Peppermint Pattie	Golosinas, YORK peppermint pattie	machine
 b21f5612-ac73-5343-a44b-803a9132cca5	Capers, canned	Capuchas, enlatado	machine
+b3324470-dcef-5f4f-a062-272f7f81b6e5	Car Deadlift	Peso muerto de coche	human
+59088e8e-3475-5460-b233-df23f5119ff6	Car Drivers	Volante con disco	human
 5ea169e3-fb2e-5b91-998f-a96b24c10c4b	Carambola, (starfruit), raw	Carambola, (starfruit), crudo	machine
 347de777-1812-5aca-aeb4-d1a0e6a13e5c	Carbonated beverage, chocolate-flavored soda	Bebidas carbonatadas, soda de sabor chocolate	machine
 eed2cb5b-2b02-5dc7-aff0-20a0d6167a7c	Carbonated beverage, cream soda	Bebidas carbonatadas, crema de soda	machine
@@ -2398,6 +2454,7 @@ a9154606-614b-597a-8906-7d6f50b242b8	Caribou, hind quarter, meat, cooked (Alaska
 224d6303-5df8-5dcd-aebe-3111e499eac2	Caribou, rump meat, half dried (Alaska Native)	Caribou, carne de trompeta, media seca (alaska nativa)	machine
 961bf973-7800-5b3e-88a2-4519dbd0a98c	Caribou, shoulder meat, dried (Alaska Native)	Caribou, carne de hombro, seca (analícano dealaska)	machine
 547e5cf9-9bed-55b8-bda5-1be423bcf720	Caribou, tongue, raw (Alaska Native)	Caribou, lengua, crudo (alaska nativa)	machine
+9b1e57d5-a1e3-5a2b-a65f-68732e450cfd	Carioca Quick Step	Carioca rápida	human
 d74a8a7b-14ef-5d49-80ae-974d1c6358a7	Carissa, (natal-plum), raw	Carissa, (plum-natal), crudo	machine
 7604dffc-373a-5d47-bba2-8188a3caaab7	Carob flour	Harina de leña	machine
 f03ff5d4-db0e-5702-9604-fd613a276009	CARRABBA'S ITALIAN GRILL, cheese ravioli with marinara sauce	CARRABBA'S ITALIAN GRILL, ravioli de queso con salsa marinara	machine
@@ -2421,6 +2478,7 @@ fb84c380-ea64-59bd-9ef4-45a95a6bc07f	Carrots, frozen, unprepared (Includes foods
 c12a9578-7065-5d00-ade3-aee850c58317	Carrots, mature, raw	Zanahorias, maduras, crudo	machine
 7db583c6-6930-54b1-a42c-0c91157d27b5	Carrots, raw	Zanahorias, crudo	machine
 72e3e1ea-5a19-5a03-9adf-28cc0a72cd1f	Cassava, raw	Cassava, crudo	machine
+1867fb72-1e9b-5139-bb9f-72890b46be82	Catch and Overhead Throw	Recepción y lanzamiento sobre la cabeza	human
 684f6a05-e1eb-5b7f-893d-ac9892241bfb	Catsup	Catsup	machine
 73edc119-76c8-56ca-98c8-be4e95905a37	Catsup, low sodium	Catsup, bajo en sodio	machine
 55eb6dc5-e028-5aa8-ac94-cbdf2c19cd1d	Cattail, Narrow Leaf Shoots (Northern Plains Indians)	Cola de gato, Brotes de hojas estrechas (indios de las llanuras noruegas)	machine
@@ -2633,7 +2691,9 @@ d866723e-c542-54f3-afa0-6d5d25b798af	Cereals, WHEATENA, cooked with water, with 
 bb96a99b-ba01-5dcd-9717-82fa9b3dae54	Cereals, whole wheat hot natural cereal, cooked with water, with salt	Cereales, cereales naturales calientes de trigo entero, cocido con agua, con sal	machine
 9e842768-af67-51fb-b40e-34612c53fb06	Cereals, whole wheat hot natural cereal, cooked with water, without salt	Cereales, cereales naturales calientes de trigo entero, cocido con agua, sin sal	machine
 43d40bdb-b504-5084-80a0-466a36309b9c	Cereals, whole wheat hot natural cereal, dry	Cereales, cereales naturales calientes de trigo entero, seco	machine
+26043260-2eb0-5911-897e-a0878d471bdb	Chain Handle Extension	Extensión de tríceps con cadenas	human
 c1bc7516-9550-52fc-bd18-6f15bf1f8d59	Chain Press	Press con cadenas	glossary
+a4149b38-69f2-5c2d-b607-56cef42dd16f	Chair Squat	Sentadilla a la silla	human
 57659d18-f1c1-56ed-9233-77ee0e61f73b	Chard, swiss, cooked, boiled, drained, with salt	Chard, swiss, cocido, hervido, escurrido, con sal	machine
 af456757-d01c-544e-8ed4-c1c0ed226b93	Chard, swiss, cooked, boiled, drained, without salt	Chard, swiss, cocido, hervido, escurrido, sin sal	machine
 da606b7d-cdce-5920-8d62-2951bed572ab	Chard, swiss, raw	Chard, swiss, crudo	machine
@@ -2763,6 +2823,10 @@ d0ab7b6f-0ed3-5aa0-a8b7-fae156b1a707	Cherries, sweet, dark red, raw	Cerezas, dul
 94fb5d17-5e74-5ba3-b8dc-3eecb56ce79e	Cherries, sweet, raw	Cerezas, dulce, crudo	machine
 739bc761-f82b-5e80-968b-626a73611dda	Cherries, tart, dried, sweetened (Includes foods for USDA's Food Distribution Program)	Cerezas, tart, desecado, endulzado (incluye alimentos para el programa de distribución de alimentos de usda)	machine
 deca6ebc-d686-5966-93f6-1d887af44331	Cherry juice, tart	Zumo de cereza, tart	machine
+f3a2a87c-5604-5385-b444-b906623fefea	Chest Push (multiple response)	Empuje de pecho con balón continuo	human
+4e38bf24-f0e8-5d8b-b26d-0839808a6320	Chest Push (single response)	Empuje de pecho con balón	human
+41cfad75-ba74-5c1b-8c37-776c4ac2b1c5	Chest Push from 3 point stance	Empuje de pecho con balón desde tres apoyos	human
+0a425765-71d0-5472-a9db-5920edeb70d9	Chest Push with Run Release	Empuje de pecho con balón y salida en carrera	human
 84df8315-0a13-5d69-8845-81ca4434d44a	Chewing gum	Goma de mascar	machine
 f74f195d-9ef9-5b15-a50b-0053994fa840	Chewing gum, sugarless	Goma de mascar, sin azúcar	machine
 6b66ef47-dae6-5724-b7cd-4d24708b1d54	Chia seeds, dry, raw	Semillas de chia, seco, crudo	machine
@@ -3029,20 +3093,24 @@ ca557f99-ce28-57a3-85f5-44c3efe0f7f5	Chrysanthemum leaves, raw	Hojas de crisante
 69b6baa6-9251-5b87-8a61-e910534f9b5d	Chrysanthemum, garland, cooked, boiled, drained, without salt	Chrysanthemum, guirnalda, cocido, hervido, escurrido, sin sal	machine
 96b55a63-b5b3-56b0-a02c-6111a463bd9d	Chrysanthemum, garland, raw	Chrysanthemum, guirnalda, crudo	machine
 e7d80b76-859c-5291-88cd-ee02a56ea276	Cinnamon buns, frosted (includes honey buns)	Bollos de canela, fruncido (incluye bollos de miel)	machine
+ce4148c7-13ed-5c8e-b3db-5a318a4382d8	Circus Bell	Mancuerna de circo	human
 e454daa7-dfea-5030-8c94-f380343c7782	Clean	Cargada	glossary
 f7697247-56fb-5177-b305-f9f0be936a03	Clean and Jerk	Dos tiempos	glossary
 b32a0f12-f26c-5ae9-ba91-fe4d98553d56	Clean and Press	Cargada y press	glossary
-45d1e912-e617-5514-82f7-42501bf03564	Clean Deadlift	Cargada y peso muerto	glossary
+45d1e912-e617-5514-82f7-42501bf03564	Clean Deadlift	Peso muerto de cargada	human
 e3cf0f2b-b4eb-5ac5-a115-2822efb6c260	Clean from Blocks	Cargada desde bloques	glossary
-3eac3292-c87d-5d58-a860-d8be7b39ba58	Clean Shrug	Cargada y encogimiento de hombros	glossary
+7ea9f5c6-10b4-5c73-99eb-4430b498ce2e	Clean Pull	Tirón de cargada	human
+3eac3292-c87d-5d58-a860-d8be7b39ba58	Clean Shrug	Encogimiento de cargada	human
 03785cfa-6ce4-5402-b359-33d96104381c	Clementines, raw	Clementines, crudo	machine
 5b68ff12-ca8e-5ec5-bc3b-2ff2ad6083df	Clif Z bar	Clif z bar	machine
+600e4fd9-c92a-5ee0-a500-4591655cdba0	Clock Push-Up	Flexión en reloj	human
 3fc8c4dc-bb56-5c9e-ae78-089f8a091cbb	Close-Grip Barbell Bench Press	Press de banca con agarre cerrado con barra	glossary
 df48dbdf-5ee6-567c-b5aa-e139e7106e11	Close-Grip Dumbbell Press	Press con agarre cerrado con mancuernas	glossary
 d789e8be-e274-58fe-934f-ec6bdbaf980a	Close-Grip EZ Bar Curl	Curl con agarre cerrado con barra Z	glossary
 3cb916e1-fa04-5e43-bf7b-05d3f09f759f	Close-Grip EZ-Bar Curl with Band	Curl con agarre cerrado con barra Z con banda elástica	glossary
 6c93715a-1e39-5741-80d5-1ef12ee1bb58	Close-Grip EZ-Bar Press	Press con agarre cerrado con barra Z	glossary
-fc325d40-9438-5e6a-856f-8234aff6f7db	Close-Grip Front Lat Pulldown	Jalón de dorsales con agarre cerrado frontal	glossary
+fc325d40-9438-5e6a-856f-8234aff6f7db	Close-Grip Front Lat Pulldown	Jalón al pecho con agarre cerrado	human
+84385a4b-224c-541a-8dca-cd59e9ac78b4	Close-Grip Push-Up off of a Dumbbell	Flexión cerrada sobre mancuerna	human
 c7b09246-82e6-5b61-ada4-39b647dfdf53	Close-Grip Standing Barbell Curl	Curl con agarre cerrado de pie con barra	glossary
 89f9af37-ce2c-5811-8c13-af788c6d4180	Cloudberries, raw (Alaska Native)	Cloudberries, crudo (alaska nativa)	machine
 16b0ac41-7833-528f-a6e5-1b70f9d15755	Cockles, raw (Alaska Native)	Pollas, crudo (alaska nativa)	machine
@@ -3051,6 +3119,7 @@ df3e8f10-b345-5c22-9091-519d1d3e036e	Cocoa, dry powder, hi-fat or breakfast, pro
 4faa4b72-6133-51e1-abbf-53c3052ac390	Cocoa, dry powder, unsweetened	Cocoa, polvo seco, sin azúcar	machine
 2db388bb-5fa5-5461-aacd-e24b22637458	Cocoa, dry powder, unsweetened, HERSHEY'S European Style Cocoa	Cocoa, polvo seco, sin azúcar, Cocoa de estilo europeo de HERSHEY	machine
 48ddfeed-cc1c-53a8-8ac5-6e9e56035038	Cocoa, dry powder, unsweetened, processed with alkali	Cocoa, polvo seco, sin azúcar, procesados con alkali	machine
+d5a44f39-1f4a-5696-b166-5688fe92a526	Cocoons	Abdominal capullo	human
 02075845-4b5d-5620-838b-279a85baf396	Cod, Pacific or Alaskan, frozen, wild caught	Cod, Pacifico o alaskan, congelado, de captura silvestre	machine
 16a085b4-f62d-5de2-a28d-acd8afba5632	Collards, cooked, boiled, drained, with salt	Cuellods, cocido, hervido, escurrido, con sal	machine
 77afce49-f7ad-5d11-9488-6e32aec850ad	Collards, cooked, boiled, drained, without salt	Cuellods, cocido, hervido, escurrido, sin sal	machine
@@ -3058,6 +3127,7 @@ df3e8f10-b345-5c22-9091-519d1d3e036e	Cocoa, dry powder, hi-fat or breakfast, pro
 4482e86b-2768-54ad-8ebe-114237dc89a0	Collards, frozen, chopped, cooked, boiled, drained, without salt	Cuellods, congelado, picado, cocido, hervido, escurrido, sin sal	machine
 20fb69b0-0166-55b8-abe5-14bbb55c8335	Collards, frozen, chopped, unprepared	Cuellods, congelado, picado, sin preparar	machine
 46009772-48e3-5181-a1d2-9375eee5588f	Collards, raw	Cuellods, crudo	machine
+07cf7656-1c95-5efe-9a46-c711707b885b	Conan's Wheel	Rueda de Conan	human
 0773ee79-00d6-5930-a4b2-4fd4407d244d	Concentration Curls	Curl concentrado	glossary
 75c5ca82-84fa-5a1d-9af0-a15f408118bb	Continental Mills, Krusteaz Almond Poppyseed Muffin Mix, Artificially Flavored, dry	Molinos continentales, Krusteaz almendra poppyseed muffin mix, Artificialmente saboreado, seco	machine
 c9a5d880-d1fc-5214-a6ed-2bacd3b01644	Cookie, butter or sugar, with chocolate icing or filling	Cookie, mantequilla o azúcar, con icing de chocolate o relleno	machine
@@ -3346,10 +3416,13 @@ b0c6d396-cceb-560a-8ca8-7d5b20a52eff	Croissants, apple	Croissants, manzana	machi
 437b80ad-62a6-511c-83d3-8548cb6ae893	Croissants, butter	Croissants, mantequilla	machine
 f1c12c76-7416-512b-9274-93f9e1120780	Croissants, cheese	Croissants, queso	machine
 dfdcfeb9-2918-5852-92c9-b68df56eb7bd	Cross Body Hammer Curl	Curl martillo cruzado	glossary
+98edd67c-0c38-568c-9f64-03707564bdb7	Cross Over - With Bands	Cruce con bandas elásticas	human
 b504e2f5-71a4-54eb-bf0e-802c9d84217b	Cross-Body Crunch	Crunch cruzado	glossary
 5d05835d-f05b-5173-ad37-fa8501c988fd	Croutons, plain	Croutons, natural	machine
 b220614a-212a-563c-958d-b977370810f0	Croutons, seasoned	Croutons, sazonado	machine
-802a57b4-e86c-5a8e-919a-6cc4b7bc50c3	Crunch - Legs On Exercise Ball	Crunch de piernas en fitball	glossary
+df9f792f-5236-5432-9455-de831d31b88d	Crucifix	Crucifijo	human
+d2baa153-4c7b-5b8a-8c63-143a9a89cbfa	Crunch - Hands Overhead	Crunch con brazos extendidos	human
+802a57b4-e86c-5a8e-919a-6cc4b7bc50c3	Crunch - Legs On Exercise Ball	Crunch con piernas en fitball	human
 ab264cf2-8801-5d8c-bc13-4d57129fe4f0	Crunches	Crunches	glossary
 631b3ee0-901c-5bcc-90ff-59be3033006d	Crunchmaster, Multi-Grain Crisps, Snack Crackers, Gluten-Free	Crunchmaster, Crisps multigrain, Galletas de aperitivos, sin gluten	machine
 c254f011-25e7-52f0-abfd-4a08d8e03351	Crustaceans, crab, alaska king, cooked, moist heat	Crustáceos, cangrejo, alaska king, cocido, calor húmedo	machine
@@ -3380,6 +3453,7 @@ a3d662bf-ef61-5cb4-a8c0-43b114c145ba	Crustaceans, shrimp, mixed species, imitati
 e34c713c-5ab7-5647-a8ab-8c5cacfce469	Crustaceans, shrimp, raw	Crustáceos, camarones, crudo	machine
 e43e2814-555b-5ea7-a5aa-9ba262cef68f	Crustaceans, spiny lobster, mixed species, cooked, moist heat	Crustáceos, langosta espinosa, especies mixtas, cocido, calor húmedo	machine
 892ce6df-e3f3-533b-a2b1-a0637fd74d3b	Crustaceans, spiny lobster, mixed species, raw	Crustáceos, langosta espinosa, especies mixtas, crudo	machine
+2a456b86-9609-5df5-8ec5-0835bc45338c	Cuban Press	Press cubano	human
 13e8a716-1c0e-5dac-adfc-ad28be789cea	Cucumber, peeled, raw	Pepino, pelado, crudo	machine
 eb159ea9-d6d3-5bb0-9425-de731e7baba5	Cucumber, with peel, raw	Pepino, con cáscara, crudo	machine
 ed9e1de2-ea2e-5838-9c5c-14d82a99b8ea	Currants, european black, raw	Currants, europeo negro, crudo	machine
@@ -3398,10 +3472,11 @@ cf3ca66b-49b0-5420-967a-5b7c10e5bc35	Danish pastry, lemon, unenriched	Pastelerí
 1c22bbe0-0264-5910-b045-29ee3b5cb323	Danish pastry, raspberry, unenriched	Pastelería, frambuesa, sin enriquecer	machine
 becea226-4f56-5eb2-a64e-dc96e9694fff	Dates, deglet noor	Fechas, ################################################################################################	machine
 9394a525-3514-5762-89ed-291804940f25	Dates, medjool	Fechas, medjool	machine
+34427bcf-1e87-56ff-8c7b-62357af7b600	Dead Bug	Bicho muerto	human
 fa869acf-ff43-5d1f-9b2a-fc35d2f8779d	Deadlift with Bands	Peso muerto con bandas elásticas	glossary
 972fe540-7ed7-514d-9779-15887e1e5eb6	Deadlift with Chains	Peso muerto con cadenas	glossary
 0894a0dc-6f19-5059-8bc8-33f686c25fba	Decline Barbell Bench Press	Press de banca declinado con barra	glossary
-e594fbad-9e2f-5cca-b63b-8af072635569	Decline Close-Grip Bench To Skull Crusher	Rompecráneos declinado con agarre cerrado en banco	glossary
+e594fbad-9e2f-5cca-b63b-8af072635569	Decline Close-Grip Bench To Skull Crusher	Press cerrado declinado a rompecráneos	human
 3cc68bff-dcdc-56c0-ac18-d1800ec21b35	Decline Crunch	Crunch declinado	glossary
 4dd5631d-5ea4-585f-9e67-253fea932d00	Decline Dumbbell Bench Press	Press de banca declinado con mancuernas	glossary
 1410ec8d-578d-57ed-b4d2-e095bd3042af	Decline Dumbbell Flyes	Aperturas declinadas con mancuernas	glossary
@@ -3425,6 +3500,7 @@ ffadedad-b0d2-5422-bdd5-491a6c331a49	DENNY'S, macaroni & cheese, from kid's menu
 32a0d199-eb95-599c-ab76-4b2240a4b88c	DENNY'S, onion rings	DENNY'S, anillos de cebolla	machine
 17619561-a48b-57ae-80c2-f19048ee2204	DENNY'S, spaghetti and meatballs	DENNY'S, espagueti y albóndigas	machine
 641c70e4-02e9-50c2-8f6c-41a32d39ac3e	DENNY'S, top sirloin steak	DENNY'S, top siloin steak	machine
+9388f095-8e82-5efe-a37a-ee8ed72b4b26	Depth Jump Leap	Salto en profundidad con salto largo	human
 a57d859e-3b58-55e8-a68c-edde6331e1a9	Dessert topping, powdered	Postre topping, en polvo	machine
 ee984e8d-2bd2-5a01-af6f-fe90b0dd5ad7	Dessert topping, powdered, 1.5 ounce prepared with 1/2 cup milk	Postre topping, en polvo, 1,5 onzas preparadas con leche de 1/2 taza	machine
 49e7c071-20bf-54ff-a94b-07391dbf888e	Dessert topping, pressurized	Postre topping, presurizado	machine
@@ -3465,11 +3541,13 @@ c500e8c8-cd3d-58a8-9841-32859f7c482a	DOMINO'S 14" Pepperoni Pizza, Classic Hand-
 e8d2adee-d4a5-5778-9781-9de5ebdde410	DOMINO'S 14" Sausage Pizza, Classic Hand-Tossed Crust	Pizza de salchichas de DOMINO 14", Corteza clásica a mano	machine
 465e27b5-2a25-5b1a-ae4a-2ac03295f257	DOMINO'S 14" Sausage Pizza, Crunchy Thin Crust	Pizza de salchichas de DOMINO 14", Corteza fina crujiente	machine
 3ae0059f-dece-5572-a32d-39e3016c2ab6	DOMINO'S 14" Sausage Pizza, Ultimate Deep Dish Crust	Pizza de salchichas de DOMINO 14", Última corteza de plato profundo	machine
+5ce91a11-27db-5c8e-ab08-52f2ee7497dd	Donkey Calf Raises	Elevación de talones tipo burro	human
 345d764e-83cf-5f92-9296-5728cc69da9b	Double Kettlebell Alternating Hang Clean	Cargada colgante doble alterna con kettlebell	glossary
 b0a9ca98-eef6-5a21-bdb6-3cda83064bd0	Double Kettlebell Jerk	Envión doble con kettlebell	glossary
 02a13b0a-a17b-5507-9715-317aee4d355e	Double Kettlebell Push Press	Push press doble con kettlebell	glossary
-68c6c3c6-83bd-56f4-b22f-2a4f0fae9dee	Double Kettlebell Snatch	Arrancada doble con kettlebell	glossary
+68c6c3c6-83bd-56f4-b22f-2a4f0fae9dee	Double Kettlebell Snatch	Arranque doble con kettlebell	glossary
 04ddc3e6-7242-5f4a-bcf9-3e9d5252bfdc	Double Kettlebell Windmill	Molino doble con kettlebell	glossary
+39789b3b-0dbf-5b88-9d39-5962964750c9	Double Leg Butt Kick	Salto con talones a los glúteos	human
 5ab75e5c-271d-5cf2-9e96-77e3a0c46fac	Doughnuts, cake-type, chocolate, sugared or glazed	Donuts, tipo pastel, chocolate, azucarado o acristalado	machine
 e806c70d-633e-5845-9b19-52bcb90daf7a	Doughnuts, cake-type, plain (includes unsugared, old-fashioned)	Donuts, tipo pastel, llano (incluye unsugared, anticuado)	machine
 f0bbd56d-56df-544e-af1c-426d11e410e6	Doughnuts, cake-type, plain, chocolate-coated or frosted	Donuts, tipo pastel, natural, chocolate o helado	machine
@@ -3480,9 +3558,11 @@ d64bfb13-da98-54f8-8352-a68a12f32a55	Doughnuts, yeast-leavened, glazed, unenrich
 c9616884-5380-51bb-9a97-d51337a4f7d8	Doughnuts, yeast-leavened, with creme filling	Donuts, levadura levadura, con relleno de creme	machine
 aadb4697-d57b-548a-91ca-a833f26a0578	Doughnuts, yeast-leavened, with jelly filling	Donuts, levadura levadura, con relleno de gelatina	machine
 aba55d14-f27e-55d9-88e6-c67ada49c0f5	Dove, cooked (includes squab)	Dove, cocidos (incluye squab)	machine
-0dce15e9-e44f-50d3-9a2e-e38b57a81e0a	Drag Curl	Curl arrastre	glossary
+5f833358-7f53-549f-bd54-0bf0b6973ffd	Downward Facing Balance	Equilibrio boca abajo en fitball	human
+0dce15e9-e44f-50d3-9a2e-e38b57a81e0a	Drag Curl	Curl de arrastre	glossary
 6eb77dc9-414b-5b19-9c95-e5d471bc0ae9	Dressing, honey mustard, fat-free	Dressing, miel mostaza, sin grasa	machine
 e28f0d08-ca1c-5087-85f7-591ee8f38569	Dressing, Ranch	Dressing, Rancho	machine
+28af48ea-da16-58db-91c6-3f286235673d	Drop Push	Flexión pliométrica con caída	human
 aedfd5e5-5547-5047-b113-a6a00c7ac30d	Drumstick leaves, cooked, boiled, drained, with salt	Hojas de palillo, cocido, hervido, escurrido, con sal	machine
 4f5c8824-820e-55f9-96b6-42969516cdc9	Drumstick leaves, cooked, boiled, drained, without salt	Hojas de palillo, cocido, hervido, escurrido, sin sal	machine
 45fc7a4b-829e-5616-a5c6-b45978d490ed	Drumstick leaves, raw	Hojas de palillo, crudo	machine
@@ -3509,21 +3589,29 @@ bf3b2f80-3bc1-5680-91a2-02bf373bf2d5	Dumbbell Alternate Bicep Curl	Curl de bíce
 f251645f-3259-5b5c-b610-64e15fc80982	Dumbbell Clean	Cargada con mancuernas	glossary
 824c0fd0-f280-5791-8b1a-fae2093f89b3	Dumbbell Floor Press	Press en el suelo con mancuernas	glossary
 88a6d323-ce67-53bd-afba-8d0de4d4194d	Dumbbell Flyes	Aperturas con mancuernas	glossary
-96d207be-0217-5b4f-babe-d4b9cf94f03c	Dumbbell Incline Row	Remo inclinado con mancuernas	glossary
+96d207be-0217-5b4f-babe-d4b9cf94f03c	Dumbbell Incline Row	Remo en banco inclinado con mancuernas	human
 93d00d55-9a07-59fb-a098-e9255cc3d232	Dumbbell Incline Shoulder Raise	Elevación de hombros inclinada con mancuernas	glossary
 18e7e6fd-a39b-52ad-be5b-e38063747e74	Dumbbell Lunges	Zancadas con mancuernas	glossary
+df881768-97e8-5396-9cf9-3df515a65c74	Dumbbell Lying One-Arm Rear Lateral Raise	Pájaro acostado a una mano con mancuerna	human
+74dcfa1c-0144-5c88-8c08-584b5703b3f1	Dumbbell Lying Pronation	Pronación de antebrazo con mancuerna	human
+158d8234-8ef7-54aa-8a2c-527b4f637919	Dumbbell Lying Rear Lateral Raise	Pájaro acostado con mancuernas	human
+acf6e37b-dd1d-5f50-b5a4-ed9c1294ff94	Dumbbell Lying Supination	Supinación de antebrazo con mancuerna	human
 df285860-ad17-5f8a-acd4-37b5ede55e21	Dumbbell One-Arm Shoulder Press	Press de hombros a una mano con mancuernas	glossary
 557abe77-19b6-5a42-9510-46383c89385c	Dumbbell One-Arm Triceps Extension	Extensión de tríceps a una mano con mancuernas	glossary
 e3b43bab-9f35-5223-af64-5f416a7b8aa1	Dumbbell One-Arm Upright Row	Remo al mentón a una mano con mancuernas	glossary
 ac1e386f-1440-5969-b287-c450062cae69	Dumbbell Prone Incline Curl	Curl boca abajo inclinado con mancuernas	glossary
 4ce3ac5f-a371-5bb5-bbc1-97438a6fa307	Dumbbell Raise	Elevación con mancuernas	glossary
+92d36622-330f-54e2-af75-836d3d128580	Dumbbell Rear Lunge	Zancada hacia atrás con mancuernas	human
+1010af15-d2e7-520f-941d-a3192c8e9203	Dumbbell Scaption	Elevación en Y con mancuernas	human
 10a6078c-df7a-581b-b7fa-1d43badb4d47	Dumbbell Seated Box Jump	Salto al cajón sentado con mancuernas	glossary
-bf518231-2741-5a06-999e-c2ca340db827	Dumbbell Seated One-Leg Calf Raise	Elevación de talones sentada a una pierna con mancuernas	glossary
+bf518231-2741-5a06-999e-c2ca340db827	Dumbbell Seated One-Leg Calf Raise	Elevación de talones sentado a una pierna con mancuernas	glossary
 44addc31-bb4c-54b7-8d93-3e4a82f0cad8	Dumbbell Shoulder Press	Press de hombros con mancuernas	glossary
 f3b80c8d-13e6-58be-8242-c4f8d7ac34db	Dumbbell Shrug	Encogimiento de hombros con mancuernas	glossary
+7afee85e-b883-59aa-9f7b-f5a90f4e1e7f	Dumbbell Side Bend	Flexión lateral con mancuerna	human
 2ae7a77c-4aa9-5ca6-b4df-3e37bc8069a1	Dumbbell Squat	Sentadilla con mancuernas	glossary
-e0d0cd58-6026-5e83-b2b7-6b6ecabf9632	Dumbbell Squat To A Bench	Sentadilla con mancuernas en banco	glossary
+e0d0cd58-6026-5e83-b2b7-6b6ecabf9632	Dumbbell Squat To A Bench	Sentadilla al banco con mancuernas	human
 eaf823d4-85ae-5cc8-ad78-57a070eddafe	Dumbbell Step Ups	Subidas al cajón con mancuernas	glossary
+09a0dec1-9ff8-5f12-981e-d235430c656a	Dumbbell Tricep Extension -Pronated Grip	Extensión de tríceps con mancuernas en prono	human
 0f4e96be-a3be-5ac1-b649-8717eed112a6	Dumpling, potato- or cheese-filled, frozen	Dumpling, patatas o queso lleno, congelado	machine
 601e4d46-082f-511a-9cd8-37dcdf5420d0	Durian, raw or frozen	Durian, crudo o congelado	machine
 16bbc467-f1c1-5df5-a9e3-e38d812960e3	Dutch brand loaf, chicken, pork and beef	Dutch brand loaf, pollo, cerdo y carne de res	machine
@@ -3572,13 +3660,15 @@ e48270e1-3862-53ac-8880-301c14977603	Eggplant, raw	Berenjena, crudo	machine
 4a36ee43-5137-5d51-9f2b-28ca4bb27832	Eggs, Grade A, Large, egg yolk	Huevos, Grado a, Grande, yema de huevo	machine
 f5943ce8-a0a9-500f-be75-ef5319151228	Eggs, scrambled, frozen mixture	Huevos, scrambled, mezcla congelada	machine
 7b683dd3-9954-5332-aad1-c11132e7862f	Einkorn, grain, dry, raw	Einkorn, grano, seco, crudo	machine
+4644622e-cb58-5623-b78b-9be21bc7dc7f	Elbow to Knee	Codo a rodilla	human
 c29921ec-9ecd-5782-8426-b0095c740233	Elderberries, raw	Aderberries, crudo	machine
-cb631ab1-d98c-581c-8ba6-0212235e0f86	Elevated Back Lunge	Zancada de espalda elevada	glossary
+cb631ab1-d98c-581c-8ba6-0212235e0f86	Elevated Back Lunge	Zancada atrás desde plataforma	human
 d30e52f7-6a3d-5cad-8d94-073fb0c0bf56	Elevated Cable Rows	Remo elevado en polea	glossary
 305390b0-aeaf-5253-826a-1eaf6c5c3243	Elk, free range, ground, cooked patties (Shoshone Bannock)	Elk, gama libre, molido, pastelitos cocidos (shoshone bannock)	machine
 afde0266-4e19-53a0-80e7-1bb740478a5e	Elk, free range, ground, raw (Shoshone Bannock)	Elk, gama libre, molido, crudo (shoshone bannock)	machine
 10969de7-6fb6-54af-8fd2-1db2b7a6a13c	Elk, free range, roast, eye of round, cooked (Shoshone Bannock)	Elk, gama libre, asado, peceto, cocido (shoshone bannock)	machine
 2cc9e8a0-9870-5caa-8cb4-1f80eddfe56c	Elk, free range, roast, eye of round, raw (Shoshone Bannock)	Elk, gama libre, asado, peceto, crudo (shoshone bannock)	machine
+1e755ddd-c726-5f18-bde1-b8da3211021a	Elliptical Trainer	Elíptica	human
 ef149421-c668-5455-9175-005980893d35	Emu, fan fillet, cooked, broiled	Emu, relleno de ventilador, cocido, gratinado	machine
 8b817cec-8e12-5866-ac6a-7341508688e9	Emu, fan fillet, raw	Emu, relleno de ventilador, crudo	machine
 0a49e98c-012f-52a5-be8b-7d0af6009615	Emu, flat fillet, raw	Emu, relleno plano, crudo	machine
@@ -3600,6 +3690,8 @@ ce00edd9-9c2e-5a44-aca1-110d88b5f81f	Epazote, raw	Epazote, crudo	machine
 bff96650-2a2f-5b02-8422-d7cd7a08e41a	Eppaw, raw	Eppaw, crudo	machine
 f53a4d14-b14e-5a59-8bd5-d71b9f711fa0	Escarole, cooked, boiled, drained, no salt added	Escarole, cocido, hervido, escurrido, sin sal añadida	machine
 71bb5291-3c24-5e4b-8d3b-eeaf25bbdae4	Exercise Ball Crunch	Crunch en fitball	glossary
+f8952ab7-bdd4-54da-b4ed-95d88a34cd95	Exercise Ball Pull-In	Recogimiento de piernas en fitball	human
+987174b9-a005-5061-bd63-1ef2a3baf64d	Extended Range One-Arm Kettlebell Floor Press	Press en el suelo con kettlebell a una mano	human
 be6ae4ca-4130-5794-acae-81a1eed764ff	External Rotation	Rotación externa	glossary
 bf61d78e-308d-540b-979d-9822ceb5320a	External Rotation with Band	Rotación externa con banda elástica	glossary
 2f6f2bdb-8cd3-5150-97d3-806b2b6c5c9f	External Rotation with Cable	Rotación externa en polea	glossary
@@ -3715,6 +3807,7 @@ a5064f12-dc09-5088-887f-b49e26402e2c	Fast foods, taco with beef, cheese and lett
 1db67e64-92b4-5654-85f6-5474347dc09e	Fast foods, taco with beef, cheese and lettuce, soft	Comida rápida, taco con carne de res, queso y lechuga, blando	machine
 80260625-c35a-5032-9d00-9d8563ebcccb	Fast foods, taco with chicken, lettuce and cheese, soft	Comida rápida, taco con pollo, lechuga y queso, blando	machine
 e54fb5ac-f517-512d-82f9-07aa004f138d	Fast foods, vanilla, light, soft-serve ice cream, with cone	Comida rápida, vainilla, light, helado suave-servido, cone	machine
+a1761f47-dacf-5422-8a62-b4938c1064b8	Fast Skipping	Skipping rápido	human
 f9d4be02-8456-5188-beed-46cdd70523ac	Fat free ice cream, no sugar added, flavors other than chocolate	Helado libre de grasa, sin azúcar añadida, sabores distintos al chocolate	machine
 95c79613-a217-515b-8056-e86e5020f038	Fat, beef tallow	Grasa, cuaderno de carne	machine
 82b951a1-2d13-5b19-ab5a-24d0ed8dfe41	Fat, chicken	Grasa, pollo	machine
@@ -3731,6 +3824,7 @@ ad0847df-4204-5d03-bc44-b41b6d1c2e6c	Figs, canned, heavy syrup pack, solids and 
 9645e082-19a7-5441-a2e4-cc8b8e1daabd	Figs, dried, stewed	Higos, desecado, guisado	machine
 77c56582-8b7e-5508-9d4a-bcb4c370b742	Figs, dried, uncooked	Higos, desecado, crudo	machine
 57c47123-c246-509c-b710-ebbc8111b6f3	Figs, raw	Higos, crudo	machine
+02ca894c-c618-5e04-a52f-02bc59bf3e14	Finger Curls	Curl de dedos	human
 4f1467aa-0507-5d96-9c15-7cee69708022	Fireweed, leaves, raw	Leña de fuego, hojas, crudo	machine
 7b9714c0-f6e1-5e64-ab98-7bd445064793	Fireweed, young leaves, raw (Alaska Native)	Leña de fuego, hojas jóvenes, crudo (alaska nativa)	machine
 c17a1ff8-6357-5e30-968f-81709c4a5350	Fish broth	Caldo de pescado	machine
@@ -3981,8 +4075,11 @@ f986d95d-aecd-55ca-b103-2962c7db2f3b	Fish, wolffish, Atlantic, cooked, dry heat	
 82a18a9d-7223-5015-a037-e5014f3f69da	Flan, caramel custard, dry mix, prepared with 2% milk	Flan, caramelo custard, mezcla seca, preparado con leche semidescremada	machine
 430e2363-257b-5864-9091-7f629638c041	Flan, caramel custard, dry mix, prepared with whole milk	Flan, caramelo custard, mezcla seca, preparado con leche entera	machine
 cca6bb00-4886-5ce8-bd77-0bd6e880de4e	Flat Bench Cable Flyes	Aperturas en banco plano en polea	glossary
-43f1fc16-c53e-58ed-946f-b1c01480cdce	Flat Bench Lying Leg Raise	Elevación de piernas tumbada en banco plano	glossary
+e8dea0af-eca3-519c-9bbf-c52bdaef7207	Flat Bench Leg Pull-In	Recogimiento de piernas en banco plano	human
+43f1fc16-c53e-58ed-946f-b1c01480cdce	Flat Bench Lying Leg Raise	Elevación de piernas acostado en banco plano	glossary
 fc8b0b86-01ac-580d-b04e-bb995ca8ad19	Flaxseed, ground	Flácida, molido	machine
+918cd3a2-7229-5e38-af07-e611a8ad53c9	Flexor Incline Dumbbell Curls	Curl inclinado con mancuernas en flexión de muñeca	human
+50baf14c-9344-50d9-b6a1-3103187663f1	Floor Glute-Ham Raise	Curl nórdico en el suelo	human
 38f36e51-30a1-5c7d-988d-ebf864123fc1	Floor Press	Press en el suelo	glossary
 7a9ab010-355b-5b43-80fb-e1cf5ded4df5	Floor Press with Chains	Press en el suelo con cadenas	glossary
 6f733550-5e69-512e-8a62-ec7dabf3110c	Flour, 00	Harina, 00	machine
@@ -4031,6 +4128,8 @@ db889bfc-4c8f-5eb5-98ff-e67d8c354d9c	Formulated bar, MARS SNACKFOOD US, SNICKERS
 13df9703-f84f-552b-b84b-9276ce30c9fa	Formulated bar, SLIM-FAST OPTIMA meal bar, milk chocolate peanut	Barra formulada, SLIM-FAST OPTIMA bar de comida, leche de chocolate de cacahuete	machine
 be34bbdf-14c7-5117-bcc6-3bcf8f142add	Formulated Bar, SOUTH BEACH protein bar	Barra formulada, SOUTH BEACH protein bar	machine
 0f2b84ea-61bb-5ad4-b5a2-ce59ddec14de	Formulated bar, ZONE PERFECT CLASSIC CRUNCH BAR, mixed flavors	Barra formulada, ZONE PERFECT CLASSIC CRUNCH BAR, sabores mixtos	machine
+5509be02-8530-5145-a068-5cea030b7fab	Forward Drag with Press	Arrastre hacia delante con press	human
+a4b45db0-5f76-5338-a6ae-5c56cd5b9975	Frankenstein Squat	Sentadilla Frankenstein	human
 aa6bbb72-c609-5f31-9182-06f4b94c856e	Frankfurter, beef, heated	Salchicha tipo viena, carne de res, calentado	machine
 a0396f01-2898-5658-9905-d677c0097994	Frankfurter, beef, low fat	Salchicha tipo viena, carne de res, bajo en grasa	machine
 1cdf6769-ae29-533d-87d5-c5079ce1069a	Frankfurter, beef, pork, and turkey, fat free	Salchicha tipo viena, carne de res, cerdo, y pavo, sin grasa	machine
@@ -4046,18 +4145,24 @@ a99bda2a-fd2a-5edd-a17c-4d6b1f8a4b81	Frankfurter, meat and poultry, low fat	Salc
 11a44fb8-301c-5a01-81c1-46252515d6ad	Frankfurter, meatless	Salchicha tipo viena, carne sin carne	machine
 5d1e82e2-dc1e-5e13-85a6-0418944d8271	Frankfurter, pork	Salchicha tipo viena, cerdo	machine
 5b8e66b8-0a42-5a35-baec-4e75a2ee25e6	Frankfurter, turkey	Salchicha tipo viena, pavo	machine
+f089ba38-066a-594f-9420-82f82f4bc18f	Freehand Jump Squat	Sentadilla con salto sin peso	human
 d9849186-4063-5a85-8bfa-68ce7f405878	French toast, frozen, ready-to-heat	Tostadas francesas, congelado, listo para calentar	machine
 88b512ef-f663-5998-8ac9-93388128b5cb	French toast, prepared from recipe, made with low fat (2%) milk	Tostadas francesas, preparado según receta, hecho con leche de baja grasa (2%)	machine
 0b4be3e6-2416-5485-87f4-aacc58e8febb	Frijoles rojos volteados (Refried beans, red, canned)	Frijoles rojos volteados ( frijoles fritos, rojo, enlatado)	machine
 5c3606e8-237c-5102-b258-766792a7f1ea	Frog legs, raw	Patas ranas, crudo	machine
+a6acadab-7f21-5394-b68f-57ecd18b098d	Frog Sit-Ups	Abdominal en rana	human
 9dc77a3f-5955-5bd0-b33f-b83b3eda62d2	Front Barbell Squat	Sentadilla frontal con barra	glossary
-e320d51c-4650-551e-bebc-002e2e307413	Front Barbell Squat To A Bench	Sentadilla frontal con barra en banco	glossary
+e320d51c-4650-551e-bebc-002e2e307413	Front Barbell Squat To A Bench	Sentadilla frontal al banco con barra	human
 a0c2038e-4014-5d73-abaa-114843706db5	Front Box Jump	Salto al cajón frontal	glossary
 1686639e-f46f-55d8-ae8b-106405220903	Front Cable Raise	Elevación frontal en polea	glossary
+67d78a93-9b7a-5e9d-92df-69975069c41f	Front Cone Hops (or hurdle hops)	Saltos frontales sobre conos	human
 736fe5d2-631c-5f10-832b-35ad03804a3e	Front Dumbbell Raise	Elevación frontal con mancuernas	glossary
 eb36aa0e-4d06-5cfb-8604-016593755529	Front Incline Dumbbell Raise	Elevación frontal inclinada con mancuernas	glossary
 b6b4fca0-71b2-54e1-bef7-67b5fdb71f5b	Front Plate Raise	Elevación frontal con disco	glossary
 4d7ad5e8-2870-57c8-9407-e1410db5d88f	Front Raise And Pullover	Elevación frontal y pullover	glossary
+facb8012-95db-5802-9636-fdbac59dbb94	Front Squat (Clean Grip)	Sentadilla frontal con agarre de cargada	human
+84da567a-ae59-55b0-8a47-d28e36479cda	Front Squats With Two Kettlebells	Sentadilla frontal con dos kettlebells	human
+e8d54d19-f401-5c64-8a8c-4b170357d3f9	Front Two-Dumbbell Raise	Elevación frontal con dos mancuernas	human
 e554effa-17f4-5a78-9963-52ae0b20567b	Frostings, chocolate, creamy, dry mix	Frostings, chocolate, cremoso, mezcla seca	machine
 1316dfd6-a102-5103-80ac-3f5d9117d034	Frostings, chocolate, creamy, dry mix, prepared with butter	Frostings, chocolate, cremoso, mezcla seca, preparado con mantequilla	machine
 d5311c0d-c0aa-5153-9a76-2736101cc981	Frostings, chocolate, creamy, dry mix, prepared with margarine	Frostings, chocolate, cremoso, mezcla seca, preparado con margarina	machine
@@ -4122,6 +4227,7 @@ fc82e729-7dbf-50ef-ba63-3ff012f27692	Fruit salad, (peach and pear and apricot an
 7fb20758-83f4-52aa-9e2c-3e63d4b89d59	Fruit syrup	Jarabe de frutas	machine
 98ccde4e-1568-52de-86ad-4fa69890bbf3	Frybread, made with lard (Apache)	Frybread, hecho con lard (apache)	machine
 77e09ec3-a4f9-57ad-a540-3060678d3d0e	Frybread, made with lard (Navajo)	Frybread, hecho con lard (navajo)	machine
+db9decd3-6e66-5904-be52-2ff62f417d85	Full Range-Of-Motion Lat Pulldown	Jalón al pecho con recorrido completo	human
 01fae792-626a-5295-bb27-b4685a8057d9	Fungi, Cloud ears, dried	Hongos, Orejas de nubes, desecado	machine
 fdd512f5-f9ba-503e-80f9-291eca08d82f	Game meat , bison, ground, raw	Carne de caza, bisonte, molido, crudo	machine
 4d96aaee-1c98-516e-ae5a-36fd26b06639	Game meat , bison, top sirloin, separable lean only, 1" steak, cooked, broiled	Carne de caza, bisonte, superior siloína, solo magro separable, 1" bistec, cocido, gratinado	machine
@@ -4196,6 +4302,8 @@ a8026356-f4a6-564d-b588-a65bdf543591	George Weston Bakeries, Brownberry Sage and
 cd3258a0-b07a-58fd-9935-879394b39686	George Weston Bakeries, Thomas English Muffins	George Weston bakeries, Thomas muffins ingleses	machine
 e22806b6-2100-5811-a13e-a687d106836b	Ginger root, pickled, canned, with artificial sweetener	Raíz de jengibre, escotillas, enlatado, con edulcorante artificial	machine
 7cb8587f-343e-5412-874a-d9f46643e715	Ginger root, raw	Raíz de jengibre, crudo	machine
+5496d07e-a66b-5a85-b59b-463f8c545c4f	Gironda Sternum Chins	Dominada al esternón Gironda	human
+65d326c7-7959-5956-be03-180cb846d954	Glute Ham Raise	Elevación glúteo-femoral	human
 8a40b6b6-af1c-5d9d-b3bc-e2000c491845	Glute Kickback	Patada de glúteos	glossary
 d2eff5c7-1085-5abd-bad7-09d65913b165	Glutino, Gluten Free Cookies, Chocolate Vanilla Creme	Glutino, Cookies sin gluten, Crema de vainilla de chocolate	machine
 2ebaefef-71a2-58d0-b410-bc4421f8d275	Glutino, Gluten Free Cookies, Vanilla Creme	Glutino, Cookies sin gluten, Crema de vainilla	machine
@@ -4204,6 +4312,7 @@ d2eff5c7-1085-5abd-bad7-09d65913b165	Glutino, Gluten Free Cookies, Chocolate Van
 c5ef7d00-f37e-5756-9298-f56c63a80ff4	Goblet Squat	Sentadilla goblet	glossary
 89223174-7e56-54c2-9845-d46ab94c9567	Goji berries, dried	Goji berries, desecado	machine
 10362e9b-461e-50b2-aa8c-0326a9027612	Good Morning	Buenos días	glossary
+469f8d04-2285-532f-b36f-5e7a66f7e47f	Good Morning off Pins	Buenos días desde soportes	human
 d7c561e9-17d0-5c8e-a276-2f3ac307f860	Goose, domesticated, meat and skin, cooked, roasted	Goose, domesticados, carne y piel, cocido, asado	machine
 601add4f-9456-5ec2-8e5b-c7c9af3128d1	Goose, domesticated, meat and skin, raw	Goose, domesticados, carne y piel, crudo	machine
 68dc8e72-12cc-5586-b160-65fe04924134	Goose, domesticated, meat only, cooked, roasted	Goose, domesticados, solo carne, cocido, asado	machine
@@ -4211,6 +4320,7 @@ d7c561e9-17d0-5c8e-a276-2f3ac307f860	Goose, domesticated, meat and skin, cooked,
 a8d1fcbb-ece0-5437-b035-899e56ad5039	Goose, liver, raw	Goose, hígado, crudo	machine
 619004dd-c0c4-5391-8bd0-2be6cf024662	Gooseberries, canned, light syrup pack, solids and liquids	Gooseberries, enlatado, paquete de jarabe ligero, sólidos y líquidos	machine
 1e01dc1b-c2fc-5fa9-a914-1303ea9588bc	Gooseberries, raw	Gooseberries, crudo	machine
+2e9224f7-779a-5fb2-832d-9ea305cae7e9	Gorilla Chin/Crunch	Dominada con crunch	human
 e652af72-3c04-5b01-886b-76d4d01bdc40	Gourd, dishcloth (towelgourd), cooked, boiled, drained, with salt	Gourd, destellos (towelgourd), cocido, hervido, escurrido, con sal	machine
 12059be6-7d74-5c2f-a065-c297d65d50c9	Gourd, dishcloth (towelgourd), cooked, boiled, drained, without salt	Gourd, destellos (towelgourd), cocido, hervido, escurrido, sin sal	machine
 70063708-c2ca-51b2-800e-b63b889d972c	Gourd, dishcloth (towelgourd), raw	Gourd, destellos (towelgourd), crudo	machine
@@ -4296,18 +4406,27 @@ a7b7f16c-c864-5a8a-b045-44f860b21a8d	Ham, minced	Jamón, minados	machine
 021b87b7-174d-5617-aca2-f151e2029984	Ham, smoked, extra lean, low sodium	Jamón, ahumado, extra lean, bajo en sodio	machine
 c964e243-cd7d-5c4e-abf7-8619802c7d8d	Ham, turkey, sliced, extra lean, prepackaged or deli	Jamón, pavo, en rebanadas, extra lean, prepackaged or deli	machine
 40db0264-7290-541b-9eac-4e36bd18e2eb	Hammer Curls	Curl martillo	glossary
+9bc69fbb-cf08-53bf-aef6-73e1259e097a	Hammer Grip Incline DB Bench Press	Press inclinado con mancuernas y agarre martillo	human
+9155fe95-2476-5d84-8132-9cddb170add0	Handstand Push-Ups	Flexión en parada de manos	human
 3967e859-8807-5beb-a20e-3f150604e308	Hang Clean	Cargada colgante	glossary
-214336c1-9582-5c3f-9e37-5f13a77a9973	Hang Snatch	Arrancada colgante	glossary
-3dd55870-277e-52a6-af4b-0939bfe2cce6	Hanging Bar Good Morning	Buenos días colgados con barra	glossary
-acbf7681-fe71-5dba-89e3-64ae918024bb	Hanging Leg Raise	Elevación de piernas colgada	glossary
+d7abccbc-bacb-535e-a32c-c8071842c06d	Hang Clean - Below the Knees	Cargada colgante bajo las rodillas	human
+214336c1-9582-5c3f-9e37-5f13a77a9973	Hang Snatch	Arranque colgante	glossary
+4d362cb9-8150-5f5c-88f9-5842583b1253	Hang Snatch - Below Knees	Arranque colgante bajo las rodillas	human
+3dd55870-277e-52a6-af4b-0939bfe2cce6	Hanging Bar Good Morning	Buenos días con barra suspendida	human
+acbf7681-fe71-5dba-89e3-64ae918024bb	Hanging Leg Raise	Elevación de piernas colgado	glossary
+1decb967-77cd-5292-b97c-5a843403d6d2	Hanging Pike	Elevación de piernas en pica colgado	human
 cabf1b11-32ae-5666-9db6-c1c8de62748d	Hazelnuts, beaked (Northern Plains Indians)	Avellanas, depilado (los indios de las llanuras noruegas)	machine
 752842e9-985a-5959-a330-1789363f1da9	Headcheese, pork	Headcheese, cerdo	machine
 ca8eafcb-9e92-56d7-bef6-db52ccff3d64	Hearts of palm, canned	Corazones de palma, enlatado	machine
 e7b2faec-be1f-531a-9bee-5eaa91b67dba	Hearts of palm, raw	Corazones de palma, crudo	machine
+c0b24784-53ba-5509-b2b5-3f7f54efe2cc	Heaving Snatch Balance	Equilibrio de arranque con impulso	human
+12896883-50c0-5dc5-a4c2-9b8a6205d035	Heavy Bag Thrust	Empuje al saco pesado	human
 02b2bd7d-7ea3-5bc6-b55b-65fd98e12d96	Heinz, Weight Watcher, Chocolate Eclair, frozen	Heinz, Reloj de peso, Eclair de chocolate, congelado	machine
 340ce8fd-41f2-5ede-985c-a78e9dbd8f24	High Cable Curls	Curl alto en polea	glossary
 5c3a5e42-0675-5dd6-a95a-64bdf775a3d2	Hiking	Senderismo	human
 d9d32e71-370e-5eb4-b07b-2799cf120178	Hip Extension with Bands	Extensión de cadera con bandas elásticas	glossary
+b8443353-ab18-5050-ae11-7c9fca8f13c8	Hip Flexion with Band	Flexión de cadera con banda elástica	human
+4f0bb990-d691-5b29-b428-07cc379318c5	Hip Lift with Band	Elevación de cadera con banda elástica	human
 678b2132-d161-5a35-a43f-8b6bd6907810	Hominy, canned, white	Hominy, enlatado, blanco	machine
 47469a87-2bd7-5ad3-92c2-6c20c258ad92	Hominy, canned, yellow	Hominy, enlatado, amarillo	machine
 3876dbc0-9e32-5279-b6aa-89352180bca0	Honey	Cariño.	machine
@@ -4331,6 +4450,7 @@ a151ffa5-5bf8-5ade-8418-f265d9df95f7	Horned melon (Kiwano)	Melón caliente (kiwa
 efd0057d-da60-5753-a4f4-b083d4e08cef	Hummus, commercial	Hummus, comercial	machine
 daae8309-9810-55d5-947a-f0678f8200ed	Hummus, home prepared	Hummus, casa preparada	machine
 1be7a075-9517-5e14-8711-73b601738245	HUNGRY MAN, Salisbury Steak With Gravy, frozen, unprepared	HUNGRY MAN, Salisbury file con salsa, congelado, sin preparar	machine
+7a62477b-1537-56d4-98c7-10b900b2e2e8	Hurdle Hops	Saltos de vallas	human
 9390c95b-19d7-5aca-9659-850e3a497b5d	Hush puppies, prepared from recipe	Hush cachorros, preparado según receta	machine
 7d67b9f7-a8bf-5978-98a2-fe2888b2643c	Hyacinth beans, mature seeds, cooked, boiled, with salt	Hyacinth frijoles, semillas maduras, cocido, hervido, con sal	machine
 2e55ed2d-879f-528d-819a-cc1922e3a51b	Hyacinth beans, mature seeds, cooked, boiled, without salt	Hyacinth frijoles, semillas maduras, cocido, hervido, sin sal	machine
@@ -4338,7 +4458,8 @@ daae8309-9810-55d5-947a-f0678f8200ed	Hummus, home prepared	Hummus, casa preparad
 3ad08f03-7a13-5ef5-9926-5273176e7a59	Hyacinth-beans, immature seeds, cooked, boiled, drained, with salt	Hyacinth-beans, semillas inmaduras, cocido, hervido, escurrido, con sal	machine
 f6088a55-fe3b-5ab3-8f48-077f157f5dc4	Hyacinth-beans, immature seeds, cooked, boiled, drained, without salt	Hyacinth-beans, semillas inmaduras, cocido, hervido, escurrido, sin sal	machine
 effdd311-87f2-5da4-a038-69d3fe8f7587	Hyacinth-beans, immature seeds, raw	Hyacinth-beans, semillas inmaduras, crudo	machine
-cef5a366-df28-54a8-8e1c-412e4f6ca422	Hyperextensions (Back Extensions)	Hiperextensiones y extensiones de espalda	glossary
+cef5a366-df28-54a8-8e1c-412e4f6ca422	Hyperextensions (Back Extensions)	Hiperextensiones	human
+8bfb7328-df31-539b-b247-6139ea3b7187	Hyperextensions With No Hyperextension Bench	Hiperextensión sin banco	human
 101d36c2-fea0-58ef-8cdd-3b1db4666404	Ice cream bar, covered with chocolate and nuts	Barra de helados, cubierto de chocolate y nueces	machine
 b4287c2e-e6e3-57d5-ac72-195b2de227e8	Ice cream bar, stick or nugget, with crunch coating	Barra de helados, palo o nugget, con recubrimiento crujiente	machine
 4072e69b-f9a3-5af1-9b48-b86261357df1	Ice cream cone, chocolate covered, with nuts, flavors other than chocolate	Helado de cono, chocolate cubierto, con nueces, sabores distintos al chocolate	machine
@@ -4383,17 +4504,22 @@ ccd79f7b-3341-56c6-b297-ae51505ce3cf	Ice creams, vanilla, light	Helados, vainill
 20795f58-1aa5-5cc5-b449-c2fc357e89fe	Imitation cheese, american or cheddar, low cholesterol	Queso de imitación, americana o cheddar, colesterol bajo	machine
 b3d95fb0-1237-526a-acd0-21fc1a4fab50	Incaparina, dry mix (corn and soy flours), unprepared	Incaparina, mezcla seca (carne y harinas de soja), sin preparar	machine
 c3fd34cb-ad8a-56ac-9387-87a87c891dba	Incline Barbell Triceps Extension	Extensión de tríceps inclinada con barra	glossary
+309f9aee-3c15-5720-9c8a-9d7fbecd3c80	Incline Bench Pull	Remo en banco inclinado	human
 4024c590-4576-56d3-9cf1-e2caf3c5aac1	Incline Cable Chest Press	Press de pecho inclinado en polea	glossary
 569bc9b3-4be1-5191-a4d6-a7ee8f7dbd1b	Incline Cable Flye	Apertura inclinada en polea	glossary
+467cefdd-8284-5fb7-858c-91c58c913fe3	Incline Dumbbell Bench With Palms Facing In	Press inclinado con mancuernas y agarre neutro	human
 d133d6c3-da41-5237-ad85-cb2e5142ef9e	Incline Dumbbell Curl	Curl inclinado con mancuernas	glossary
 751391db-23c9-5802-aa8d-9fd6f954c1ca	Incline Dumbbell Flyes	Aperturas inclinadas con mancuernas	glossary
-cbfb6412-3d7d-5696-90b3-8891e3c32b51	Incline Dumbbell Flyes - With A Twist	Aperturas y giro inclinadas con mancuernas	glossary
+cbfb6412-3d7d-5696-90b3-8891e3c32b51	Incline Dumbbell Flyes - With A Twist	Aperturas inclinadas con giro con mancuernas	human
 3debde17-a195-54ee-94ca-3c5d3a385f56	Incline Dumbbell Press	Press inclinado con mancuernas	glossary
 417e0926-725e-5983-8f69-de40d182f924	Incline Hammer Curls	Curl martillo inclinado	glossary
+c7576351-9e3c-547e-99c1-3e339b0e29b1	Incline Inner Biceps Curl	Curl inclinado de bíceps interno	human
 0d5d1350-39ff-5fe0-b2a2-3b3245bcb5fd	Incline Push-Up	Flexión inclinada	glossary
 a0df1281-74b0-571d-931c-0474f64ed44b	Incline Push-Up Close-Grip	Flexión inclinada con agarre cerrado	glossary
+4369ea6f-9b2a-5372-bdf5-aaa5c8b9f65d	Incline Push-Up Depth Jump	Flexión inclinada con salto en profundidad	human
+15e0315a-9858-5995-95e4-98dbc40cba34	Incline Push-Up Medium	Flexión inclinada con agarre medio	human
 9b349776-a2a7-52ee-9c38-de37e95bcb91	Incline Push-Up Reverse Grip	Flexión inclinada con agarre inverso	glossary
-2c602be7-c85d-5d4e-8efe-d850fc2bdb58	Incline Push-Up Wide	Flexión inclinada ancha	glossary
+2c602be7-c85d-5d4e-8efe-d850fc2bdb58	Incline Push-Up Wide	Flexión inclinada con manos abiertas	human
 fa8f731d-e309-57c0-90ea-759179cf862a	Infant formula, ABBOTT NUTRITION, ALIMENTUM ADVANCE, with iron, powder, not reconstituted, with DHA and ARA	Fórmula infantil, ABBOTT NUTRITION, ALIMENTUM ADVANCE, con hierro, en polvo, sin reconstituir, con DHA y ARA	machine
 e0db19d2-0087-524b-b404-d69317ff9f94	Infant formula, ABBOTT NUTRITION, SIMILAC NEOSURE, ready-to-feed, with ARA and DHA	Fórmula infantil, ABBOTT NUTRITION, SIMILAC NEOSURE, listo para tomar, con ARA y DHA	machine
 5558feca-de77-532b-b44f-bbb877aa0c25	Infant formula, ABBOTT NUTRITION, SIMILAC, ADVANCE, with iron, liquid concentrate, not reconstituted	Fórmula infantil, ABBOTT NUTRITION, SIMILAC, ADVANCE, con hierro, concentrado líquido, sin reconstituir	machine
@@ -4497,24 +4623,34 @@ bfc3e99d-2c58-592a-b67b-8da8000462f2	Infant formula, PBM PRODUCTS, store brand, 
 744e786d-5ab3-559d-b203-15f93ecff5b6	Internal Rotation with Band	Rotación interna con banda elástica	glossary
 79642721-5746-5b5f-8c2b-815b82117a14	Interstate Brands Corp, Wonder Hamburger Rolls	Marcas interestatales corp, Maravilla rollos de hamburguesa	machine
 8c4ab90c-6a2b-5228-a192-226100589b11	Inverted Row	Remo invertido	glossary
+b7cb77e7-7739-5633-96cf-25cd20b37694	Inverted Row with Straps	Remo invertido en suspensión	human
+d580a8d8-1292-5724-914b-f5d7f7b4b3cc	Iron Cross	Cruz de hierro con mancuernas	human
+111a8ecd-68ee-5cc5-8494-62950c9b5196	Isometric Chest Squeezes	Apretón isométrico de pecho	human
+326fad7e-4755-57de-83d3-4e58bc1e91b3	Isometric Neck Exercise - Front And Back	Isométrico de cuello frontal y posterior	human
+0534f1d7-c7d1-5183-bbe7-d8325ebfa60a	Isometric Neck Exercise - Sides	Isométrico de cuello lateral	human
+98cde4ff-4ac1-5cc2-a283-03c84b0194b1	Isometric Wipers	Limpiaparabrisas isométrico	human
 c3688ae6-6480-5b5e-82aa-c6ded6e996fd	Jackfruit, canned, syrup pack	Jackfruit, enlatado, paquete de jarabe	machine
 ec6dc06c-790a-539a-b295-25339fb0a5b4	Jackfruit, raw	Jackfruit, crudo	machine
-05e843a8-5064-5c00-8035-5d3710865d11	Jackknife Sit-Up	Navaja y abdominal	glossary
+05e843a8-5064-5c00-8035-5d3710865d11	Jackknife Sit-Up	Abdominal navaja	human
 716c7f32-7265-5f21-9e36-114faa9c4b88	Jams and preserves	Mermeladas y conservas	machine
 41be9358-2f2a-5c60-b5ed-38a2ce59eacb	Jams and preserves, apricot	Mermeladas y conservas, apricot	machine
 bb6fb16d-2c51-5d0e-9be7-0f9cf4141cc7	Jams and preserves, no sugar (with sodium saccharin), any flavor	Mermeladas y conservas, no azúcar (con sódico saccarina), cualquier sabor	machine
 989aa89b-4223-5d57-90d0-e2fe517da6ae	Jams, preserves, marmalade, reduced sugar	Mermelada, preserves, marmalade, azúcar reducida	machine
 b76e1ca5-bd74-5b9d-99c1-868baa603cb4	Jams, preserves, marmalades, sweetened with fruit juice	Mermelada, preserves, mermeladas, endulzado con zumo de fruta	machine
+345743b1-4dbf-5546-bf59-9ec1af856110	Janda Sit-Up	Abdominal Janda	human
 fe93ffd6-b7dc-569a-a576-87e6a822f5d1	Java-plum, (jambolan), raw	Java-plum, (jambolan), crudo	machine
+1a7a27fe-9e95-54ff-a33a-c6887516347f	Jefferson Squats	Sentadilla Jefferson	human
 03bf12ee-afdb-533a-b098-089e2ab51c68	Jellies	Jellies	machine
 342b2b99-5ebe-5bc2-93bc-d106de664d32	Jellies, no sugar (with sodium saccharin), any flavors	Jellies, no azúcar (con sódico saccarina), cualquier sabor	machine
 fadbc934-6f96-562b-b6b5-cba670824444	Jellies, reduced sugar, home preserved	Jellies, azúcar reducida, hogar preservado	machine
 c43655d9-fb67-5305-99f6-ccf236eefe42	Jellyfish, dried, salted	Medusas, desecado, salado	machine
-fa3ae1a7-a6b5-5e13-b625-4af9e314e25f	Jerk Dip Squat	Envión y fondo y sentadilla	glossary
+ae2b3a3d-bf5c-52dc-ae2e-f717eed744af	Jerk Balance	Equilibrio de envión	human
+fa3ae1a7-a6b5-5e13-b625-4af9e314e25f	Jerk Dip Squat	Flexión de envión	human
 68992f65-9415-5f32-9543-6507b9c67231	Jerusalem-artichokes, raw	Jerusalem-artichokes, crudo	machine
 25ab9d5a-39ac-5d31-ae30-ab0d6377ec17	Jew's ear, (pepeao), raw	El oído de Jew, (pepepeao), crudo	machine
 57da5304-78af-5fc5-bbfc-00bdcc79ad0d	JIMMY DEAN, Sausage, Egg, and Cheese Breakfast Biscuit, frozen, unprepared	JIMMY DEAN, salchicha, huevo, y desayuno de queso galletas, congelado, sin preparar	machine
 f4412fe5-ed3f-57c2-ba15-63614772082a	JM Press	Press JM	glossary
+a8e98395-cc58-5295-9efb-ae8a84ef5e35	Jogging, Treadmill	Trote en cinta	human
 c394bb15-f6f2-582f-a629-7ed48664aad7	Juice, apple and grape blend, with added ascorbic acid	Jugo, mezcla de manzana y uva, con ácido ascórbico añadido	machine
 d949096c-8c8c-5f36-a920-74031f7950f6	Juice, apple, grape and pear blend, with added ascorbic acid and calcium	Jugo, manzana, mezcla de uva y pera, con ácido ascórbico añadido y calcio	machine
 4f5cec9b-e255-54bb-8228-0a77418b291f	Jujube, Chinese, fresh, dried	Jujube, china, fresco, desecado	machine
@@ -4533,18 +4669,27 @@ ebb9b53c-ef74-557f-b9e2-3e1818ce3a28	Kanpyo, (dried gourd strips)	Kanpyo, ( tira
 90ff48b4-ad42-5166-82f7-5a3a946f3848	Keebler, Keebler Chocolate Graham SELECTS	Keebler, Keebler chocolate graham SELECTS	machine
 086aab10-e9b3-563d-9066-9f7c3a679d4b	Kefir, lowfat, plain, LIFEWAY	Kefir, bajo en grasa, natural, LIFEWAY	machine
 4c6f1ba2-2b14-5770-88fd-395efe920cda	Kefir, lowfat, strawberry, LIFEWAY	Kefir, bajo en grasa, frutilla, LIFEWAY	machine
+041c19e5-a5b7-500b-b3c6-121230a3bf65	Keg Load	Carga de barril	human
 3cce9c3d-8aee-5a4e-bc8f-d30746b9fcf3	Keikitos (muffins), Latino bakery item	Keikitos (muffins), Latino panadería	machine
 6fefd8bd-7925-57e7-9bcb-aa286764d8f0	Kernza flour, pre-gelatinized	Harina de kernza, pre-gelatinized	machine
 ea95b579-95aa-5e28-8656-ee8dd09f7a51	Ketchup, restaurant	Ketchup, restaurante	machine
 22f8553b-0915-5fd1-a114-bd16cfdad6d2	Kettlebell Arnold Press	Press Arnold con kettlebell	glossary
+602c382a-be27-5bde-9399-8ade5996c938	Kettlebell Dead Clean	Cargada desde el suelo con kettlebell	human
+bf6dc6ac-c1aa-5b09-a549-aeb9bdae162a	Kettlebell Figure 8	Ocho con kettlebell	human
+5f70184d-7bd2-54ed-a838-212400579c82	Kettlebell Halo	Halo con kettlebell	human
+0898fc3d-7bc6-5b10-825a-f628776f67e5	Kettlebell Halo with Overhead Extension	Halo con kettlebell y extensión	human
 05f3dcb6-cffe-5b3d-a1a5-ae073a879dbd	Kettlebell Hang Clean	Cargada colgante con kettlebell	glossary
 09f8073a-70b8-5785-bd54-9b49997ed7c7	Kettlebell One-Legged Deadlift	Peso muerto a una pierna con kettlebell	glossary
-667dedb9-fc35-5319-9cfd-b015921ec77b	Kettlebell Overhead Triceps Extension	Extensión de tríceps por encima de la cabeza con kettlebell	glossary
+667dedb9-fc35-5319-9cfd-b015921ec77b	Kettlebell Overhead Triceps Extension	Extensión de tríceps sobre la cabeza con kettlebell	glossary
+dfb07d91-f085-5a06-8ac4-897fe323a8ce	Kettlebell Pass Between The Legs	Pase entre piernas con kettlebell	human
+ad227ea7-5ee7-5561-a8da-1ae6580df471	Kettlebell Pirate Ships	Barco pirata con kettlebell	human
 92660f5b-c466-5b0d-bfcb-cfc5dc471f71	Kettlebell Pistol Squat	Sentadilla pistol con kettlebell	glossary
 013cedf5-a266-5119-94a8-5a6e5d0cefb4	Kettlebell Seated Press	Press sentado con kettlebell	glossary
+f40d6bc5-0813-5e75-9103-20fe8641500e	Kettlebell Seesaw Press	Press balancín con kettlebells	human
+99ce9bdb-7446-5e91-898f-7f2313b18c47	Kettlebell Sumo High Pull	Tirón alto sumo con kettlebell	human
 67d7cc2b-60cc-5ccd-bf10-517a77dd781a	Kettlebell Thruster	Thruster con kettlebell	glossary
-51926067-60cd-51a9-831c-089206fc3429	Kettlebell Turkish Get-Up (Lunge style)	Levantamiento turco y zancada con kettlebell	glossary
-80127fdc-689f-52a1-9d6a-8f3b98d431da	Kettlebell Turkish Get-Up (Squat style)	Levantamiento turco y sentadilla con kettlebell	glossary
+51926067-60cd-51a9-831c-089206fc3429	Kettlebell Turkish Get-Up (Lunge style)	Levantamiento turco con zancada con kettlebell	human
+80127fdc-689f-52a1-9d6a-8f3b98d431da	Kettlebell Turkish Get-Up (Squat style)	Levantamiento turco con sentadilla con kettlebell	human
 823a9c1c-ae70-5e60-8efe-f8fc9e84cb1f	Kettlebell Windmill	Molino con kettlebell	glossary
 b47d3d4a-8fda-50ec-8534-654a7f45cf89	KFC, biscuit	KFC, biscuit	machine
 69324681-f4c6-5311-9c4f-6aadb1d4d1e7	KFC, Coleslaw	KFC, Coleslaw	machine
@@ -4574,13 +4719,15 @@ e316e13b-24e7-598e-8f4c-1bc0c128b049	KFC, Fried Chicken, ORIGINAL RECIPE, Wing, 
 77c0fbb7-24f6-50f2-b01c-e6cb7baf30c7	Kielbasa, fully cooked, pan-fried	Kielbasa, completamente cocinado, frito en sartén	machine
 5e63c042-5005-53d5-a5da-6c060b2bade6	Kielbasa, fully cooked, unheated	Kielbasa, completamente cocinado, sin calentar	machine
 eaec5a44-1e1f-538e-9c9b-7d35dfb4640e	Kielbasa, Polish, turkey and beef, smoked	Kielbasa, Pulido, pavo y carne de res, ahumado	machine
+0a3b9d62-00a5-52f3-a38a-bb1405d50779	Kipping Muscle Up	Muscle-up con kipping	human
 5b6ca22b-c2ca-5048-99b7-4a096a1c97ca	Kiwifruit (kiwi), green, peeled, raw	Kiwifruit (kiwi), verde, pelado, crudo	machine
 246bc0ac-0c55-5ccd-9221-63543615276b	Kiwifruit, green, raw	Kiwifruit, verde, crudo	machine
 224428b6-575c-59c0-89c3-5e9297742385	Kiwifruit, ZESPRI SunGold, raw	Kiwifruit, ZESPRI sungold, crudo	machine
 6e679a49-8de9-5fc6-b6cd-405855a48891	Knackwurst, knockwurst, pork, beef	Knackwurst, knockwurst, cerdo, carne de res	machine
-61511cce-7073-579f-8805-22b5e12eecb3	Knee Tuck Jump	Recogimiento y salto de rodilla	glossary
-c1117776-f727-5319-b025-7e92179fea4c	Knee/Hip Raise On Parallel Bars	Elevación de rodilla de cadera en paralelas	glossary
-d94c973a-ce62-5c58-a6e3-10de4f85feb7	Kneeling Cable Crunch With Alternating Oblique Twists	Crunch y giros de oblicuos de rodillas alterno en polea	glossary
+61511cce-7073-579f-8805-22b5e12eecb3	Knee Tuck Jump	Salto con rodillas al pecho	human
+c1117776-f727-5319-b025-7e92179fea4c	Knee/Hip Raise On Parallel Bars	Elevación de rodillas en paralelas	human
+2372b741-01f9-5e3a-aafb-57b544237e14	Kneeling Arm Drill	Braceo de rodillas	human
+d94c973a-ce62-5c58-a6e3-10de4f85feb7	Kneeling Cable Crunch With Alternating Oblique Twists	Crunch en polea de rodillas con giro alterno	human
 eac1df85-2b71-5f9f-94c0-d230d5e3c250	Kneeling Cable Triceps Extension	Extensión de tríceps de rodillas en polea	glossary
 67d08ee5-f3e8-5b89-9f53-430228fb5d6b	Kneeling High Pulley Row	Remo de rodillas en polea alta	glossary
 24bf182b-18ee-552c-9e0f-ecff41849006	Kneeling Jump Squat	Sentadilla con salto de rodillas	glossary
@@ -4899,6 +5046,8 @@ ea857533-1b0d-5be1-a32d-5407981d4b55	Lamb, variety meats and by-products, pancre
 c3f35781-8471-5343-97ef-2c32f32c1bce	Lambsquarters, raw	Lambsquarters, crudo	machine
 27454a29-0bd1-5b23-b7fd-a4f7f0ae5b67	Lambsquarters, raw (Northern Plains Indians)	Lambsquarters, crudo (nórteres llanos indios)	machine
 8502ac72-5276-5aa7-8f18-c1f5c38391ce	Lambsquarters, steamed (Northern Plains Indians)	Lambsquarters, vaporizado (planos northern indians)	machine
+f3d65558-85e7-5679-97a5-4f44d1096ee1	Landmine 180's	Giro de 180 con landmine	human
+78df5cfb-a121-5e06-8351-dab711a04510	Landmine Linear Jammer	Jammer lineal con landmine	human
 8e8bfbfe-3600-5229-b709-ffe617dadb30	Lard	Lard	machine
 5c8429ce-dce8-5217-8131-4a91dc8f17e8	Lasagna with meat & sauce, frozen entree	Lasaña con carne y salsa, heladas	machine
 e7b6dfe7-9ef4-56e7-8a99-e8bc294fe3bb	Lasagna with meat & sauce, low-fat, frozen entree	Lasaña con carne y salsa, bajo contenido de grasa, heladas	machine
@@ -4908,6 +5057,7 @@ a8165fa6-3d7e-5376-9451-8a81ce24188f	Lasagna, cheese, frozen, unprepared	Lasaña
 b2246390-43c0-5c13-86d4-0ff54cd90e9b	Lasagna, Vegetable, frozen, baked	Lasaña, Vegetal, congelado, horneado	machine
 6d8f55ac-9cc0-51bb-ab6e-1e4ff13714ee	Lateral Bound	Salto largo lateral	glossary
 5a2fcb7a-603f-551f-ac8e-37b3448f26d2	Lateral Box Jump	Salto al cajón lateral	glossary
+7513cfea-e825-5605-a5f2-6885a040f31d	Lateral Cone Hops	Saltos laterales sobre conos	human
 118cc2b1-d19f-5590-a4cf-bef0e75c097a	Lateral Raise - With Bands	Elevación lateral con bandas elásticas	glossary
 32b9c8de-bd6f-5360-8b0e-e8611caaebc3	LEAN POCKETS, Ham N Cheddar	LEAN POCKETS, Ham n cheddar	machine
 c7331c0a-01b4-5b9f-982f-c101fd52c3e2	Lean Pockets, Meatballs & Mozzarella	Bolsillos magros, Albóndigas &amp; mozzarella	machine
@@ -4924,7 +5074,10 @@ c5a43550-6c50-5b69-bea7-89664a7a6904	Leeks, (bulb and lower leaf-portion), cooke
 0c1b4b92-8cc4-520c-b58b-909040061c7a	Leeks, (bulb and lower leaf-portion), raw	Leeks, (bulb and lower leaf-portion), crudo	machine
 0e9746f5-a16c-5a4f-8830-4d74d8eba129	Leeks, (bulb and lower-leaf portion), freeze-dried	Leeks, (porción de bacalao y hoja inferior), congelada	machine
 658d3b19-f9a0-593a-bd8d-2e65c64b0dc9	Leg Extensions	Extensiones de cuádriceps	glossary
+2bb59b34-3f6d-56a8-a40b-e1e450c15c31	Leg Lift	Elevación de pierna	human
 d6bab489-ae55-5ca5-9d72-feceeddc0f23	Leg Press	Prensa de piernas	glossary
+6afbc43f-bb7e-587a-a314-e63461807c68	Leg Pull-In	Recogimiento de piernas	human
+22d9856b-c956-537d-be72-1a4fa5a02b12	Leg-Over Floor Press	Press en el suelo con pierna cruzada	human
 17b8aaed-221a-511a-8078-14d6bcce7425	Lemon grass (citronella), raw	Hierba de limón (citronella), crudo	machine
 81109547-226c-57a9-bba1-6de0cd011234	Lemon juice from concentrate, bottled, CONCORD	Zumo de limón de concentrado, embotellado, CONCORD	machine
 0d329a38-892b-56ad-b980-03bce8def904	Lemon juice from concentrate, bottled, REAL LEMON	Zumo de limón de concentrado, embotellado, REAL LEMON	machine
@@ -4958,6 +5111,7 @@ f3b063ac-3f8b-57af-b68a-732c58d60880	Lettuce, red leaf, raw	Lechuga, hoja roja, 
 d42e1c89-f55a-50c3-b5cd-0ef3b68a72d9	Leverage Decline Chest Press	Press de pecho declinado en máquina de palanca	glossary
 65c25c96-dacb-552f-b952-83a045aeca7a	Leverage High Row	Remo alto en máquina de palanca	glossary
 83cc459b-42d3-5478-b862-b49fe83f02f4	Leverage Incline Chest Press	Press de pecho inclinado en máquina de palanca	glossary
+601f8998-ffa3-5079-a024-e2538aed53e4	Leverage Iso Row	Remo en máquina de palanca	human
 9d27c2dc-23de-5b2b-8efd-408f1d00a041	Leverage Shoulder Press	Press de hombros en máquina de palanca	glossary
 6a5df145-5dc4-56bd-8dde-182b03042411	Leverage Shrug	Encogimiento de hombros en máquina de palanca	glossary
 5f8e2aef-30e3-5d9f-856b-9dd0c5de7493	Light ice cream, Creamsicle	Helado ligero, Cremoso	machine
@@ -4985,6 +5139,9 @@ b43063af-f39d-5530-80c9-8d0baa084c92	Lima beans, large, mature seeds, cooked, bo
 db4187a7-0944-5618-b6cb-3ef31c47931f	Lime juice, raw	Zumo de limón, crudo	machine
 6f8ae0d0-24ff-5c43-980b-c57b4ec7261d	Limeade, frozen concentrate, prepared with water	Limeada, concentrado congelado, preparado con agua	machine
 77c4780e-ee32-5a6a-bb31-26eab633a2a7	Limes, raw	Limes, crudo	machine
+7f9c7ee3-d6db-5044-8e86-792552f3ff38	Linear 3-Part Start Technique	Salida lineal en tres fases	human
+0c8e2632-b1fa-5caf-a7a4-024149a5efa9	Linear Acceleration Wall Drill	Aceleración lineal contra la pared	human
+9eeb1b47-cfcc-5514-9ccd-f7a29d7c30f8	Linear Depth Jump	Salto en profundidad lineal	human
 513d0900-be75-5445-9bfd-fe50ed059309	Litchis, dried	Litchis, desecado	machine
 c6fc1def-ca4f-5378-9869-4bd6923e4831	Litchis, raw	Litchis, crudo	machine
 1fc09a64-8db8-5e15-9d4c-1276cf1c5ac8	LITTLE CAESARS 14" Cheese Pizza, Large Deep Dish Crust	Pizza de queso de 14", Gran corteza de plato profundo	machine
@@ -4997,16 +5154,18 @@ d297882f-4e01-5c94-ab4b-171f4dafa0b1	LITTLE CAESARS 14" Original Round Pepperoni
 fe29c4b2-b4aa-598e-8c1c-6d7f0c2d024d	Liver sausage, liverwurst, pork	Salchicha hepática, hígadowurst, cerdo	machine
 c607dbd2-267a-59c2-bd94-937d0c3fad48	Liverwurst spread	Hepática diseminación	machine
 83d69620-d48a-538d-acd0-71e2adf761b4	Lobster, tail only, frozen, wild caught	Langosta, sólo la cola, congelado, de captura silvestre	machine
+a8b8502b-786e-5eb0-84b3-dfa89f4bd5aa	Log Lift	Levantamiento de tronco	human
 de1b9e60-7f4d-5eb2-911b-7e0edec3e2e3	Loganberries, frozen	Loganberries, congelado	machine
+71afe046-039c-5f17-a3e5-149fff565451	London Bridges	Puente de Londres en cuerda	human
 d71c857c-ebf8-5732-b357-7f0d796a595c	Longans, dried	Longans, desecado	machine
 333e5689-7e87-540d-b075-594f522ddd99	Longans, raw	Longans, crudo	machine
 94202fa1-fa47-589c-970e-0237b601d64a	Loquats, raw	Loquats, crudo	machine
 acc27298-a603-5e33-bbe8-01dce65d6bb0	Lotus root, cooked, boiled, drained, with salt	Lotus root, cocido, hervido, escurrido, con sal	machine
 68a047ac-656b-5229-9564-820523aef557	Lotus root, cooked, boiled, drained, without salt	Lotus root, cocido, hervido, escurrido, sin sal	machine
 36f641c4-ca85-5c80-a5d6-58c92ec23d35	Lotus root, raw	Lotus root, crudo	machine
-69b3c25f-e705-54df-a7dc-27f2e30c601c	Low Cable Crossover	Cruce en polea bajo en polea	glossary
+69b3c25f-e705-54df-a7dc-27f2e30c601c	Low Cable Crossover	Cruce en polea bajo	glossary
 e529ddc7-3581-58b2-ab02-67b0ee60cfa5	Low Cable Triceps Extension	Extensión de tríceps baja en polea	glossary
-c1bea9e0-8c0e-5393-a489-498b177cb5ef	Low Pulley Row To Neck	Remo de cuello en polea baja	glossary
+c1bea9e0-8c0e-5393-a489-498b177cb5ef	Low Pulley Row To Neck	Remo al cuello en polea baja	human
 525fad61-5c4b-58c2-8bb7-7c8e83ab8485	Luncheon meat, pork and chicken, minced, canned, includes Spam Lite	Carne de almuerzo, cerdo y pollo, minados, enlatado, incluye la lite de spam	machine
 0215f1ca-a4f8-5232-baf2-e7c9ec107f30	Luncheon meat, pork with ham, minced, canned, includes Spam (Hormel)	Carne de almuerzo, cerdo con jamón, minados, enlatado, incluye spam (hormel)	machine
 88d93791-43c1-5b40-86bc-d1b8c3fea3b9	Luncheon meat, pork, canned	Carne de almuerzo, cerdo, enlatado	machine
@@ -5017,23 +5176,28 @@ a473eb0a-237f-5ba9-89cb-0b633897e919	Luncheon slices, meatless	Rebanadas de almu
 70235040-d7f0-56db-a370-0864492e1536	Lunchmeat, ham, black forest, sliced	Almuerzo, jamón, bosque negro, en rebanadas	machine
 752573eb-8f1f-5b2e-a6c7-98147df19372	Lunchmeat, roast beef, sliced, prepackaged	Almuerzo, carne asada, en rebanadas, prepaqueteado	machine
 e018a75f-109e-58e7-a136-f4586e48159a	Lunchmeat, turkey, oven roasted, sliced	Almuerzo, pavo, horno asado, en rebanadas	machine
-14942288-d540-518b-b9ee-e6ec0595410a	Lunge Sprint	Zancada y sprint	glossary
+3f38808a-eae5-53fd-aeb5-52c6e0671216	Lunge Pass Through	Zancada con pase de kettlebell	human
+14942288-d540-518b-b9ee-e6ec0595410a	Lunge Sprint	Sprint desde zancada	human
 b6debfad-1684-518a-a660-84bc7df6cc5d	Lupins, mature seeds, cooked, boiled, with salt	Lupins, semillas maduras, cocido, hervido, con sal	machine
 e447690e-7d7a-5840-bc9d-f55b11061190	Lupins, mature seeds, cooked, boiled, without salt	Lupins, semillas maduras, cocido, hervido, sin sal	machine
 227e08cc-5f39-5c0a-bd0a-d3f7c74312a5	Lupins, mature seeds, raw	Lupins, semillas maduras, crudo	machine
 d4cf368d-3ea8-5cec-a79c-06c1431b5d7c	Luxury loaf, pork	Sorda de lujo, cerdo	machine
-02de8fce-cd6b-55c8-ae3f-6cbaa69f3052	Lying Cable Curl	Curl tumbado en polea	glossary
-17b1cfaf-49ba-5cbe-a271-937b2f1981cc	Lying Close-Grip Bar Curl On High Pulley	Curl tumbado con agarre cerrado con barra en polea alta	glossary
-46e172c6-dd0c-5a81-8bc2-b986096d35a8	Lying Close-Grip Barbell Triceps Press To Chin	Press y dominada supina de tríceps tumbado con agarre cerrado con barra	glossary
-25afb7e4-2be2-559d-844c-90deb7bdb947	Lying Dumbbell Tricep Extension	Extensión de tríceps tumbada con mancuernas	glossary
-2a2f452c-be75-5a99-813b-2f27284526c0	Lying High Bench Barbell Curl	Curl tumbado alto en banco con barra	glossary
-b5aee80d-289a-52a8-acc7-77cf2e27e30e	Lying Leg Curls	Curl femoral tumbado	glossary
-1316f3f3-2571-52f5-887f-3cbad0c7dd20	Lying Machine Squat	Sentadilla tumbada en máquina	glossary
-cc9536e8-0827-506d-9651-3042f5c6d7d9	Lying One-Arm Lateral Raise	Elevación lateral tumbada a una mano	glossary
-02790b74-a45e-5cda-a8c1-9696d02cae34	Lying Rear Delt Raise	Elevación de deltoides posterior tumbada	glossary
-221bbc10-e7d2-5959-a426-015cf9bca575	Lying Supine Dumbbell Curl	Curl tumbado boca arriba con mancuernas	glossary
-63a69a20-3825-5d3e-916b-88bf42955fab	Lying T-Bar Row	Remo en T tumbado	glossary
-a2431f3e-26d2-5888-bda2-257b65574aab	Lying Triceps Press	Press de tríceps tumbado	glossary
+02de8fce-cd6b-55c8-ae3f-6cbaa69f3052	Lying Cable Curl	Curl acostado en polea	glossary
+4f1aaa37-fb0c-5701-8b4e-2f4d2c19e36d	Lying Cambered Barbell Row	Remo acostado con barra curvada	human
+17b1cfaf-49ba-5cbe-a271-937b2f1981cc	Lying Close-Grip Bar Curl On High Pulley	Curl acostado con agarre cerrado con barra en polea alta	glossary
+2dae061d-1d7f-5f75-bb9c-95e415ab7c2e	Lying Close-Grip Barbell Triceps Extension Behind The Head	Extensión de tríceps tras nuca con barra y agarre cerrado	human
+46e172c6-dd0c-5a81-8bc2-b986096d35a8	Lying Close-Grip Barbell Triceps Press To Chin	Press de tríceps al mentón acostado con barra	human
+25afb7e4-2be2-559d-844c-90deb7bdb947	Lying Dumbbell Tricep Extension	Extensión de tríceps acostado con mancuernas	glossary
+478b920c-fa7c-5b77-a188-eec018316ea3	Lying Face Down Plate Neck Resistance	Extensión de cuello con disco boca abajo	human
+907c56fd-2f47-5165-b01e-e5507ac88396	Lying Face Up Plate Neck Resistance	Flexión de cuello con disco boca arriba	human
+2a2f452c-be75-5a99-813b-2f27284526c0	Lying High Bench Barbell Curl	Curl acostado en banco alto con barra	human
+b5aee80d-289a-52a8-acc7-77cf2e27e30e	Lying Leg Curls	Curl femoral acostado	glossary
+1316f3f3-2571-52f5-887f-3cbad0c7dd20	Lying Machine Squat	Sentadilla acostado en máquina	glossary
+cc9536e8-0827-506d-9651-3042f5c6d7d9	Lying One-Arm Lateral Raise	Elevación lateral acostado a una mano	glossary
+02790b74-a45e-5cda-a8c1-9696d02cae34	Lying Rear Delt Raise	Elevación de deltoides posterior acostado	glossary
+221bbc10-e7d2-5959-a426-015cf9bca575	Lying Supine Dumbbell Curl	Curl acostado boca arriba con mancuernas	glossary
+63a69a20-3825-5d3e-916b-88bf42955fab	Lying T-Bar Row	Remo en T acostado	glossary
+a2431f3e-26d2-5888-bda2-257b65574aab	Lying Triceps Press	Press de tríceps acostado	glossary
 bb97e17a-2952-591a-ad36-1d487898021c	Macaroni and cheese dinner with dry sauce mix, boxed, uncooked	Macaroni y queso cena con mezcla de salsa seca, boxeada, crudo	machine
 99a4d371-1d5b-5c4d-a454-9bffd06fb2da	Macaroni and cheese loaf, chicken, pork and beef	Macaroni y hoja de queso, pollo, cerdo y carne de res	machine
 1ca982a5-c2e8-551e-b2ec-ee8ca73184b9	Macaroni and cheese, box mix with cheese sauce, prepared	Macaroni y queso, caja mezcla con salsa de queso, preparado	machine
@@ -5048,7 +5212,8 @@ cd7e5cfd-ea8e-5ffd-afab-1ef5b2e38234	Macaroni or noodles with cheese, microwavea
 22dff33d-944c-51a8-a073-0f64bd4d1bae	Macaroni, vegetable, enriched, dry	Macaroni, vegetal, enriquecido, seco	machine
 f14a8a1f-9b5e-59fe-83e4-48bdd989f203	Machine Bench Press	Press de banca en máquina	glossary
 36a220e0-6f6a-5d09-9376-53e62c907935	Machine Bicep Curl	Curl de bíceps en máquina	glossary
-fae861a5-4fca-5bb4-a755-41b458701666	Machine Shoulder (Military) Press	Press militar de hombros en máquina	glossary
+03fd82b7-21b7-5ce1-b19f-4f416579ce7c	Machine Preacher Curls	Curl predicador en máquina	human
+fae861a5-4fca-5bb4-a755-41b458701666	Machine Shoulder (Military) Press	Press militar en máquina	human
 e9093eda-4162-5b4a-a59c-d031ef36443f	Machine Triceps Extension	Extensión de tríceps en máquina	glossary
 56d1d16d-967b-5a38-b5cf-c243ca155e15	Mahi mahi, frozen, wild caught	Mahi mahi, congelado, de captura silvestre	machine
 8ea18b04-80e5-545a-a551-232a8a5864de	Malabar spinach, cooked	Espinacas malabares, cocido	machine
@@ -5164,11 +5329,15 @@ fe4aad82-d697-5aba-91f4-fd39ea358c98	McDONALD'S, Vanilla Reduced Fat Ice Cream C
 81aa88ee-09cf-54e5-8f05-1b9b7884e1b5	Meat extender	Carne extenso	machine
 5652d37b-42c1-5d12-8a4d-bfd5be7142e7	Meatballs, frozen, Italian style	Albóndigas, congelado, Estilo italiano	machine
 e42d2cff-947d-5777-9ca7-7a96b3fff8b0	Meatballs, meatless	Albóndigas, carne sin carne	machine
+9b535d15-9512-5080-aabc-b188b3c93bab	Medicine Ball Chest Pass	Pase de pecho con balón medicinal	human
+ea3fd6b3-b562-5b2b-9b14-332e08af273b	Medicine Ball Full Twist	Giro completo con balón medicinal	human
+94289889-1b30-51b6-8323-422423a73811	Medicine Ball Scoop Throw	Lanzamiento desde abajo con balón medicinal	human
 c65af606-754b-5055-8a34-76f0b0f463e0	Melon balls, frozen	Bolas de melón, congelado	machine
 2eafa8d0-21a8-5323-a673-c040b72a538f	Melon, banana (Navajo)	Melón, plátano (navajo)	machine
 4150f4ec-a40c-5b0e-b913-dca486c0f964	Melons, cantaloupe, raw	Melones, cantaloupe, crudo	machine
 1dd1ee6f-3873-554c-915a-9b17ee544c43	Melons, casaba, raw	Melones, casaba, crudo	machine
 ed39eab8-82d0-5860-9d4a-d5370ccbba7f	Melons, honeydew, raw	Melones, honeydew, crudo	machine
+93d4602d-88bc-5e60-baec-97dd6ff15159	Middle Back Shrug	Retracción escapular con mancuernas	human
 bd20975c-9caf-5a7e-8175-89b59480e684	Milk and cereal bar	Bar de leche y cereales	machine
 e89d9301-c295-5091-885b-369c9df4b9ca	Milk dessert bar, frozen, made from lowfat milk	Bar de postres, congelado, hecho de leche con bajo contenido de grasa	machine
 72089b45-5dab-5d6e-a5f3-e1d96cc304eb	Milk dessert, frozen, milk-fat free, chocolate	Postre, congelado, leche sin grasa, chocolate	machine
@@ -5233,6 +5402,7 @@ a0b955f7-5252-5ff5-86d3-1e1cbdeb087b	Millet, raw	Millet, crudo	machine
 3d28359f-6a2f-5303-be9a-59389c3ed065	Millet, whole grain	Millet, integral	machine
 6b3876b1-11e1-51a0-a536-bf3f53a3b16c	Miso	Miso	machine
 0fe7050c-a0e1-5cdd-985b-c8502844d2f3	Mission Foods, Mission Flour Tortillas, Soft Taco, 8 inch	Alimentos de misión, Tortillas de harina de misión, Taco suave, 8 pulgadas	machine
+d7cdc84b-f3eb-5385-a476-fa22773f2c0a	Mixed Grip Chin	Dominada con agarre mixto	human
 8034caef-e43f-5eb6-b317-d2f5ccd23a09	Molasses	Melaza	machine
 ea835340-d304-545e-aae4-012d5e62f008	Mollusks, abalone, mixed species, cooked, fried	Moluscos, abalone, especies mixtas, cocido, frito	machine
 db2cb139-c1fd-503b-9e11-62edbfea3898	Mollusks, abalone, mixed species, raw	Moluscos, abalone, especies mixtas, crudo	machine
@@ -5266,6 +5436,7 @@ be1c6e0a-d825-58b9-9630-70aa65375fe4	Mollusks, scallop, mixed species, raw	Molus
 75c66ae7-f609-58ab-94db-f0236402acba	Mollusks, squid, mixed species, raw	Moluscos, calamares, especies mixtas, crudo	machine
 00792db2-25e4-52ca-9e6e-ac31b27e47a3	Mollusks, whelk, unspecified, cooked, moist heat	Moluscos, whelk, no especificada, cocido, calor húmedo	machine
 70dfe238-6a67-59fd-a27f-b7d79689ef65	Mollusks, whelk, unspecified, raw	Moluscos, whelk, no especificada, crudo	machine
+99a33c28-ceea-516b-a844-8be0f7f10102	Monster Walk	Caminata de monstruo con banda elástica	human
 70366728-bd38-55a9-9b8c-35c93b889751	Moose, liver, braised (Alaska Native)	Moose, hígado, brasilado (alaska nativa)	machine
 eb2e461f-b7f7-574f-87d0-6370be5e1d6e	Moose, meat, raw (Alaska Native)	Moose, carne, crudo (alaska nativa)	machine
 3d7e0037-781f-5037-bc12-60bbb2f922bd	MORI-NU, Tofu, silken, extra firm	MORI-NU, tofu, seda, firma extra	machine
@@ -5284,6 +5455,7 @@ ad6d8f8a-1636-53eb-a9aa-2658fa43827c	Mountain yam, hawaii, cooked, steamed, with
 62e42ea9-0b6e-506e-b094-fc14eb24d2a8	Mountain yam, hawaii, raw	Montaña yam, hawaii, crudo	machine
 92a60afe-5d2d-5686-924f-c7b18bf5763a	Mouse nuts, roots (Alaska Native)	Nueces, raíces (alaska nativa)	machine
 5f9ad6e2-7f59-5068-ac8f-b507580baccd	Mouse nuts, seedlings (Alaska Native)	Nueces, plántulas (alaska nativa)	machine
+c67f0907-efc0-536a-866b-a4abc40be7b0	Moving Claw Series	Serie de garra en movimiento	human
 32a9076f-0332-5152-9173-95882c732e8e	Muffin, blueberry, commercially prepared, low-fat	Magdalena, arándano, preparado comercialmente, bajo contenido de grasa	machine
 47ef3a45-b9ac-5517-8c28-37c31bc0ef16	Muffins, blueberry, commercially prepared (Includes mini-muffins)	Magdalenas, arándano, preparado comercialmente (incluye minimuffins)	machine
 25b2fa62-595d-5d55-aa5d-d7b601c01077	Muffins, blueberry, dry mix	Magdalenas, arándano, mezcla seca	machine
@@ -5316,6 +5488,7 @@ c4804769-b07a-5a04-ad26-73e690f56bf7	Muffins, English, mixed-grain (includes gra
 d325ee5a-7d44-59a1-ba50-fca9414a1fb3	Mungo beans, mature seeds, cooked, boiled, with salt	Frijoles mungo, semillas maduras, cocido, hervido, con sal	machine
 f3029205-9ebc-541f-932a-f3e9265de914	Mungo beans, mature seeds, cooked, boiled, without salt	Frijoles mungo, semillas maduras, cocido, hervido, sin sal	machine
 b9c89b48-6547-5576-b6f7-d6ece190bfdb	Mungo beans, mature seeds, raw	Frijoles mungo, semillas maduras, crudo	machine
+9b58e290-8d5f-52d6-a9d4-4a41a2dd7539	Muscle Snatch	Arranque muscular	human
 af15e821-9db7-5a72-815c-63fc82221f93	Muscle Up	Muscle-up	glossary
 7766f023-3b09-56a7-ac31-194668a503db	Mush, blue corn with ash (Navajo)	Mush, maíz azul con ceniza (navajo)	machine
 4add1b7a-010e-56bd-a3c8-35dc0af349c5	Mushroom corn, puffed, organic	Hongos de maíz, puffed, orgánico	machine
@@ -5372,10 +5545,12 @@ aa06b75c-6605-5306-885a-256498748e1f	Nabisco, Nabisco Snackwell's Fat Free Devil
 90e2b1c7-5a67-55db-807d-0f55a27fe3d5	Nance, canned, syrup, drained	Nance, enlatado, sirope, escurrido	machine
 c5d4f34d-ba11-5fe7-a68f-800ab773b9ca	Nance, frozen, unsweetened	Nance, congelado, sin azúcar	machine
 aa5819f1-58cb-5b19-b63c-a11cda0203e1	Naranjilla (lulo) pulp, frozen, unsweetened	Naranjilla (lulo) pulpa, congelado, sin azúcar	machine
+47823507-a498-53e9-9ae1-2e30e020919e	Narrow Stance Hack Squats	Sentadilla hack con apertura estrecha	human
 75e4976c-0901-59b8-8312-6dcf1ccb5da6	Narrow Stance Leg Press	Prensa de piernas con apertura estrecha	glossary
 fa0415d1-8a68-561e-a791-7e6a2b32e741	Narrow Stance Squats	Sentadillas con apertura estrecha	glossary
 93ad6bf5-0afb-52e1-bbce-9cdd5151e422	Natto	Natto	machine
-a06468b4-217e-5c50-b164-463d3b34c5fd	Neck Press	Press de cuello	glossary
+be5426f4-af2d-5fb3-b213-86f820f861f8	Natural Glute Ham Raise	Curl nórdico	human
+a06468b4-217e-5c50-b164-463d3b34c5fd	Neck Press	Press de banca al cuello	human
 714279ec-89c1-50f2-b4bc-f17e5bc91727	Nectarines, raw	Nectarinas, crudo	machine
 faf228b1-d681-5085-96b8-1ebe179e0e95	New zealand spinach, cooked, boiled, drained, with salt	Nuevo celo y espinacas, cocido, hervido, escurrido, con sal	machine
 ae418b4a-86eb-5445-9813-d91ef4047a4e	New Zealand spinach, cooked, boiled, drained, without salt	Nuevo celo y espinacas, cocido, hervido, escurrido, sin sal	machine
@@ -5596,6 +5771,7 @@ eec4289d-2c6e-5562-8980-b36f15d36f93	Olives, green, Manzanilla, stuffed with pim
 94fdb6d7-678f-5a37-9630-5f68623607bf	Olives, pickled, canned or bottled, green	Aceitunas, escotillas, enlatado o embotellado, verde	machine
 b18af07b-b50a-5427-aca1-1f4ca020ec7c	Olives, ripe, canned (jumbo-super colossal)	Aceitunas, maduro, enlatado (jumbo-super colosal)	machine
 f99abed8-320b-502d-b933-461ddf8a17d7	Olives, ripe, canned (small-extra large)	Aceitunas, maduro, enlatado (pequeño-extra grande)	machine
+e6e943f8-8bff-52d8-a162-433eee26b6a8	Olympic Squat	Sentadilla olímpica	human
 c85513df-83c5-577d-93f5-f7f552f739b4	ON THE BORDER, cheese enchilada	ON THE BORDER, queso enchilada	machine
 1ec2a508-55f5-5c8e-b135-c41b8c8991ed	ON THE BORDER, cheese quesadilla	ON THE BORDER, queso quesadilla	machine
 7c6d8e58-8a40-5cbf-8afc-3e44e762eb72	ON THE BORDER, Mexican rice	ON THE BORDER, Arroz mexicano	machine
@@ -5606,23 +5782,31 @@ c1e40ff0-5887-558d-83c5-defb3ba087e9	One Arm Chin-Up	Dominada supina a una mano	
 5a3a5c4b-d4b9-52ed-94e2-c577c3e73ccc	One Arm Dumbbell Preacher Curl	Curl predicador a una mano con mancuernas	glossary
 8302f20f-3593-5b3c-80d2-c74ed357e7b0	One Arm Floor Press	Press en el suelo a una mano	glossary
 fbc7f54a-0ff2-5f4c-967b-f82590757f18	One Arm Lat Pulldown	Jalón de dorsales a una mano	glossary
+5e07d9a5-bd16-5856-8be5-f5ecad3c8042	One Arm Pronated Dumbbell Triceps Extension	Extensión de tríceps a una mano en prono	human
+1d07190b-8886-5a07-beb2-94d132483907	One Arm Supinated Dumbbell Triceps Extension	Extensión de tríceps a una mano en supino	human
 d5414026-fccd-5f3d-90a2-abfe4d8eb06d	One Leg Barbell Squat	Sentadilla a una pierna con barra	glossary
 1eb7c8b9-2c48-58e6-8752-2ee5ab227d43	One-Arm Dumbbell Row	Remo a una mano con mancuernas	glossary
 d5553368-a76f-57f6-a988-6dca2ad13cc3	One-Arm Flat Bench Dumbbell Flye	Apertura a una mano en banco plano con mancuernas	glossary
+d06ae7c7-6783-5fa1-b25a-359a28830982	One-Arm High-Pulley Cable Side Bends	Flexión lateral en polea alta a una mano	human
 f77d8851-a1e9-5e54-89a0-a8de41608a9d	One-Arm Incline Lateral Raise	Elevación lateral a una mano inclinada	glossary
 5d44337f-b481-59f8-8932-133b915562e7	One-Arm Kettlebell Clean	Cargada a una mano con kettlebell	glossary
 6b6f1bd4-b1e5-5730-8c0d-67b2bf294312	One-Arm Kettlebell Clean and Jerk	Dos tiempos a una mano con kettlebell	glossary
 d7897ecc-daa3-5a5b-806a-6066e631f77b	One-Arm Kettlebell Floor Press	Press en el suelo a una mano con kettlebell	glossary
 df0da1cb-93f3-5e99-aa21-55dae97f8644	One-Arm Kettlebell Jerk	Envión a una mano con kettlebell	glossary
-1a991585-a8f3-56bc-af2c-f5fff9f77325	One-Arm Kettlebell Military Press To The Side	Press militar a una mano lateral con kettlebell	glossary
+1a991585-a8f3-56bc-af2c-f5fff9f77325	One-Arm Kettlebell Military Press To The Side	Press militar lateral a una mano con kettlebell	human
+aea6bd02-1e88-52ab-bca0-72309d7e2dd0	One-Arm Kettlebell Para Press	Press paralelo con kettlebell a una mano	human
 d0b68fae-25a6-5eb0-92ad-ae7e6ddc5bea	One-Arm Kettlebell Push Press	Push press a una mano con kettlebell	glossary
 430c386f-d44a-5359-89d1-f1e3d3ed2524	One-Arm Kettlebell Row	Remo a una mano con kettlebell	glossary
-70834e70-3fbe-5bae-9179-af86b8adacdd	One-Arm Kettlebell Snatch	Arrancada a una mano con kettlebell	glossary
+70834e70-3fbe-5bae-9179-af86b8adacdd	One-Arm Kettlebell Snatch	Arranque a una mano con kettlebell	glossary
 d9b7a27e-4a1d-5171-b141-bcb268486094	One-Arm Kettlebell Split Jerk	Envión dividido a una mano con kettlebell	glossary
+72e6c89b-fe87-54a1-9e24-71050c0d1a00	One-Arm Kettlebell Split Snatch	Arranque en tijera con kettlebell a una mano	human
 dc4ba56b-65b7-5037-9e95-8ceeadb3aaef	One-Arm Kettlebell Swings	Swings a una mano con kettlebell	glossary
+8cd5e888-a48f-5b2d-b459-7d249e73ef7b	One-Arm Long Bar Row	Remo con barra landmine a una mano	human
 4b69fd8d-c9fe-5370-bb7c-df5bd231bf0e	One-Arm Medicine Ball Slam	Lanzamiento al suelo a una mano con balón medicinal	glossary
-3791afff-84f5-56d0-8f5b-0f8df529b8c7	One-Arm Overhead Kettlebell Squats	Sentadillas a una mano por encima de la cabeza con kettlebell	glossary
+dd164541-2e93-5250-95ee-4c20379bb778	One-Arm Open Palm Kettlebell Clean	Cargada con kettlebell a una mano con palma abierta	human
+3791afff-84f5-56d0-8f5b-0f8df529b8c7	One-Arm Overhead Kettlebell Squats	Sentadillas a una mano sobre la cabeza con kettlebell	glossary
 ee216a2b-b1ed-5437-8de7-82aca8e14ac7	One-Arm Side Deadlift	Peso muerto a una mano lateral	glossary
+0a0fc587-fca2-5937-90f9-24b0785da17e	One-Arm Side Laterals	Elevación lateral a una mano	human
 8417c71f-22a9-592f-8611-dcf710b2fad0	One-Legged Cable Kickback	Patada a una pierna en polea	glossary
 c41ec0a1-a763-5548-aa26-c510a9e65dd6	Onion rings, breaded, par fried, frozen, prepared, heated in oven	Anillos de cebolla, empanizado, par fried, congelado, preparado, calentado en horno	machine
 be86ba30-3996-57b5-a7f2-bd6bfc0cd60a	Onion rings, breaded, par fried, frozen, unprepared	Anillos de cebolla, empanizado, par fried, congelado, sin preparar	machine
@@ -5646,6 +5830,7 @@ f2da164b-6c4b-5546-882b-274e8764d63b	Onions, spring or scallions (includes tops 
 07950335-98ea-585d-8017-ddaaf7126585	Onions, yellow, sauteed	Cebollas, amarillo, sauteed	machine
 6f2db866-f5f0-568d-84aa-f3da8652030e	Onions, young green, tops only	Cebollas, joven verde, tops sólo	machine
 f032f169-6507-5b91-a75b-92d71ca9e5bc	Oopah (tunicate), whole animal (Alaska Native)	Oopah (tunicate), animal entero (alaska nativa)	machine
+0c29b897-1c5a-5b41-a445-4f54e9a8c1d1	Open Palm Kettlebell Clean	Cargada con kettlebell con palma abierta	human
 978c8109-5ea8-5728-ae5e-39ed8ad7949e	Orange juice, canned, unsweetened	Jugo de naranja, enlatado, sin azúcar	machine
 6be2afdd-465a-5e52-8a4d-8434540bc041	Orange juice, chilled, includes from concentrate	Jugo de naranja, refrigerado, incluye desde concentrado	machine
 ba767b69-4125-561a-900d-daf29317284c	Orange juice, chilled, includes from concentrate, with added calcium	Jugo de naranja, refrigerado, incluye desde concentrado, con calcio añadido	machine
@@ -5692,10 +5877,17 @@ d57a75f7-9a95-55b6-99fc-7f851513910d	Ostrich, oyster, cooked	Ostrich, oyster, co
 f21f88c2-a8d8-53de-996c-e9392a03d583	Ostrich, tip trimmed, raw	Ostrich, punta recortada, crudo	machine
 ee7bca53-d5dc-5dab-b85f-3f0ac1afa364	Ostrich, top loin, cooked	Ostrich, lomo superior, cocido	machine
 dc83929f-b1ef-5abc-9b08-988c8bef8f39	Ostrich, top loin, raw	Ostrich, lomo superior, crudo	machine
-7068cd33-a6ec-592f-a212-37083910984c	Overhead Cable Curl	Curl por encima de la cabeza en polea	glossary
-0dbd5cfd-c3a4-5cdc-b4e3-77693b2e5250	Overhead Slam	Lanzamiento al suelo por encima de la cabeza	glossary
-a938e6d9-23a0-5d87-94c3-1a5cfc5a3a3b	Overhead Squat	Sentadilla por encima de la cabeza	glossary
+e58676ee-e612-5623-98b1-81299cede2f6	Otis-Up	Otis-up	human
+7068cd33-a6ec-592f-a212-37083910984c	Overhead Cable Curl	Curl sobre la cabeza en polea	glossary
+0dbd5cfd-c3a4-5cdc-b4e3-77693b2e5250	Overhead Slam	Lanzamiento al suelo sobre la cabeza	glossary
+a938e6d9-23a0-5d87-94c3-1a5cfc5a3a3b	Overhead Squat	Sentadilla sobre la cabeza	glossary
 5476e376-2f89-5f5e-9720-222f99099e8d	Owl, horned, flesh, raw (Alaska Native)	Owl, horneado, pulpa, crudo (alaska nativa)	machine
+d616faed-bb0c-57a2-be51-2f16b33fa95e	Pallof Press	Press Pallof	human
+f7d778b9-8960-5d80-acb2-3111e5bb2194	Pallof Press With Rotation	Press Pallof con rotación	human
+c7ef2738-060c-5450-8113-092c2486d695	Palms-Down Dumbbell Wrist Curl Over A Bench	Curl de muñeca en prono con mancuernas	human
+d387710b-55eb-5a83-a408-73e037b1c782	Palms-Down Wrist Curl Over A Bench	Curl de muñeca en prono con barra	human
+20385173-d302-598b-a249-21f6f4f3558d	Palms-Up Barbell Wrist Curl Over A Bench	Curl de muñeca en supino con barra	human
+99d414a8-93b2-5c8d-8213-b07481e7bf75	Palms-Up Dumbbell Wrist Curl Over A Bench	Curl de muñeca en supino con mancuernas	human
 124164ec-cfc5-5474-bdab-f675b392f527	Pan Dulce, La Ricura, Salpora de Arroz con Azucar, cookie-like, contains wheat flour and rice flour	Pan dulce, La ricura, Salpora de arroz con azucar, cookie-como, contiene harina de trigo y harina de arroz	machine
 75806475-874d-5029-b631-cce4ee637bcc	Pancakes plain, frozen, ready-to-heat (includes buttermilk)	Panqueques claros, congelado, listo para calentar (incluye la leche de mantequilla)	machine
 657585cf-56ee-5d7d-99e4-a03ba130b053	Pancakes, blueberry, prepared from recipe	Panqueques, arándano, preparado según receta	machine
@@ -5721,6 +5913,7 @@ b2b7ac68-31f6-5c17-830d-35e2552ac45c	Papad	Papado	machine
 a0780798-3e7d-54d7-b4c8-f323370bfdd5	Papaya nectar, canned	Papaya nectar, enlatado	machine
 cf8151dc-33bc-52a8-b3e7-df8522e834af	Papaya, canned, heavy syrup, drained	Papaya, enlatado, almíbar espeso, escurrido	machine
 a472781c-ca0f-5cb5-baec-dfdd109bcb78	Papayas, raw	Papayas, crudo	machine
+294d84a8-12a2-5497-8bd9-a52b05107544	Parallel Bar Dip	Fondos en paralelas	human
 14aded41-3299-5dc6-ad0f-edd505ed3efb	Parmesan cheese topping, fat free	Queso parmesano, sin grasa	machine
 df72a1c0-2c31-5362-95db-b70e135182aa	Parsley, freeze-dried	Parsley, congelada	machine
 20082700-7ab5-5838-a368-125331c07d61	Parsley, fresh	Parsley, fresco	machine
@@ -5931,6 +6124,7 @@ ced6be2e-9f8c-597d-9822-54ef257a12b1	Pheasant, cooked, total edible	Faisanes, co
 1d71237c-333f-533e-af8b-7ca603eccb2e	Pheasant, raw, meat and skin	Faisanes, crudo, carne y piel	machine
 83c14cb9-f1ed-5fc7-8244-cf044d510bd4	Pheasant, raw, meat only	Faisanes, crudo, solo carne	machine
 e68a44e7-2fe9-5152-b8eb-637e49f6a4aa	Phyllo dough	Phyllo dough	machine
+474bda16-ffad-5f27-9cc5-dbae77325bb7	Physioball Hip Bridge	Puente de cadera en fitball	human
 dd5a00cf-ef22-5323-a3ab-9a8cf00ce1b9	Pickle and pimiento loaf, pork	Pito y pimiento loaf, cerdo	machine
 f18d00ca-796e-5023-a3c8-a8590d12de3f	Pickle relish, hamburger	Pickle relish, hamburguesas	machine
 2d3f2046-5ad7-5551-96c0-deea8e9a670f	Pickle relish, hot dog	Pickle relish, perro caliente	machine
@@ -6004,6 +6198,7 @@ a8fa2c85-bbf2-5505-9533-8c1c326920e9	Pillsbury, Chocolate Chip Cookies, refriger
 fb2be72b-68ad-58d6-b881-8ff73f8dac43	Pillsbury, Cinnamon Rolls with Icing, refrigerated dough	Pillsbury, Rollos de canela con hielo, masa refrigerada	machine
 8d152009-d82b-5124-833b-b38988742bbb	Pillsbury, Crusty French Loaf, refrigerated dough	Pillsbury, Pan francés crujiente, masa refrigerada	machine
 40d1a5d0-dbc4-50c7-90d4-a415559e59fd	Pimento, canned	Pimento, enlatado	machine
+803416a3-9ce8-5051-900f-7cca18328b1b	Pin Presses	Press desde soportes	human
 c872af64-5d48-51c5-bf1b-94580b7b0e50	Pineapple juice, canned or bottled, unsweetened, with added ascorbic acid	Zumo de piña, enlatado o embotellado, sin azúcar, con ácido ascórbico añadido	machine
 43ccdd40-cd0b-5132-80c7-265171734810	Pineapple juice, canned or bottled, unsweetened, without added ascorbic acid	Zumo de piña, enlatado o embotellado, sin azúcar, sin añadir ácido ascórbico	machine
 ac0a2608-7688-595d-b18b-e696f319ad98	Pineapple juice, canned, not from concentrate, unsweetened, with added vitamins A, C and E	Zumo de piña, enlatado, no de concentrado, sin azúcar, con vitaminas adicionales a, C y e	machine
@@ -6058,7 +6253,10 @@ bfdf4ebb-2ed7-54b5-b5d9-5b8055fb50d7	Plantains, underripe, raw	Plantados, por es
 5c14cb13-822f-5ec0-a78f-7b597f5a0aba	Plantains, yellow, baked	Plantados, amarillo, horneado	machine
 056e45e7-c125-5139-9cd5-d21aa3519c98	Plantains, yellow, fried, Latino restaurant	Plantados, amarillo, frito, Restaurante latino	machine
 22933b28-7b83-5aa4-96a7-43c530fdcf62	Plantains, yellow, raw	Plantados, amarillo, crudo	machine
+d4f255dd-8351-591a-8085-a9c875ff672a	Plate Pinch	Pinza con discos	human
 311ba8d4-4add-5a26-9264-10fbf5171834	Plate Twist	Giro con disco	glossary
+79ba0439-dfe8-5e5c-bbd5-b61d6bc1ae9e	Platform Hamstring Slides	Deslizamiento de isquiotibiales	human
+455cb228-f9e6-526b-ad1d-68e17ab559e5	Plie Dumbbell Squat	Sentadilla plié con mancuerna	human
 af8feee6-9428-5c49-854f-e6658457d358	Plum, black, with skin, raw	Ciruela, negro, con piel, crudo	machine
 3902c98e-6c14-5aa1-9d6e-0cc8a6cf0fd9	Plums, canned, heavy syrup, drained	Ciruelas, enlatado, almíbar espeso, escurrido	machine
 e0220ba3-f570-55f3-80c0-8dc96dc95d32	Plums, canned, purple, extra heavy syrup pack, solids and liquids	Ciruelas, enlatado, morado, paquete de jarabe pesado extra, sólidos y líquidos	machine
@@ -6070,6 +6268,8 @@ a5ae55e5-b16f-5c69-ae48-2fe964385ced	Plums, canned, purple, heavy syrup pack, so
 38e22095-8133-57b5-801c-3b9f459cc446	Plums, dried (prunes), stewed, without added sugar	Ciruelas, seca (prunes), guisado, sin azúcar añadido	machine
 dff4fc02-e3f1-520a-be13-6027f8057e63	Plums, raw	Ciruelas, crudo	machine
 06ae02e8-fe2b-5bc9-be01-6291bc4ac847	Plums, wild (Northern Plains Indians)	Ciruelas, salvajes (sindianos llanos del norte)	machine
+78d4d4f5-9ba4-5256-b18f-9240a3a4d224	Plyo Kettlebell Pushups	Flexión pliométrica sobre kettlebells	human
+e67c80b8-95bf-5e1d-b07a-452246e840bc	Plyo Push-up	Flexión pliométrica	human
 16ed94c6-5f63-5dff-9ec8-796bc7b3ae1f	Poi	Poi	machine
 7c7feb19-a713-537d-956c-595d069a201e	Pokeberry shoots, (poke), cooked, boiled, drained, with salt	Pokeberry shoots, (poke), cocido, hervido, escurrido, con sal	machine
 517b69f3-2834-5d6a-aad4-a83d013246c6	Pokeberry shoots, (poke), cooked, boiled, drained, without salt	Pokeberry shoots, (poke), cocido, hervido, escurrido, sin sal	machine
@@ -6537,19 +6737,25 @@ dbb76abf-1e9c-5ca2-bc10-ed28caf34892	Poultry, mechanically deboned, from backs a
 3c0bc747-0d26-51a9-80b3-b793574d623e	Poultry, mechanically deboned, from mature hens, raw	Aves de corral, mecánicamente desenlazado, de gallinas maduras, crudo	machine
 d80a69b0-9a81-58f1-8753-8d65c4a49abb	Power Clean	Cargada de potencia	glossary
 1bf5aa25-7df5-574a-858e-d34c94440a67	Power Clean from Blocks	Cargada de potencia desde bloques	glossary
-a2c068a3-b7df-518a-b8b5-1dd22b49e169	Power Snatch	Arrancada de potencia	glossary
-33f48ae9-fa31-527d-8b06-adff179c2399	Power Snatch from Blocks	Arrancada de potencia desde bloques	glossary
+461c76f7-bdbf-5d7b-b378-0a1062be8cfc	Power Jerk	Envión de potencia	human
+e884a592-e33b-51d7-823d-2b5a38239992	Power Partials	Elevaciones laterales parciales	human
+a2c068a3-b7df-518a-b8b5-1dd22b49e169	Power Snatch	Arranque de potencia	glossary
+33f48ae9-fa31-527d-8b06-adff179c2399	Power Snatch from Blocks	Arranque de potencia desde bloques	glossary
+8c04d3ff-478f-5ce7-b1aa-ca1cd02b88db	Power Stairs	Subida de escaleras con carga	human
 da5a427a-24e1-5c62-8051-52db7e018ffa	Prairie Turnips, boiled (Northern Plains Indians)	Prairie turnips, hervido (indios de las llanuras noruegas)	machine
 20c2b99d-5844-55f5-a312-1eae81eb67c5	Prairie Turnips, raw (Northern Plains Indians)	Prairie turnips, crudo (nórteres llanos indios)	machine
 2496d8c5-b965-5408-9b50-656fdc1ba417	Preacher Curl	Curl predicador	glossary
-9e26dcdd-2a3c-5eb5-8c2c-d8b31f7196c2	Press Sit-Up	Press y abdominal	glossary
+8ece0e8c-8267-5176-afdb-37599a378ccd	Preacher Hammer Dumbbell Curl	Curl martillo predicador con mancuerna	human
+9e26dcdd-2a3c-5eb5-8c2c-d8b31f7196c2	Press Sit-Up	Abdominal con press	human
 b8edf37b-74e7-543b-abf7-02ce8a42b49a	Pretzels, soft	Pretzels, blando	machine
 afd42669-4542-5af9-8a9b-698f13a359bc	Pretzels, soft, unsalted	Pretzels, blando, sin sal	machine
 5d426a50-3cd0-559f-8223-c5c20eaf23eb	Prickly pears, broiled (Northern Plains Indians)	Peras de pene, broiled (northern plains indians)	machine
 5f73a01a-7a3e-56d1-b1e3-b79d8d9a38d1	Prickly pears, raw	Peras de pene, crudo	machine
 751b5e00-7873-559c-8c55-7d2a2513a1c5	Prickly pears, raw (Northern Plains Indians)	Peras de pene, crudo (nórteres llanos indios)	machine
+6214186e-dade-50ad-9b22-0425bc47a89b	Prone Manual Hamstring	Curl femoral manual boca abajo	human
 d6450b40-a0c4-5b6c-aeb9-32e5ff07b1ba	Protein supplement, milk based, Muscle Milk Light, powder	Suplemento de proteínas, leche, Leche muscular, en polvo	machine
 521b6f17-7c71-5e32-9088-281e9f386107	Protein supplement, milk based, Muscle Milk, powder	Suplemento de proteínas, leche, Leche muscular, en polvo	machine
+95ba3a51-05c9-51b3-99e7-1ccbe0c8f050	Prowler Sprint	Sprint con trineo	human
 239d9194-8a92-521b-80ec-8eb86aac2fa3	Prune juice, canned	Jugo de ciruela, enlatado	machine
 08da508d-f466-572d-8450-cbce229cef94	Prune puree	Prune pure	machine
 c2978b1e-08aa-54fb-868f-90738a9d3a04	Prunes, canned, heavy syrup pack, solids and liquids	Ciruelas, enlatado, envasado en almíbar espeso, sólidos y líquidos	machine
@@ -6628,20 +6834,27 @@ e4c81334-1241-52b0-92d6-652b416def98	Pumpkin, flowers, cooked, boiled, drained, 
 0befc2e3-50d0-55b6-81de-7f0d5ec7cdc6	Purslane, raw	Purslane, crudo	machine
 69a004b5-82cc-50d6-b5fe-19174fec0152	Push Press	Push press	glossary
 d9519d07-1c91-5e78-894b-6edaad004665	Push Press - Behind the Neck	Push press tras nuca	glossary
-021c9ad8-767b-5201-82c5-2d9ae43d7521	Push Up to Side Plank	Flexión y plancha lateral	glossary
-7855d181-5104-57c2-87aa-2b60fefe633b	Push-Up Wide	Flexión ancha	glossary
+021c9ad8-767b-5201-82c5-2d9ae43d7521	Push Up to Side Plank	Flexión con plancha lateral	human
+7855d181-5104-57c2-87aa-2b60fefe633b	Push-Up Wide	Flexión con manos abiertas	human
+1d99e75f-dbb3-5f5d-ae1a-8918085a8a37	Push-Ups - Close Triceps Position	Flexión cerrada de tríceps	human
 f4081ff1-d9d8-5464-b861-7fed867714ef	Push-Ups With Feet Elevated	Flexiones con pies elevados	glossary
+3292992d-f35b-5d3c-8fde-255434cf3b67	Push-Ups With Feet On An Exercise Ball	Flexión con pies en fitball	human
 2a105f6b-49b2-5525-9ebb-c099f6c429e6	Pushups	Flexiones	glossary
+cc7839e5-16a7-528c-89fc-084fe2893130	Pushups (Close and Wide Hand Positions)	Flexiones con manos cerradas y abiertas	human
 81131037-132b-5db1-b449-059b4a553288	Quail, breast, meat only, raw	Quail, pechuga, solo carne, crudo	machine
 daca18ae-32e5-5732-afb1-73cfa8b28500	Quail, cooked, total edible	Quail, cocido, total comestible	machine
 2fd90777-1d81-54ce-8d29-8861c87b6952	Quail, meat and skin, raw	Quail, carne y piel, crudo	machine
 2faa6bbb-dbbf-586e-b9e3-b059d3d1a353	Quail, meat only, raw	Quail, solo carne, crudo	machine
+b34f8e42-0f3d-534a-8d03-c7791d275fd6	Quick Leap	Salto rápido al cajón	human
 1c0ec628-0ce9-55aa-9d80-c2d1c55a6e26	Quinces, raw	Quinceañeros, crudo	machine
 f520ea8b-dfee-51fa-a71e-39ec7dda5802	Quinoa flour, pre-gelatinized, organic	Harina de quinoa, pre-gelatinized, orgánico	machine
 57a6a6ef-6af1-57df-ad3c-bec03a43d7b3	Quinoa, cooked	Quinoa, cocido	machine
 2768b326-69ba-5472-b459-cb33ceb68476	Quinoa, puffed	Quinoa, puffed	machine
 3eb62d91-c58e-563a-8df7-9adf9c9418f6	Quinoa, puffed, organic	Quinoa, puffed, orgánico	machine
 d5ed1846-9dc8-5d1d-8f0e-f23d0315fe62	Quinoa, uncooked	Quinoa, crudo	machine
+56b6b14a-e769-5442-aa3a-2f51ea2601b9	Rack Delivery	Recepción en rack	human
+50d87b6f-c1b4-5d5c-87e6-60fadfb8fb8d	Rack Pull with Bands	Peso muerto desde rack con bandas	human
+8b45524e-0de7-59b3-a48d-2eeb58a9061f	Rack Pulls	Peso muerto desde rack	human
 dd93be2d-e526-536e-a2dd-610410aac3c8	Radicchio, raw	Radicchio, crudo	machine
 b46612ad-ab6d-5b3f-8c3d-c8ad7fdbedc4	Radish seeds, sprouted, raw	Semillas de rábano, germinado, crudo	machine
 eda1feb9-a170-5360-a3c7-dd0a81400ee3	Radishes, hawaiian style, pickled	Rábanos, estilo hawaiiano, escotillas	machine
@@ -6666,6 +6879,7 @@ f32a37ae-0df7-5929-b2e2-3f4147f03ccb	Raspberries, raw	Raspberries, crudo	machine
 ffb1064b-9c0d-595b-8c50-fdd3ea0d6aa2	Ravioli, cheese with tomato sauce, frozen, not prepared, includes regular and light entrees	Ravioli, queso con salsa de tomate, congelado, no preparado, incluye soportes regulares y ligeros	machine
 52da2c3f-64bd-59a2-9eb9-e04506328904	Ravioli, cheese-filled, canned	Ravioli, relleno de queso, enlatado	machine
 9f487cb8-b8a1-55f3-a019-3f11d3b8ad1c	Ravioli, meat-filled, with tomato sauce or meat sauce, canned	Ravioli, carne llena, con salsa de tomate o salsa de carne, enlatado	machine
+2432c61c-7b7f-59e5-8f95-cb25fab7685f	Recumbent Bike	Bicicleta reclinada	human
 c3c1076e-2fa2-538f-a717-2f00a79856b6	Reddi Wip Fat Free Whipped Topping	Pelirroja de grasa libre batido topping	machine
 d0163960-1c61-5389-98d9-8faaa4e6d107	Refried beans, canned (pinto)	Frijoles fritos, enlatado (pinto)	machine
 31ab3b18-a94f-5506-ac63-1ebb58d06605	Refried beans, canned, fat-free	Frijoles fritos, enlatado, sin grasa	machine
@@ -6730,21 +6944,24 @@ a213bd48-5821-57f0-912c-16e9ff33f8c7	Restaurant, Mexican, cheese enchilada	Resta
 8d03c111-5e45-5a96-b2a4-db6e52c3ffa4	Restaurant, Mexican, refried beans	Restaurante, mexicano, frijoles fritos	machine
 4433f66a-fbb8-59cb-a837-128fb961d1e1	Restaurant, Mexican, soft taco with ground beef, cheese and lettuce	Restaurante, mexicano, taco suave con carne molida, queso y lechuga	machine
 f00e5f3a-1604-5ed0-9910-a5c2f29cc286	Restaurant, Mexican, spanish rice	Restaurante, mexicano, arroz español	machine
-214150a7-59e4-584e-8a00-285058465b55	Reverse Band Bench Press	Press de banca inverso con banda elástica	glossary
-2f5a62ee-4ddc-511c-bb03-12e2774d8a2d	Reverse Band Box Squat	Sentadilla al cajón inversa con banda elástica	glossary
-0882c4b5-b98f-5f48-9045-94661ad29cdf	Reverse Band Deadlift	Peso muerto inverso con banda elástica	glossary
-29880f52-04d4-5c32-aca1-ef6384d39f91	Reverse Band Sumo Deadlift	Peso muerto sumo inverso con banda elástica	glossary
+c42cf8c4-7a61-5a44-9f27-3286b4dc4963	Return Push from Stance	Empuje con retorno desde posición	human
+214150a7-59e4-584e-8a00-285058465b55	Reverse Band Bench Press	Press de banca con banda inversa	human
+2f5a62ee-4ddc-511c-bb03-12e2774d8a2d	Reverse Band Box Squat	Sentadilla al cajón con banda inversa	human
+0882c4b5-b98f-5f48-9045-94661ad29cdf	Reverse Band Deadlift	Peso muerto con banda inversa	human
+1259cf12-3f8f-54bd-a0a9-dd42a317c5be	Reverse Band Power Squat	Sentadilla con banda inversa	human
+29880f52-04d4-5c32-aca1-ef6384d39f91	Reverse Band Sumo Deadlift	Peso muerto sumo con banda inversa	human
 16441d91-fead-52f6-8283-bfd580359842	Reverse Barbell Curl	Curl inverso con barra	glossary
+4a0f659c-885e-5c9e-bb58-4c90693fc883	Reverse Barbell Preacher Curls	Curl predicador inverso con barra	human
 e59b6e0b-8290-5d50-8f4d-56d50de0ac88	Reverse Cable Curl	Curl inverso en polea	glossary
 157c807e-18d9-51c8-8657-aaefaf54dedb	Reverse Crunch	Crunch inverso	glossary
 61be713f-869b-5fea-9692-653b84ebed57	Reverse Flyes	Aperturas inversas	glossary
-1a3ef43f-fe44-5e70-a9b2-14467b75fcde	Reverse Flyes With External Rotation	Aperturas y rotación externa inversas	glossary
+1a3ef43f-fe44-5e70-a9b2-14467b75fcde	Reverse Flyes With External Rotation	Aperturas inversas con rotación externa	human
 3c804e27-6beb-523c-9aff-44d0c44d6704	Reverse Grip Bent-Over Rows	Remo con agarre inverso inclinado	glossary
-3cb35707-8061-5d57-954f-1658fe517bad	Reverse Grip Triceps Pushdown	Extensión en polea de tríceps con agarre inverso	glossary
+3cb35707-8061-5d57-954f-1658fe517bad	Reverse Grip Triceps Pushdown	Extensión de tríceps en polea con agarre inverso	human
 7acc97d0-53ed-5080-992e-3ef1b3b439da	Reverse Hyperextension	Hiperextensión inversa	glossary
 475ba93e-0cc9-5182-a9c5-2f489796fadf	Reverse Machine Flyes	Aperturas inversas en máquina	glossary
 a58bf9ad-7f25-579e-8933-8116e4b922c9	Reverse Plate Curls	Curl inverso con disco	glossary
-d53d3487-6598-5f62-9c24-c0cf08e3f15f	Reverse Triceps Bench Press	Press de banca de tríceps inverso	glossary
+d53d3487-6598-5f62-9c24-c0cf08e3f15f	Reverse Triceps Bench Press	Press de banca de tríceps con agarre inverso	human
 d30b64c8-f190-5415-b8bb-4b020109a98d	Rhubarb, frozen, cooked, with sugar	Rhubarb, congelado, cocido, con azúcar	machine
 b4f831e3-ff0d-5ed8-a17f-caf3b315fb73	Rhubarb, frozen, uncooked	Rhubarb, congelado, crudo	machine
 7eb0a2b8-7d56-5065-ba71-efc076a425f0	Rhubarb, raw	Rhubarb, crudo	machine
@@ -6800,9 +7017,14 @@ d03b0b31-6a32-537e-ae15-9f2ab0de3b75	Rice, white, short-grain, enriched, cooked	
 da1a80f6-78a8-56aa-af66-0aa2fa714227	Rice, white, short-grain, raw, unenriched	Arroz, blanco, short-grain, crudo, sin enriquecer	machine
 dca037f1-abc3-58b1-9704-14de4c73d21d	Rice, white, steamed, Chinese restaurant	Arroz, blanco, al vapor, Restaurante chino	machine
 701bd94f-1fa9-51e9-a4ce-3cfc4d95b74c	RICE-A-RONI, chicken flavor, unprepared	RICE-A-RONI, sabor a pollo, sin preparar	machine
+f442c5d7-1e0d-5600-99f1-7b4111b0aeb1	Rickshaw Carry	Acarreo rickshaw	human
+5b63a71d-27ff-535a-8803-ddb99b5b0367	Rickshaw Deadlift	Peso muerto rickshaw	human
 0b2b96a7-fee7-58e4-bb76-0042a6270bfc	Ring Dips	Fondos en anillas	glossary
 5872f70c-8bc8-55bd-92fa-710687df31ad	Roast beef spread	Tostado de carne	machine
 db390145-5a27-58f2-ae74-7f43d46b2941	Roast beef, deli style, prepackaged, sliced	Carne asada, estilo deli, prepaqueteado, en rebanadas	machine
+4290eb8a-68e2-56f4-aaa9-323076696025	Rocket Jump	Salto cohete	human
+6a632ce7-26c8-5993-8c14-51b0ba720ee3	Rocking Standing Calf Raise	Elevación de talones con balanceo	human
+db96ca1f-f28d-5284-b292-6cb711a09b5e	Rocky Pull-Ups/Pulldowns	Dominada y jalón Rocky	human
 57ebc56c-aa1a-5125-8f35-4acc011bcbe3	Rolls, dinner, egg	Panecillos, cena, huevo	machine
 18719df3-e28d-57f6-b1a7-9ccaded68f54	Rolls, dinner, oat bran	Panecillos, cena, avena sujetador	machine
 b11b7f75-03f3-5445-93b7-005c1518ad26	Rolls, dinner, plain, commercially prepared (includes brown-and-serve)	Panecillos, cena, natural, preparado comercialmente (incluye marrón y servicio)	machine
@@ -6824,18 +7046,22 @@ db872e55-c138-5d9b-b9cd-36341918529d	Rolls, hamburger or hotdog, plain	Panecillo
 49f48745-efa1-53e5-88da-a18e036e261c	Rolls, hard (includes kaiser)	Panecillos, duro (incluye kaiser)	machine
 1cba44bf-9fbc-568c-87e0-d5613983e3c7	Rolls, pumpernickel	Panecillos, pumpernickel	machine
 29fed03a-e947-5ce0-a626-48e2d0ddfedc	Romanian Deadlift	Peso muerto rumano	glossary
+232c667e-0173-506d-aecb-acb9d3ba9ae8	Romanian Deadlift from Deficit	Peso muerto rumano con déficit	human
+1725b55a-c6c0-5244-ba99-8f8db4a9d8f5	Rope Climb	Trepa de cuerda	human
 d9bc881f-f2d0-5312-b030-14c1cc6cafd5	Rope Crunch	Crunch con cuerda	glossary
+7b281c21-3a62-5e0b-b3c9-0af703aa5945	Rope Jumping	Salto de cuerda	human
 61a3ea8a-3ab1-5f1c-ac33-1216305df252	Rope Straight-Arm Pulldown	Jalón con brazos rectos con cuerda	glossary
 ca3286cb-c066-5f8b-b713-fc03fca5288c	Rose Hips, wild (Northern Plains Indians)	Las caderas de rosa, salvajes (sindianos llanos del norte)	machine
 e0c74015-0a02-5886-8922-a610872863e2	Rose-apples, raw	Rose-apples, crudo	machine
 ec99b41f-db61-522c-80c5-7a1a0ceedbb7	Roselle, raw	Roselle, crudo	machine
 700e6474-4ad8-5276-af80-953284f0c42c	Rosemary, fresh	Romero, fresco	machine
 1f6361ee-f60b-5c31-8d14-07bca93fd9af	Rowal, raw	Filas, crudo	machine
-dc7c5186-80b9-5d79-a9d6-3cf8b6a0947d	Rowing, Stationary	Remo estático	glossary
+dc7c5186-80b9-5d79-a9d6-3cf8b6a0947d	Rowing, Stationary	Remo en máquina	human
 4ce9aba6-a97a-568e-a63f-e2d7bcb76293	Ruby Red grapefruit juice blend (grapefruit, grape, apple), OCEAN SPRAY, bottled, with added vitamin C	Mezcla de jugo de pomelo rojo rubí (grapefruit, uva, manzana), OCEAN SPRAY, embotellado, con vitamina c adicional	machine
 1d43c737-fbfa-500c-a255-43d43b59f897	Rudi's, Gluten-Free Bakery, Original Sandwich Bread	Rudi, Panadería sin gluten, Pan de sándwich original	machine
 7e6c85b2-21a3-5845-9290-ddf9c49f7326	Ruffed Grouse, breast meat, skinless, raw	Grouse ruffed, carne de mama, sin piel, crudo	machine
 a09556e3-5863-53ac-b121-e5cd47f8927a	Running	Correr	human
+b5e0ce29-6e9c-5b67-ba1a-9e14d973217d	Running, Treadmill	Carrera en cinta	human
 d0894ef4-668f-51e0-b39e-03dc65016ba0	Russian Twist	Giro ruso	glossary
 182d3aca-73e4-5360-80d3-39b6ff1f76c5	Rutabagas, cooked, boiled, drained, with salt	Rutabagas, cocido, hervido, escurrido, con sal	machine
 0b895cf2-f4e6-5dcf-bcd7-303d8e0ad148	Rutabagas, cooked, boiled, drained, without salt	Rutabagas, cocido, hervido, escurrido, sin sal	machine
@@ -6921,6 +7147,7 @@ eafc091d-efa9-56d1-b2d3-670924e0e7fb	Salsify, (vegetable oyster), raw	Salsify, (
 cc5704d5-07ae-5699-b36e-849a26b908b6	Salsify, cooked, boiled, drained, with salt	Salsify, cocido, hervido, escurrido, con sal	machine
 a409ca36-5da0-51e9-992b-b8afd431739c	Salsify, cooked, boiled, drained, without salt	Salsify, cocido, hervido, escurrido, sin sal	machine
 37470a82-a234-55a3-b954-dda570cb6e9d	Salt, table	Sal, de mesa	machine
+9c5e712a-953c-50d6-ace7-2514512ec58a	Sandbag Load	Carga de saco de arena	human
 5e01b9c7-fdfc-5e24-97d0-ad065442edb2	Sandwich spread, meatless	Sándwich, carne sin carne	machine
 dd4dddbc-d28a-5b6b-ae3f-2e1e9b8d2f74	Sandwich spread, pork, beef	Sándwich, cerdo, carne de res	machine
 3333d9b9-ec05-58ad-9bba-913c188a630f	Sandwich spread, with chopped pickle, regular, unspecified oils	Sándwich, con pepinillo picado, normal, aceites no especificados	machine
@@ -7010,6 +7237,7 @@ d4b8bc19-dfe1-5f48-af01-a7ac1dc0223b	Sausage, turkey, hot, smoked	Salchicha, pav
 a264d38d-6fe1-5922-98f4-19a0625e4ab1	Sausage, Vienna, canned, chicken, beef, pork	Salchicha, Vienna, enlatado, pollo, carne de res, cerdo	machine
 34bf25be-ec7d-5b7d-8949-a76d8249b7b8	Scallops, bay, Patagonian, frozen, wild caught	Scallops, bahía, Patagonista, congelado, de captura silvestre	machine
 aa0168e9-1dc2-557e-839f-905f9f7c4557	Scallops, sea, frozen, wild caught	Scallops, mar, congelado, de captura silvestre	machine
+685bf451-062b-546c-a110-f6b6dfb7b829	Scapular Pull-Up	Dominada escapular	human
 ebf202ca-6625-53f1-a59d-c830577baf2b	Schar, Gluten-Free, Classic White Rolls	Schar, sin gluten, Rollos blancos clásicos	machine
 0c43fcbe-35e6-5cc2-8e3e-e05bd991153b	Schar, Gluten-Free, Wheat-Free, Classic White Bread	Schar, sin gluten, Sin trigo, Pan blanco clásico	machine
 b1c75563-c7cc-5b06-bc14-7a8da59c3f61	SCHIFF,TIGER'S MILK BAR	SCHIFF, TIGER'S MILK BAR	machine
@@ -7026,7 +7254,7 @@ fce8af77-b12a-5f77-9b2d-b6f3d16f5b42	School Lunch, pizza, sausage topping, thick
 82dc8b3b-69ba-5298-af02-8d98de5f5c53	School Lunch, pizza, TONY'S Breakfast Pizza Sausage, frozen	Almuerzo escolar, pizza, TONY's breakfast pizza salchicha, congelado	machine
 df9d2b96-bccb-500a-a211-fd8299b3c030	School Lunch, pizza, TONY'S SMARTPIZZA Whole Grain 4x6 Cheese Pizza 50/50 Cheese, frozen	Almuerzo escolar, pizza, TONY'S SMARTPIZZA grano entero 4x6 queso pizza 50/50 queso, congelado	machine
 dea59872-f338-5167-830b-e92c8d670a36	School Lunch, pizza, TONY'S SMARTPIZZA Whole Grain 4x6 Pepperoni Pizza 50/50 Cheese, frozen	Almuerzo escolar, pizza, TONY'S SMARTPIZZA grano entero 4x6 pizza pepperoni 50/50 queso, congelado	machine
-36d314ea-019c-530c-b473-947b130e411d	Scissors Jump	Tijeras y salto	glossary
+36d314ea-019c-530c-b473-947b130e411d	Scissors Jump	Salto de tijeras	human
 78c17d45-8261-5061-b647-2787dfa0bc10	Scrapple, pork	Raspado, cerdo	machine
 52c8867f-5bc5-5f76-a4a6-d5178ff659f5	Sea bass, Chilean, frozen, wild caught	Bajo de mar, Chilean, congelado, de captura silvestre	machine
 1458a09a-a4ba-5365-8bfd-aaa72c3e4785	Sea cucumber, yane (Alaska Native)	Pepino de mar, yane (alaska nativa)	machine
@@ -7049,27 +7277,31 @@ b4a52dc7-9263-53ed-897f-d81a50e20918	Seasoning mix, dry, chili, original	Mezcla 
 96040409-49ca-5721-9eeb-34646ab46148	Seated Band Hamstring Curl	Curl de isquiotibiales sentado con banda elástica	glossary
 e6aa3a7a-daaf-5bc0-acdf-51349961c279	Seated Barbell Military Press	Press militar sentado con barra	glossary
 dfeed892-143a-594a-9ec3-81e33e325019	Seated Barbell Twist	Giro sentado con barra	glossary
-93e56a39-4fc7-5af6-b4b7-7e6ea86b9c96	Seated Bent-Over One-Arm Dumbbell Triceps Extension	Extensión de tríceps sentada inclinada a una mano con mancuernas	glossary
-bc3efcb4-4c9a-58e7-b074-8d97baa3151f	Seated Bent-Over Rear Delt Raise	Elevación de deltoides posterior sentada inclinada	glossary
-d0295f70-3465-576b-bc8d-5ed0e217e2b9	Seated Bent-Over Two-Arm Dumbbell Triceps Extension	Extensión de tríceps sentada inclinada a dos manos con mancuernas	glossary
+93e56a39-4fc7-5af6-b4b7-7e6ea86b9c96	Seated Bent-Over One-Arm Dumbbell Triceps Extension	Extensión de tríceps sentado inclinado a una mano con mancuernas	glossary
+bc3efcb4-4c9a-58e7-b074-8d97baa3151f	Seated Bent-Over Rear Delt Raise	Elevación de deltoides posterior sentado inclinado	glossary
+d0295f70-3465-576b-bc8d-5ed0e217e2b9	Seated Bent-Over Two-Arm Dumbbell Triceps Extension	Extensión de tríceps sentado inclinado a dos manos con mancuernas	glossary
 6a977a5f-58ea-5d45-b152-1455c5788acf	Seated Cable Rows	Remo sentado en polea	glossary
 edee7d5f-d70c-5148-919f-36b8b8897c88	Seated Cable Shoulder Press	Press de hombros sentado en polea	glossary
-878e3155-2e4c-5dc1-80aa-a373f881e6bd	Seated Calf Raise	Elevación de talones sentada	glossary
+878e3155-2e4c-5dc1-80aa-a373f881e6bd	Seated Calf Raise	Elevación de talones sentado	glossary
+b9d19666-73a5-569e-b50b-5d7449f502f8	Seated Close-Grip Concentration Barbell Curl	Curl concentrado sentado con barra	human
 9b60cf44-96ba-568c-8206-113397fcea2f	Seated Dumbbell Curl	Curl sentado con mancuernas	glossary
-7f3cc39e-5a2f-54c8-a665-34c8d6e12d64	Seated Dumbbell Palms-Down Wrist Curl	Curl de muñeca sentado con las palmas hacia abajo con mancuernas	glossary
-32d4d953-0fb0-51d6-9d37-6d439cc0897f	Seated Dumbbell Palms-Up Wrist Curl	Curl de muñeca sentado con las palmas hacia arriba con mancuernas	glossary
+a0e848b4-0389-5b3b-b2b7-61336e3a14ef	Seated Dumbbell Inner Biceps Curl	Curl sentado de bíceps interno	human
+7f3cc39e-5a2f-54c8-a665-34c8d6e12d64	Seated Dumbbell Palms-Down Wrist Curl	Curl de muñeca sentado en prono con mancuernas	glossary
+32d4d953-0fb0-51d6-9d37-6d439cc0897f	Seated Dumbbell Palms-Up Wrist Curl	Curl de muñeca sentado en supino con mancuernas	glossary
 e13c09ee-b065-527b-9ddc-5941e2ca9bd3	Seated Dumbbell Press	Press sentado con mancuernas	glossary
-81ddde33-0b89-5b17-9971-121f31cb8ba0	Seated Good Mornings	Buenos días sentados	glossary
+f86c9350-1dca-5d15-8ab6-8ec83502a880	Seated Flat Bench Leg Pull-In	Recogimiento de piernas sentado en banco	human
+81ddde33-0b89-5b17-9971-121f31cb8ba0	Seated Good Mornings	Buenos días sentado	glossary
+c8ad8a8b-4853-592e-8830-e1b76a29f0d8	Seated Head Harness Neck Resistance	Extensión de cuello con arnés sentado	human
 33ac448d-8ffe-5c86-81c6-c03df1449450	Seated Leg Curl	Curl femoral sentado	glossary
-8d6ad1de-f251-5edf-8072-fd30f52b50c8	Seated Leg Tucks	Recogimientos de piernas sentados	glossary
+8d6ad1de-f251-5edf-8072-fd30f52b50c8	Seated Leg Tucks	Recogimientos de piernas sentado	glossary
 4e83bd4b-575a-5c91-9255-bacfb23c43ec	Seated One-arm Cable Pulley Rows	Remo sentado a una mano en polea	glossary
-9f132f5e-33bc-539c-90f0-02f384da1d29	Seated One-Arm Dumbbell Palms-Down Wrist Curl	Curl de muñeca sentado a una mano con las palmas hacia abajo con mancuernas	glossary
-761a72d5-4f3c-52c4-8510-415a231afac8	Seated One-Arm Dumbbell Palms-Up Wrist Curl	Curl de muñeca sentado a una mano con las palmas hacia arriba con mancuernas	glossary
-2444168b-0c1e-55e6-b175-1bd1e95e25c8	Seated Palm-Up Barbell Wrist Curl	Curl de muñeca sentado con la palma hacia arriba con barra	glossary
-4a2f4340-3927-518a-8bc7-cb2bb9ff16f6	Seated Palms-Down Barbell Wrist Curl	Curl de muñeca sentado con las palmas hacia abajo con barra	glossary
-c211c03f-4227-52e3-872c-cb468144e1de	Seated Side Lateral Raise	Elevación lateral sentada lateral	glossary
+9f132f5e-33bc-539c-90f0-02f384da1d29	Seated One-Arm Dumbbell Palms-Down Wrist Curl	Curl de muñeca sentado a una mano en prono con mancuernas	glossary
+761a72d5-4f3c-52c4-8510-415a231afac8	Seated One-Arm Dumbbell Palms-Up Wrist Curl	Curl de muñeca sentado a una mano en supino con mancuernas	glossary
+2444168b-0c1e-55e6-b175-1bd1e95e25c8	Seated Palm-Up Barbell Wrist Curl	Curl de muñeca sentado en supino con barra	glossary
+4a2f4340-3927-518a-8bc7-cb2bb9ff16f6	Seated Palms-Down Barbell Wrist Curl	Curl de muñeca sentado en prono con barra	glossary
+c211c03f-4227-52e3-872c-cb468144e1de	Seated Side Lateral Raise	Elevación lateral sentado	glossary
 bef9f4af-344b-500b-8ca1-a984d5886efc	Seated Triceps Press	Press de tríceps sentado	glossary
-c6cb9a03-0069-51e0-a582-832e3a9091d7	Seated Two-Arm Palms-Up Low-Pulley Wrist Curl	Curl de muñeca sentado a dos manos con las palmas hacia arriba en polea baja	glossary
+c6cb9a03-0069-51e0-a582-832e3a9091d7	Seated Two-Arm Palms-Up Low-Pulley Wrist Curl	Curl de muñeca sentado a dos manos en supino en polea baja	glossary
 d3807e57-ab03-595c-bd52-e5c35eed9343	Seaweed, agar, dried	Algas marina, agar, desecado	machine
 43899c84-12d8-5c1d-b983-097cb9b7914b	Seaweed, agar, raw	Algas marina, agar, crudo	machine
 65e804cb-09e0-5b57-90b8-1eda226ccbe3	Seaweed, Canadian Cultivated EMI-TSUNOMATA, dry	Algas marina, Criadiano cultivado EMI-TSUNOMATA, seco	machine
@@ -7080,6 +7312,7 @@ d3807e57-ab03-595c-bd52-e5c35eed9343	Seaweed, agar, dried	Algas marina, agar, de
 69aa3c4b-2c03-50e1-a619-2449f603ffb7	Seaweed, spirulina, dried	Algas marina, spirulina, desecado	machine
 6c33643b-eb8a-5abc-b656-2ee19e8ef907	Seaweed, spirulina, raw	Algas marina, spirulina, crudo	machine
 955adc26-c6c1-588a-bd59-721639106a4f	Seaweed, wakame, raw	Algas marina, wakame, crudo	machine
+a0e0ce08-ad4f-51eb-ab7b-c22e3c0af9cf	See-Saw Press (Alternating Side Press)	Press balancín con mancuernas	human
 23db5bec-1ff9-50e0-98c0-7da32707cdd9	Seeds, breadfruit seeds, boiled	Semillas, semillas de pantano, hervido	machine
 252d3a0f-07e2-5dc0-afbc-353552d78b66	Seeds, breadfruit seeds, raw	Semillas, semillas de pantano, crudo	machine
 a250fda8-ee4c-52b8-80ba-eb04f8f9b937	Seeds, breadfruit seeds, roasted	Semillas, semillas de pantano, asado	machine
@@ -7159,12 +7392,16 @@ b48010d1-3f87-5138-83fb-1de3746aa783	Shortening, industrial, soy (partially hydr
 d7289d27-1212-5775-84ed-134310348407	Shortening, special purpose for baking, soybean (hydrogenated) palm and cottonseed	Acortamiento, propósito especial para hornear, soja (hidrogenada) palma y algodón	machine
 b06ae7eb-74e1-546d-9463-09f80f1bf2a8	Shortening, special purpose for cakes and frostings, soybean (hydrogenated)	Acortamiento, propósito especial para pasteles y glaseados, soja (hidrogenada)	machine
 7b542a77-e2a2-5972-adf6-7533a1d041e0	Shortening, vegetable, household, composite	Acortamiento, vegetal, hogar, compuestos	machine
+db266441-1566-5af6-b3ae-b25935fdbfee	Shotgun Row	Remo escopeta en polea	human
 d734f708-2512-590a-bbb0-0f16dce2735c	Shoulder Press - With Bands	Press de hombros con bandas elásticas	glossary
 d4e90425-223c-56c5-a30d-f74e80b4133b	Side Bridge	Puente lateral	glossary
-86d08440-5cd1-540d-83fa-ed324c0bef61	Side Hop-Sprint	Salto y sprint lateral	glossary
+86d08440-5cd1-540d-83fa-ed324c0bef61	Side Hop-Sprint	Salto lateral y sprint	human
 cbed8563-9d3f-54ad-ac07-517c5cad5431	Side Jackknife	Navaja lateral	glossary
-4832f8e4-d9e5-546d-9418-23c1d3e1ba76	Side Lateral Raise	Elevación lateral lateral	glossary
-ddcfafde-6ea1-501d-a103-6545013f6682	Side To Side Chins	Dominadas supinas laterales laterales	glossary
+4832f8e4-d9e5-546d-9418-23c1d3e1ba76	Side Lateral Raise	Elevación lateral	glossary
+d117d914-89be-56c2-bca7-841e3becbbaa	Side Laterals to Front Raise	Elevación lateral y frontal	human
+44d5bff7-7f14-5083-9ae1-0eb7daad577d	Side Standing Long Jump	Salto lateral de longitud	human
+66c91005-3f3c-58ff-bccc-1f7a3a06f400	Side to Side Box Shuffle	Desplazamiento lateral sobre cajón	human
+ddcfafde-6ea1-501d-a103-6545013f6682	Side To Side Chins	Dominadas de lado a lado	human
 bf772c01-60ed-5e1a-b4a6-4503820928ca	SILK Banana-Strawberry soy yogurt	Yogur de soja de arándanos SILK	machine
 dd318786-ded9-5a47-a654-511e5cf50736	SILK Black Cherry soy yogurt	Yogur de soja de cerezo negro	machine
 0f8b41d9-ef9e-5590-8435-e983e4fbd135	SILK Blueberry soy yogurt	Yogur de soja de arándanos SILK	machine
@@ -7193,17 +7430,28 @@ fb8f3a66-0589-51c9-8578-61242d384375	SILK Vanilla soy yogurt (family size)	Yogur
 81d04307-2c10-58fc-be9b-ccb8e0fad45e	SILK Vanilla soy yogurt (single serving size)	Yogur de soja de vainilla SILK (tamaño de servicio único)	machine
 71e36f39-b7ef-5d6d-936c-5f919aa4a08d	SILK Vanilla, soymilk	Vainilla SILK, leche de soja	machine
 9e432118-8789-5751-8089-b391d5c7f3de	SILK Very Vanilla, soymilk	SILK muy vanilla, leche de soja	machine
-3907b185-e7ac-5d33-96d0-3ba0f78c91e7	Single Dumbbell Raise	Elevación simple con mancuernas	glossary
+3907b185-e7ac-5d33-96d0-3ba0f78c91e7	Single Dumbbell Raise	Elevación frontal con una mancuerna	human
+00c3a5e5-fc20-5a02-8ac2-07cb0ccd0d7f	Single Leg Butt Kick	Talones a los glúteos a una pierna	human
 f9d2d4b9-7608-561c-953c-c00d78065890	Single Leg Glute Bridge	Puente de glúteos a una pierna	glossary
-4b61b505-7792-5d18-b390-2955dd79a185	Single-Arm Cable Crossover	Cruce en polea a una mano en polea	glossary
+60e4e610-06f6-5f81-a485-5616299dd96b	Single Leg Push-off	Impulso a una pierna en cajón	human
+4b61b505-7792-5d18-b390-2955dd79a185	Single-Arm Cable Crossover	Cruce en polea a una mano	glossary
+cbe45c65-2dd3-5ffb-ad8d-9949967dd2d7	Single-Arm Linear Jammer	Jammer lineal a una mano	human
 26187c2b-1683-5d1f-b6f0-ebaf19c0eed0	Single-Arm Push-Up	Flexión a una mano	glossary
-0106b6c6-b59f-56d1-b826-a91a6d1f4008	Single-Leg High Box Squat	Sentadilla al cajón a una pierna alta	glossary
-493c577b-92e1-5dee-b774-12a4c5aa6627	Single-Leg Lateral Hop	Salto a una pierna lateral	glossary
+39053689-2cc6-5bfd-9ffb-e86f7720a039	Single-Cone Sprint Drill	Sprint con un cono	human
+0106b6c6-b59f-56d1-b826-a91a6d1f4008	Single-Leg High Box Squat	Sentadilla a una pierna a cajón alto	human
+84c1055b-27fc-5886-8f85-d8cd65c490d3	Single-Leg Hop Progression	Progresión de saltos a una pierna	human
+493c577b-92e1-5dee-b774-12a4c5aa6627	Single-Leg Lateral Hop	Salto lateral a una pierna	human
 b2b32815-f4e2-5302-bd37-f7d1f204aa2e	Single-Leg Leg Extension	Extensión de cuádriceps a una pierna	glossary
+f674d600-9740-5e72-aae6-b5ee1c5af6a9	Single-Leg Stride Jump	Salto de zancada a una pierna	human
 1abaa994-5934-5afa-8d6e-df2db2c91324	Sit-Up	Abdominal	glossary
-b26254ea-85e9-52b5-9687-4f68fa095fa6	Sled Overhead Triceps Extension	Extensión de tríceps por encima de la cabeza con trineo	glossary
+4fae1656-8e91-5a1e-a626-158b074f1943	Skating	Patinaje	human
+6ee530f3-0d71-52ce-bf38-00041e207fe4	Sled Drag - Harness	Arrastre de trineo con arnés	human
+bd796e89-fd38-578f-a5f0-be1382ad8f1c	Sled Overhead Backward Walk	Arrastre de trineo hacia atrás sobre la cabeza	human
+b26254ea-85e9-52b5-9687-4f68fa095fa6	Sled Overhead Triceps Extension	Extensión de tríceps sobre la cabeza con trineo	glossary
+9f43422a-5653-54db-a85b-7ea50d95d12b	Sled Push	Empuje de trineo	human
 5b0b975b-ae0b-5009-b990-275d1e3b6068	Sled Reverse Flye	Apertura inversa con trineo	glossary
 bc721b55-d62a-5025-845c-5bcfb86a5cc8	Sled Row	Remo con trineo	glossary
+e177df36-8671-5df7-84d6-c91ee8db1f1f	Sledgehammer Swings	Golpes con mazo	human
 b62c89c1-500a-5229-90a7-c8208b5912ff	SMART SOUP, French Lentil	SMART SOUP, Lencería francesa	machine
 5db7021a-c803-59cc-a1e1-d491af9014b6	SMART SOUP, Greek Minestrone	SMART SOUP, Greek minestrone	machine
 ac02ba88-1265-5957-b769-30652dd92104	SMART SOUP, Indian Bean Masala	SMART SOUP, Indian bean masala	machine
@@ -7213,17 +7461,18 @@ f39d01bd-0d17-51df-9326-f22307c5c1d8	SMART SOUP, Thai Coconut Curry	SMART SOUP, 
 adc08457-ed67-5aa9-b43a-f34f1953d950	SMART SOUP, Vietnamese Carrot Lemongrass	SMART SOUP, Vietnamese zanahoria lemongras	machine
 bb2fd27c-5cec-5cd1-b5ee-0bd45917f00b	Smelt, dried (Alaska Native)	Smelt, seca (analícano dealaska)	machine
 0630efc5-6984-5273-bdbf-ec0432148fbf	Smith Incline Shoulder Raise	Elevación de hombros inclinada en máquina Smith	glossary
-8dedd4f6-b4a2-534f-b8fd-8327f090fee8	Smith Machine Behind the Back Shrug	Encogimiento de hombros por detrás de la espalda en máquina Smith	glossary
+8dedd4f6-b4a2-534f-b8fd-8327f090fee8	Smith Machine Behind the Back Shrug	Encogimiento de hombros por detrás en máquina Smith	glossary
 7340bea4-0211-532f-9a3c-24c50f1b99da	Smith Machine Bench Press	Press de banca en máquina Smith	glossary
 0b20eb32-bb81-5dc6-9253-f53cbb05ffea	Smith Machine Bent Over Row	Remo inclinado en máquina Smith	glossary
 ae2d6c34-2ec6-544f-adfd-db22f046060a	Smith Machine Calf Raise	Elevación de talones en máquina Smith	glossary
 e31191d6-993e-528c-ab6d-31260725cfcf	Smith Machine Close-Grip Bench Press	Press de banca con agarre cerrado en máquina Smith	glossary
-64e06639-5830-5c85-8737-4ab35778bc42	Smith Machine Decline Press	Press declinado en máquina Smith	glossary
+64e06639-5830-5c85-8737-4ab35778bc42	Smith Machine Decline Press	Press de banca declinado en máquina Smith	human
+174ec1cb-e307-58e4-a860-9d74ff86e19e	Smith Machine Hang Power Clean	Cargada de potencia colgante en Smith	human
 5d7f4d1b-880e-574b-9988-52b0ec5fa5e5	Smith Machine Hip Raise	Elevación de cadera en máquina Smith	glossary
-2e140bce-7095-5fb5-8df9-d4af90f35c45	Smith Machine Incline Bench Press	Press en máquina Smith en banco inclinado	glossary
+2e140bce-7095-5fb5-8df9-d4af90f35c45	Smith Machine Incline Bench Press	Press inclinado en máquina Smith	human
 e14f54a8-434c-50f0-9af7-84391b01f908	Smith Machine Leg Press	Prensa de piernas en máquina Smith	glossary
 ff870b76-e998-5da1-a208-8c501ef23bdb	Smith Machine One-Arm Upright Row	Remo al mentón a una mano en máquina Smith	glossary
-2f94ed0e-313d-59e9-9bda-e57c6a962459	Smith Machine Overhead Shoulder Press	Press de hombros por encima de la cabeza en máquina Smith	glossary
+2f94ed0e-313d-59e9-9bda-e57c6a962459	Smith Machine Overhead Shoulder Press	Press de hombros sobre la cabeza en máquina Smith	glossary
 958db500-8030-5a0d-bc63-d064d5ab137a	Smith Machine Pistol Squat	Sentadilla pistol en máquina Smith	glossary
 06c03603-3fcd-5fb5-8020-57aea81eac10	Smith Machine Reverse Calf Raises	Elevaciones de talones inversas en máquina Smith	glossary
 eaa00360-29ff-51f8-9169-e431e7841430	Smith Machine Squat	Sentadilla en máquina Smith	glossary
@@ -7379,10 +7628,12 @@ f7c3ea8a-2c51-50d1-a83b-f232f09da764	Snacks, trail mix, tropical	Aperitivos, mez
 2ca02dec-564c-5e97-aae1-7f13c2f2c0cd	Snacks, vegetable chips, made from garden vegetables	Aperitivos, chips vegetales, de verduras de jardín	machine
 4850e4b8-8aa0-5948-8b39-226e6f0a3d81	Snacks, yucca (cassava) chips, salted	Aperitivos, yucca (cassava) chips, salado	machine
 2b5696aa-8797-5c5c-a543-a3bab9d8e771	Snapper, frozen, wild caught	Snapper, congelado, de captura silvestre	machine
-440a8473-8f7d-517d-acaf-506e0a1be078	Snatch	Arrancada	glossary
-fb5a6201-8f4d-5522-971c-dc9d07a4f589	Snatch Deadlift	Arrancada y peso muerto	glossary
-049c7904-73b2-5039-84ba-1c3979926cf8	Snatch from Blocks	Arrancada desde bloques	glossary
-efadb755-f3b6-5381-99b6-6f43cf7911c1	Snatch Shrug	Arrancada y encogimiento de hombros	glossary
+440a8473-8f7d-517d-acaf-506e0a1be078	Snatch	Arranque	glossary
+8665ee7a-3bad-5288-a2df-b9679d6d04c2	Snatch Balance	Equilibrio de arranque	human
+fb5a6201-8f4d-5522-971c-dc9d07a4f589	Snatch Deadlift	Peso muerto de arranque	human
+049c7904-73b2-5039-84ba-1c3979926cf8	Snatch from Blocks	Arranque desde bloques	glossary
+ba138ea8-12b4-50aa-ae1d-6a0b75528473	Snatch Pull	Tirón de arranque	human
+efadb755-f3b6-5381-99b6-6f43cf7911c1	Snatch Shrug	Encogimiento de arranque	human
 3207f9b0-1a4c-5393-aafe-953b133a519c	Snow crab, legs only, frozen	Cangrejo de nieve, sólo las piernas, congelado	machine
 32abcb76-e1a9-5df2-b056-87e46d2ead56	Sorghum bran, white, unenriched, dry, raw	Sorghum bran, blanco, sin enriquecer, seco, crudo	machine
 ac331a8f-1e9a-5488-b802-d248b6042c57	Sorghum flour, refined, unenriched	Harina de sorgo, refinado, sin enriquecer	machine
@@ -7619,8 +7870,10 @@ bf97d1ad-5411-52a3-b14b-2aa44e0749e5	Spanish rice mix, dry mix, prepared (with c
 3f3a24f5-30d8-598a-a731-71846e9e1d8f	Spanish rice mix, dry mix, unprepared	Mezcla de arroz español, mezcla seca, sin preparar	machine
 6619db03-603a-575c-9e2b-db939a4cc586	Spearmint, dried	Menta de lanza, desecado	machine
 8ab09038-565d-558a-840d-a9195357dff6	Spearmint, fresh	Menta de lanza, fresco	machine
+20d285f8-8b14-539e-9678-9e85722a7f6e	Speed Band Overhead Triceps	Extensión de tríceps con banda sobre la cabeza	human
 1689837d-1639-5893-867a-1498b50d4812	Speed Box Squat	Sentadilla al cajón de velocidad	glossary
 0c8049dd-25a7-503c-a827-8e442ac6c576	Speed Squats	Sentadillas de velocidad	glossary
+21daa8ad-a5bd-5612-a6d7-22c5c5aad161	Spell Caster	Hechicero con mancuernas	human
 d669c388-3379-597a-92e6-f951865b1402	Spelt, cooked	Spelt, cocido	machine
 70982c62-c6a7-5ee5-9132-b2bcc47687de	Spelt, uncooked	Spelt, crudo	machine
 b7dcd8e6-f2cb-5fbe-8670-a0c5942fc058	Spices, allspice, ground	Especias, allspice, molido	machine
@@ -7665,6 +7918,7 @@ b505c430-5ed9-55bd-9788-f6f82df744a5	Spices, savory, ground	Especias, savory, mo
 ae027dce-f654-5a46-800e-fe63e5bc2ccf	Spices, tarragon, dried	Especias, tarragon, desecado	machine
 370035f5-ab1b-5c0f-affc-a9ba7e79ceb1	Spices, thyme, dried	Especias, tomillo, desecado	machine
 5acf5e01-2e7d-5d15-896a-c06771fa48c1	Spices, turmeric, ground	Especias, cúrcuma, molido	machine
+01b0cbff-119c-57b1-8945-f12fd15a99b2	Spider Crawl	Gateo de araña	human
 d8430ac3-1145-5148-ad41-c695920f52b3	Spider Curl	Curl araña	glossary
 78c6118e-0d71-52d1-a1cd-25ce65756883	Spinach souffle	Espinacas souffle	machine
 ba231d52-a069-53d5-9770-94fe1c6fcc7f	Spinach, baby	Espinaca, bebé	machine
@@ -7678,9 +7932,12 @@ e3b425cb-641c-5e47-87a8-93711d8e56f2	Spinach, frozen, chopped or leaf, cooked, b
 3b21dbbe-2664-518c-af89-7ac4579e81d3	Spinach, frozen, chopped or leaf, unprepared (Includes foods for USDA's Food Distribution Program)	Espinaca, congelado, picado o hoja, sin preparación (incluye alimentos para el programa de distribución de alimentos de usda)	machine
 2f04bd55-98c9-5ef5-9019-056ecd175061	Spinach, mature	Espinaca, maduras	machine
 1853d9f6-40c2-5fa3-8a75-762cbd2718db	Spinach, raw	Espinaca, crudo	machine
+5b5c3700-9677-56d6-a34c-9555933f7747	Split Clean	Cargada en tijera	human
 8909d88b-e696-53f2-93a1-e24b18429793	Split Jerk	Envión dividido	glossary
+6923e3f8-0135-5cc2-bbc7-6369cbcbe4c6	Split Jump	Salto en tijera	human
 bba71a74-94e2-5822-aae5-28eee26efb74	Split pea soup, canned, reduced sodium, prepared with water or ready-to serve	Sopa de guisantes, enlatado, reducido en sodio, preparado con agua o listo para servir	machine
 a0e18ef1-cb39-564b-9d48-f02d37dd21fa	Split pea with ham soup, canned, reduced sodium, prepared with water or ready-to-serve	Mea dividida con sopa de jamón, enlatado, reducido en sodio, preparado con agua o listo para servir	machine
+8cfc41e9-9322-5e98-be10-d23260c720ac	Split Snatch	Arranque en tijera	human
 d16ce789-2ea9-5800-bc6e-8b26c8fd4fe7	Split Squat with Dumbbells	Sentadilla dividida con mancuernas	glossary
 772d3bf3-48bc-5777-bcd7-ffb3ca8683aa	Squab, (pigeon), light meat without skin, raw	Squab, (pigeon), carne ligera sin piel, crudo	machine
 b8ea22b0-dc56-5539-b515-9272b3a2b00f	Squab, (pigeon), meat and skin, raw	Squab, (pigeon), carne y piel, crudo	machine
@@ -7733,40 +7990,55 @@ a81ef39f-7dbf-5c86-a4d1-d3526a2eb520	Squash, winter, hubbard, cooked, boiled, ma
 7d86a782-5398-5f87-8ebb-ea67185b9290	Squash, winter, spaghetti, cooked, boiled, drained, or baked, without salt	Zapallo, invierno, spaghetti, cocido, hervido, escurrido, o horneados, sin sal	machine
 3d87b21c-b9dc-57ee-86c2-870cc610d6ac	Squash, winter, spaghetti, raw	Zapallo, invierno, spaghetti, crudo	machine
 bd5dc917-176d-513c-8935-9daf118562f5	Squash, zucchini, baby, raw	Zapallo, zucchini, bebé, crudo	machine
-3eccad51-a210-5a99-95ed-a060e2c12f76	Squat Jerk	Sentadilla y envión	glossary
+3eccad51-a210-5a99-95ed-a060e2c12f76	Squat Jerk	Envión en sentadilla	human
 49037f58-e0a6-5ba3-bab0-c1b4154305f3	Squat with Bands	Sentadilla con bandas elásticas	glossary
 cf0843b0-1430-552f-9c17-101f4385c539	Squat with Chains	Sentadilla con cadenas	glossary
+4bb9b158-5ebd-5591-8e9c-9c0d94556ea0	Squat with Plate Movers	Sentadilla con pase de disco	human
 b6ad135c-c363-54fa-a926-823d276e19f4	Squats - With Bands	Sentadillas con bandas elásticas	glossary
 a59c6d95-0e92-5041-af93-43e807fd593f	Squid (calamari), frozen, tubes only	Squid (calamari), congelado, tubos sólo	machine
 35f1ed36-9ad0-5118-8423-038a2117b81c	Squirrel, ground, meat (Alaska Native)	Ardilla, molido, carne (alaska nativa)	machine
+0073af4f-9bbf-5be5-bf03-d5e1b86112a1	Stairmaster	Escaladora	human
 610b84ae-e6c6-5366-afac-fd4d1618dd6b	Standing Alternating Dumbbell Press	Press de pie alterno con mancuernas	glossary
 4ef8e707-00be-5165-a179-61d99fecb9ed	Standing Barbell Calf Raise	Elevación de talones de pie con barra	glossary
 f30b4e1e-57ff-5e04-a86f-edeb3749d7ef	Standing Barbell Press Behind Neck	Press de pie tras nuca con barra	glossary
-ab331325-ae3d-5fc7-8ef3-0a8e15187ba7	Standing Bent-Over One-Arm Dumbbell Triceps Extension	Extensión de tríceps de pie inclinada a una mano con mancuernas	glossary
-2de04cc3-83cb-5fed-b948-47b7297372c3	Standing Bent-Over Two-Arm Dumbbell Triceps Extension	Extensión de tríceps de pie inclinada a dos manos con mancuernas	glossary
+ab331325-ae3d-5fc7-8ef3-0a8e15187ba7	Standing Bent-Over One-Arm Dumbbell Triceps Extension	Extensión de tríceps de pie inclinado a una mano con mancuernas	glossary
+2de04cc3-83cb-5fed-b948-47b7297372c3	Standing Bent-Over Two-Arm Dumbbell Triceps Extension	Extensión de tríceps de pie inclinado a dos manos con mancuernas	glossary
 b2d40772-1067-5c87-9b19-ccb0dc225664	Standing Biceps Cable Curl	Curl de bíceps de pie en polea	glossary
+b13805d4-3276-5bc7-bfa4-f4f10e1bf81f	Standing Bradford Press	Press Bradford de pie	human
 53b7431a-e890-55a9-b5f3-5851493abc24	Standing Cable Chest Press	Press de pecho de pie en polea	glossary
+251d65d8-9a1b-5fee-a7a3-01716bff6d11	Standing Cable Lift	Leñador ascendente en polea	human
 779b725a-daab-59e3-be94-57466f336fc1	Standing Cable Wood Chop	Leñador de pie en polea	glossary
 4eebc7c9-aad9-5fb9-bd76-622d6e3e3e93	Standing Calf Raises	Elevaciones de talones de pie	glossary
 ced62e8c-d4be-5f87-98b0-e6e107380157	Standing Concentration Curl	Curl concentrado de pie	glossary
 e8dc1592-2c68-575a-b895-f4c9919d375f	Standing Dumbbell Calf Raise	Elevación de talones de pie con mancuernas	glossary
 c544652d-308e-5f28-ab13-ca93c181e4f3	Standing Dumbbell Press	Press de pie con mancuernas	glossary
 45da64d6-94ad-559c-948a-8de07b16435b	Standing Dumbbell Reverse Curl	Curl de pie inverso con mancuernas	glossary
+7c2aa227-0290-5a6d-8ec0-3402ae1582ed	Standing Dumbbell Straight-Arm Front Delt Raise Above Head	Elevación frontal hasta arriba con mancuernas	human
 f474a7b8-1b0d-5fa1-afa6-cab343987009	Standing Dumbbell Triceps Extension	Extensión de tríceps de pie con mancuernas	glossary
 749b66b4-f754-57b7-a106-76d6626ff77a	Standing Dumbbell Upright Row	Remo al mentón de pie con mancuernas	glossary
+9d8b5c4a-90fe-5d3a-9ef0-7e71839502fe	Standing Front Barbell Raise Over Head	Elevación frontal hasta arriba con barra	human
+c8de8cc9-077e-5e24-890d-87b4c1b8836b	Standing Inner-Biceps Curl	Curl de bíceps interno de pie	human
 110826ef-3056-5d06-bb75-a486a85e5c6f	Standing Leg Curl	Curl femoral de pie	glossary
+f417eccd-0636-56c9-84c6-d0ccdc6cead5	Standing Long Jump	Salto de longitud sin impulso	human
+9b73e789-48e6-53ac-994f-ddb58435b2a7	Standing Low-Pulley Deltoid Raise	Elevación lateral en polea baja	human
 742eb19f-bbf1-5bb1-aa0e-ca1fd02ad290	Standing Low-Pulley One-Arm Triceps Extension	Extensión de tríceps de pie a una mano en polea baja	glossary
 1759f394-119b-5112-aeff-3ec029f4198b	Standing Military Press	Press militar de pie	glossary
+953a74eb-5cc0-531b-83b8-556b41976daf	Standing Olympic Plate Hand Squeeze	Pinza de disco de pie	human
 1e658a4a-d975-5af1-859d-6d31f84be546	Standing One-Arm Cable Curl	Curl de pie a una mano en polea	glossary
+eccb3637-7037-5b42-8b0d-6bece1996465	Standing One-Arm Dumbbell Curl Over Incline Bench	Curl a una mano sobre banco inclinado	human
 16e25e21-ab8f-5f08-9de8-17127b9df712	Standing One-Arm Dumbbell Triceps Extension	Extensión de tríceps de pie a una mano con mancuernas	glossary
-bb54dbf3-2b52-57bd-9e7b-986ec1185fa3	Standing Overhead Barbell Triceps Extension	Extensión de tríceps de pie por encima de la cabeza con barra	glossary
-491bc768-698e-58b1-9269-26b45716736e	Standing Palms-Up Barbell Behind The Back Wrist Curl	Curl de muñeca de pie con las palmas hacia arriba por detrás de la espalda con barra	glossary
+bb54dbf3-2b52-57bd-9e7b-986ec1185fa3	Standing Overhead Barbell Triceps Extension	Extensión de tríceps de pie sobre la cabeza con barra	glossary
+16259aab-dad2-5951-aff3-f9e3e195731d	Standing Palm-In One-Arm Dumbbell Press	Press a una mano con agarre neutro de pie	human
+dad3da64-063d-5430-9f6a-f2e678c87686	Standing Palms-In Dumbbell Press	Press con mancuernas y agarre neutro de pie	human
+491bc768-698e-58b1-9269-26b45716736e	Standing Palms-Up Barbell Behind The Back Wrist Curl	Curl de muñeca de pie en supino por detrás con barra	glossary
 199601d1-c5a7-569c-b420-873e7f72edbd	Standing Rope Crunch	Crunch de pie con cuerda	glossary
 ba3926a5-324a-5f95-ae94-9ffb2f53858a	Standing Towel Triceps Extension	Extensión de tríceps de pie con toalla	glossary
-363aa86f-e239-5f2e-8dfd-a9f4b57a8226	Standing Two-Arm Overhead Throw	Lanzamiento de pie a dos manos por encima de la cabeza	glossary
+363aa86f-e239-5f2e-8dfd-a9f4b57a8226	Standing Two-Arm Overhead Throw	Lanzamiento de pie a dos manos sobre la cabeza	glossary
+5c8f8ada-da58-5153-a4be-24358b1869ef	Star Jump	Salto en estrella	human
 248cb0f8-38f4-5389-a88b-9d05371ab935	Steelhead trout, boiled, canned (Alaska Native)	Trucha de acero, hervido, canned (alaska nativa)	machine
 797ec4aa-da96-52a9-b72a-8ebf3c277bea	Steelhead trout, dried, flesh (Shoshone Bannock)	Trucha de acero, desecado, carne (shoshone bannock)	machine
-2b6f2b43-4766-5a6f-a95a-163c6987d367	Step-up with Knee Raise	Subida al cajón y elevación de rodilla	glossary
+3eb8f152-5945-5f32-8b77-869c34cf21b7	Step Mill	Escaladora de escalones	human
+2b6f2b43-4766-5a6f-a95a-163c6987d367	Step-up with Knee Raise	Subida al cajón con elevación de rodilla	human
 ca32d638-9644-5ae5-b5f7-1fe525e03f4a	Stew, dumpling with mutton (Navajo)	Guiso, dumpling con mutton (navajo)	machine
 9eac2832-7cd0-5af6-999d-827cb61f1915	Stew, hominy with mutton (Navajo)	Guiso, hominy con mutton (navajo)	machine
 3bc3f71a-0cca-51a2-9938-625a8f3da501	Stew, moose (Alaska Native)	Guiso, moose (alaska nativa)	machine
@@ -7774,7 +8046,12 @@ ca32d638-9644-5ae5-b5f7-1fe525e03f4a	Stew, dumpling with mutton (Navajo)	Guiso, 
 ab0b8757-4feb-58d6-8718-64b4113cf5c2	Stew, pinto bean and hominy, badufsuki (Hopi)	Guiso, pinto bean and hominy, badufsuki (hopi)	machine
 874f60d5-8b57-560a-b684-ecfe7384baee	Stew, steamed corn (Navajo)	Guiso, maíz vaporizado (navajo)	machine
 a66ff592-d661-51fc-bc10-2cfb08c8e2a3	Stew/soup, caribou (Alaska Native)	Estofado/sopa, caribou (alaska nativa)	machine
+d0d00a70-30a2-5c31-af28-f7c4fe12d100	Stiff Leg Barbell Good Morning	Buenos días con barra y piernas rígidas	human
+16c80056-4b59-5b49-9dde-b2db93eb0e5e	Stiff-Legged Barbell Deadlift	Peso muerto con piernas rígidas con barra	human
+72e17c82-b3ef-5b1c-ad34-61db66e58431	Stiff-Legged Dumbbell Deadlift	Peso muerto con piernas rígidas con mancuernas	human
 7156cc11-4fd0-54dc-be6e-658a49a090c5	Stinging Nettles, blanched (Northern Plains Indians)	Sting nettles, blanched (northern plains indians)	machine
+7f044fd1-aa5b-5e6d-8408-8b32137c4e8b	Straight Bar Bench Mid Rows	Remo en banco con barra recta	human
+a10d3f81-eee5-51ff-8878-7cd044b12a70	Straight Raises on Incline Bench	Elevación frontal en banco inclinado	human
 35fbce42-92c2-594e-ba9e-5fbd943b94cb	Straight-Arm Dumbbell Pullover	Pullover con brazos rectos con mancuernas	glossary
 ea93ee8f-e881-5411-b5f9-a382ebada53e	Straight-Arm Pulldown	Jalón con brazos rectos	glossary
 944220e7-bc73-5bf7-ba46-906a45188da3	Strawberries, canned, heavy syrup pack, solids and liquids	Fresas, enlatado, envasado en almíbar espeso, sólidos y líquidos	machine
@@ -7782,6 +8059,7 @@ ea93ee8f-e881-5411-b5f9-a382ebada53e	Straight-Arm Pulldown	Jalón con brazos rec
 184831d6-5aa2-5ef3-a5c3-3267a87a9366	Strawberries, frozen, unsweetened (Includes foods for USDA's Food Distribution Program)	Fresas, congelado, sin azúcar (incluye alimentos para el programa de distribución de alimentos de usda)	machine
 d63ce369-1c77-5733-9872-3a6f7008ca4f	Strawberries, raw	Fresas, crudo	machine
 16ade9c6-3e8f-5802-9a15-f7f8ab32949b	Strawberry-flavor beverage mix, powder	Mezcla de bebida de sabor de fresa, en polvo	machine
+d48da357-05e9-50ee-a989-cb278d425535	Stride Jump Crossover	Salto de zancada cruzado	human
 28bd9f88-b2cb-5add-a8f0-a41628b1e9be	Strudel, apple	Strudel, manzana	machine
 b4a413f4-25ce-5a21-a91d-83450091959e	SUBWAY, B.L.T. sub on white bread with bacon, lettuce and tomato	SUBWAY, B.L.T. sub en pan blanco con tocino, lechuga y tomate	machine
 c1959d80-7ea3-5b34-8d9b-c333eb950f2e	SUBWAY, black forest ham sub on white bread with lettuce and tomato	SUBWAY, jamón de bosque negro sub en pan blanco con lechuga y tomate	machine
@@ -7812,12 +8090,14 @@ a1adeb58-5a4d-5a96-96fa-806f1a058bbc	Sugar, turbinado	Azúcar, turbinado	machine
 11cd1b25-0e83-566b-843c-cdb9c057441a	Sumo Deadlift with Bands	Peso muerto sumo con bandas elásticas	glossary
 b46f652e-2ce4-5967-8cd7-a5ad0e1ddb3d	Sumo Deadlift with Chains	Peso muerto sumo con cadenas	glossary
 7a38af00-1ec5-5095-a597-f9fa6db8300a	Supine Chest Throw	Lanzamiento de pecho boca arriba	glossary
-1066dea4-f8ef-599d-8e4f-b40666e4d523	Supine One-Arm Overhead Throw	Lanzamiento boca arriba a una mano por encima de la cabeza	glossary
-91ec9478-1a62-5206-b42f-4f794abc8d4e	Supine Two-Arm Overhead Throw	Lanzamiento boca arriba a dos manos por encima de la cabeza	glossary
+1066dea4-f8ef-599d-8e4f-b40666e4d523	Supine One-Arm Overhead Throw	Lanzamiento boca arriba a una mano sobre la cabeza	glossary
+91ec9478-1a62-5206-b42f-4f794abc8d4e	Supine Two-Arm Overhead Throw	Lanzamiento boca arriba a dos manos sobre la cabeza	glossary
+509d94ce-e4b6-5503-b1ed-4222e94168aa	Suspended Fallout	Rueda en suspensión	human
 0b7a86cd-aa3f-5e74-a683-daa733ac76dc	Suspended Push-Up	Flexión en suspensión	glossary
 ecfcce30-f3a0-5611-a30e-54df8d523b70	Suspended Reverse Crunch	Crunch inverso en suspensión	glossary
 abd882fb-a528-5384-abb6-2757a2ffd2b3	Suspended Row	Remo en suspensión	glossary
 8bfb6c76-8abd-5c19-8107-ae8495eed5cd	Suspended Split Squat	Sentadilla dividida en suspensión	glossary
+1731136e-7780-5aee-830a-1224ab93d5a4	Svend Press	Press Svend	human
 493c9c54-d86e-5ce9-9a1b-a4108702c5dc	Sweet potato leaves, cooked, steamed, with salt	Hojas de patata dulce, cocido, al vapor, con sal	machine
 db6e0de5-2db9-5a1e-9aeb-f2437a751b4d	Sweet potato leaves, cooked, steamed, without salt	Hojas de patata dulce, cocido, al vapor, sin sal	machine
 ff11277e-9a5f-5622-8d09-ec6cf3f17646	Sweet potato leaves, raw	Hojas de patata dulce, crudo	machine
@@ -7877,6 +8157,7 @@ fef7d566-4c18-5195-ac4a-e31ddf7e4b72	Syrups, table blends, corn, refiner, and su
 e885b735-2805-51a1-aaa0-c3e2b78785be	Syrups, table blends, pancake, with 2% maple	Jarabes, mezclas de mesa, panquequeque, con 2% arce	machine
 cc3a5c56-3ab4-5b18-82a5-677800b4cad6	Syrups, table blends, pancake, with 2% maple, with added potassium	Jarabes, mezclas de mesa, panquequeque, con 2% arce, con potasio añadido	machine
 9268fc38-e4b7-5aec-97a4-d35a1ef7705d	Syrups, table blends, pancake, with butter	Jarabes, mezclas de mesa, panquequeque, con mantequilla	machine
+64c4a399-ac3c-57a2-8902-69417e3abd40	T-Bar Row with Handle	Remo en T con agarre	human
 3333c616-e962-5479-aac4-b40560317296	T.G.I. FRIDAY'S, chicken fingers	T.G.I. FRIDAY'S, dedos de pollo	machine
 1bcbae32-6393-53a1-b1db-7c175c264d5c	T.G.I. FRIDAY'S, chicken fingers, from kids' menu	T.G.I. FRIDAY'S, dedos de pollo, desde el menú de niños	machine
 46e62a2b-aeec-5d9a-b427-be4f86aacd74	T.G.I. FRIDAY'S, classic sirloin steak (10 oz)	T.G.I. FRIDAY'S, steak clásico de siloina (10 oz)	machine
@@ -7922,6 +8203,7 @@ eced53bf-5587-54a8-a218-cab607a23210	Taro, cooked, without salt	Taro, cocido, si
 65881f94-6b50-5b90-a247-dad381fc5604	Taro, tahitian, cooked, without salt	Taro, tahitian, cocido, sin sal	machine
 6ceaf580-cacd-5ee6-91bd-549af58ebe2d	Taro, tahitian, raw	Taro, tahitian, crudo	machine
 3e7984fa-ee32-544a-b99d-233978c0af40	Tart, breakfast, low fat	Tart, desayuno, bajo en grasa	machine
+b7875526-e689-5b0b-a112-d8946b7f8438	Tate Press	Press Tate	human
 5662cb40-84cf-5bdc-9acd-153aab503fc0	Tea, herbal, brewed, Hohoysi (Hopi)	Té, herbal, preparado, Hohoysi (hopi)	machine
 d0d9126d-5ed3-55ce-83b3-e5dde9096ef2	Tea, tundra, herb and laborador combination (Alaska Native)	Té, tundra, combinación de hierba y mano de obrador (alaska nativa)	machine
 9172ba3e-661a-5fc0-8cd8-19dfc69f6eb2	Teff, cooked	Teff, cocido	machine
@@ -7929,8 +8211,11 @@ d0d9126d-5ed3-55ce-83b3-e5dde9096ef2	Tea, tundra, herb and laborador combination
 5bbeaa43-27d2-5c44-85c3-6f58361bebd8	Tempeh	Tempeh	machine
 be44d4d7-843e-5b91-90c4-fefa5b62fd41	Tempeh, cooked	Tempeh, cocido	machine
 2b8c87b3-509d-5efb-a275-a9a1373a1472	Tennis Bread, plain (Apache)	Pan de tenis, llano (apache)	machine
+7f423d53-1f96-582a-a7c7-3ff668cc336a	Thigh Abductor	Abducción de cadera en máquina	human
+64d66c23-3cf8-53b0-969e-53ac449e34e7	Thigh Adductor	Aducción de cadera en máquina	human
 2d23ffec-0605-5913-9c65-2da6e720a152	Thuringer, cervelat, summer sausage, beef, pork	Thuringer, cervelat, salchicha de verano, carne de res, cerdo	machine
 3a0fd929-b3a9-5492-b291-005482e1727b	Thyme, fresh	Tomillo, fresco	machine
+d2d550b0-f3f6-541e-8da1-7869ccae6ba2	Tire Flip	Volteo de neumático	human
 16321332-7f28-52d3-8a1a-1ed256bb7120	Toaster pastries, brown-sugar-cinnamon	Pastas de tostadora, marrón-azúcar-cinnamón	machine
 287f3700-25a4-522d-95a8-62f84631ab35	Toaster pastries, fruit (includes apple, blueberry, cherry, strawberry)	Pastas de tostadora, fruta (incluye manzana, arándano, cereza, fresa)	machine
 915a07c3-f39e-5543-9475-4c2947a47baf	Toaster Pastries, fruit, frosted (include apples, blueberry, cherry, strawberry)	Pastas de tostadora, fruta, fruncido (incluye manzanas, arándano, cereza, fresa)	machine
@@ -8010,15 +8295,18 @@ f198d1b4-b652-513c-813f-8ee814d41ed8	Tortillas, ready-to-bake or -fry, flour, sh
 66805446-05d5-50a1-bf35-f01056819419	Tortillas, ready-to-bake or -fry, flour, without added calcium	Tortillas, listo para tomar o - Fry, harina, sin calcio añadido	machine
 68ac0a68-d405-51dc-87a2-0ee1dd298853	Tortillas, ready-to-bake or -fry, whole wheat	Tortillas, listo para tomar o - Fry, trigo entero	machine
 8efe7743-393e-562a-816b-86b372136f98	Tostada shells, corn	Tostada shells, maíz	machine
+a9edb896-0334-5947-9347-1d14d8a28d78	Trail Running/Walking	Carrera o caminata de montaña	human
 47e1a491-d540-573f-9270-d18613f8d3c8	Trap Bar Deadlift	Peso muerto con barra hexagonal	glossary
 de37c5aa-3848-591b-a207-e156f285be91	Tree fern, cooked, with salt	Árbol fern, cocido, con sal	machine
 4111c977-643e-5192-aea6-89234feb5755	Tree fern, cooked, without salt	Árbol fern, cocido, sin sal	machine
 584d4dfb-d6f1-5fcb-a25f-db52ee515606	Tricep Dumbbell Kickback	Patada de tríceps con mancuernas	glossary
-ef6e710d-53d0-5ce0-91d7-9b8a22c62ccf	Triceps Overhead Extension with Rope	Extensión de tríceps por encima de la cabeza con cuerda	glossary
-50d9f7b3-5e64-5dee-9778-da871cf1088c	Triceps Pushdown	Extensión en polea de tríceps	glossary
+ef6e710d-53d0-5ce0-91d7-9b8a22c62ccf	Triceps Overhead Extension with Rope	Extensión de tríceps sobre la cabeza con cuerda	glossary
+50d9f7b3-5e64-5dee-9778-da871cf1088c	Triceps Pushdown	Extensión de tríceps en polea	human
+38b519f0-bdaf-58bb-82c1-bd84ec4a4752	Triceps Pushdown - Rope Attachment	Extensión de tríceps en polea con cuerda	human
+c7f1df24-1be8-5f2c-83f6-9e1ed66108c1	Triceps Pushdown - V-Bar Attachment	Extensión de tríceps en polea con barra en V	human
 8211470a-9113-5e13-88d5-21fea5a95351	Triticale	Triticale	machine
 f2063e40-ef44-5bb4-9954-18fe1ee35475	Triticale flour, whole-grain	Harina triticale, entero-grain	machine
-8539f38a-96d9-5e98-874e-74105b44bf72	Tuck Crunch	Recogimiento y crunch	glossary
+8539f38a-96d9-5e98-874e-74105b44bf72	Tuck Crunch	Crunch con rodillas recogidas	human
 cf6c342c-4047-5444-b0a5-094b0b03a9b8	Tuna, ahi or yellowfin, frozen, wild caught	Atún, ahi o amarillofin, congelado, de captura silvestre	machine
 97f2ce35-7750-53d4-8025-1bcbd9d21057	Turkey and gravy, frozen	Pavo y salsa, congelado	machine
 a03ce269-c76b-538d-9bb3-82c0898dae83	Turkey breast, low salt, prepackaged or deli, luncheon meat	Tuerca de pavo, sal baja, prepackaged or deli, carne de almuerzo	machine
@@ -8172,7 +8460,11 @@ c6524d1e-553e-5347-84be-16b83628a8bb	Udi's, Gluten Free, Classic French Dinner R
 478368ab-e5e0-5aec-a9e9-308622c84643	Udi's, Gluten Free, Soft & Hearty Whole Grain Bread	Udi's, Sin gluten, Pan de grano entero suave y corazón	machine
 c5c7ea22-edab-59db-b4c6-cb589d278133	Udi's, Gluten Free, Whole Grain Dinner Rolls	Udi's, Sin gluten, Rollos completos de cena de grano	machine
 778218c5-9412-531c-baf7-4272de6f5b86	Underhand Cable Pulldowns	Jalones con agarre supino en polea	glossary
+13826aec-b242-5b67-9cc1-6835cc168568	Upright Barbell Row	Remo al mentón con barra	human
+9933cd62-43b5-5b81-b92a-2cd8df9ca59f	Upright Cable Row	Remo al mentón en polea	human
 279c3a8b-52bb-5b4b-bdf8-89caeae34412	Upright Row - With Bands	Remo al mentón con bandas elásticas	glossary
+c50d1709-159c-5f02-b353-4d6f473ea2f6	V-Bar Pulldown	Jalón con agarre en V	human
+f57ba7e2-f391-5772-b0ca-0acb9547d481	V-Bar Pullup	Dominada con agarre en V	human
 c6787922-7363-5d70-b0dc-a99245f2fa0d	Van's, Gluten Free, Totally Original Pancakes	Van, Sin gluten, Tortitas totalmente originales	machine
 7e776df6-c37b-5c39-b407-964cc9e60114	Van's, Gluten Free, Totally Original Waffles	Van, Sin gluten, Waffles totalmente originales	machine
 5f96b75b-be2d-500b-96b1-c4028ef26267	Van's, The Perfect 10, Crispy Six Whole Grain + Four Seed Baked Crackers, Gluten Free	Van, El perfecto 10, Crujiente seis granos enteros + cuatro semillas galletas horneadas, Sin gluten	machine
@@ -8302,6 +8594,7 @@ fd06bd01-1a45-5635-9341-34c6a9df49d8	Vegetables, mixed, frozen, unprepared	Verdu
 60360031-30b7-55b6-a2f9-6372024852c7	Vegetarian meatloaf or patties	Carne vegetariana o pasteles	machine
 4033e2f0-7bc5-50dd-9d96-d4c6372670a3	Veggie burgers or soyburgers, unprepared	Hamburguesas vegetarianas o hamburguesas de soja, sin preparar	machine
 db0e37b6-3ee3-575f-a7e2-0f3757b1ee0c	Vermicelli, made from soy	Vermicelli, hecho de soja	machine
+ec907514-05dd-5a27-96f2-66a1a9ee8eb7	Vertical Swing	Swing vertical con mancuerna	human
 49e81820-f637-5d47-95f6-f2898c502ae3	Vinegar, balsamic	Vinagre, balsámico	machine
 b06fc623-fff1-5117-a2f7-44be3193e7c6	Vinegar, cider	Vinagre, sidra	machine
 b253172b-a528-5a33-b9a2-539cdd15a644	Vinegar, distilled	Vinagre, destilado	machine
@@ -8335,6 +8628,7 @@ fc0b5fd8-5416-583b-a0c2-d8bd38621e5d	Waffles, chocolate chip, frozen, ready-to-h
 b5cc8838-5785-54e4-97b0-952775040173	Waffles, plain, prepared from recipe	Waffles, natural, preparado según receta	machine
 069fe280-3bf8-54bd-8359-6e7325249043	Waffles, whole wheat, lowfat, frozen, ready-to-heat	Waffles, trigo entero, bajo en grasa, congelado, listo para calentar	machine
 a9d96442-b6ee-59e0-9c1a-7b295a0a0063	Walking	Caminar	human
+ca115c2f-6549-5858-a250-0247d914781a	Walking, Treadmill	Caminata en cinta	human
 10387228-15a6-52ea-a3c5-493e205e9c42	Walrus, liver, raw (Alaska Native)	Walrus, hígado, crudo (alaska nativa)	machine
 d56495fb-3f02-519e-af29-9a8d9c9f2f7a	Walrus, meat and subcutaneous fat raw (Alaska Native)	Walrus, carne y grasa subcutánea cruda (alaska nativa)	machine
 4c50ba10-efda-50e1-b2f5-9589d8230907	Walrus, meat, dried (Alaska Native)	Walrus, carne, seca (analícano dealaska)	machine
@@ -8356,13 +8650,14 @@ bc3ad068-b8f5-59ee-a44e-f89d094999f6	Watermelon, raw	Watermelon, crudo	machine
 6c8b09f9-abfb-5454-b7f5-014b4105d383	Waxgourd, (chinese preserving melon), cooked, boiled, drained, with salt	Waxgourd, (chinese preservando melón), cocido, hervido, escurrido, con sal	machine
 7355e135-cff8-5041-b313-0566a17a069e	Waxgourd, (chinese preserving melon), cooked, boiled, drained, without salt	Waxgourd, (chinese preservando melón), cocido, hervido, escurrido, sin sal	machine
 4fd3b00a-9f3e-5c2e-9390-4811bc29f332	Waxgourd, (chinese preserving melon), raw	Waxgourd, (chinese preservando melón), crudo	machine
-da7db9dc-dc52-5eb1-bba0-2d289a086752	Weighted Ball Hyperextension	Hiperextensión con lastre con balón	glossary
+da7db9dc-dc52-5eb1-bba0-2d289a086752	Weighted Ball Hyperextension	Hiperextensión con balón medicinal	human
+6be42d4b-6180-518c-abc7-bee137df6088	Weighted Ball Side Bend	Flexión lateral con balón medicinal	human
 8d7145c1-eec4-5844-b0b0-2c13862eaaa4	Weighted Bench Dip	Fondo con lastre en banco	glossary
 728056a9-3347-580e-b0f1-eb7c507e55d7	Weighted Crunches	Crunches con lastre	glossary
 8fad4595-bf1f-5a22-b9ca-7b05942fb870	Weighted Jump Squat	Sentadilla con salto con lastre	glossary
 602f9021-2bf7-5ce6-8c4d-fc46d4037bd3	Weighted Pull Ups	Dominadas con lastre	glossary
 a9598128-7e7c-50e5-b0ec-5a8b5bc56a3a	Weighted Sissy Squat	Sentadilla sissy con lastre	glossary
-606656df-fa6b-545b-b7e6-c675c35b03b3	Weighted Sit-Ups - With Bands	Abdominales con lastre con bandas elásticas	glossary
+606656df-fa6b-545b-b7e6-c675c35b03b3	Weighted Sit-Ups - With Bands	Abdominales con bandas elásticas	human
 8693b301-6c42-5799-8782-54884d151aa0	Weighted Squat	Sentadilla con lastre	glossary
 346008da-5beb-540f-8500-bc091eb842f0	WEND'YS, Crispy Chicken Sandwich	WEND'YS, Sándwich de pollo crujiente	machine
 8dd191a5-2f60-58a0-bea4-35238bf00123	WENDY'S, Chicken Nuggets	WENDY'S, Nuggets de pollo	machine
@@ -8428,17 +8723,20 @@ c8709773-a5de-557a-95c8-685b4997f667	Whipped topping, frozen, low fat	# Golpeado
 87f92582-b249-5128-871b-4cbd2950484e	Whiskey sour mix, bottled, with added potassium and sodium	Whisky mezcla agria, embotellado, con potasio añadido y sodio	machine
 0b9588cd-2903-531b-be77-422339c4d56c	White rice, flour, pre-gelatinized	Arroz blanco, harina, pre-gelatinized	machine
 0aafb155-4086-5951-9926-bd19c7650c1c	Wide Stance Barbell Squat	Sentadilla con apertura ancha con barra	glossary
+ab1f6292-17a4-5707-a0ed-beb374594217	Wide Stance Stiff Legs	Peso muerto con piernas rígidas y apertura ancha	human
 39b4df73-1f2c-5c77-91aa-c7bdb529a45b	Wide-Grip Barbell Bench Press	Press de banca con agarre ancho con barra	glossary
 400155f5-5f95-545d-9e82-d19947682de6	Wide-Grip Decline Barbell Bench Press	Press de banca con agarre ancho declinado con barra	glossary
 bad3f6bc-e941-5c2f-93bf-4cb28003049c	Wide-Grip Decline Barbell Pullover	Pullover con agarre ancho declinado con barra	glossary
 7522258a-a1ff-5bc3-9147-d6e6e5ad769d	Wide-Grip Lat Pulldown	Jalón de dorsales con agarre ancho	glossary
 43ad4297-d98d-592c-abaa-4fbd52afa023	Wide-Grip Pulldown Behind The Neck	Jalón con agarre ancho tras nuca	glossary
+9dbd4ecb-d761-5c53-8b1a-8a515040bf16	Wide-Grip Rear Pull-Up	Dominada tras nuca con agarre ancho	human
 f2b5863c-2357-5fe5-960e-1ad12fa9dc72	Wide-Grip Standing Barbell Curl	Curl con agarre ancho de pie con barra	glossary
 69557dbf-9370-5049-a515-beece55b5156	Wild rice, cooked	Arroz silvestre, cocido	machine
 d0396887-c7db-5379-ab46-4384d8e1782c	Wild rice, dry, raw	Arroz silvestre, seco, crudo	machine
 a3c26f63-792c-5d87-a520-80670bebcc16	Wild rice, raw	Arroz silvestre, crudo	machine
 76d052fc-7a20-5113-999f-ed169a101106	Willow, leaves in oil (Alaska Native)	Willow, hojas en aceite (alaska nativa)	machine
 512e247a-71a7-5dd2-8dd9-ea152e26793e	Willow, young leaves, chopped (Alaska Native)	Willow, hojas jóvenes, picado (alaska nativa)	machine
+aeb0d8ee-7bb0-50b0-9eb9-ba17256e0622	Wind Sprints	Elevación alterna de rodillas colgado	human
 fb52ddce-89c1-51ca-85a7-522c1b644166	Winged bean leaves, raw	Hojas de frijol alado, crudo	machine
 d72853ae-6ca2-5d13-a01b-6a9cc95e66cb	Winged bean tuber, raw	Tubera de frijol alado, crudo	machine
 3985766e-cb61-598e-9c41-56abf15306e7	Winged bean, immature seeds, cooked, boiled, drained, with salt	Frijol alado, semillas inmaduras, cocido, hervido, escurrido, con sal	machine
@@ -8451,6 +8749,7 @@ a46d4c3d-4347-5d8c-8802-c652b48d41d3	Winged beans, mature seeds, cooked, boiled,
 2a6e7a5a-0606-5bf7-b427-e31275e1422f	Wocas, dried seeds, Oregon, yellow pond lily (Klamath)	Wocas, semillas secas, Oregon, estanque amarillo lily (klamath)	machine
 db62eedb-1f91-5700-9842-9c6c6adf5db8	Wocas, tuber, cooked, Oregon, yellow pond lily (Klamath)	Wocas, tubérculo, cocido, Oregon, estanque amarillo lily (klamath)	machine
 d019cf68-7338-5d40-8011-59e2dc26e4cf	Wonton wrappers (includes egg roll wrappers)	Envolturas de wonton (incluye envolturas de rollo de huevo)	machine
+430586a6-f94b-5d05-92ed-07041dc1e2d4	Wrist Roller	Rodillo de muñeca	human
 9092ad6a-e424-5501-b8ee-78fe4ac2bfc7	Wrist Rotations with Straight Bar	Rotaciones de muñeca con barra recta	glossary
 7d18eb51-710d-5b0a-b0ea-1e103382443e	Yachtwurst, with pistachio nuts, cooked	Yatewurst, con nueces pistacho, cocido	machine
 2fc59dfc-8f98-56d1-add1-3468fb96db6a	Yam, cooked, boiled, drained, or baked, with salt	Yam, cocido, hervido, escurrido, o horneados, con sal	machine
@@ -8522,6 +8821,8 @@ def53ea5-2b6e-59bd-b018-d6ca5ec423c4	Yogurt, vanilla, low fat, fortified with vi
 d2318b3d-f428-5cc5-ad0e-464ca4615a5f	Yogurt, vanilla, low fat.	Yogur, vainilla, baja grasa.	machine
 b4debf99-52b5-5fa4-9443-462d24e14e57	Yogurt, vanilla, non-fat	Yogur, vainilla, no grasas	machine
 0bff9035-eb4b-5b92-8645-c85cc2ba4ef7	Yokan, prepared from adzuki beans and sugar	Yokan, preparado de frijoles adzuki y azúcar	machine
+6be36107-9d6f-5e8c-a3ea-ba5d83698d02	Yoke Walk	Caminata con yugo	human
 315e1352-a8cd-5112-98e3-c38754ebeed5	Zercher Squats	Sentadillas Zercher	glossary
 d6fcd728-e3a3-5e59-bf91-c835a5b65817	Zottman Curl	Curl Zottman	glossary
+029f5815-7ef4-58f5-bfdd-ff373b41c6a9	Zottman Preacher Curl	Curl Zottman predicador	human
 11969afa-43fa-5e15-a294-5fa5cb1caa88	Zwieback	Zwieback	machine

@@ -21,7 +21,13 @@ class Glossary(unittest.TestCase):
             "Dumbbell Lunges": "Zancadas con mancuernas",
             "Seated Cable Rows": "Remo sentado en polea",
             "Smith Machine Bench Press": "Press de banca en máquina Smith",
-            "Lying Triceps Extension": "Extensión de tríceps tumbada",
+            "Lying Triceps Extension": "Extensión de tríceps acostado",
+            "Barbell Walking Lunge": "Zancada caminando con barra",
+            "Seated Side Lateral Raise": "Elevación lateral sentado",
+            "Cable Crossover": "Cruce en polea",
+            "Clean and Press": "Cargada y press",
+            "Front Raise And Pullover": "Elevación frontal y pullover",
+            "Band Assisted Pull-Up": "Dominada con banda de asistencia",
             "Front Squats": "Sentadillas frontales",
         }
         for english, spanish in cases.items():
@@ -29,6 +35,11 @@ class Glossary(unittest.TestCase):
 
     def test_uncovered_words_keep_the_english_name(self):
         self.assertIsNone(translate.compose("Zottman Frankenstein Walk", self.exercises))
+
+    def test_names_beyond_the_glossary_are_left_to_curation(self):
+        # Two exercises without "and", or two targets.
+        for english in ("Clean Deadlift", "Jerk Dip Squat", "Calf-Machine Shoulder Shrug"):
+            self.assertIsNone(translate.compose(english, self.exercises), english)
 
     def test_food_segments_use_the_glossary_and_keep_brands(self):
         names = ["Beef, ground, raw", "Cereals, QUAKER, dry"]

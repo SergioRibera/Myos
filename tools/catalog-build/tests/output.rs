@@ -66,3 +66,24 @@ fn spanish_names_are_searchable() {
     assert_ne!(store.search_exercises("bench press", "es", 5).unwrap(), []);
     assert_ne!(store.search_foods("manzana", "es", 5).unwrap(), []);
 }
+
+#[test]
+fn every_exercise_has_a_spanish_name() {
+    let Some(dist) = std::env::var_os("CATALOG_DIST").map(PathBuf::from) else {
+        return;
+    };
+    let conn = rusqlite::Connection::open(dist.join("catalog.db")).unwrap();
+    let missing: Vec<String> = conn
+        .prepare(
+            "SELECT n.name FROM exercise_name n
+             WHERE n.lang = 'en' AND NOT EXISTS (
+               SELECT 1 FROM exercise_name es
+               WHERE es.exercise_id = n.exercise_id AND es.lang = 'es')",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(missing, Vec::<String>::new());
+}

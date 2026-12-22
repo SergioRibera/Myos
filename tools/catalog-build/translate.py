@@ -91,7 +91,9 @@ def load_glossary(path: Path) -> dict:
         role, english = fields[0], fields[1]
         spanish = fields[2] if len(fields) > 2 else ""
         gender = fields[3] if len(fields) > 3 else ""
-        if role not in ("move", "of", "mod", "gear", "skip") or (role == "move" and gender not in ("m", "f", "mp", "fp")):
+        if role not in ("move", "of", "mod", "pose", "gear", "skip") or (
+            role == "move" and gender not in ("m", "f", "mp", "fp")
+        ):
             sys.exit(f"{path}:{number}: malformed glossary row")
         glossary[tuple(english.split())] = (role, spanish, gender)
     return glossary
@@ -99,7 +101,8 @@ def load_glossary(path: Path) -> dict:
 
 def inflect(adjective: str, gender: str) -> str:
     """Masculine singular adjective → the move's gender and number."""
-    if " " in adjective:
+    # Phrases and gerunds ("caminando") do not agree.
+    if " " in adjective or adjective.endswith(("ando", "endo")):
         return adjective
     word = adjective
     if gender.startswith("f") and word.endswith("o"):
@@ -110,9 +113,13 @@ def inflect(adjective: str, gender: str) -> str:
 
 
 def compose(name: str, glossary: dict) -> str | None:
-    """Exercise name from glossary phrases, or None when a word is not
-    covered (a wrong translation is worse than the English name)."""
+    """Exercise name from glossary phrases, or None when the name is beyond
+    the glossary (a wrong translation is worse than the English name): a
+    word not covered, two exercises in one name unless joined by "and"
+    ("Clean and Press"), or more than one target. Those names are written
+    by hand (`human` rows)."""
     words = re.sub(r"[^a-z0-9 ]", " ", name.lower().replace("'", "")).split()
+    joined = "and" in words
     moves, targets, mods, gear = [], [], [], []
     at = 0
     while at < len(words):
@@ -120,6 +127,9 @@ def compose(name: str, glossary: dict) -> str | None:
             entry = glossary.get(tuple(words[at : at + length]))
             if entry:
                 role, spanish, gender = entry
+                # Postures (seated, lying) describe the person: no agreement.
+                if role == "pose":
+                    role, gender = "mod", "pose"
                 {"move": moves, "of": targets, "mod": mods, "gear": gear, "skip": []}[role].append(
                     (spanish, gender)
                 )
@@ -127,15 +137,22 @@ def compose(name: str, glossary: dict) -> str | None:
                 break
         else:
             return None
-    if not moves:
+    if not moves or (len(moves) > 1 and not joined) or len(targets) > 1:
         return None
     gender = moves[0][1]
-    parts = [" y ".join(spanish for spanish, _ in moves)]
-    parts += [spanish for spanish, _ in targets]
-    parts += [inflect(spanish, gender) for spanish, _ in mods]
+    text = " y ".join(spanish for spanish, _ in moves)
+    for spanish, _ in targets:
+        text += " " + spanish
+    # A modifier or equipment phrase the move already says ("Side Lateral
+    # Raise", "Cable Crossover") is not repeated.
+    for spanish, kind in mods:
+        word = spanish if kind == "pose" else inflect(spanish, gender)
+        if word not in text.split(" ") and f" {word}" not in text:
+            text += " " + word
     # One equipment phrase per kind is enough ("con barra en banco" is fine).
-    parts += list(dict.fromkeys(spanish for spanish, _ in gear))
-    text = " ".join(parts)
+    for spanish in dict.fromkeys(spanish for spanish, _ in gear):
+        if spanish not in text:
+            text += " " + spanish
     return text[:1].upper() + text[1:]
 
 

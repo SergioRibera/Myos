@@ -1,7 +1,8 @@
 # Exercise vocabulary for the compositional translation in translate.py.
 # role: move (the exercise; gender m/f, plural mp/fp), of (target, right
 # after the move), mod (adjective: masculine singular form, inflected for the
-# move's gender and number; phrases with spaces are invariant), gear
+# move's gender and number; phrases with spaces are invariant), pose
+# (posture of the person: never inflected), gear
 # (equipment, last), skip (dropped). Longest phrase wins. A name with any word
 # not covered here stays in English.
 # role	english	spanish	gender
@@ -37,7 +38,7 @@ move	concentration curl	curl concentrado	m
 move	concentration curls	curl concentrado	m
 move	spider curl	curl araña	m
 move	zottman curl	curl Zottman	m
-move	drag curl	curl arrastre	m
+move	drag curl	curl de arrastre	m
 move	leg curl	curl femoral	m
 move	leg curls	curl femoral	m
 move	wrist curl	curl de muñeca	m
@@ -46,7 +47,7 @@ move	squat	sentadilla	f
 move	squats	sentadillas	fp
 move	front squat	sentadilla frontal	f
 move	front squats	sentadillas frontales	fp
-move	overhead squat	sentadilla por encima de la cabeza	f
+move	overhead squat	sentadilla sobre la cabeza	f
 move	split squat	sentadilla dividida	f
 move	split squats	sentadillas divididas	fp
 move	goblet squat	sentadilla goblet	f
@@ -131,9 +132,9 @@ move	power clean	cargada de potencia	f
 move	hang clean	cargada colgante	f
 move	clean and jerk	dos tiempos	m
 move	clean and press	cargada y press	f
-move	snatch	arrancada	f
-move	power snatch	arrancada de potencia	f
-move	hang snatch	arrancada colgante	f
+move	snatch	arranque	m
+move	power snatch	arranque de potencia	m
+move	hang snatch	arranque colgante	m
 move	jerk	envión	m
 move	split jerk	envión dividido	m
 move	push jerk	envión de empuje	m
@@ -229,11 +230,11 @@ of	external	externa
 of	internal	interna
 mod	incline	inclinado
 mod	decline	declinado
-mod	seated	sentado
-mod	standing	de pie
-mod	lying	tumbado
-mod	prone	boca abajo
-mod	supine	boca arriba
+pose	seated	sentado
+pose	standing	de pie
+pose	lying	acostado
+pose	prone	boca abajo
+pose	supine	boca arriba
 mod	reverse	inverso
 mod	alternating	alterno
 mod	alternate	alterno
@@ -252,29 +253,29 @@ mod	neutral grip	con agarre neutro
 mod	underhand	con agarre supino
 mod	underhand grip	con agarre supino
 mod	overhand	con agarre prono
-mod	palms up	con las palmas hacia arriba
-mod	palms down	con las palmas hacia abajo
-mod	palm up	con la palma hacia arriba
-mod	palm down	con la palma hacia abajo
+mod	palms up	en supino
+mod	palms down	en prono
+mod	palm up	en supino
+mod	palm down	en prono
 mod	narrow stance	con apertura estrecha
 mod	wide stance	con apertura ancha
-mod	overhead	por encima de la cabeza
+mod	overhead	sobre la cabeza
 mod	behind the neck	tras nuca
 mod	behind neck	tras nuca
-mod	behind the back	por detrás de la espalda
+mod	behind the back	por detrás
 mod	weighted	con lastre
 mod	front	frontal
 mod	side	lateral
 mod	lateral	lateral
-mod	kneeling	de rodillas
-mod	hanging	colgado
-mod	bent over	inclinado
+pose	kneeling	de rodillas
+pose	hanging	colgado
+pose	bent over	inclinado
 mod	flat	plano
 mod	elevated	elevado
 mod	feet elevated	con pies elevados
 mod	isometric	isométrico
 mod	assisted	asistido
-mod	band assisted	asistido con banda
+mod	band assisted	con banda de asistencia
 mod	speed	de velocidad
 mod	double	doble
 mod	high	alto
