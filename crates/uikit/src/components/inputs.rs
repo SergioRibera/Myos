@@ -949,6 +949,9 @@ impl ContainerExt for Slider {}
 /// Thumb diameter of a [`Slider`].
 const THUMB: f32 = 24.;
 
+/// Layer offset that keeps the thumb above the track and its fill.
+const THUMB_LAYER: i16 = 2;
+
 /// The round thumb of a [`Slider`], `x` px from the track start.
 fn slider_thumb(fill: Color, ring: Color, x: f32) -> Rect {
     rect()
@@ -957,6 +960,10 @@ fn slider_thumb(fill: Color, ring: Color, x: f32) -> Rect {
                 .top((Dimen::ICON_BUTTON - THUMB) / 2.)
                 .left(x),
         )
+        // Freya paints by depth (parent layer + 1): the track fill is two
+        // levels below the slider and the thumb only one, so without a raise
+        // the fill paints over the thumb.
+        .layer(THUMB_LAYER)
         .width(Size::px(THUMB))
         .height(Size::px(THUMB))
         .corner_radius(THUMB / 2.)

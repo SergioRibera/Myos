@@ -1,4 +1,5 @@
-//! Geometry of controls that pixels show best: the search field's insets.
+//! Geometry of controls that pixels show best: the search field's insets
+//! and the slider thumb painted over its track.
 
 mod support;
 
@@ -56,5 +57,54 @@ fn search_shortcut_is_as_far_from_the_end_as_the_magnifier_from_the_start() {
             (start - end).abs() <= 1.5,
             "{mode:?}: magnifier {start} px from the start, hint {end} px from the end"
         );
+    }
+}
+
+thread_local! {
+    static ENABLED: Cell<bool> = const { Cell::new(true) };
+}
+
+fn slider_app() -> Element {
+    ui::ThemeScope::new(MODE.with(Cell::get))
+        .expanded()
+        .padding(20.)
+        .child(
+            ui::Slider::new(0.5, "Portion")
+                .enabled(ENABLED.with(Cell::get))
+                .on_change(|_| {}),
+        )
+        .into_element()
+}
+
+/// The thumb paints over the track and its fill in every state.
+#[test]
+fn slider_thumb_is_drawn_over_the_track() {
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        for enabled in [true, false] {
+            MODE.with(|cell| cell.set(mode));
+            ENABLED.with(|cell| cell.set(enabled));
+            let mut test = support::runner(slider_app, (390., 84.));
+            let name = format!("slider-{mode:?}-{}", if enabled { "on" } else { "off" });
+            let frame = support::Frame::capture(&mut test, &name);
+            let slider = support::role_areas(&test, AccessibilityRole::Slider)[0];
+            // The thumb at value 0.5 is centered and the fill runs under its
+            // left half: sample there.
+            let center = slider.center();
+            let pixel = frame.at_point(center.x - 6., center.y);
+            let palette = palette();
+            // Disabled sliders are dimmed over the ground.
+            let seen = |color: Color| {
+                if enabled {
+                    color
+                } else {
+                    Color::lerp(palette.ground, color, ui::DISABLED_OPACITY)
+                }
+            };
+            assert!(
+                support::distance(pixel, seen(palette.cta))
+                    < support::distance(pixel, seen(palette.accent)),
+                "{name}: thumb pixel {pixel:?} reads as the track fill"
+            );
+        }
     }
 }
