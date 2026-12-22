@@ -9,6 +9,7 @@ use myos_core::exercise::{Exercise, ExerciseId, Modality};
 use myos_core::id::Id;
 use myos_core::movement::MovementSet;
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget, Share};
+use myos_core::profile::Level;
 use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
@@ -24,28 +25,98 @@ pub struct CustomExercise {
     pub name: String,
 }
 
-const MAX_NAME: usize = 120;
-
-fn check(
-    name: &str,
-    modality: Modality,
-    activity: Option<CardioActivity>,
-    targets: &[MuscleTarget],
-) -> Result<(), Error> {
-    if name.is_empty() || name.chars().count() > MAX_NAME {
-        return Err(Error::OutOfRange("exercise name"));
-    }
-    if activity.is_some() && modality != Modality::Cardio {
-        return Err(Error::OutOfRange(
-            "cardio activity on a non-cardio exercise",
-        ));
-    }
-    let mut seen = std::collections::HashSet::new();
-    if targets.iter().any(|target| !seen.insert(target.muscle)) {
-        return Err(Error::OutOfRange("duplicate target muscle"));
-    }
-    Ok(())
+/// What a user exercise is made of, before it has an id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExerciseDraft {
+    /// Name shown to the user.
+    pub name: String,
+    /// How it is measured.
+    pub modality: Modality,
+    /// Cardio activity (cardio only); decides how its estimated load splits
+    /// across muscles, `targets` do otherwise.
+    pub activity: Option<CardioActivity>,
+    /// Muscles it works.
+    pub targets: Vec<MuscleTarget>,
+    /// Movement patterns.
+    pub movement: MovementSet,
+    /// Equipment it needs (all of it).
+    pub equipment: EquipmentSet,
+    /// Skill level it suits.
+    pub level: Option<Level>,
 }
+
+impl ExerciseDraft {
+    /// A `modality` exercise named `name` with nothing else set.
+    #[must_use]
+    pub fn new(name: impl Into<String>, modality: Modality) -> Self {
+        Self {
+            name: name.into(),
+            modality,
+            activity: None,
+            targets: Vec::new(),
+            movement: MovementSet::EMPTY,
+            equipment: EquipmentSet::EMPTY,
+            level: None,
+        }
+    }
+
+    /// Set the cardio activity.
+    #[must_use]
+    pub const fn with_activity(mut self, activity: CardioActivity) -> Self {
+        self.activity = Some(activity);
+        self
+    }
+
+    /// Set the muscle targets.
+    #[must_use]
+    pub fn with_targets(mut self, targets: Vec<MuscleTarget>) -> Self {
+        self.targets = targets;
+        self
+    }
+
+    /// Set the movement patterns.
+    #[must_use]
+    pub const fn with_movement(mut self, movement: MovementSet) -> Self {
+        self.movement = movement;
+        self
+    }
+
+    /// Set the equipment it needs.
+    #[must_use]
+    pub const fn with_equipment(mut self, equipment: EquipmentSet) -> Self {
+        self.equipment = equipment;
+        self
+    }
+
+    /// Set the level.
+    #[must_use]
+    pub const fn with_level(mut self, level: Level) -> Self {
+        self.level = Some(level);
+        self
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        if self.name.is_empty() || self.name.chars().count() > MAX_NAME {
+            return Err(Error::OutOfRange("exercise name"));
+        }
+        if self.activity.is_some() && self.modality != Modality::Cardio {
+            return Err(Error::OutOfRange(
+                "cardio activity on a non-cardio exercise",
+            ));
+        }
+        let mut seen = std::collections::HashSet::new();
+        if self
+            .targets
+            .iter()
+            .any(|target| !seen.insert(target.muscle))
+        {
+            return Err(Error::OutOfRange("duplicate target muscle"));
+        }
+        Ok(())
+    }
+}
+
+const MAX_NAME: usize = 120;
 
 fn write_targets(tx: &Transaction<'_>, id: Uuid, targets: &[MuscleTarget]) -> Result<(), Error> {
     tx.execute(
@@ -78,31 +149,29 @@ fn touch(tx: &Transaction<'_>, id: Uuid, stamp: Stamp) -> Result<(), Error> {
 impl Store {
     /// Create a user exercise. `activity` (cardio only) decides how its
     /// estimated load splits across muscles; without one, `targets` do.
-    pub fn create_custom_exercise(
-        &mut self,
-        name: &str,
-        modality: Modality,
-        activity: Option<CardioActivity>,
-        targets: &[MuscleTarget],
-    ) -> Result<ExerciseId, Error> {
-        check(name, modality, activity, targets)?;
+    pub fn create_custom_exercise(&mut self, draft: &ExerciseDraft) -> Result<ExerciseId, Error> {
+        draft.check()?;
         let id = Uuid::now_v7();
         self.write(|tx, stamp| {
             tx.execute(
                 "INSERT INTO custom_exercise
-                   (id, modality, cardio_activity, name, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                   (id, modality, cardio_activity, name, movement_mask, equipment_mask, level,
+                    hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     id.as_bytes().as_slice(),
-                    modality.code(),
-                    activity.map(CardioActivity::code),
-                    name,
+                    draft.modality.code(),
+                    draft.activity.map(CardioActivity::code),
+                    draft.name,
+                    draft.movement.bits().cast_signed(),
+                    draft.equipment.bits().cast_signed(),
+                    draft.level.map(Level::code),
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
                 ],
             )?;
-            write_targets(tx, id, targets)?;
+            write_targets(tx, id, &draft.targets)?;
             touch(tx, id, stamp)
         })?;
         Ok(Id::from(id))
@@ -113,23 +182,24 @@ impl Store {
     pub fn update_custom_exercise(
         &mut self,
         exercise: ExerciseId,
-        name: &str,
-        modality: Modality,
-        activity: Option<CardioActivity>,
-        targets: &[MuscleTarget],
+        draft: &ExerciseDraft,
     ) -> Result<(), Error> {
-        check(name, modality, activity, targets)?;
+        draft.check()?;
         let id = exercise.uuid();
         self.write(|tx, stamp| {
             let changed = tx.execute(
                 "UPDATE custom_exercise SET name = ?2, modality = ?3, cardio_activity = ?4,
-                   hlc = ?5, node = ?6, local_seq = ?7
+                   movement_mask = ?5, equipment_mask = ?6, level = ?7,
+                   hlc = ?8, node = ?9, local_seq = ?10
                  WHERE id = ?1 AND deleted_at IS NULL",
                 params![
                     id.as_bytes().as_slice(),
-                    name,
-                    modality.code(),
-                    activity.map(CardioActivity::code),
+                    draft.name,
+                    draft.modality.code(),
+                    draft.activity.map(CardioActivity::code),
+                    draft.movement.bits().cast_signed(),
+                    draft.equipment.bits().cast_signed(),
+                    draft.level.map(Level::code),
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
@@ -138,7 +208,7 @@ impl Store {
             if changed == 0 {
                 return Err(Error::NotFound("live custom exercise"));
             }
-            write_targets(tx, id, targets)?;
+            write_targets(tx, id, &draft.targets)?;
             touch(tx, id, stamp)
         })
     }
@@ -206,7 +276,8 @@ impl Store {
         }
 
         let mut statement = self.conn().prepare_cached(
-            "SELECT id, modality, name, cardio_activity FROM custom_exercise
+            "SELECT id, modality, name, cardio_activity, movement_mask, equipment_mask, level
+             FROM custom_exercise
              WHERE ?1 OR deleted_at IS NULL ORDER BY name COLLATE NOCASE, id",
         )?;
         let mut rows = statement.query([include_deleted])?;
@@ -229,9 +300,13 @@ impl Store {
                             .and_then(|code| u16::try_from(code).ok())
                             .and_then(CardioActivity::from_code),
                         targets,
-                        movement: MovementSet::EMPTY,
-                        equipment: EquipmentSet::EMPTY,
-                        level: None,
+                        movement: MovementSet::from_bits(row.get::<_, i64>(4)?.cast_unsigned()),
+                        equipment: EquipmentSet::from_bits(row.get::<_, i64>(5)?.cast_unsigned()),
+                        // An unknown level reads as none.
+                        level: row
+                            .get::<_, Option<i64>>(6)?
+                            .and_then(|code| u16::try_from(code).ok())
+                            .and_then(Level::from_code),
                     },
                     name: row.get(2)?,
                 });

@@ -8,6 +8,7 @@ use crate::Error;
 pub(crate) const USER: &[&str] = &[
     include_str!("../migrations/user/0001_training.sql"),
     include_str!("../migrations/user/0002_plans_diet.sql"),
+    include_str!("../migrations/user/0003_analysis.sql"),
 ];
 
 /// Bring `conn` to the latest of `migrations`.

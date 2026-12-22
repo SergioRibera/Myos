@@ -9,6 +9,7 @@ mod content;
 mod convert;
 mod derived;
 mod diet;
+mod equipment;
 mod exercises;
 mod export;
 mod hlc;
@@ -32,7 +33,7 @@ use uuid::Uuid;
 
 pub use derived::RefreshStats;
 pub use diet::{FoodId, MealsRead};
-pub use exercises::CustomExercise;
+pub use exercises::{CustomExercise, ExerciseDraft};
 pub use export::EXPORT_KDF_ITER;
 pub use hlc::Hlc;
 pub use key::{DatabaseKey, KeySource, MIN_PASSPHRASE_CHARS};

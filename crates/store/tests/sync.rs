@@ -10,15 +10,16 @@ use std::rc::Rc;
 use jiff::Timestamp;
 use jiff::civil::date;
 use myos_core::code::Code;
-use myos_core::equipment::EquipmentSet;
+use myos_core::equipment::{Equipment, EquipmentItem, EquipmentProfile, EquipmentSet};
 use myos_core::exercise::{Exercise, Modality};
 use myos_core::id::Id;
-use myos_core::movement::MovementSet;
+use myos_core::movement::{MovementPattern, MovementSet};
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget};
 use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Profile, Theme};
 use myos_core::session::{Effort, Rir, SessionOrigin, SetRecord};
 use myos_core::units::Mass;
 use myos_core::volume::DaySpan;
+use myos_store::ExerciseDraft;
 use myos_store::tlv::Tlv;
 use myos_store::{
     DatabaseKey, Error, PullPage, PushBatch, PushOutcome, PushResponse, PushResult, RemoteRow,
@@ -297,10 +298,8 @@ fn two_devices_converge() {
         .unwrap();
     let exercise = phone
         .create_custom_exercise(
-            "Fondos",
-            Modality::Calisthenics,
-            None,
-            &[MuscleTarget::new(Muscle::Triceps, MuscleRole::Primary)],
+            &ExerciseDraft::new("Fondos", Modality::Calisthenics)
+                .with_targets([MuscleTarget::new(Muscle::Triceps, MuscleRole::Primary)].to_vec()),
         )
         .unwrap();
 
@@ -324,6 +323,42 @@ fn two_devices_converge() {
     assert_eq!(shared[0].exercise.targets[0].muscle, Muscle::Triceps);
     // The phone's own rows coming back change nothing.
     assert_eq!(phone.sync_once(&mut link).unwrap().applied, 0);
+}
+
+#[test]
+fn equipment_and_exercise_tags_reach_other_devices() {
+    let (mut phone, mut tablet, mut link) = pair();
+    let profile = EquipmentProfile {
+        name: "Casa".into(),
+        is_default: true,
+        items: vec![EquipmentItem {
+            equipment: Equipment::Dumbbell,
+            max_load: Some(Mass::from_grams(24_000)),
+        }],
+    };
+    let home = phone.create_equipment_profile(&profile).unwrap();
+    let exercise = phone
+        .create_custom_exercise(
+            &ExerciseDraft::new("Press con mancuernas", Modality::Strength)
+                .with_movement(MovementSet::EMPTY.with(MovementPattern::VerticalPush))
+                .with_equipment(EquipmentSet::EMPTY.with(Equipment::Dumbbell))
+                .with_level(Level::Intermediate),
+        )
+        .unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    assert_eq!(tablet.equipment_profiles().unwrap(), [(home, profile)]);
+    let shared = &tablet.custom_exercises(false).unwrap()[0].exercise;
+    assert_eq!(shared.id, exercise);
+    assert_eq!(
+        shared.movement.iter().collect::<Vec<_>>(),
+        [MovementPattern::VerticalPush]
+    );
+    assert_eq!(
+        shared.equipment.iter().collect::<Vec<_>>(),
+        [Equipment::Dumbbell]
+    );
+    assert_eq!(shared.level, Some(Level::Intermediate));
 }
 
 #[test]

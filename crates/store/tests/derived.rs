@@ -17,6 +17,7 @@ use myos_core::routine::RoutineContent;
 use myos_core::session::{Effort, HeartRateZones, Rir, Rpe, SessionOrigin, SetRecord, Stroke};
 use myos_core::units::{Distance, Mass};
 use myos_core::volume::{DaySpan, SkipReason, VolumeReport};
+use myos_store::ExerciseDraft;
 use myos_store::{DatabaseKey, Entity, SessionDraft, Store};
 
 fn store() -> Store {
@@ -175,10 +176,9 @@ fn cardio_and_swimming_feed_the_cached_week_as_estimates() {
     let exercises = catalog(&[bench.clone(), run.clone(), swim.clone()]);
     let rower = store
         .create_custom_exercise(
-            "Remo en el lago",
-            Modality::Cardio,
-            Some(CardioActivity::Rowing),
-            &[MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary)],
+            &ExerciseDraft::new("Remo en el lago", Modality::Cardio)
+                .with_activity(CardioActivity::Rowing)
+                .with_targets([MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary)].to_vec()),
         )
         .unwrap();
     let day = date(2026, 11, 18);
@@ -252,10 +252,9 @@ fn user_cardio_activity_is_stored_and_moves_the_load() {
     let mut store = store();
     let rower = store
         .create_custom_exercise(
-            "Remo en el lago",
-            Modality::Cardio,
-            Some(CardioActivity::Rowing),
-            &[MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary)],
+            &ExerciseDraft::new("Remo en el lago", Modality::Cardio)
+                .with_activity(CardioActivity::Rowing)
+                .with_targets([MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary)].to_vec()),
         )
         .unwrap();
     let day = date(2026, 11, 18);
@@ -275,10 +274,8 @@ fn user_cardio_activity_is_stored_and_moves_the_load() {
     store
         .update_custom_exercise(
             rower,
-            "Remo en el lago",
-            Modality::Cardio,
-            Some(CardioActivity::Cycling),
-            &[],
+            &ExerciseDraft::new("Remo en el lago", Modality::Cardio)
+                .with_activity(CardioActivity::Cycling),
         )
         .unwrap();
     assert_eq!(store.refresh_derived(&empty, 1).unwrap().weeks, 1);
@@ -292,10 +289,8 @@ fn user_cardio_activity_is_stored_and_moves_the_load() {
     assert!(
         store
             .create_custom_exercise(
-                "Press",
-                Modality::Strength,
-                Some(CardioActivity::Running),
-                &[]
+                &ExerciseDraft::new("Press", Modality::Strength)
+                    .with_activity(CardioActivity::Running)
             )
             .is_err()
     );
@@ -315,10 +310,8 @@ fn editing_a_user_exercise_recomputes_its_weeks() {
     let mut store = store();
     let exercise = store
         .create_custom_exercise(
-            "Remo en polea",
-            Modality::Strength,
-            None,
-            &[MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary)],
+            &ExerciseDraft::new("Remo en polea", Modality::Strength)
+                .with_targets([MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary)].to_vec()),
         )
         .unwrap();
     train(&mut store, date(2026, 11, 17), exercise, 60.0, 10);
@@ -330,10 +323,8 @@ fn editing_a_user_exercise_recomputes_its_weeks() {
     store
         .update_custom_exercise(
             exercise,
-            "Remo en polea",
-            Modality::Strength,
-            None,
-            &[MuscleTarget::new(Muscle::Biceps, MuscleRole::Primary)],
+            &ExerciseDraft::new("Remo en polea", Modality::Strength)
+                .with_targets([MuscleTarget::new(Muscle::Biceps, MuscleRole::Primary)].to_vec()),
         )
         .unwrap();
     let stats = store.refresh_derived(&empty, 1).unwrap();
