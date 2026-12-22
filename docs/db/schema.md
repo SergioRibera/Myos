@@ -580,6 +580,11 @@ CREATE TABLE cycle_status (           -- sync root, per-row LWW; id from day; wr
   `suggestion_response`; the cycle day of any date is a join on `day`.
 - Symptom codes are a `Code` domain; new symptoms are appended, unknown ones
   survive in the TLV.
+- The estimated ovulation day and fertile window (cycle rules v3,
+  `docs/science/cycle.md` §4) are computed on the device from these tables
+  and never stored. `cycle_status` has no fertile state, so a professional
+  with *limited* consent never learns them; *full* consent reads the
+  `cycle_*` rows they come from.
 - Reminders for the coming period are local (`reminder`), with neutral text on
   the lock screen.
 - "Delete my cycle data" tombstones every `cycle_*` row and clears the derived
@@ -971,8 +976,15 @@ Where `crates/store` refines or departs from the sections above.
   `withdraw_cycle_status` tombstones them when the last grant ends.
   `delete_cycle_data` tombstones every `cycle_*` row (settings included)
   and clears `cycle_index` at once; check-ins stay. Rules and numbers:
-  `docs/science/cycle.md` (`CycleRules::V2`). No fertile-window or
-  ovulation prediction (product decision).
+  `docs/science/cycle.md` (`CycleRules::V3`; v1/v2 still computable).
+  `Forecast::fertile` / `Outlook::fertile()` carry the estimated ovulation
+  day and fertile window (`FertileOutlook::Estimate(FertileWindow)` with
+  `estimate = true` and `FertileExplanation::CalendarEstimate`, or
+  `Unavailable(NoFertileWindow)`); v3 statuses equal v2's, only
+  `rule_version` changes. `shared_cycle_outlook(today)` computes the
+  forecast of a client copy without the profile check; the app shows it
+  to a professional only under a full cycle grant (`ClientDetail::
+  cycle_forecast`).
 - **Availability.** `Store::availability(span)` = `AvailabilityModel::V1`
   over check-ins and, for a female profile tracking with "adjust training"
   on, the capacity of logged symptoms (`docs/science/wellbeing.md`).

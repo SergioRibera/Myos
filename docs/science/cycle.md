@@ -1,14 +1,16 @@
-# Menstrual cycle forecast and training capacity (cycle rules v1)
+# Menstrual cycle forecast, fertile window and training capacity
 
 Cycle tracking is shown only to a female profile that turns it on. Myos
 forecasts **a window** for the next period and marks each day as usual,
-period or period expected. It never predicts ovulation or a fertile
-window, never diagnoses, and is not a contraception or fertility tool.
+period or period expected. From rules v3 it also shows an **estimated**
+ovulation day and fertile window computed from the calendar alone (§4).
+It never diagnoses and is not a contraception or fertility tool: every
+estimate is flagged as one and shown with a notice saying so.
 Tags as in `volume-ranges.md`: **[evidence]**, **[derived]**,
 **[convention]**.
 
-Code: `crates/core/src/cycle.rs` (`CycleRules::V2`, code 2; v1 = code 1).
-Changing a
+Code: `crates/core/src/cycle.rs` (`CycleRules::V3`, code 3; v2 = code 2,
+v1 = code 1; every version stays computable). Changing a
 number here is a new `CycleRules` version; `cycle_status.rule_version`
 records which rules produced each shared status.
 
@@ -67,7 +69,52 @@ records which rules produced each shared status.
 - A day after the window with no period logged reads as usual with the
   days it is "late"; the UI words it neutrally.
 
-## 4. Training
+## 4. Estimated ovulation and fertile window (v3)
+
+v3 keeps every v2 number (next-period window, day states, capacity) and
+adds `Forecast::fertile`.
+
+- **Fertile window.** Conception happened only after intercourse in a
+  six-day interval ending on the day of ovulation (221 women, ovulation
+  from urinary hormone metabolites) [4] **[evidence]**: the window is the
+  five days before ovulation and the day itself.
+- **Ovulation.** The luteal phase is far less variable than the follicular
+  phase: mean 12.4 days (SD 2.4; 95 % of cycles 7–17) against a follicular
+  phase of 16.9 days (SD 5.3) in 612,613 ovulatory cycles [2]
+  **[evidence]**. Ovulation is placed a luteal phase before the expected
+  next period: **12 days** (the mean, rounded) **[derived]**. The most
+  likely day is last start + median − 12; the range is the next-period
+  window shifted back 12 days and widened by **2 days** on each side
+  (about one SD of the luteal phase, rounded) **[derived]**. Fertile
+  window = 5 days before the earliest ovulation day through the latest
+  one. Nothing is placed before the first day of the cycle.
+- Example: median 29, spread 2 → ovulation on cycle day 18 (range 14–22),
+  fertile window cycle days 9–22.
+- **Why it is only an estimate.** Even women with regular cycles had at
+  least a 10 % chance of being in their fertile window on every day from
+  cycle day 6 to 21, and only about 30 % had the whole window inside days
+  10–17 [5] **[evidence]**. The window is therefore wide, its confidence
+  is never high (high forecast confidence is capped at moderate), and
+  `FertileWindow::estimate` is always `true` with the explanation
+  `FertileExplanation::CalendarEstimate` (message id
+  `cycle-fertile-estimate-notice`): "an estimate from your past cycles,
+  not a contraception method". It is never used for training.
+- **No estimate** (`NoFertileWindow`, typed): tracking off; nothing logged;
+  hormonal contraception (ovulation usually suppressed); pregnancy,
+  postpartum or breastfeeding; menopause or periods marked absent;
+  irregular cycles — declared irregular, perimenopause, or the shortest
+  and longest counted cycle more than **9 days** apart (FIGO's upper limit
+  of normal variation, 7–9 days [1]) **[derived]**; fewer than **3**
+  logged cycles under the current context, or only a declared length
+  (the same threshold as low forecast confidence) **[convention]**; rules
+  v1/v2.
+- **Who sees it.** The user, on her cycle screen. A professional with a
+  *full* cycle grant sees the forecast with it (computed from the shared
+  `cycle_*` rows); with a *limited* grant only `cycle_status` (state and
+  capacity of a day), which v3 leaves unchanged and which never says
+  "fertile". Nothing about it reaches lock-screen notifications.
+
+## 5. Training
 
 - Menstrual cycle phase had at most a **trivial** effect on performance in
   a systematic review and meta-analysis (lowest, still trivial, in the
@@ -84,7 +131,7 @@ records which rules produced each shared status.
   professional with limited consent sees; it says nothing about flow,
   symptoms or dates.
 
-## 5. Data for the learned personal pattern
+## 6. Data for the learned personal pattern
 
 Every input a later per-user model needs is stored from v1 (periods, daily
 logs, context series, check-ins, sessions by day), and `derived.db`
@@ -106,3 +153,10 @@ cycle day is a join on `day`. No migration is needed to add the pattern.
    cycle phase on exercise performance in eumenorrheic women: a systematic
    review and meta-analysis. *Sports Med*. 2020;50(10):1813–1827.
    doi:10.1007/s40279-020-01319-3
+4. Wilcox AJ, Weinberg CR, Baird DD. Timing of sexual intercourse in
+   relation to ovulation — effects on the probability of conception,
+   survival of the pregnancy, and sex of the baby. *N Engl J Med*.
+   1995;333(23):1517–1521. doi:10.1056/NEJM199512073332301
+5. Wilcox AJ, Dunson D, Baird DD. The timing of the "fertile window" in
+   the menstrual cycle: day specific estimates from a prospective study.
+   *BMJ*. 2000;321(7271):1259–1262. doi:10.1136/bmj.321.7271.1259

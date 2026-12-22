@@ -642,6 +642,19 @@ impl Store {
         ))
     }
 
+    /// Forecast of the next period on `today` from the cycle rows alone,
+    /// for a copy of a client's data read under a full cycle grant (the
+    /// copy holds every `cycle_*` table but not the profile, and the client
+    /// only writes them while tracking).
+    pub fn shared_cycle_outlook(&self, today: Date) -> Result<Outlook, Error> {
+        Ok(CycleRules::default().outlook(
+            &self.cycle_settings()?,
+            &self.cycle_contexts()?.rows,
+            &self.periods()?.rows,
+            today,
+        ))
+    }
+
     /// Where `day` sits in the cycle, with the forecast made on `today`.
     pub fn day_in_cycle(&self, day: Date, today: Date) -> Result<DayInCycle, Error> {
         let outlook = self.cycle_outlook(today)?;

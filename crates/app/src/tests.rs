@@ -722,6 +722,93 @@ fn the_professional_reads_a_clients_rows_through_an_in_memory_copy() {
 }
 
 #[test]
+fn only_a_full_cycle_grant_shows_the_forecast_and_fertile_window() {
+    use jiff::ToSpan;
+    use myos_core::cycle::{CycleSettings, FertileOutlook, Period, Toggle};
+
+    let parts = Parts::new();
+    let client = signed_in(&parts);
+    let core = &client.app.core;
+    let today = core.clock().today();
+    client
+        .app
+        .settings()
+        .set_profile(&Profile {
+            birth_year: Some(1995),
+            sex: Some(Sex::Female),
+            height: None,
+            max_heart_rate: None,
+            resting_heart_rate: None,
+            somatotype: None,
+        })
+        .unwrap();
+    let wellbeing = client.app.wellbeing();
+    wellbeing
+        .set_cycle_settings(&CycleSettings {
+            tracking: Some(Toggle::On),
+            ..CycleSettings::default()
+        })
+        .unwrap();
+    for weeks_ago in [12_i64, 8, 4, 0] {
+        let start = today.checked_sub((weeks_ago * 7 + 2).days()).unwrap();
+        wellbeing.record_period(&Period::starting(start)).unwrap();
+    }
+    let Screen::Ready(view) = wellbeing.cycle() else {
+        panic!("cycle")
+    };
+    let FertileOutlook::Estimate(own) = view.fertile else {
+        panic!("estimate: {:?}", view.fertile)
+    };
+    assert!(own.estimate);
+
+    let mut store = core.db.open_secondary().unwrap();
+    let mut api = core.session.fork().unwrap();
+    let client_id = core.session.user().unwrap();
+    assert!(matches!(
+        run_round(&core.session, &mut api, &mut store, client_id),
+        Round::Synced { .. }
+    ));
+    let entry = |level| myos_api::links::ClientEntry {
+        link: myos_api::links::LinkInfo {
+            id: Uuid::now_v7(),
+            client_id,
+            professional_id: Uuid::from_u128(77),
+            professional_name: None,
+            org_id: None,
+            org_name: None,
+            created_at_ms: 0,
+            ended_at_ms: None,
+            grants: vec![myos_api::links::GrantInfo {
+                id: Uuid::now_v7(),
+                category: GrantCategory::Cycle,
+                cycle_level: Some(level),
+                data_from_day: None,
+                expires_at_ms: None,
+                granted_at_ms: 0,
+                revoked_at_ms: None,
+            }],
+        },
+        summary: None,
+    };
+    let pro = client.app.pro();
+    let slot = Observable::new(Remote::Idle);
+    client.server.lock().unwrap().clients = vec![entry(CycleLevel::Limited)];
+    pro.load_client(client_id, &slot);
+    let detail = slot.get().data().cloned().unwrap();
+    assert!(detail.cycle.is_some(), "day status");
+    assert_eq!(
+        detail.cycle_forecast, None,
+        "limited: no dates, no estimate"
+    );
+
+    client.server.lock().unwrap().clients = vec![entry(CycleLevel::Full)];
+    pro.load_client(client_id, &slot);
+    let detail = slot.get().data().cloned().unwrap();
+    let forecast = detail.cycle_forecast.expect("full: forecast");
+    assert_eq!(forecast.fertile(), FertileOutlook::Estimate(own));
+}
+
+#[test]
 fn health_imports_are_incremental_and_idempotent() {
     let parts = Parts::new();
     let harness = parts.start();

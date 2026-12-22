@@ -15,7 +15,7 @@ use myos_api::links::{ClientEntry, CreateClientInvite};
 use myos_api::orgs::{InviteCreated, ProfessionalProfile};
 use myos_api::summary::ClientSummary;
 use myos_api::{Bytes, CycleLevel, GrantCategory};
-use myos_core::cycle::CycleStatus;
+use myos_core::cycle::{CycleStatus, Outlook};
 use myos_core::exercise::ExerciseId;
 use myos_core::nutrition::NutritionPlanId;
 use myos_core::plan::Phase;
@@ -86,8 +86,11 @@ pub struct ClientDetail {
     pub weight: Option<Vec<TrendPoint>>,
     /// Check-ins of the last 28 days (wellbeing).
     pub check_ins: Option<Vec<DailyCheckIn>>,
-    /// Day status of the cycle (cycle).
+    /// Day status of the cycle (cycle, either level).
     pub cycle: Option<Vec<CycleStatus>>,
+    /// Next-period forecast with the estimated fertile window (cycle, full
+    /// level only: a limited grant never reaches the dates it rests on).
+    pub cycle_forecast: Option<Outlook>,
     /// The professional's private notes about the client.
     pub notes: Vec<(ClientNoteId, ClientNote)>,
 }
@@ -428,6 +431,7 @@ struct Parts {
     weight: Option<Vec<TrendPoint>>,
     check_ins: Option<Vec<DailyCheckIn>>,
     cycle: Option<Vec<CycleStatus>>,
+    cycle_forecast: Option<Outlook>,
 }
 
 /// Pull a client's new rows into their mirror and read the detail.
@@ -473,7 +477,7 @@ fn client_detail<B: Backend>(core: &Arc<Core<B>>, client: Uuid) -> Result<Client
         }),
     };
     let parts = pulled.and_then(|()| match mirrors.get_mut(&client) {
-        Some(mirror) => read_parts(core, &mut mirror.store, &categories),
+        Some(mirror) => read_parts(core, &mut mirror.store, &categories, cycle_level),
         None => Err(AppError::Invalid {
             field: "client mirror",
         }),
@@ -497,6 +501,7 @@ fn client_detail<B: Backend>(core: &Arc<Core<B>>, client: Uuid) -> Result<Client
         weight: parts.weight,
         check_ins: parts.check_ins,
         cycle: parts.cycle,
+        cycle_forecast: parts.cycle_forecast,
         notes,
     })
 }
@@ -522,6 +527,7 @@ fn read_parts<B: Backend>(
     core: &Core<B>,
     mirror: &mut Store,
     categories: &[GrantCategory],
+    cycle_level: Option<CycleLevel>,
 ) -> Result<Parts, AppError> {
     let has = |category| categories.contains(&category);
     let read = |error| AppError::store("read client data", error);
@@ -577,12 +583,19 @@ fn read_parts<B: Backend>(
     } else {
         None
     };
+    let cycle_forecast = match cycle_level {
+        Some(CycleLevel::Full) if has(GrantCategory::Cycle) => {
+            Some(mirror.shared_cycle_outlook(today).map_err(read)?)
+        }
+        Some(CycleLevel::Full | CycleLevel::Limited) | None => None,
+    };
     Ok(Parts {
         week,
         sessions,
         weight,
         check_ins,
         cycle,
+        cycle_forecast,
     })
 }
 

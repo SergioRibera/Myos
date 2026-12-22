@@ -108,7 +108,7 @@ minutes. Offline it waits for the network. `SyncPhase`: `NotSignedIn`,
 | `plan` | `plan(span)` → phases, events, current phase; `calibrations(exercise)` | add / delete phase and event, `propose_toward(event)`, record calibration |
 | `diet` | `day(date)` → meals, plan in force, adherence | log / edit / delete meal, foods, nutrition plans, recipes |
 | `body` | `weight()` → trend, outlook, goal; `measurements(kind, span)` | record / delete measurement, body goals |
-| `wellbeing` | `check_in(day)` with availability; `cycle()` (`Empty::NotEnabled` when the profile does not track it) | check-in, cycle settings and context, periods, day logs, erase cycle data; the day status shared with professionals is republished after each change |
+| `wellbeing` | `check_in(day)` with availability; `cycle()` (`Empty::NotEnabled` when the profile does not track it; `CycleView::fertile` = estimated ovulation and fertile window, shown with its `explanation` template as an estimate, never a contraception method) | check-in, cycle settings and context, periods, day logs, erase cycle data; the day status shared with professionals is republished after each change |
 | `settings` | `view()` → profile, preferences, units, goal, equipment; `onboarding()` → next step | profile (checked: minimum age), preferences, goal, equipment, `pass_step` |
 | `sharing` | `shares(routine)`, `load_uses` | `create` → link and QR payload (shown once), revoke, limit, `preview(link)` (no account), `redeem(link)` (follow mode keeps the token), `update_followed()` |
 | `consent` | `load_links`, `load_audit`, `load_deliveries` (pending first) | `preview(invitation)`, `accept(invitation, choices)` (all or nothing; cycle is never part of `GrantChoice::everything()`), add grant, change cycle level, revoke, end link, accept delivery (routine, nutrition plan or periodization added here, then the server is told) or dismiss |
@@ -126,7 +126,9 @@ minutes. Offline it waits for the network. `SyncPhase`: `NotSignedIn`,
 SQLCipher database per client with the same payload spec and sync code as
 the device's own data, so every read of the app works on the client's data
 unchanged (body map, sessions, weight trend, check-ins, published cycle
-status). The copy is refreshed incrementally; when the live grants change
+status; under a *full* cycle grant also `cycle_forecast`, the next-period
+forecast with the estimated fertile window, which a *limited* grant never
+gets). The copy is refreshed incrementally; when the live grants change
 (a category revoked, another `data_from`, another cycle level) it is
 discarded and read again from scratch, so nothing outside the live grants
 stays. It never touches disk and is forgotten with `forget_clients`.

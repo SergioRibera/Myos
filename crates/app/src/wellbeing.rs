@@ -5,7 +5,9 @@
 use std::sync::Arc;
 
 use jiff::civil::Date;
-use myos_core::cycle::{CycleContext, CycleDayLog, CycleSettings, DayInCycle, Outlook, Period};
+use myos_core::cycle::{
+    CycleContext, CycleDayLog, CycleSettings, DayInCycle, FertileOutlook, Outlook, Period,
+};
 use myos_core::volume::DaySpan;
 use myos_core::wellbeing::{DailyCheckIn, DayAvailability};
 use myos_store::CycleUnavailable;
@@ -38,6 +40,10 @@ pub struct CycleView {
     pub today: DayInCycle,
     /// Next period forecast and its spread.
     pub outlook: Outlook,
+    /// Estimated ovulation day and fertile window, or why there is none.
+    /// The UI shows it as an estimate with its explanation
+    /// (`FertileWindow::explanation`), never as a contraception method.
+    pub fertile: FertileOutlook,
     /// Recorded periods, newest first.
     pub periods: Vec<Period>,
     /// Day logs of the last cycle window.
@@ -99,10 +105,12 @@ impl<B: Backend> Wellbeing<B> {
             let span = DaySpan::new(first, today).ok_or(myos_store::Error::OutOfRange("span"))?;
             let mut periods = store.periods()?.rows;
             periods.sort_by_key(|period| std::cmp::Reverse(period.start));
+            let outlook = store.cycle_outlook(today)?;
             Ok(Some(CycleView {
                 settings: store.cycle_settings()?,
                 today: store.day_in_cycle(today, today)?,
-                outlook: store.cycle_outlook(today)?,
+                fertile: outlook.fertile(),
+                outlook,
                 periods,
                 days: store.cycle_days(span)?.rows,
             }))

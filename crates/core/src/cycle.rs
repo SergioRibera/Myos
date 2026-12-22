@@ -2,9 +2,10 @@
 //! forecast of the next period.
 //!
 //! Tracking exists only for a female profile that turned it on; the storage
-//! layer refuses writes otherwise. The forecast is a window, never a date,
-//! and never a fertility or ovulation prediction: Myos is not a
-//! contraception or fertility tool. Cycle phase alone does not change
+//! layer refuses writes otherwise. The forecast is a window, never a date.
+//! From [`CycleRules::V3`] it also carries an estimated ovulation day and
+//! fertile window from the calendar alone, always flagged as an estimate
+//! and never shown as a contraception method. Cycle phase alone does not change
 //! training (the evidence shows at most a trivial effect, `docs/science/
 //! cycle.md`): only symptoms the user reports, and only when she asked
 //! training to account for them, lower a day's capacity.
@@ -427,7 +428,7 @@ impl CycleDayLog {
     #[must_use]
     pub fn capacity(&self, rules: CycleRules) -> Capacity {
         match rules {
-            CycleRules::V1 | CycleRules::V2 => {
+            CycleRules::V1 | CycleRules::V2 | CycleRules::V3 => {
                 let pain = self.pain.map_or(0, Score::get);
                 if pain >= 4 {
                     Capacity::Low
@@ -483,11 +484,20 @@ pub enum CycleRules {
     /// the unrounded median, in half days, and `ceil(1.5 × MAD)` at the
     /// end (v1 rounded the median and the MAD first, so an even number of
     /// cycles could widen the window by a day).
-    #[default]
     V2,
+    /// v2 plus an estimated ovulation day and fertile window: the 6-day
+    /// window ending on ovulation, placed a mean luteal phase before the
+    /// expected next period (`docs/science/cycle.md` §4). The next-period
+    /// window, the day states and the capacity are those of v2.
+    #[default]
+    V3,
 }
 
-crate::codes!(CycleRules { V1 = 1, V2 = 2 });
+crate::codes!(CycleRules {
+    V1 = 1,
+    V2 = 2,
+    V3 = 3
+});
 
 /// Why there is no forecast.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -502,6 +512,100 @@ pub enum NoForecast {
     LifeStage,
     /// Menopause, or periods marked absent.
     NoCycles,
+}
+
+/// Why there is no fertile-window estimate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoFertileWindow {
+    /// The rules version does not estimate it (v1, v2).
+    RulesVersion,
+    /// Tracking is off.
+    NotTracking,
+    /// No period and no typical length declared yet.
+    NotEnoughData,
+    /// Hormonal contraception: ovulation is usually suppressed and bleeds
+    /// do not follow a natural cycle.
+    HormonalContraception,
+    /// Pregnancy, postpartum or breastfeeding.
+    PregnancyOrPostpartum,
+    /// Menopause, or periods marked absent.
+    NoCycles,
+    /// Cycles declared irregular, perimenopause, or counted cycles whose
+    /// shortest and longest differ by more than
+    /// [`FertileWindow::MAX_VARIATION_DAYS`].
+    IrregularCycles,
+    /// Fewer than [`FertileWindow::MIN_CYCLES`] logged cycles (a declared
+    /// length is not enough).
+    TooFewCycles,
+}
+
+/// The text the UI shows with an estimate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FertileExplanation {
+    /// Estimated from past cycle lengths only; not a contraception method
+    /// and not a fertility test.
+    CalendarEstimate,
+}
+
+impl FertileExplanation {
+    /// Message id of the explanation in the app's translations.
+    #[must_use]
+    pub const fn template_id(self) -> &'static str {
+        match self {
+            Self::CalendarEstimate => "cycle-fertile-estimate-notice",
+        }
+    }
+}
+
+/// An estimated ovulation day and fertile window for the cycle in course.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FertileWindow {
+    /// Rules used.
+    pub rules: CycleRules,
+    /// Always `true`: these days are estimated from the calendar, never
+    /// measured. The UI shows them as an estimate.
+    pub estimate: bool,
+    /// What the UI shows next to them.
+    pub explanation: FertileExplanation,
+    /// Most likely ovulation day (median cycle length minus the luteal
+    /// phase).
+    pub ovulation_day: Date,
+    /// First day ovulation may fall on.
+    pub ovulation_from: Date,
+    /// Last day ovulation may fall on.
+    pub ovulation_to: Date,
+    /// First day of the fertile window.
+    pub from: Date,
+    /// Last day of the fertile window.
+    pub to: Date,
+    /// How far to trust it (never high: the calendar alone cannot place
+    /// ovulation reliably).
+    pub confidence: Confidence,
+}
+
+impl FertileWindow {
+    /// Fewest logged cycles an estimate rests on.
+    pub const MIN_CYCLES: u16 = 3;
+    /// Most days between the shortest and longest counted cycle (FIGO's
+    /// upper limit of normal variation).
+    pub const MAX_VARIATION_DAYS: u16 = 9;
+    /// Mean luteal phase, days (12.4 in Bull et al. 2019, rounded).
+    pub const LUTEAL_DAYS: u16 = 12;
+    /// Uncertainty of the luteal phase added on each side, days (its SD,
+    /// 2.4, rounded).
+    pub const LUTEAL_SPREAD_DAYS: u16 = 2;
+    /// Days before ovulation in the fertile window (Wilcox et al. 1995:
+    /// the five days before ovulation and the day itself).
+    pub const DAYS_BEFORE_OVULATION: u16 = 5;
+}
+
+/// Fertile-window estimate, or why there is none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FertileOutlook {
+    /// An estimate.
+    Estimate(FertileWindow),
+    /// No estimate.
+    Unavailable(NoFertileWindow),
 }
 
 /// Forecast of the next period.
@@ -527,6 +631,8 @@ pub struct Forecast {
     pub confidence: Confidence,
     /// Based on the length declared at setup, not on logged cycles.
     pub seeded: bool,
+    /// Estimated ovulation day and fertile window (v3 on).
+    pub fertile: FertileOutlook,
 }
 
 /// Forecast, or why there is none.
@@ -536,6 +642,23 @@ pub enum Outlook {
     Forecast(Forecast),
     /// No forecast.
     None(NoForecast),
+}
+
+impl Outlook {
+    /// The fertile-window estimate, or why there is none.
+    #[must_use]
+    pub const fn fertile(&self) -> FertileOutlook {
+        match self {
+            Self::Forecast(forecast) => forecast.fertile,
+            Self::None(reason) => FertileOutlook::Unavailable(match reason {
+                NoForecast::NotTracking => NoFertileWindow::NotTracking,
+                NoForecast::NotEnoughData => NoFertileWindow::NotEnoughData,
+                NoForecast::HormonalContraception => NoFertileWindow::HormonalContraception,
+                NoForecast::LifeStage => NoFertileWindow::PregnancyOrPostpartum,
+                NoForecast::NoCycles => NoFertileWindow::NoCycles,
+            }),
+        }
+    }
 }
 
 /// Where a day sits in the user's cycle.
@@ -604,7 +727,7 @@ impl CycleRules {
         today: Date,
     ) -> Outlook {
         match self {
-            Self::V1 | Self::V2 => outlook_v1(self, *settings, contexts, periods, today),
+            Self::V1 | Self::V2 | Self::V3 => outlook_v1(self, *settings, contexts, periods, today),
         }
     }
 
@@ -798,7 +921,7 @@ fn outlook_v1(
                 let mad = median(&deviations);
                 (mad * 3 + 1) / 2
             }
-            CycleRules::V2 => exact_spread(&ordered),
+            CycleRules::V2 | CycleRules::V3 => exact_spread(&ordered),
         };
         let spread = if lengths.len() < 3 {
             spread.max(FEW_CYCLES_SPREAD)
@@ -833,8 +956,24 @@ fn outlook_v1(
     ) else {
         return Outlook::None(NoForecast::NotEnoughData);
     };
+    let fertile = match rules {
+        CycleRules::V1 | CycleRules::V2 => {
+            FertileOutlook::Unavailable(NoFertileWindow::RulesVersion)
+        }
+        CycleRules::V3 => fertile_v3(&FertileInput {
+            lengths: &lengths,
+            irregular,
+            seeded,
+            last_start: last.start,
+            median_days,
+            next_from,
+            next_to,
+            confidence,
+        }),
+    };
     Outlook::Forecast(Forecast {
         rules,
+        fertile,
         cycles: to_u16(i32::try_from(lengths.len()).unwrap_or(i32::MAX)),
         median_days: to_u16(median_days),
         spread_days: to_u16(spread),
@@ -844,5 +983,64 @@ fn outlook_v1(
         next_to,
         confidence,
         seeded,
+    })
+}
+
+/// What the v3 fertile-window rule reads from the forecast.
+struct FertileInput<'a> {
+    lengths: &'a [i32],
+    irregular: bool,
+    seeded: bool,
+    last_start: Date,
+    median_days: i32,
+    next_from: Date,
+    next_to: Date,
+    confidence: Confidence,
+}
+
+/// Estimated ovulation day and fertile window (`docs/science/cycle.md` §4).
+fn fertile_v3(input: &FertileInput<'_>) -> FertileOutlook {
+    if input.irregular {
+        return FertileOutlook::Unavailable(NoFertileWindow::IrregularCycles);
+    }
+    let counted = input.lengths.len();
+    if input.seeded || counted < usize::from(FertileWindow::MIN_CYCLES) {
+        return FertileOutlook::Unavailable(NoFertileWindow::TooFewCycles);
+    }
+    let (Some(shortest), Some(longest)) = (input.lengths.iter().min(), input.lengths.iter().max())
+    else {
+        return FertileOutlook::Unavailable(NoFertileWindow::TooFewCycles);
+    };
+    if longest - shortest > i32::from(FertileWindow::MAX_VARIATION_DAYS) {
+        return FertileOutlook::Unavailable(NoFertileWindow::IrregularCycles);
+    }
+    let luteal = i32::from(FertileWindow::LUTEAL_DAYS);
+    let luteal_spread = i32::from(FertileWindow::LUTEAL_SPREAD_DAYS);
+    let before = i32::from(FertileWindow::DAYS_BEFORE_OVULATION);
+    // Nothing is placed before the first day of the cycle.
+    let not_before = |day: Date| day.max(input.last_start);
+    let (Some(ovulation_day), Some(ovulation_from), Some(ovulation_to)) = (
+        add_days(input.last_start, input.median_days - luteal),
+        add_days(input.next_from, -luteal - luteal_spread),
+        add_days(input.next_to, -luteal + luteal_spread),
+    ) else {
+        return FertileOutlook::Unavailable(NoFertileWindow::NotEnoughData);
+    };
+    let Some(from) = add_days(ovulation_from, -before) else {
+        return FertileOutlook::Unavailable(NoFertileWindow::NotEnoughData);
+    };
+    FertileOutlook::Estimate(FertileWindow {
+        rules: CycleRules::V3,
+        estimate: true,
+        explanation: FertileExplanation::CalendarEstimate,
+        ovulation_day: not_before(ovulation_day),
+        ovulation_from: not_before(ovulation_from),
+        ovulation_to: not_before(ovulation_to),
+        from: not_before(from),
+        to: not_before(ovulation_to),
+        confidence: match input.confidence {
+            Confidence::High | Confidence::Moderate => Confidence::Moderate,
+            Confidence::Low => Confidence::Low,
+        },
     })
 }

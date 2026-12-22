@@ -7,7 +7,8 @@ use jiff::ToSpan;
 use jiff::civil::{Date, date};
 use myos_core::code::Code;
 use myos_core::cycle::{
-    Contraception, CycleContext, CycleDayLog, CycleRules, CycleSettings, DayState, Flow, LifeStage,
+    Contraception, CycleContext, CycleDayLog, CycleRules, CycleSettings, DayState,
+    FertileExplanation, FertileOutlook, FertileWindow, Flow, LifeStage, NoFertileWindow,
     NoForecast, Outlook, Period, PeriodSource, Regularity, Symptom, Toggle,
 };
 use myos_core::ranges::Confidence;
@@ -103,8 +104,12 @@ fn codes_are_pinned() {
         (DayState::Period, 2),
         (DayState::PeriodExpected, 3),
     ]);
-    pinned(&[(CycleRules::V1, 1), (CycleRules::V2, 2)]);
-    assert_eq!(CycleRules::default(), CycleRules::V2);
+    pinned(&[
+        (CycleRules::V1, 1),
+        (CycleRules::V2, 2),
+        (CycleRules::V3, 3),
+    ]);
+    assert_eq!(CycleRules::default(), CycleRules::V3);
 }
 
 #[test]
@@ -380,4 +385,180 @@ fn settings_and_periods_are_validated() {
     period.end = Some(date(2026, 3, 14));
     assert_eq!(period.days(), Some(5));
     assert!(period.validate().is_ok());
+}
+
+fn estimate(outlook: &Outlook) -> FertileWindow {
+    match outlook.fertile() {
+        FertileOutlook::Estimate(window) => window,
+        FertileOutlook::Unavailable(reason) => panic!("no estimate: {reason:?}"),
+    }
+}
+
+#[test]
+fn v3_keeps_the_v2_forecast_and_adds_an_estimated_fertile_window() {
+    let days = starts(&[28, 30, 29, 28, 31, 29]);
+    let logged = periods(&days);
+    let last = *days.last().unwrap();
+    let today = last.checked_add(3.days()).unwrap();
+    let v2 = CycleRules::V2.outlook(&tracking(), &[], &logged, today);
+    let v3 = CycleRules::V3.outlook(&tracking(), &[], &logged, today);
+    let (Outlook::Forecast(v2f), Outlook::Forecast(v3f)) = (v2, v3) else {
+        panic!("forecasts");
+    };
+    assert_eq!(
+        (v3f.median_days, v3f.spread_days, v3f.next_from, v3f.next_to),
+        (v2f.median_days, v2f.spread_days, v2f.next_from, v2f.next_to),
+        "the next-period window is unchanged"
+    );
+    assert_eq!(
+        v2.fertile(),
+        FertileOutlook::Unavailable(NoFertileWindow::RulesVersion)
+    );
+    assert_eq!(
+        CycleRules::V1
+            .outlook(&tracking(), &[], &logged, today)
+            .fertile(),
+        FertileOutlook::Unavailable(NoFertileWindow::RulesVersion)
+    );
+
+    // Median 29, spread 2: ovulation on cycle day 18 (29 − 12 + 1),
+    // between days 15 and 21; the window opens five days earlier.
+    let window = estimate(&v3);
+    let at = |offset: i64| last.checked_add(offset.days()).unwrap();
+    assert!(window.estimate);
+    assert_eq!(window.explanation, FertileExplanation::CalendarEstimate);
+    assert_eq!(
+        window.explanation.template_id(),
+        "cycle-fertile-estimate-notice"
+    );
+    assert_eq!(window.rules, CycleRules::V3);
+    assert_eq!(window.ovulation_day, at(17));
+    assert_eq!(
+        (window.ovulation_from, window.ovulation_to),
+        (at(13), at(21))
+    );
+    assert_eq!((window.from, window.to), (at(8), at(21)));
+    // High forecast confidence is capped: the calendar alone cannot place
+    // ovulation reliably.
+    assert_eq!(v3f.confidence, Confidence::High);
+    assert_eq!(window.confidence, Confidence::Moderate);
+
+    // The day states professionals see do not change.
+    for offset in 0..40 {
+        let day = at(offset);
+        assert_eq!(
+            CycleRules::V3.day_in_cycle(&logged, &v3, day).state,
+            CycleRules::V2.day_in_cycle(&logged, &v2, day).state
+        );
+    }
+}
+
+#[test]
+fn the_fertile_window_is_not_estimated_when_the_calendar_cannot_place_it() {
+    let rules = CycleRules::V3;
+    let today = date(2026, 12, 1);
+    let regular = periods(&starts(&[28, 28, 28, 28]));
+    let context = |contraception, life_stage, regularity| CycleContext {
+        from: date(2025, 1, 1),
+        contraception,
+        regularity,
+        life_stage,
+    };
+    let reason =
+        |contexts: &[CycleContext], logged: &[Period], settings: &CycleSettings| match rules
+            .outlook(settings, contexts, logged, today)
+            .fertile()
+        {
+            FertileOutlook::Unavailable(reason) => reason,
+            FertileOutlook::Estimate(_) => panic!("estimated"),
+        };
+    assert_eq!(
+        reason(&[], &regular, &CycleSettings::default()),
+        NoFertileWindow::NotTracking
+    );
+    assert_eq!(
+        reason(&[], &[], &tracking()),
+        NoFertileWindow::NotEnoughData
+    );
+    for (ctx, expected) in [
+        (
+            context(Some(Contraception::HormonalIud), None, None),
+            NoFertileWindow::HormonalContraception,
+        ),
+        (
+            context(None, Some(LifeStage::Pregnant), None),
+            NoFertileWindow::PregnancyOrPostpartum,
+        ),
+        (
+            context(None, Some(LifeStage::Postpartum), None),
+            NoFertileWindow::PregnancyOrPostpartum,
+        ),
+        (
+            context(None, Some(LifeStage::Breastfeeding), None),
+            NoFertileWindow::PregnancyOrPostpartum,
+        ),
+        (
+            context(None, Some(LifeStage::Menopause), None),
+            NoFertileWindow::NoCycles,
+        ),
+        (
+            context(None, None, Some(Regularity::Absent)),
+            NoFertileWindow::NoCycles,
+        ),
+        (
+            context(None, None, Some(Regularity::Irregular)),
+            NoFertileWindow::IrregularCycles,
+        ),
+        (
+            context(None, Some(LifeStage::Perimenopause), None),
+            NoFertileWindow::IrregularCycles,
+        ),
+    ] {
+        assert_eq!(reason(&[ctx], &regular, &tracking()), expected, "{ctx:?}");
+    }
+    // A copper IUD does not stop ovulation.
+    let copper = context(Some(Contraception::CopperIud), None, None);
+    assert!(matches!(
+        rules
+            .outlook(&tracking(), &[copper], &regular, today)
+            .fertile(),
+        FertileOutlook::Estimate(_)
+    ));
+
+    // Two cycles, or only a declared length: too few.
+    assert_eq!(
+        reason(&[], &periods(&starts(&[28, 28])), &tracking()),
+        NoFertileWindow::TooFewCycles
+    );
+    let declared = CycleSettings {
+        typical_cycle_days: Some(28),
+        ..tracking()
+    };
+    assert_eq!(
+        reason(&[], &[Period::starting(date(2026, 11, 20))], &declared),
+        NoFertileWindow::TooFewCycles
+    );
+
+    // Shortest and longest cycle 9 days apart: estimated; 10: irregular.
+    assert!(matches!(
+        rules
+            .outlook(&tracking(), &[], &periods(&starts(&[25, 34, 28])), today)
+            .fertile(),
+        FertileOutlook::Estimate(_)
+    ));
+    assert_eq!(
+        reason(&[], &periods(&starts(&[25, 35, 28])), &tracking()),
+        NoFertileWindow::IrregularCycles
+    );
+}
+
+#[test]
+fn a_short_cycle_never_places_the_window_before_its_first_day() {
+    let days = starts(&[17, 17, 17, 17]);
+    let last = *days.last().unwrap();
+    let outlook = CycleRules::V3.outlook(&tracking(), &[], &periods(&days), last);
+    let window = estimate(&outlook);
+    assert_eq!(window.from, last);
+    assert!(window.ovulation_from >= last && window.ovulation_day >= window.ovulation_from);
+    assert!(window.to >= window.ovulation_day);
 }
