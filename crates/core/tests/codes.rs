@@ -249,3 +249,67 @@ fn plan_codes() {
         (W::Other, 4),
     ]);
 }
+
+#[test]
+fn movement_codes() {
+    use myos_core::movement::MovementPattern as M;
+    pinned(&[
+        (M::HorizontalPush, 1),
+        (M::HorizontalPull, 2),
+        (M::VerticalPush, 3),
+        (M::VerticalPull, 4),
+        (M::Squat, 5),
+        (M::Hinge, 6),
+        (M::Lunge, 7),
+        (M::Carry, 8),
+        (M::Rotation, 9),
+        (M::TrunkFlexion, 10),
+        (M::TrunkStability, 11),
+        (M::Isolation, 12),
+        (M::Locomotion, 13),
+        (M::Jump, 14),
+    ]);
+    assert_eq!(M::ALL.len(), 14);
+}
+
+#[test]
+fn equipment_codes() {
+    use myos_core::equipment::Equipment as E;
+    pinned(&[
+        (E::Barbell, 1),
+        (E::Dumbbell, 2),
+        (E::Kettlebell, 3),
+        (E::Cable, 4),
+        (E::Machine, 5),
+        (E::Bands, 6),
+        (E::MedicineBall, 7),
+        (E::ExerciseBall, 8),
+        (E::EzCurlBar, 9),
+        (E::FoamRoller, 10),
+        (E::PullUpBar, 11),
+        (E::Bench, 12),
+        (E::Pool, 13),
+        (E::Other, 14),
+    ]);
+    assert_eq!(E::ALL.len(), 14);
+}
+
+#[test]
+fn code_sets_store_bit_code_minus_one_and_keep_unknown_bits() {
+    use myos_core::equipment::{Equipment, EquipmentSet};
+    let set: EquipmentSet = [Equipment::Barbell, Equipment::Bench].into_iter().collect();
+    assert_eq!(set.bits(), 0b1000_0000_0001);
+    assert!(set.contains(Equipment::Bench));
+    assert!(!set.contains(Equipment::Dumbbell));
+    // Bit 63 is a code from a newer build: kept, not iterated.
+    let future = EquipmentSet::from_bits(set.bits() | 1 << 63);
+    assert_eq!(future.bits() >> 63, 1);
+    assert_eq!(
+        future.iter().collect::<Vec<_>>(),
+        [Equipment::Barbell, Equipment::Bench]
+    );
+    assert!(set.is_subset(future));
+    assert!(!future.is_subset(set));
+    assert!(EquipmentSet::EMPTY.is_subset(set));
+    assert!(set.intersects(EquipmentSet::EMPTY.with(Equipment::Bench)));
+}

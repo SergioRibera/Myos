@@ -6,9 +6,11 @@ use std::time::Duration;
 use jiff::Timestamp;
 use jiff::civil::{Date, date};
 use myos_core::cardio::CardioActivity;
+use myos_core::equipment::EquipmentSet;
 use myos_core::exercise::{Exercise, ExerciseId, Modality};
 use myos_core::id::Id;
 use myos_core::load::{LoadModel, Skipped};
+use myos_core::movement::MovementSet;
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget, Share};
 use myos_core::session::{Effort, Rir, Rpe, Session, SetKind, SetRecord, Side};
 use myos_core::strength::OneRepMax;
@@ -44,6 +46,9 @@ fn bench() -> Exercise {
                 .with_weight(Share::from_basis_points(3_000).unwrap()),
             MuscleTarget::new(Muscle::Abs, MuscleRole::Stabilizer),
         ],
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     }
 }
 
@@ -53,6 +58,9 @@ fn lunge() -> Exercise {
         modality: Modality::Strength,
         activity: None,
         targets: vec![MuscleTarget::new(Muscle::Quadriceps, MuscleRole::Primary)],
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     }
 }
 
@@ -62,6 +70,9 @@ fn run() -> Exercise {
         modality: Modality::Cardio,
         activity: Some(CardioActivity::Running),
         targets: vec![MuscleTarget::new(Muscle::Quadriceps, MuscleRole::Primary)],
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     }
 }
 

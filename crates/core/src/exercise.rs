@@ -1,14 +1,18 @@
 //! Exercises: what is trained and which muscles it works.
 //!
-//! Only what the load engine needs: id, modality, cardio activity and muscle
-//! targets.
+//! What the engines need: id, modality, cardio activity and muscle targets
+//! for the load; movement patterns, equipment and level for the analysis
+//! and exercise suggestions.
 
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 
 use crate::cardio::CardioActivity;
+use crate::equipment::EquipmentSet;
 use crate::id::Id;
+use crate::movement::MovementSet;
 use crate::muscle::MuscleTarget;
+use crate::profile::Level;
 
 /// Identifier of an [`Exercise`]. History always points at Myos ids, never
 /// at a source catalog's.
@@ -39,6 +43,12 @@ pub struct Exercise {
     pub activity: Option<CardioActivity>,
     /// Muscles it works, with role and weight.
     pub targets: Vec<MuscleTarget>,
+    /// Movement patterns (empty when unknown).
+    pub movement: MovementSet,
+    /// Equipment it needs, all of it; empty for body weight.
+    pub equipment: EquipmentSet,
+    /// Skill level it suits, when known.
+    pub level: Option<Level>,
 }
 
 /// Where the engine looks exercises up (bundled catalog, user and

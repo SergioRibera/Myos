@@ -12,8 +12,10 @@ use std::path::Path;
 use myos_core::cardio::CardioActivity;
 use myos_core::code::Code;
 use myos_core::diet::Nutrients;
+use myos_core::equipment::EquipmentSet;
 use myos_core::exercise::{Exercise, ExerciseId, ExerciseLookup, Modality};
 use myos_core::id::Id;
+use myos_core::movement::MovementSet;
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget, Share};
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
@@ -365,6 +367,9 @@ impl Store {
                             .and_then(|code| u16::try_from(code).ok())
                             .and_then(CardioActivity::from_code),
                         targets,
+                        movement: MovementSet::EMPTY,
+                        equipment: EquipmentSet::EMPTY,
+                        level: None,
                     },
                 );
             }

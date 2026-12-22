@@ -7,9 +7,11 @@ use std::time::Duration;
 use jiff::Timestamp;
 use jiff::civil::{Date, date};
 use myos_core::cardio::CardioActivity;
+use myos_core::equipment::EquipmentSet;
 use myos_core::exercise::{Exercise, ExerciseId, Modality};
 use myos_core::id::Id;
 use myos_core::load::{LoadModel, Skipped};
+use myos_core::movement::MovementSet;
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget};
 use myos_core::routine::RoutineContent;
 use myos_core::session::{Effort, HeartRateZones, Rir, Rpe, SessionOrigin, SetRecord, Stroke};
@@ -30,6 +32,9 @@ fn catalog_bench() -> Exercise {
             MuscleTarget::new(Muscle::Chest, MuscleRole::Primary),
             MuscleTarget::new(Muscle::Triceps, MuscleRole::Secondary),
         ],
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     }
 }
 
@@ -154,12 +159,18 @@ fn cardio_and_swimming_feed_the_cached_week_as_estimates() {
         modality: Modality::Cardio,
         activity: Some(CardioActivity::Running),
         targets: vec![MuscleTarget::new(Muscle::Quadriceps, MuscleRole::Primary)],
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     };
     let swim = Exercise {
         id: Id::generate(),
         modality: Modality::Swimming,
         activity: None,
         targets: Vec::new(),
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     };
     let exercises = catalog(&[bench.clone(), run.clone(), swim.clone()]);
     let rower = store

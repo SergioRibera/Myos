@@ -6,9 +6,11 @@ use std::time::Duration;
 use jiff::Timestamp;
 use jiff::civil::date;
 use myos_core::cardio::{self, CardioActivity};
+use myos_core::equipment::EquipmentSet;
 use myos_core::exercise::{Exercise, Modality};
 use myos_core::id::Id;
 use myos_core::load::{Distribution, LoadBasis, LoadModel, SetLoad, Skipped};
+use myos_core::movement::MovementSet;
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget, Share};
 use myos_core::session::{Effort, HeartRateZones, Rir, Rpe, Session, SetKind, SetRecord, Stroke};
 use myos_core::units::{Distance, Mass};
@@ -29,6 +31,9 @@ fn cardio(activity: Option<CardioActivity>) -> Exercise {
         modality: Modality::Cardio,
         activity,
         targets: vec![MuscleTarget::new(Muscle::Quadriceps, MuscleRole::Primary)],
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     }
 }
 
@@ -38,6 +43,9 @@ fn swim() -> Exercise {
         modality: Modality::Swimming,
         activity: None,
         targets: Vec::new(),
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     }
 }
 
@@ -351,6 +359,9 @@ fn version_one_still_skips_cardio_and_swimming() {
         modality: Modality::Strength,
         activity: None,
         targets: vec![MuscleTarget::new(Muscle::Chest, MuscleRole::Primary)],
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     };
     let set = SetRecord::new(bench.id)
         .with_lift(Mass::from_kg(80.0).unwrap(), 8)
@@ -371,6 +382,9 @@ fn weekly_report_keeps_the_estimated_part_apart() {
         modality: Modality::Strength,
         activity: None,
         targets: vec![MuscleTarget::new(Muscle::Quadriceps, MuscleRole::Primary)],
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     };
     let catalog = vec![run.clone(), swim.clone(), squat.clone()];
     let sessions = vec![Session {

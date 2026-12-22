@@ -5,9 +5,11 @@ use std::path::PathBuf;
 
 use jiff::Timestamp;
 use jiff::civil::date;
+use myos_core::equipment::EquipmentSet;
 use myos_core::exercise::{Exercise, Modality};
 use myos_core::id::Id;
 use myos_core::load::LoadModel;
+use myos_core::movement::MovementSet;
 use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget};
 use myos_core::session::{Effort, Rir, Rpe, SessionOrigin, SetKind, SetRecord, Side};
 use myos_core::units::{HeartRate, Mass};
@@ -49,6 +51,9 @@ fn bench() -> Exercise {
         modality: Modality::Strength,
         activity: None,
         targets: vec![MuscleTarget::new(Muscle::Chest, MuscleRole::Primary)],
+        movement: MovementSet::EMPTY,
+        equipment: EquipmentSet::EMPTY,
+        level: None,
     }
 }
 
