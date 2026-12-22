@@ -1,0 +1,105 @@
+//! Screens in Spanish: the interface language is process-wide, so the
+//! Spanish renders live in a test binary of their own. Phone width, both
+//! appearances and 200 % text; with `MYOS_UI_SNAPSHOT=<dir>` each render is
+//! written as `<screen>-es-<theme>-compact[-200].png`.
+
+mod support;
+
+use myos_core::profile::{Preferences, Theme};
+use myos_ui::nav::{Nav, Route, Sheet, Tab};
+use support::{CatalogFile, Harness, Seed, exercise, start_in};
+
+fn set_theme(harness: &Harness, theme: Theme) {
+    let settings = harness.core.settings();
+    let mut preferences = settings
+        .view()
+        .data()
+        .map_or_else(Preferences::default, |view| view.preferences.clone());
+    preferences.theme = theme;
+    let _ = settings.set_preferences(&preferences);
+}
+
+/// Draw `nav` at phone width in both appearances and at 200 % text, and
+/// return every text shown.
+fn draw(harness: &Harness, name: &str, nav: &Nav) -> Vec<String> {
+    let mut shown = Vec::new();
+    for (theme, theme_name, scale) in [
+        (Theme::Dark, "dark", 1.),
+        (Theme::Light, "light", 1.),
+        (Theme::Dark, "dark", 2.),
+    ] {
+        set_theme(harness, theme);
+        let mut environment = support::phone(scale);
+        environment.reduced_motion = true;
+        let mut test = support::window(harness, nav.clone(), environment, (390., 844.));
+        shown.extend(test.find_many(|node, _| node.text()));
+        let png = test.render();
+        assert!(!png.is_empty(), "{name} renders");
+        if let Some(dir) = support::snapshot_dir() {
+            std::fs::create_dir_all(&dir).expect("snapshot dir");
+            let suffix = if scale > 1. { "-200" } else { "" };
+            std::fs::write(
+                dir.join(format!("{name}-es-{theme_name}-compact{suffix}.png")),
+                png.as_bytes(),
+            )
+            .expect("snapshot");
+        }
+    }
+    shown
+}
+
+#[test]
+fn technique_in_spanish() {
+    support::interface_language("es");
+    let harness = start_in(
+        "technique-es",
+        Seed::Live,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+
+    let mut how = Nav::default();
+    how.select(Tab::Progress);
+    how.push(Route::Exercise(exercise(support::RDL)));
+    let shown = draw(&harness, "exercise-how-steps", &how);
+    for text in [
+        "Cómo se hace",
+        "Músculos",
+        "Tu historial",
+        "Peso muerto rumano",
+    ] {
+        assert!(shown.iter().any(|shown| shown == text), "{text} on R4");
+    }
+    assert!(
+        shown
+            .iter()
+            .any(|text| text.starts_with("Lleva la cadera atrás")),
+        "the Spanish steps"
+    );
+
+    let mut english_only = Nav::default();
+    english_only.select(Tab::Progress);
+    english_only.push(Route::Exercise(exercise(support::BENCH)));
+    let shown = draw(&harness, "exercise-how-in-english", &english_only);
+    assert!(
+        shown
+            .iter()
+            .any(|text| text == "Por ahora estos pasos están solo en inglés."),
+        "the note over English steps"
+    );
+
+    let mut sheet = Nav::default();
+    sheet.push(Route::Live);
+    sheet.open(Sheet::Technique(exercise(support::ROW)));
+    let shown = draw(&harness, "technique-sheet", &sheet);
+    for text in [
+        "Remo con mancuerna",
+        "PASOS",
+        "Tu última vez",
+        "Cambiar",
+        "Ver ficha",
+    ] {
+        assert!(shown.iter().any(|shown| shown == text), "{text} on R7");
+    }
+}

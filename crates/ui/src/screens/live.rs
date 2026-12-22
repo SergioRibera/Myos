@@ -20,7 +20,7 @@ use myos_uikit::{self as ui, IconName};
 
 use super::common::{self, failed};
 use crate::context::{Shell, use_data, use_nav, use_revision, use_shell};
-use crate::nav::{LibraryPurpose, Nav, Route};
+use crate::nav::{LibraryPurpose, Nav, Route, Sheet};
 use crate::platform::{Haptic, RestAlarm};
 
 /// The live session screen.
@@ -733,7 +733,7 @@ impl Component for ExerciseLog {
                         ui::Button::ghost(common::t("live-how"))
                             .size(ui::ButtonSize::Medium)
                             .icon(IconName::Play)
-                            .on_press(move || nav.write().push(Route::Exercise(exercise))),
+                            .on_press(move || nav.write().open(Sheet::Technique(exercise))),
                     ),
             )
             .child(rect().horizontal().spacing(ui::Space::SM).children(chips));

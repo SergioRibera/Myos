@@ -160,3 +160,60 @@ fn back_closes_the_sheet_then_pops_the_stack() {
     assert!(calls.contains(&Recorded::BackEnabled(true)));
     assert!(calls.contains(&Recorded::BackEnabled(false)));
 }
+
+#[test]
+fn the_technique_sheet_opens_over_the_session_and_logging_goes_on() {
+    let harness = start("technique-flow", Seed::Live, Theme::Dark);
+    let live = harness
+        .core
+        .training()
+        .live_session()
+        .expect("read")
+        .expect("a live session");
+    let sets = |harness: &support::Harness| {
+        harness
+            .core
+            .training()
+            .session(live.id, live.day, None)
+            .data()
+            .map(|view| view.card.sets)
+            .expect("session")
+    };
+    let before = sets(&harness);
+    let mut nav = Nav::default();
+    nav.push(myos_ui::nav::Route::Live);
+    let mut test = support::window(&harness, nav, support::phone(1.), (390., 844.));
+    press(&mut test, "How");
+    assert!(shows(&test, "STEPS"), "the technique sheet opened");
+    assert!(shows(&test, "Your last time"));
+    assert!(shows(
+        &test,
+        "Bájala controlando el peso hasta la posición inicial."
+    ));
+    test.press_key(Key::Named(NamedKey::Escape));
+    settle(&mut test);
+    assert!(!shows(&test, "STEPS"), "the sheet closed");
+    assert!(shows(&test, "Set done"), "still on the live session");
+    press(&mut test, "Set done");
+    assert_eq!(sets(&harness), before + 1, "logging went on");
+
+    // Swap from the sheet: the logged exercise keeps its sets, the
+    // variant comes next in the session.
+    let variant = harness
+        .core
+        .training()
+        .exercise(support::exercise(support::ROW))
+        .data()
+        .and_then(|detail| detail.substitutes.first().cloned())
+        .and_then(|substitute| substitute.name)
+        .expect("a variant for the user's equipment");
+    press(&mut test, "How");
+    press(&mut test, "Swap");
+    assert!(shows(&test, "SWAP FOR"), "the variants are listed");
+    press(&mut test, &variant);
+    assert!(!shows(&test, "STEPS"), "the sheet closed after the swap");
+    assert!(
+        shows(&test, "EXERCISE 1 OF 2"),
+        "the variant joined the session"
+    );
+}

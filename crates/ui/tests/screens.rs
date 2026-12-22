@@ -13,7 +13,7 @@ use myos_app::training::LibraryFilter;
 use myos_core::muscle::Muscle;
 use myos_core::profile::{Preferences, Theme};
 use myos_ui::nav::{LibraryPurpose, Nav, Route, Sheet, Tab};
-use support::{Harness, Seed, exercise, start, today};
+use support::{CatalogFile, Harness, Seed, exercise, start, start_in, today};
 
 /// The widths a screen is drawn at.
 const SIZES: [(&str, (f32, f32)); 3] = [
@@ -61,6 +61,20 @@ fn check(test: &mut TestingRunner, name: &str) {
 /// Draw `nav` over `harness` in both themes and every width, and the phone
 /// at 200 % text.
 fn draw(harness: &Harness, name: &str, nav: &Nav) {
+    draw_with(harness, name, nav, false);
+}
+
+/// [`draw`] with reduced motion: a sheet is drawn at rest instead of
+/// rising.
+fn draw_settled(harness: &Harness, name: &str, nav: &Nav) {
+    draw_with(harness, name, nav, true);
+}
+
+fn draw_with(harness: &Harness, name: &str, nav: &Nav, settled: bool) {
+    let calm = |mut environment: myos_uikit::Environment| {
+        environment.reduced_motion = settled;
+        environment
+    };
     for theme in [Theme::Dark, Theme::Light] {
         set_theme(harness, theme);
         let theme_name = if theme == Theme::Dark {
@@ -69,17 +83,17 @@ fn draw(harness: &Harness, name: &str, nav: &Nav) {
             "light"
         };
         for (width, size) in SIZES {
-            let environment = if width == "expanded" {
+            let environment = calm(if width == "expanded" {
                 support::desktop()
             } else {
                 support::phone(1.)
-            };
+            });
             let mut test = support::window(harness, nav.clone(), environment, size);
             check(&mut test, &format!("{name}-{theme_name}-{width}"));
         }
     }
     set_theme(harness, Theme::Dark);
-    let mut test = support::window(harness, nav.clone(), support::phone(2.), (390., 844.));
+    let mut test = support::window(harness, nav.clone(), calm(support::phone(2.)), (390., 844.));
     check(&mut test, &format!("{name}-dark-compact-200"));
 }
 
@@ -304,6 +318,53 @@ fn library_and_exercise() {
         "exercise-no-history",
         &at(Tab::Progress, &[Route::Exercise(exercise(support::ROW))]),
     );
+}
+
+/// R4 "Cómo se hace" and the R7 technique sheet in every state: steps,
+/// steps only in English, none for the exercise, a catalog from before
+/// steps, an unknown exercise.
+#[test]
+fn technique_tab_and_sheet() {
+    let english = start_in(
+        "technique",
+        Seed::Live,
+        Theme::Dark,
+        "en",
+        CatalogFile::Current,
+    );
+    let how = |id| at(Tab::Progress, &[Route::Exercise(exercise(id))]);
+    draw(&english, "exercise-how-steps", &how(support::RDL));
+    draw(&english, "exercise-how-none", &how(support::SQUAT));
+    draw(&english, "exercise-how-unknown", &how(0xdead));
+    let sheet = |id| {
+        let mut nav = at(Tab::Today, &[Route::Live]);
+        nav.open(Sheet::Technique(exercise(id)));
+        nav
+    };
+    draw_settled(&english, "technique-sheet", &sheet(support::ROW));
+    draw_settled(&english, "technique-sheet-none", &sheet(support::SQUAT));
+    draw_settled(&english, "technique-sheet-unknown", &sheet(0xdead));
+    let spanish_names = start_in(
+        "technique-es",
+        Seed::Live,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    draw(
+        &spanish_names,
+        "exercise-how-in-english",
+        &how(support::BENCH),
+    );
+    let old = start_in(
+        "technique-old",
+        Seed::Live,
+        Theme::Dark,
+        "en",
+        CatalogFile::WithoutSteps,
+    );
+    draw(&old, "exercise-how-old-catalog", &how(support::RDL));
+    draw_settled(&old, "technique-sheet-old-catalog", &sheet(support::ROW));
 }
 
 #[test]

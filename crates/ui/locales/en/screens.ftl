@@ -429,6 +429,20 @@ exercise-history-empty-title = You haven't done it yet
 exercise-history-empty-body = Your records and estimated 1RM show here after your first sets.
 exercise-gone-title = Exercise not found
 exercise-gone-body = It may have been removed from the catalog.
+exercise-tab-how = How it's done
+technique-update-title = Steps come with an update
+technique-update-body = The exercise catalog on this device is older than step-by-step instructions. They show here once it updates.
+technique-none-title = No instructions for this exercise
+technique-none-body = The catalog has no steps for this exercise yet. Its muscles and your history are still here.
+technique-in-english = These steps are only in English for now.
+technique-source = Source: free-exercise-db
+technique-source-translated = Source: free-exercise-db, translated by Myos
+technique-steps = Steps
+technique-last-time = Your last time
+technique-swap = Swap
+technique-swap-title = Swap for
+technique-swap-none = No variants for your equipment.
+technique-open-detail = See details
 
 ## Me
 

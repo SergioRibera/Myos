@@ -14,6 +14,7 @@ pub mod register;
 pub mod sign_in;
 pub mod suggestion;
 pub mod summary;
+pub mod technique;
 pub mod today;
 pub mod why;
 
@@ -57,5 +58,6 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::SignIn => sign_in::SignIn.into_element(),
         Sheet::WeighIn => me::WeighIn.into_element(),
         Sheet::Appearance => me::Appearance.into_element(),
+        Sheet::Technique(id) => technique::TechniqueSheet(*id).into_element(),
     }
 }

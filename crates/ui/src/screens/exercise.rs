@@ -1,14 +1,16 @@
-//! Ficha de ejercicio (R4): the muscles it works on the body map, what it
-//! needs, the user's history with it and variants for their equipment.
+//! Ficha de ejercicio (R4): how it is done step by step, the muscles it
+//! works on the body map, what it needs, the user's history with it and
+//! variants for their equipment.
 
 use freya::prelude::*;
 use myos_app::Screen as Read;
 use myos_app::training::ExerciseDetail;
 use myos_core::exercise::ExerciseId;
 use myos_core::muscle::MuscleRole;
-use myos_uikit::{self as ui, IconName, MuscleMapState, RegionState};
+use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page, region};
+use super::common::{self, failed, nav_bar, page};
+use super::technique::{self, Layout};
 use crate::context::{use_data, use_nav, use_revision, use_shell};
 use crate::nav::Route;
 
@@ -16,51 +18,10 @@ use crate::nav::Route;
 #[derive(Clone, PartialEq)]
 pub struct ExerciseScreen(pub ExerciseId);
 
-fn muscles_of(detail: &ExerciseDetail, role: MuscleRole) -> Vec<myos_core::muscle::Muscle> {
-    detail
-        .definition
-        .as_ref()
-        .map(|definition| {
-            definition
-                .targets
-                .iter()
-                .filter(|target| target.role == role)
-                .map(|target| target.muscle)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 fn hero(detail: &ExerciseDetail) -> Element {
-    let palette = ui::use_theme().palette;
-    let primary = muscles_of(detail, MuscleRole::Primary);
-    let secondary = muscles_of(detail, MuscleRole::Secondary);
-    let state: MuscleMapState = primary
-        .iter()
-        .map(|muscle| (region(*muscle), RegionState::Custom(palette.accent)))
-        .chain(
-            secondary
-                .iter()
-                .map(|muscle| (region(*muscle), RegionState::Load(1))),
-        )
-        .collect();
-    let figure = |view: ui::BodyView| {
-        ui::MuscleMap::new(view)
-            .state(state)
-            .width(Size::px(110.))
-            .height(Size::px(210.))
-    };
     ui::Card::new()
         .width(Size::fill())
-        .child(
-            rect()
-                .width(Size::fill())
-                .horizontal()
-                .main_align(Alignment::Center)
-                .spacing(ui::Space::LG)
-                .child(figure(ui::BodyView::Front))
-                .child(figure(ui::BodyView::Back)),
-        )
+        .child(technique::figures(detail, 110., 210.))
         .into_element()
 }
 
@@ -70,7 +31,7 @@ fn muscles_tab(detail: &ExerciseDetail) -> Vec<Element> {
         (MuscleRole::Primary, "exercise-primary"),
         (MuscleRole::Secondary, "exercise-secondary"),
     ] {
-        let muscles = muscles_of(detail, role);
+        let muscles = technique::muscles_of(detail, role);
         if muscles.is_empty() {
             continue;
         }
@@ -156,6 +117,7 @@ impl Component for ExerciseScreen {
                 children.push(
                     ui::SegmentedControl::new(
                         vec![
+                            common::t("exercise-tab-how").into(),
                             common::t("exercise-tab-muscles").into(),
                             common::t("exercise-tab-history").into(),
                         ],
@@ -165,6 +127,12 @@ impl Component for ExerciseScreen {
                     .into_element(),
                 );
                 if tab() == 0 {
+                    children.extend(technique::steps(
+                        &detail.technique,
+                        detail.definition.is_some(),
+                        Layout::Numbered,
+                    ));
+                } else if tab() == 1 {
                     children.extend(muscles_tab(detail));
                 } else {
                     let trend = super::progress::strength_trend(detail, units());

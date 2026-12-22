@@ -159,8 +159,76 @@ pub const CATALOG: [Fixture; 8] = [
     },
 ];
 
+/// Steps of the test catalog: exercise, language, steps. The bench press
+/// has only English steps (a Spanish interface shows them with a note);
+/// the squat and the rest have none.
+pub const STEPS: [(u128, &str, &[&str]); 5] = [
+    (
+        RDL,
+        "en",
+        &[
+            "Stand with the dumbbells in front of your thighs, knees slightly bent.",
+            "Push your hips back keeping your back neutral.",
+            "Lower until you feel the hamstrings stretch, just below the knee.",
+            "Come up driving the hips forward, without leaning back.",
+        ],
+    ),
+    (
+        RDL,
+        "es",
+        &[
+            "De pie, mancuernas frente a los muslos, rodillas apenas flexionadas.",
+            "Lleva la cadera atrás manteniendo la espalda neutra.",
+            "Baja hasta sentir tensión en isquios (debajo de la rodilla).",
+            "Sube empujando la cadera adelante, sin hiperextender.",
+        ],
+    ),
+    (
+        ROW,
+        "en",
+        &[
+            "Place your knee and hand on a bench, back flat, the dumbbell hanging from the other hand.",
+            "Pull the dumbbell to the side of your chest, elbow towards the hip.",
+            "Lower it under control to the starting position.",
+        ],
+    ),
+    (
+        ROW,
+        "es",
+        &[
+            "Apoya la rodilla y la mano en un banco, con la espalda plana y la mancuerna colgando de la otra mano.",
+            "Lleva la mancuerna al costado del pecho, con el codo hacia la cadera.",
+            "Bájala controlando el peso hasta la posición inicial.",
+        ],
+    ),
+    (
+        BENCH,
+        "en",
+        &[
+            "Lie back on a flat bench and take the bar from the rack with your arms locked.",
+            "Breathe in and lower the bar slowly until it touches your middle chest.",
+            "Push the bar back up with your chest as you breathe out.",
+            "When you are done, place the bar back in the rack.",
+        ],
+    ),
+];
+
+/// Which catalog file the app attaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogFile {
+    /// The current schema, with steps.
+    Current,
+    /// A schema 3 catalog, from before step-by-step instructions.
+    WithoutSteps,
+}
+
 /// Write the test catalog to `path`.
 pub fn build_catalog(path: &Path) {
+    build_catalog_as(path, CatalogFile::Current);
+}
+
+/// Write the test catalog to `path` in the `file` flavor.
+pub fn build_catalog_as(path: &Path, file: CatalogFile) {
     let conn = rusqlite::Connection::open(path).expect("catalog file");
     conn.execute_batch(CATALOG_SCHEMA).expect("catalog schema");
     conn.execute(
@@ -219,6 +287,37 @@ pub fn build_catalog(path: &Path) {
     }
     conn.execute_batch("INSERT INTO exercise_search (exercise_search) VALUES ('rebuild')")
         .expect("search index");
+    match file {
+        CatalogFile::Current => {
+            conn.execute(
+                "INSERT INTO source (id, name, license, attribution) VALUES (1, 'test', 'Unlicense', 'test')",
+                [],
+            )
+            .expect("source");
+            for (id, lang, steps) in STEPS {
+                for (position, text) in (1_i64..).zip(steps) {
+                    conn.execute(
+                        "INSERT INTO exercise_step (exercise_id, lang, position, text, origin, source)
+                         VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+                        rusqlite::params![
+                            uuid::Uuid::from_u128(id).as_bytes().as_slice(),
+                            lang,
+                            position,
+                            text,
+                            if lang == "en" { "source" } else { "human" }
+                        ],
+                    )
+                    .expect("step");
+                }
+            }
+        }
+        CatalogFile::WithoutSteps => conn
+            .execute_batch(
+                "DROP TABLE exercise_step;
+                 UPDATE catalog_meta SET value = '3' WHERE key = 'schema_version';",
+            )
+            .expect("schema 3"),
+    }
 }
 
 #[derive(Debug, Default)]
@@ -515,6 +614,38 @@ pub fn start(name: &str, seed_with: Seed, theme: Theme) -> Harness {
 
 /// [`start`] against the server at `base`.
 pub fn start_with_server(name: &str, seed_with: Seed, theme: Theme, base: &str) -> Harness {
+    start_with(name, seed_with, theme, base, "es", CatalogFile::Current)
+}
+
+/// [`start`] with catalog names and steps in `language` (BCP 47 primary
+/// tag) over a catalog of the `file` flavor.
+pub fn start_in(
+    name: &str,
+    seed_with: Seed,
+    theme: Theme,
+    language: &str,
+    file: CatalogFile,
+) -> Harness {
+    start_with(name, seed_with, theme, "http://127.0.0.1:9", language, file)
+}
+
+/// Show the interface in `language` (BCP 47 tag). The language is
+/// process-wide: only a test binary of its own may switch it, so the
+/// binaries that render English never see it.
+pub fn interface_language(language: &str) {
+    let i18n = istmo_i18n::I18n::global();
+    i18n.set_supported(myos_ui::catalog().languages());
+    i18n.set_language(language.parse::<istmo_i18n::Language>().ok());
+}
+
+fn start_with(
+    name: &str,
+    seed_with: Seed,
+    theme: Theme,
+    base: &str,
+    language: &str,
+    file: CatalogFile,
+) -> Harness {
     let dir = std::env::temp_dir().join(format!(
         "myos-ui-{name}-{}-{}",
         std::process::id(),
@@ -522,7 +653,7 @@ pub fn start_with_server(name: &str, seed_with: Seed, theme: Theme, base: &str) 
     ));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let catalog = dir.join("catalog.db");
-    build_catalog(&catalog);
+    build_catalog_as(&catalog, file);
     let settings = Arc::new(Memory::default());
     if !matches!(seed_with, Seed::Fresh) {
         settings.0.lock().expect("lock").insert(
@@ -557,7 +688,7 @@ pub fn start_with_server(name: &str, seed_with: Seed, theme: Theme, base: &str) 
         },
     };
     let backend = HttpBackend::new(base).expect("backend");
-    let core = myos_app::App::start(backend, store, platform, "es");
+    let core = myos_app::App::start(backend, store, platform, language);
     core.set_online(false);
     Harness {
         dir,

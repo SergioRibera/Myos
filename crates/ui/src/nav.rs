@@ -163,6 +163,8 @@ pub enum Sheet {
     WeighIn,
     /// Claro / Oscuro / Sistema.
     Appearance,
+    /// R7: how the exercise being logged is done.
+    Technique(ExerciseId),
 }
 
 /// Where the user is.
@@ -277,6 +279,20 @@ impl Nav {
         self.planned.retain(|planned| *planned != exercise);
     }
 
+    /// Put `with` in place of `exercise` in the live session's plan: at its
+    /// place when it has no set yet, else next after the exercises with
+    /// sets (its sets stay).
+    pub fn swap_planned(&mut self, exercise: ExerciseId, with: ExerciseId) {
+        if exercise == with {
+            return;
+        }
+        self.planned.retain(|planned| *planned != with);
+        match self.planned.iter().position(|planned| *planned == exercise) {
+            Some(at) => self.planned[at] = with,
+            None => self.planned.insert(0, with),
+        }
+    }
+
     /// Forget the plan (the session ended).
     pub fn clear_plan(&mut self) {
         self.planned.clear();
@@ -373,6 +389,23 @@ mod tests {
             None,
             "selecting the tab again returns to its root"
         );
+    }
+
+    #[test]
+    fn a_swap_keeps_the_place_of_the_exercise() {
+        let id = |n| ExerciseId::from(uuid::Uuid::from_u128(n));
+        let mut nav = Nav::default();
+        nav.plan(id(1));
+        nav.plan(id(2));
+        nav.swap_planned(id(1), id(3));
+        assert_eq!(nav.planned(), [id(3), id(2)]);
+        nav.swap_planned(id(2), id(3));
+        assert_eq!(nav.planned(), [id(3)], "never planned twice");
+        // An exercise with sets is not in the plan: the new one comes next.
+        nav.swap_planned(id(9), id(4));
+        assert_eq!(nav.planned(), [id(4), id(3)]);
+        nav.swap_planned(id(4), id(4));
+        assert_eq!(nav.planned(), [id(4), id(3)]);
     }
 
     #[test]
