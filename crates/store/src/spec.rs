@@ -502,6 +502,19 @@ pub(crate) const TABLES: &[TableSpec] = &[
         per_field: false,
     },
     TableSpec {
+        entity: Entity::ClientNote,
+        table: "client_note",
+        columns: &[
+            "client_id",
+            "about_entity",
+            "about_id",
+            "body",
+            "created_at",
+        ],
+        members: None,
+        per_field: false,
+    },
+    TableSpec {
         entity: Entity::BodyGoal,
         table: "body_goal",
         columns: &["from_day", "kind", "target", "by_day"],

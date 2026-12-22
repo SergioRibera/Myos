@@ -16,7 +16,8 @@ INSERT INTO data_category (code, name, shareable, in_full_grant) VALUES
   (3, 'diet',      true,  true),
   (4, 'wellbeing', true,  true),
   (5, 'cycle',     true,  false),
-  (6, 'settings',  false, false);
+  (6, 'settings',  false, false),
+  (7, 'practice',  false, false);
 
 CREATE TABLE entity_category (
   entity   smallint PRIMARY KEY,
@@ -55,7 +56,8 @@ INSERT INTO entity_category (entity, category) VALUES
   (30, 5),
   (31, 2),
   (32, 1),
-  (33, 1);
+  (33, 1),
+  (34, 7);
 
 -- One live grant per client, professional and category. `access` exists
 -- only on cycle grants: 1 limited (`cycle_status` only), 2 full.
@@ -72,7 +74,7 @@ CREATE TABLE consent_grant (
   granted_at      timestamptz NOT NULL DEFAULT now(),
   revoked_at      timestamptz,
   CHECK (client_id <> professional_id),
-  CHECK (category <> 6),
+  CHECK (category NOT IN (6, 7)),
   CHECK ((category = 5) = (access IS NOT NULL)),
   CHECK (access IS NULL OR access BETWEEN 1 AND 2),
   CHECK (revoked_at IS NULL OR revoked_at >= granted_at)

@@ -244,3 +244,151 @@ impl Store {
         Ok(())
     }
 }
+
+/// Marker for client note ids.
+#[derive(Debug, Clone, Copy)]
+pub struct ClientNoteMarker(std::convert::Infallible);
+
+/// Identifier of a professional's note about a client.
+pub type ClientNoteId = Id<ClientNoteMarker>;
+
+/// A professional's note about a client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientNote {
+    /// Client's account id.
+    pub client: Uuid,
+    /// What it is about (a session, a measurement); `None` for the client
+    /// in general.
+    pub about: Option<AttachmentOwner>,
+    /// Text.
+    pub body: String,
+    /// When it was written.
+    pub created_at: jiff::Timestamp,
+}
+
+/// Longest note, in characters.
+const MAX_NOTE_BODY: usize = 4_000;
+
+impl Store {
+    /// Write a note about `client` (professionals; synced to their own
+    /// account, never to the client).
+    pub fn add_client_note(
+        &mut self,
+        client: Uuid,
+        about: Option<AttachmentOwner>,
+        body: &str,
+    ) -> Result<ClientNoteId, Error> {
+        if body.is_empty() || body.chars().count() > MAX_NOTE_BODY {
+            return Err(Error::OutOfRange("note"));
+        }
+        let id = Uuid::now_v7();
+        self.write(|tx, stamp| {
+            tx.execute(
+                "INSERT INTO client_note (id, client_id, about_entity, about_id, body, created_at,
+                                          hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    id.as_bytes().as_slice(),
+                    client.as_bytes().as_slice(),
+                    about.map(|about| about.entity.code()),
+                    about.map(|about| *about.id.as_bytes()),
+                    body,
+                    stamp.now_millis,
+                    crate::sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            crate::sync::enqueue(tx, Entity::ClientNote, id, crate::Op::Upsert, stamp)
+        })?;
+        Ok(Id::from(id))
+    }
+
+    /// Replace a note's text.
+    pub fn update_client_note(&mut self, note: ClientNoteId, body: &str) -> Result<(), Error> {
+        if body.is_empty() || body.chars().count() > MAX_NOTE_BODY {
+            return Err(Error::OutOfRange("note"));
+        }
+        let id = note.uuid();
+        self.write(|tx, stamp| {
+            let changed = tx.execute(
+                "UPDATE client_note SET body = ?2, hlc = ?3, node = ?4, local_seq = ?5
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                params![
+                    id.as_bytes().as_slice(),
+                    body,
+                    crate::sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            if changed == 0 {
+                return Err(Error::NotFound("live note"));
+            }
+            crate::sync::enqueue(tx, Entity::ClientNote, id, crate::Op::Upsert, stamp)
+        })
+    }
+
+    /// Delete a note.
+    pub fn delete_client_note(&mut self, note: ClientNoteId) -> Result<(), Error> {
+        let id = note.uuid();
+        self.write(|tx, stamp| {
+            let changed = tx.execute(
+                "UPDATE client_note SET deleted_at = ?2, hlc = ?3, node = ?4, local_seq = ?5
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                params![
+                    id.as_bytes().as_slice(),
+                    stamp.now_millis,
+                    crate::sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            if changed == 0 {
+                return Err(Error::NotFound("live note"));
+            }
+            crate::sync::enqueue(tx, Entity::ClientNote, id, crate::Op::Delete, stamp)
+        })
+    }
+
+    /// Live notes about `client`, newest first.
+    pub fn client_notes(&self, client: Uuid) -> Result<Vec<(ClientNoteId, ClientNote)>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT id, about_entity, about_id, body, created_at FROM client_note
+             WHERE client_id = ?1 AND deleted_at IS NULL ORDER BY created_at DESC, id DESC",
+        )?;
+        let mut rows = statement.query([client.as_bytes().as_slice()])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let about = match (
+                row.get::<_, Option<i64>>(1)?,
+                row.get::<_, Option<[u8; 16]>>(2)?,
+            ) {
+                (Some(entity), Some(id)) => {
+                    let Some(entity) = u16::try_from(entity).ok().and_then(Entity::from_code)
+                    else {
+                        continue;
+                    };
+                    Some(AttachmentOwner {
+                        entity,
+                        id: Uuid::from_bytes(id),
+                    })
+                }
+                _ => None,
+            };
+            let Ok(created_at) = jiff::Timestamp::from_millisecond(row.get(4)?) else {
+                continue;
+            };
+            out.push((
+                Id::from(Uuid::from_bytes(row.get(0)?)),
+                ClientNote {
+                    client,
+                    about,
+                    body: row.get(3)?,
+                    created_at,
+                },
+            ));
+        }
+        Ok(out)
+    }
+}

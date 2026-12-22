@@ -139,3 +139,47 @@ fn alerts_need_their_thresholds() {
     assert_eq!(AlertModel::V1.alerts(&input(Some(date(2026, 12, 4)))), []);
     assert_eq!(AlertModel::V1.alerts(&input(None)), []);
 }
+
+#[test]
+fn proposed_plans_build_then_taper() {
+    use myos_core::plan::{Event, EventKind, EventPriority, PhaseKind, propose_phases};
+    let event = |priority| Event {
+        on: date(2027, 3, 14),
+        kind: EventKind::Race,
+        priority,
+        name: "10K".to_owned(),
+    };
+    let phases = propose_phases(date(2026, 12, 1), &event(EventPriority::High));
+    let kinds: Vec<_> = phases.iter().map(|phase| phase.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            PhaseKind::Accumulation,
+            PhaseKind::Deload,
+            PhaseKind::Accumulation,
+            PhaseKind::Deload,
+            PhaseKind::Accumulation,
+            PhaseKind::Intensification,
+            PhaseKind::Taper,
+        ]
+    );
+    // Contiguous, from the start to the event.
+    assert_eq!(phases[0].starts_on, date(2026, 12, 1));
+    assert_eq!(
+        phases.last().map(|phase| phase.ends_on),
+        Some(date(2027, 3, 14))
+    );
+    for pair in phases.windows(2) {
+        assert_eq!(pair[0].ends_on.tomorrow().ok(), Some(pair[1].starts_on));
+    }
+    // A close event: taper only. Low priority: no taper.
+    let close = propose_phases(date(2027, 3, 8), &event(EventPriority::High));
+    assert_eq!(close.len(), 1);
+    assert_eq!(close[0].kind, PhaseKind::Taper);
+    let low = propose_phases(date(2027, 2, 1), &event(EventPriority::Low));
+    assert!(low.iter().all(|phase| phase.kind != PhaseKind::Taper));
+    assert_eq!(
+        propose_phases(date(2027, 4, 1), &event(EventPriority::High)),
+        []
+    );
+}

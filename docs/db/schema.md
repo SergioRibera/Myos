@@ -692,7 +692,8 @@ table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
   professional_id, org_id, category, access, data_from, expires_at,
   terms_version, granted_at, revoked_at)` + append-only `consent_event`;
   static category → table map, default deny; read from the primary.
-  Categories: training, body, diet, wellbeing (`daily_checkin`), cycle.
+  Categories: training, body, diet, wellbeing (`daily_checkin`), cycle;
+  settings and practice (a professional's own notes) are never granted.
   `access` on a cycle grant is *limited* (`cycle_status` only) or *full*
   (every `cycle_*` table); the other categories have a single level.
   Cycle is never included in a "share everything" grant: it is asked on its
@@ -1069,6 +1070,17 @@ Where `crates/store` refines or departs from the sections above.
   (`AlertModel::V1`: no training, imbalance, weight off track, effort
   rising, diet off plan) and `substitutes_for(exercise, equipment, catalog,
   today, limit)`; rules in `docs/science/alerts.md`.
+- **Migration 0007 (`0007_client_note.sql`).** `client_note` (entity 34):
+  a professional's own notes about a client, optionally about one of the
+  client's rows (`about_entity`, `about_id`). Category `practice` (code 7):
+  the professional's own work, never granted, never part of the client's
+  data; kept when a client revokes consent. `add_client_note`,
+  `update_client_note`, `delete_client_note`, `client_notes(client)`.
+- **Proposed periodization.** `myos_core::plan::propose_phases(start,
+  event)`: blocks of 4 accumulation weeks and a deload week, 2
+  intensification weeks before a high-priority event and the taper the
+  ranges apply (14 days high, 7 medium, none low); contiguous, nothing
+  stored until the user or professional saves the phases they keep.
 - **Reads.** Multi-statement reads (`sessions_in`, `meals_in`) run in one
   read transaction. Rows with unknown codes, out-of-range values or invalid
   instants are counted as undecodable, never fatal; body measurements are

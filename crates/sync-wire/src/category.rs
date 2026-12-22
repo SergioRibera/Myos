@@ -21,17 +21,20 @@ pub enum Category {
     Cycle,
     /// App preferences: never shared with a professional.
     Settings,
+    /// A professional's own work about clients (notes): never shared.
+    Practice,
 }
 
 impl Category {
     /// Every category, in code order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Training,
         Self::Body,
         Self::Diet,
         Self::Wellbeing,
         Self::Cycle,
         Self::Settings,
+        Self::Practice,
     ];
 
     /// Stable code (consent rows, exports).
@@ -44,6 +47,7 @@ impl Category {
             Self::Wellbeing => 4,
             Self::Cycle => 5,
             Self::Settings => 6,
+            Self::Practice => 7,
         }
     }
 
@@ -57,6 +61,7 @@ impl Category {
             4 => Self::Wellbeing,
             5 => Self::Cycle,
             6 => Self::Settings,
+            7 => Self::Practice,
             _ => return None,
         })
     }
@@ -64,14 +69,14 @@ impl Category {
     /// Whether a professional may be granted it at all.
     #[must_use]
     pub const fn shareable(self) -> bool {
-        !matches!(self, Self::Settings)
+        !matches!(self, Self::Settings | Self::Practice)
     }
 
     /// Whether a "share everything" grant includes it (cycle is always asked
     /// on its own).
     #[must_use]
     pub const fn in_full_grant(self) -> bool {
-        !matches!(self, Self::Cycle | Self::Settings)
+        !matches!(self, Self::Cycle | Self::Settings | Self::Practice)
     }
 }
 
@@ -144,6 +149,7 @@ pub const ENTITY_CATEGORIES: &[(u16, Category)] = &[
     (31, Category::Body),      // body_goal
     (32, Category::Training),  // routine_share
     (33, Category::Training),  // week_range
+    (34, Category::Practice),  // client_note
 ];
 
 /// Category of entity `code`; `None` for codes this build does not know
@@ -173,7 +179,8 @@ pub fn readable(code: u16, category: Category, cycle: Option<CycleAccess>) -> bo
         | Category::Body
         | Category::Diet
         | Category::Wellbeing
-        | Category::Settings => true,
+        | Category::Settings
+        | Category::Practice => true,
     }
 }
 

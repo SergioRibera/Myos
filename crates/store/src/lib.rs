@@ -45,7 +45,10 @@ pub use export::EXPORT_KDF_ITER;
 pub use hlc::Hlc;
 pub use imports::{ActivityOutcome, ExternalActivity, ImportBatchId, ImportReport};
 pub use key::{DatabaseKey, KeySource, MIN_PASSPHRASE_CHARS};
-pub use local::{Attachment, AttachmentId, AttachmentOwner, MAX_ATTACHMENT_BYTES, ReminderId};
+pub use local::{
+    Attachment, AttachmentId, AttachmentOwner, ClientNote, ClientNoteId, MAX_ATTACHMENT_BYTES,
+    ReminderId,
+};
 pub use myos_sync_wire::category::{Category, CycleAccess};
 pub use nutrition::{RecipeId, StoredPlan};
 pub use plan::Read;

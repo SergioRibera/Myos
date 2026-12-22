@@ -179,3 +179,32 @@ fn attachments_are_stored_once_and_checked() {
     assert!(store.add_attachment(owner, "jpeg", &photo).is_err());
     assert!(store.add_attachment(owner, "image/jpeg", &[]).is_err());
 }
+
+#[test]
+fn professionals_keep_notes_about_clients() {
+    let mut store = store();
+    let client = Uuid::now_v7();
+    let session = AttachmentOwner {
+        entity: Entity::WorkoutSession,
+        id: Uuid::now_v7(),
+    };
+    let general = store
+        .add_client_note(client, None, "Lesión de hombro")
+        .unwrap();
+    store
+        .add_client_note(client, Some(session), "Buena técnica")
+        .unwrap();
+    let notes = store.client_notes(client).unwrap();
+    assert_eq!(notes.len(), 2);
+    assert!(notes.iter().any(|(_, note)| note.about == Some(session)));
+    store.update_client_note(general, "Hombro mejor").unwrap();
+    store.delete_client_note(general).unwrap();
+    assert_eq!(store.client_notes(client).unwrap().len(), 1);
+    assert!(store.add_client_note(client, None, "").is_err());
+    // Never exportable as client data: its own category.
+    assert_eq!(
+        Entity::ClientNote.category(),
+        myos_store::Category::Practice
+    );
+    assert!(!myos_store::Category::Practice.shareable());
+}

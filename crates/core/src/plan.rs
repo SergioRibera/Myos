@@ -374,3 +374,95 @@ pub struct Answer {
     /// Until when a snoozed suggestion stays hidden.
     pub snooze_until: Option<Timestamp>,
 }
+
+/// Accumulation weeks between deloads in a proposed plan (convention close
+/// to the ~5.6 weeks between deloads lifters reported, Rogerson et al. 2024;
+/// `docs/science/volume-ranges.md` [27]).
+pub const PROPOSED_ACCUMULATION_WEEKS: i64 = 4;
+/// Intensification weeks before the taper of a high-priority event.
+pub const PROPOSED_INTENSIFICATION_WEEKS: i64 = 2;
+
+/// A proposed periodization from `start` to `event`.
+///
+/// Blocks of [`PROPOSED_ACCUMULATION_WEEKS`] accumulation weeks and one deload week,
+/// intensification in the last weeks before a high-priority event, and the
+/// taper the ranges already apply (14 days for high priority, 7 for
+/// medium; low priority is trained through). The user or a professional
+/// edits it before it is saved; nothing is stored by proposing.
+#[must_use]
+pub fn propose_phases(start: Date, event: &Event) -> Vec<Phase> {
+    use jiff::ToSpan as _;
+    let phase = |kind, starts_on: Date, ends_on: Date| Phase {
+        starts_on,
+        ends_on,
+        kind,
+        volume: Multiplier::NEUTRAL,
+        intensity: Multiplier::NEUTRAL,
+    };
+    let taper_days: i64 = match event.priority {
+        EventPriority::High => i64::from(crate::ranges::ActivePhase::HIGH_PRIORITY_TAPER_DAYS),
+        EventPriority::Medium => i64::from(crate::ranges::ActivePhase::MEDIUM_PRIORITY_TAPER_DAYS),
+        EventPriority::Low => 0,
+    };
+    if event.on < start {
+        return Vec::new();
+    }
+    let Ok(taper_start) = event.on.checked_sub(taper_days.days()) else {
+        return Vec::new();
+    };
+    let mut phases = Vec::new();
+    let build_end = if taper_days > 0 && taper_start > start {
+        taper_start.yesterday().ok()
+    } else if taper_days > 0 {
+        phases.push(phase(PhaseKind::Taper, start, event.on));
+        return phases;
+    } else {
+        Some(event.on)
+    };
+    let Some(build_end) = build_end else {
+        return phases;
+    };
+    let intensification_start = (event.priority == EventPriority::High)
+        .then(|| {
+            build_end
+                .checked_sub((PROPOSED_INTENSIFICATION_WEEKS * 7 - 1).days())
+                .ok()
+        })
+        .flatten()
+        .filter(|day| *day > start);
+    let block_end = intensification_start
+        .and_then(|day| day.yesterday().ok())
+        .unwrap_or(build_end);
+    let mut cursor = start;
+    while cursor <= block_end {
+        let accumulation_end = cursor
+            .checked_add((PROPOSED_ACCUMULATION_WEEKS * 7 - 1).days())
+            .map_or(block_end, |end| end.min(block_end));
+        phases.push(phase(PhaseKind::Accumulation, cursor, accumulation_end));
+        let Ok(deload_start) = accumulation_end.tomorrow() else {
+            break;
+        };
+        // A deload only when a whole week fits before the next phase.
+        let Ok(deload_end) = deload_start.checked_add(6.days()) else {
+            break;
+        };
+        if deload_end > block_end {
+            if let Some(last) = phases.last_mut() {
+                last.ends_on = block_end;
+            }
+            break;
+        }
+        phases.push(phase(PhaseKind::Deload, deload_start, deload_end));
+        let Ok(next) = deload_end.tomorrow() else {
+            break;
+        };
+        cursor = next;
+    }
+    if let Some(day) = intensification_start {
+        phases.push(phase(PhaseKind::Intensification, day, build_end));
+    }
+    if taper_days > 0 {
+        phases.push(phase(PhaseKind::Taper, taper_start, event.on));
+    }
+    phases
+}
