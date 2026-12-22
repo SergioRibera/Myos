@@ -11,9 +11,9 @@ use myos_core::equipment::{Equipment, EquipmentItem, EquipmentProfile};
 use myos_core::exercise::Modality;
 use myos_core::profile::{Goal, GoalPeriod, Level, Profile, Sex};
 use myos_core::units::Length;
-use myos_uikit::{self as ui, IconName};
+use myos_uikit::{self as ui, IconName, TextRoleExt};
 
-use super::common::{self, icon_tile};
+use super::common;
 use super::suggestion::goal_name;
 use crate::context::{Shell, use_data, use_observable, use_shell};
 use crate::platform::Haptic;
@@ -376,6 +376,11 @@ const MODALITIES: [(Modality, IconName); 4] = [
     (Modality::Swimming, IconName::Swim),
 ];
 
+/// Width of a kind tile that is not its name: 14 px inset, 40 px icon,
+/// 10 px gap, the name, 2 px to the 22 px check, 12 px inset (Penpot
+/// `tipo / Fuerza`: the name runs from 64 px up to the check at 137 px).
+const TILE_CHROME: f32 = 14. + 40. + 10. + 2. + 22. + 12.;
+
 const LEVELS: [(Level, &str); 3] = [
     (Level::Beginner, "level-beginner-detail"),
     (Level::Intermediate, "level-intermediate-detail"),
@@ -390,6 +395,8 @@ impl Component for TrainingStep {
         let saved = use_data(|core| core.settings().view().data().and_then(|view| view.goal));
         let mut habits = use_state(move || *stored.read());
         let mut level = use_state(move || saved().map(|goal| goal.level));
+        let mut grid_width = use_state(|| None::<f32>);
+        let mut widest_name = use_state(|| None::<f32>);
         let palette = ui::use_theme().palette;
         let now = *habits.read();
         let tiles: Vec<Element> = MODALITIES
@@ -397,10 +404,39 @@ impl Component for TrainingStep {
             .map(|(modality, icon)| {
                 let modality = *modality;
                 let on = now.modalities.contains(modality);
+                // Penpot `tipo / Fuerza`: 171 x 82, icon tile, name and
+                // the check on one row; taller only with larger text.
+                let check = if on {
+                    rect()
+                        .width(Size::px(22.))
+                        .height(Size::px(22.))
+                        .center()
+                        .corner_radius(11.)
+                        .background(palette.ink)
+                        .child(
+                            ui::Icon::new(IconName::Check)
+                                .size(14.)
+                                .weight(2.4)
+                                .color(palette.ground),
+                        )
+                } else {
+                    rect()
+                        .width(Size::px(22.))
+                        .height(Size::px(22.))
+                        .corner_radius(11.)
+                        .border(
+                            Border::new()
+                                .fill(palette.ink_subtle)
+                                .width(1.5)
+                                .alignment(BorderAlignment::Inner),
+                        )
+                };
                 rect()
                     .width(Size::flex(1.))
-                    .min_height(Size::px(88.))
-                    .padding(ui::Space::MD)
+                    .padding((21., 12., 21., 14.))
+                    .horizontal()
+                    .content(Content::flex())
+                    .cross_align(Alignment::Center)
                     .corner_radius(20.)
                     .background(if on {
                         palette.surface_raised
@@ -410,11 +446,12 @@ impl Component for TrainingStep {
                     .border(
                         Border::new()
                             .fill(if on { palette.ink } else { palette.line })
-                            .width(if on { 1.5 } else { 1. }),
+                            .width(if on { 1.5 } else { 1. })
+                            .alignment(BorderAlignment::Inner),
                     )
-                    .spacing(ui::Space::SM)
                     .a11y_role(AccessibilityRole::CheckBox)
                     .a11y_focusable(true)
+                    .a11y_builder(move |node| node.set_toggled(on.into()))
                     .on_press(move |_| {
                         let mut habits = habits.write();
                         let mut set = myos_core::code::CodeSet::default();
@@ -430,44 +467,75 @@ impl Component for TrainingStep {
                     })
                     .child(
                         rect()
-                            .width(Size::fill())
-                            .horizontal()
-                            .content(Content::flex())
-                            .child(rect().width(Size::flex(1.)).child(icon_tile(*icon)))
-                            .child(
-                                ui::Icon::new(if on { IconName::Check } else { IconName::Plus })
-                                    .color(if on {
-                                        palette.accent
-                                    } else {
-                                        palette.ink_subtle
-                                    }),
-                            ),
+                            .width(Size::px(40.))
+                            .height(Size::px(40.))
+                            .margin((0., 10., 0., 0.))
+                            .center()
+                            .corner_radius(14.)
+                            .background(palette.ground)
+                            .child(ui::Icon::new(*icon).size(22.).color(if on {
+                                palette.accent
+                            } else {
+                                palette.ink_muted
+                            })),
                     )
                     .child(
-                        ui::Text::new(crate::format::modality(modality))
-                            .role(ui::TextRole::BodyStrong),
+                        label()
+                            .width(Size::flex(1.))
+                            .text(crate::format::modality(modality))
+                            .text_role(ui::TextRole::BodyStrong)
+                            .font_weight(800)
+                            .color(palette.ink),
                     )
+                    .child(rect().margin((0., 0., 0., 2.)).child(check))
                     .into_element()
             })
             .collect();
-        let mut rows = Vec::new();
-        for pair in tiles.chunks(2) {
-            rows.push(
+        // Two tiles a row while the longest name fits beside its icon and
+        // check (measured: the grid's width and the names at their natural
+        // width); one a row otherwise, so no name breaks inside a word.
+        let per_row = match (*grid_width.read(), *widest_name.read()) {
+            (Some(width), Some(name)) if name > (width - ui::Space::SM) / 2. - TILE_CHROME => 1,
+            _ => 2,
+        };
+        let probe = rect()
+            .position(Position::new_absolute())
+            .opacity(0.)
+            .on_sized(move |e: Event<SizedEventData>| {
+                widest_name.set_if_modified(Some(e.area.width()));
+            })
+            .children(MODALITIES.iter().map(|(modality, _)| {
+                label()
+                    .text(crate::format::modality(*modality))
+                    .text_role(ui::TextRole::BodyStrong)
+                    .font_weight(800)
+                    .max_lines(1)
+                    .into_element()
+            }));
+        let grid = rect()
+            .width(Size::fill())
+            .spacing(10.)
+            .on_sized(move |e: Event<SizedEventData>| {
+                grid_width.set_if_modified(Some(e.area.width()));
+            })
+            .children(tiles.chunks(per_row).map(|line| {
                 rect()
                     .width(Size::fill())
                     .horizontal()
                     .content(Content::flex())
                     .spacing(ui::Space::SM)
-                    .children(pair.to_vec())
-                    .into_element(),
-            );
-        }
+                    .children(line.to_vec())
+                    .into_element()
+            }))
+            .child(probe);
+        let mut rows = vec![grid.into_element()];
         rows.push(ui::SectionHeader::new(common::t("onboarding-days")).into_element());
         rows.push(
             ui::SegmentedControl::new(
                 (1..=7).map(|day: u8| day.to_string().into()).collect(),
                 usize::from(now.days_per_week.clamp(1, 7) - 1),
             )
+            .style(ui::SegmentedStyle::Strong)
             .on_select(move |index: usize| {
                 habits.write().days_per_week = u8::try_from(index + 1).unwrap_or(3);
             })

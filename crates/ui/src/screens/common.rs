@@ -219,20 +219,6 @@ pub fn nav_bar(title: impl Into<String>) -> ui::NavBar {
         })
 }
 
-/// An icon tile with an accent icon (register sheet, onboarding options).
-#[must_use]
-pub fn icon_tile(icon: IconName) -> Element {
-    let palette = ui::use_theme().palette;
-    rect()
-        .width(Size::px(40.))
-        .height(Size::px(40.))
-        .center()
-        .corner_radius(12.)
-        .background(palette.ground)
-        .child(ui::Icon::new(icon).color(palette.accent))
-        .into_element()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
