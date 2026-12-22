@@ -1,0 +1,699 @@
+//! Progreso (M7, E4), the session history and one logged session with its
+//! sets editable.
+
+use freya::prelude::*;
+use istmo_i18n::t;
+use jiff::civil::Date;
+use myos_app::Screen as Read;
+use myos_app::quantity::Units;
+use myos_app::training::{ExerciseSets, SessionCard};
+use myos_core::exercise::{ExerciseId, Modality};
+use myos_core::profile::EffortScale;
+use myos_core::records::RecordKind;
+use myos_core::session::{SessionId, SetId, SetRecord};
+use myos_core::volume::DaySpan;
+use myos_uikit::{self as ui, IconName};
+
+use super::common::{self, failed, nav_bar, page};
+use super::live::{Draft, draft_of, record, set_line};
+use super::summary::record_text;
+use crate::context::{use_data, use_nav, use_revision, use_shell};
+use crate::nav::{Route, Sheet};
+use crate::platform::Haptic;
+
+/// Days of history the progress tab and the history list read.
+const HISTORY_DAYS: i64 = 365;
+/// Exercises offered as chips.
+const CHIPS: usize = 6;
+
+fn history_span(today: Date) -> DaySpan {
+    let first = today
+        .checked_sub(jiff::Span::new().days(HISTORY_DAYS))
+        .unwrap_or(today);
+    DaySpan::new(first, today).unwrap_or_else(|| DaySpan::iso_week(today))
+}
+
+/// The exercises logged most often, most often first.
+#[must_use]
+pub fn frequent(sessions: &[SessionCard]) -> Vec<(ExerciseId, String)> {
+    let mut counts: Vec<(ExerciseId, String, usize)> = Vec::new();
+    for exercise in sessions.iter().flat_map(|session| &session.exercises) {
+        match counts.iter_mut().find(|(id, _, _)| *id == exercise.id) {
+            Some(entry) => entry.2 += 1,
+            None => counts.push((
+                exercise.id,
+                exercise
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| common::t("exercise-unnamed")),
+                1,
+            )),
+        }
+    }
+    counts.sort_by_key(|entry| std::cmp::Reverse(entry.2));
+    counts
+        .into_iter()
+        .take(CHIPS)
+        .map(|(id, name, _)| (id, name))
+        .collect()
+}
+
+fn session_row(card: &SessionCard, today: Date) -> Element {
+    let mut nav = use_nav();
+    let (id, day) = (card.id, card.day);
+    let names: Vec<String> = card
+        .exercises
+        .iter()
+        .take(3)
+        .map(|exercise| {
+            exercise
+                .name
+                .clone()
+                .unwrap_or_else(|| common::t("exercise-unnamed"))
+        })
+        .collect();
+    ui::ListRow::new(crate::format::relative_day(card.day, today))
+        .subtitle(names.join(" \u{00b7} "))
+        .value(t!("sets-count", count = i64::from(card.sets)))
+        .leading(ui::Leading::Tile(IconName::Dumbbell, ui::Signal::Neutral))
+        .trailing(ui::Trailing::Chevron)
+        .on_press(move || nav.write().push(Route::Session(id, day)))
+        .into_element()
+}
+
+/// The Progreso tab root.
+#[derive(Clone, PartialEq)]
+pub struct Progress;
+
+impl Component for Progress {
+    fn render(&self) -> impl IntoElement {
+        let mut nav = use_nav();
+        let today = crate::context::today();
+        let history = use_data(move |core| core.training().history(history_span(today)));
+        let mut chosen = use_state(|| None::<ExerciseId>);
+        let mut children = vec![
+            ui::LargeTitle::new(common::t("progress-title"))
+                .trailing(
+                    ui::IconButton::new(IconName::Search, common::t("library-title")).on_press(
+                        move || {
+                            nav.write()
+                                .push(Route::Library(crate::nav::LibraryPurpose::Browse));
+                        },
+                    ),
+                )
+                .into_element(),
+        ];
+        let sessions = match &*history.read() {
+            Read::Ready(sessions) => sessions.clone(),
+            Read::Empty(_) => Vec::new(),
+            Read::Failed(error) => {
+                children.push(failed(error, None));
+                return page(children);
+            }
+        };
+        if sessions.is_empty() {
+            // E4: nothing logged yet.
+            children.push(
+                ui::Card::new()
+                    .child(
+                        ui::EmptyState::new(
+                            common::t("progress-empty-title"),
+                            common::t("progress-empty-body"),
+                        )
+                        .art(ui::EmptyArt::Icon(IconName::Progress))
+                        .action(
+                            common::t("today-first-session"),
+                            Some(IconName::Play),
+                            move || {
+                                nav.write().open(Sheet::Register);
+                            },
+                        )
+                        .note(common::t("progress-empty-note")),
+                    )
+                    .into_element(),
+            );
+            return page(children);
+        }
+        let chips = frequent(&sessions);
+        let current = chosen().or_else(|| chips.first().map(|(id, _)| *id));
+        children.push(
+            ScrollView::new()
+                .direction(Direction::Horizontal)
+                .width(Size::fill())
+                .height(Size::auto())
+                .child(
+                    rect()
+                        .horizontal()
+                        .spacing(ui::Space::SM)
+                        .children(chips.iter().map(|(id, name)| {
+                            let id = *id;
+                            ui::Chip::new(name.clone())
+                                .kind(if Some(id) == current {
+                                    ui::ChipKind::Selected
+                                } else {
+                                    ui::ChipKind::Neutral
+                                })
+                                .on_press(move || chosen.set(Some(id)))
+                                .into_element()
+                        })),
+                )
+                .into_element(),
+        );
+        if let Some(exercise) = current {
+            children.push(
+                rect()
+                    .width(Size::fill())
+                    .spacing(ui::Space::LG)
+                    .child(ExerciseTrend(exercise))
+                    .into_element(),
+            );
+        }
+        children.push(
+            ui::SectionHeader::new(common::t("progress-sessions"))
+                .action(common::t("action-see-all"), move || {
+                    nav.write().push(Route::History);
+                })
+                .into_element(),
+        );
+        children.extend(sessions.iter().take(3).map(|card| session_row(card, today)));
+        page(children)
+    }
+}
+
+/// The strength trend of one exercise on the progress tab.
+#[derive(Clone, PartialEq)]
+struct ExerciseTrend(ExerciseId);
+
+impl Component for ExerciseTrend {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let revision = use_revision();
+        let units = use_data(|core| core.settings().units().unwrap_or_default());
+        let target = use_reactive(&self.0);
+        let detail = use_memo(move || {
+            let _seen = *revision.read();
+            shell.core().training().exercise(*target.read())
+        });
+        let children = match &*detail.read() {
+            Read::Ready(detail) => strength_trend(detail, units()),
+            Read::Empty(_) => Vec::new(),
+            Read::Failed(error) => vec![failed(error, None)],
+        };
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::LG)
+            .children(children)
+    }
+}
+
+/// 1RM headline, its chart and the current records of an exercise.
+pub fn strength_trend(detail: &myos_app::training::ExerciseDetail, units: Units) -> Vec<Element> {
+    let mut children = Vec::new();
+    let points: Vec<(Date, f32)> = detail
+        .progress
+        .iter()
+        .filter(|record| record.key.kind == RecordKind::OneRepMax)
+        .map(|record| {
+            let mass = myos_core::units::Mass::from_kg(record.value as f64 / 1_000.0);
+            (
+                record.day,
+                mass.map_or(0.0, |mass| units.mass(mass).value as f32),
+            )
+        })
+        .collect();
+    if let Some(best) = detail.best {
+        children.push(
+            ui::Text::new(common::t("progress-one-rep-max").to_uppercase())
+                .role(ui::TextRole::Tag)
+                .tone(ui::Tone::Muted)
+                .into_element(),
+        );
+        let value = myos_core::units::Mass::from_kg(best.kg)
+            .map_or_else(String::new, |mass| crate::format::load_number(units, mass));
+        children.push(
+            rect()
+                .horizontal()
+                .cross_align(Alignment::End)
+                .spacing(ui::Space::SM)
+                .child(ui::Text::new(value).role(ui::TextRole::BigNumber))
+                .child(
+                    ui::Text::new(crate::format::mass_label(units))
+                        .role(ui::TextRole::Title2)
+                        .tone(ui::Tone::Muted),
+                )
+                .into_element(),
+        );
+    }
+    if points.len() >= 2 {
+        let last = points.len() - 1;
+        let labels = [0, last / 2, last]
+            .into_iter()
+            .filter_map(|index| {
+                points
+                    .get(index)
+                    .map(|(day, _)| (index, crate::format::month_short(*day).into()))
+            })
+            .collect();
+        children.push(
+            ui::Card::new()
+                .padding(0.)
+                .child(
+                    ui::LineChart::new(
+                        points.iter().map(|(_, value)| *value).collect(),
+                        common::t("progress-chart"),
+                    )
+                    .x_labels(labels)
+                    .highlights(vec![last]),
+                )
+                .into_element(),
+        );
+    }
+    if !detail.records.is_empty() {
+        children.push(ui::SectionHeader::new(common::t("progress-records")).into_element());
+        let today = crate::context::today();
+        children.push(
+            detail
+                .records
+                .iter()
+                .take(4)
+                .fold(ui::ListGroup::new(), |group, record| {
+                    let (title, value) = record_text(record, units);
+                    group.row(
+                        ui::ListRow::new(value)
+                            .subtitle(title)
+                            .leading(ui::Leading::Tile(IconName::Trophy, ui::Signal::Positive))
+                            .value(crate::format::relative_day(record.day, today)),
+                    )
+                })
+                .into_element(),
+        );
+    }
+    children
+}
+
+/// Every logged session, newest first, by week.
+#[derive(Clone, PartialEq)]
+pub struct History;
+
+impl Component for History {
+    fn render(&self) -> impl IntoElement {
+        let mut nav = use_nav();
+        let today = crate::context::today();
+        let history = use_data(move |core| core.training().history(history_span(today)));
+        let mut children = vec![nav_bar(common::t("history-title")).into_element()];
+        match &*history.read() {
+            Read::Ready(sessions) => {
+                let mut week: Option<Date> = None;
+                for card in sessions {
+                    let first = DaySpan::iso_week(card.day).first();
+                    if week != Some(first) {
+                        week = Some(first);
+                        let span = DaySpan::iso_week(card.day);
+                        children.push(
+                            ui::SectionHeader::new(crate::format::day_span(
+                                span.first(),
+                                span.last(),
+                            ))
+                            .into_element(),
+                        );
+                    }
+                    children.push(session_row(card, today));
+                }
+            }
+            Read::Empty(_) => children.push(
+                ui::Card::new()
+                    .child(
+                        ui::EmptyState::new(
+                            common::t("progress-empty-title"),
+                            common::t("progress-empty-body"),
+                        )
+                        .art(ui::EmptyArt::Icon(IconName::Calendar))
+                        .action(
+                            common::t("today-first-session"),
+                            Some(IconName::Play),
+                            move || {
+                                nav.write().open(Sheet::Register);
+                            },
+                        ),
+                    )
+                    .into_element(),
+            ),
+            Read::Failed(error) => children.push(failed(error, None)),
+        }
+        page(children)
+    }
+}
+
+/// One logged session: its sets by exercise, each editable; the session
+/// can be deleted.
+#[derive(Clone, PartialEq)]
+pub struct SessionDetail(pub SessionId, pub Date);
+
+impl Component for SessionDetail {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let revision = use_revision();
+        let key = use_reactive(&(self.0, self.1));
+        let view_shell = shell.clone();
+        let view = use_memo(move || {
+            let _seen = *revision.read();
+            let (session, day) = *key.read();
+            view_shell.core().training().session(session, day, None)
+        });
+        let settings = use_data(|core| core.settings().view());
+        let (units, scale) = match &*settings.read() {
+            Read::Ready(view) => (view.units, view.preferences.effort_scale),
+            Read::Empty(_) | Read::Failed(_) => (Units::default(), EffortScale::Rir),
+        };
+        let editing = use_state(|| None::<(SetId, SetRecord, Modality)>);
+        use_provide_context(|| EditClose(editing));
+        let mut confirm_delete = use_state(|| false);
+        let today = crate::context::today();
+        let session = self.0;
+        let mut children = vec![nav_bar(crate::format::relative_day(self.1, today)).into_element()];
+        match &*view.read() {
+            Read::Ready(view) => {
+                children.push(
+                    ui::Text::new(t!(
+                        "session-detail-summary",
+                        count = i64::from(view.card.sets)
+                    ))
+                    .role(ui::TextRole::Detail)
+                    .tone(ui::Tone::Muted)
+                    .into_element(),
+                );
+                for group in &view.groups {
+                    children.push(group_card(group, units, move |set_id, set| {
+                        let mut editing = editing;
+                        editing.set(Some((set_id, set, Modality::Strength)));
+                    }));
+                }
+                children.push(
+                    ui::Button::destructive(common::t("session-delete"))
+                        .size(ui::ButtonSize::Large)
+                        .expanded()
+                        .icon(IconName::Trash)
+                        .on_press(move || confirm_delete.set(true))
+                        .into_element(),
+                );
+            }
+            Read::Empty(_) => children.push(
+                ui::EmptyState::new(
+                    common::t("session-gone-title"),
+                    common::t("session-gone-body"),
+                )
+                .into_element(),
+            ),
+            Read::Failed(error) => children.push(failed(error, None)),
+        }
+        let delete_shell = shell;
+        let dialog = confirm_delete().then(|| {
+            ui::Dialog::new(
+                common::t("session-delete-title"),
+                common::t("session-delete-body"),
+                common::t("session-delete"),
+            )
+            .kind(ui::DialogKind::Destructive)
+            .icon(IconName::Trash)
+            .on_confirm(move || {
+                confirm_delete.set(false);
+                match delete_shell.core().training().delete_session(session) {
+                    Ok(()) => {
+                        delete_shell.haptic(Haptic::Success);
+                        nav.write().back();
+                    }
+                    Err(err) => log::warn!("cannot delete the session: {err}"),
+                }
+            })
+            .cancel(common::t("action-cancel"), move || {
+                confirm_delete.set(false);
+            })
+        });
+        let sheet = editing.read().clone().map(|(set_id, set, _)| {
+            EditSet {
+                set_id,
+                set,
+                units,
+                scale,
+            }
+            .into_element()
+        });
+        rect()
+            .expanded()
+            .child(page(children))
+            .maybe_child(dialog)
+            .maybe_child(sheet)
+            .into_element()
+    }
+}
+
+fn group_card(
+    group: &ExerciseSets,
+    units: Units,
+    on_edit: impl Fn(SetId, SetRecord) + Clone + 'static,
+) -> Element {
+    let mut nav = use_nav();
+    let exercise = group.exercise.id;
+    let rows: Vec<Element> = group
+        .sets
+        .iter()
+        .enumerate()
+        .map(|(index, (set_id, set))| {
+            let (set_id, set) = (*set_id, set.clone());
+            let edit = on_edit.clone();
+            ui::ListRow::new(set_line(&set, units))
+                .leading(ui::Leading::Element(
+                    ui::Text::new((index + 1).to_string())
+                        .role(ui::TextRole::BodyStrong)
+                        .tone(ui::Tone::Muted)
+                        .into_element(),
+                ))
+                .trailing(ui::Trailing::Element(
+                    ui::Icon::new(IconName::Edit)
+                        .color(ui::use_theme().palette.ink_subtle)
+                        .into_element(),
+                ))
+                .on_press(move || edit(set_id, set.clone()))
+                .into_element()
+        })
+        .collect();
+    rows.into_iter()
+        .fold(
+            ui::ListGroup::new().row(
+                ui::ListRow::new(
+                    group
+                        .exercise
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| common::t("exercise-unnamed")),
+                )
+                .leading(ui::Leading::Tile(IconName::Dumbbell, ui::Signal::Neutral))
+                .trailing(ui::Trailing::Chevron)
+                .on_press(move || nav.write().push(Route::Exercise(exercise))),
+            ),
+            ui::ListGroup::row,
+        )
+        .into_element()
+}
+
+/// The sheet that edits one logged set.
+#[derive(Clone, PartialEq)]
+struct EditSet {
+    set_id: SetId,
+    set: SetRecord,
+    units: Units,
+    scale: EffortScale,
+}
+
+impl Component for EditSet {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let set = self.set.clone();
+        let set_id = self.set_id;
+        let scale = self.scale;
+        let units = self.units;
+        let initial = set.clone();
+        let mut draft = use_state(move || draft_of(&initial, scale));
+        let modality = if set.load.is_some() || set.reps.is_some() {
+            Modality::Strength
+        } else if set.stroke.is_some() {
+            Modality::Swimming
+        } else {
+            Modality::Cardio
+        };
+        let current: Draft = *draft.read();
+        let close = use_consume::<EditClose>().0;
+        let mut close_on_save = close;
+        let mut close_on_delete = close;
+        let mut close_on_dismiss = close;
+        let save_shell = shell.clone();
+        let delete_shell = shell;
+        let preview = record(set.exercise, modality, &current, scale, set.superset);
+        let strength = modality == Modality::Strength;
+        let steppers = if strength {
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::flex())
+                .spacing(ui::Space::LG)
+                .child(
+                    rect().width(Size::flex(1.)).child(
+                        ui::NumberStepper::new(
+                            common::t("live-weight"),
+                            current.load.map_or_else(
+                                || "0".to_owned(),
+                                |load| crate::format::load_number(units, load),
+                            ),
+                            crate::format::mass_label(units),
+                        )
+                        .at_min(current.load.is_none())
+                        .on_decrement(move || {
+                            let now = draft.read().load;
+                            draft.write().load = super::live::step_load(units, now, false);
+                        })
+                        .on_increment(move || {
+                            let now = draft.read().load;
+                            draft.write().load = super::live::step_load(units, now, true);
+                        }),
+                    ),
+                )
+                .child(
+                    rect().width(Size::flex(1.)).child(
+                        ui::NumberStepper::new(
+                            common::t("live-reps"),
+                            current.reps.to_string(),
+                            common::t("live-reps-unit"),
+                        )
+                        .at_min(current.reps <= 1)
+                        .on_decrement(move || {
+                            let reps = draft.read().reps;
+                            draft.write().reps = reps.saturating_sub(1).max(1);
+                        })
+                        .on_increment(move || {
+                            let reps = draft.read().reps;
+                            draft.write().reps = reps.saturating_add(1);
+                        }),
+                    ),
+                )
+                .into_element()
+        } else {
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::flex())
+                .spacing(ui::Space::LG)
+                .child(
+                    rect().width(Size::flex(1.)).child(
+                        ui::NumberStepper::new(
+                            common::t("live-time"),
+                            (current.seconds / 60).to_string(),
+                            common::t("unit-minutes"),
+                        )
+                        .at_min(current.seconds <= 60)
+                        .on_decrement(move || {
+                            let seconds = draft.read().seconds;
+                            draft.write().seconds = seconds.saturating_sub(60).max(60);
+                        })
+                        .on_increment(move || {
+                            let seconds = draft.read().seconds;
+                            draft.write().seconds = seconds.saturating_add(60);
+                        }),
+                    ),
+                )
+                .child(
+                    rect().width(Size::flex(1.)).child(
+                        ui::NumberStepper::new(
+                            common::t("live-distance"),
+                            crate::format::integer(i64::from(current.meters)),
+                            common::t("unit-meters"),
+                        )
+                        .at_min(current.meters <= 25)
+                        .on_decrement(move || {
+                            let meters = draft.read().meters;
+                            draft.write().meters = meters.saturating_sub(25).max(25);
+                        })
+                        .on_increment(move || {
+                            let meters = draft.read().meters;
+                            draft.write().meters = meters.saturating_add(25);
+                        }),
+                    ),
+                )
+                .into_element()
+        };
+        let effort = strength.then(|| {
+            ui::ScaleSelector::new(
+                common::t(if scale == EffortScale::Rir {
+                    "live-rir"
+                } else {
+                    "live-rpe"
+                }),
+                super::live::effort_options(scale)
+                    .into_iter()
+                    .map(Into::into)
+                    .collect(),
+            )
+            .selected(current.effort)
+            .on_select(move |index: usize| {
+                let now = draft.read().effort;
+                draft.write().effort = if now == Some(index) {
+                    None
+                } else {
+                    Some(index)
+                };
+            })
+        });
+        ui::Sheet::new()
+            .title(common::t("edit-set-title"))
+            .subtitle(set_line(&preview, units))
+            .on_dismiss(move || close_on_dismiss.set(None))
+            .child(steppers)
+            .maybe_child(effort)
+            .footer(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .spacing(ui::Space::SM)
+                    .child(
+                        rect().width(Size::flex(1.)).child(
+                            ui::Button::destructive(common::t("live-delete-set"))
+                                .icon(IconName::Trash)
+                                .on_press(move || {
+                                    if let Err(err) =
+                                        delete_shell.core().training().delete_set(set_id)
+                                    {
+                                        log::warn!("cannot delete the set: {err}");
+                                    }
+                                    close_on_delete.set(None);
+                                }),
+                        ),
+                    )
+                    .child(
+                        rect().width(Size::flex(1.)).child(
+                            ui::Button::primary(common::t("live-save-set"))
+                                .icon(IconName::Check)
+                                .on_press(move || {
+                                    let record = record(
+                                        set.exercise,
+                                        modality,
+                                        &draft.read(),
+                                        scale,
+                                        set.superset,
+                                    );
+                                    match save_shell.core().training().update_set(set_id, &record) {
+                                        Ok(()) => save_shell.haptic(Haptic::Success),
+                                        Err(err) => log::warn!("cannot save the set: {err}"),
+                                    }
+                                    close_on_save.set(None);
+                                }),
+                        ),
+                    ),
+            )
+            .into_element()
+    }
+}
+
+/// Closes the edit sheet.
+#[derive(Clone, Copy, PartialEq)]
+struct EditClose(State<Option<(SetId, SetRecord, Modality)>>);

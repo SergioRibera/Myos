@@ -9,7 +9,6 @@ const CONFIG_ENV: &[&str] = &[
 
 fn main() {
     istmo_build::emit();
-    istmo_i18n::build::emit();
     for name in CONFIG_ENV {
         println!("cargo::rerun-if-env-changed={name}");
     }

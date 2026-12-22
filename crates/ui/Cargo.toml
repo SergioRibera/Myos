@@ -1,0 +1,72 @@
+[package]
+name = "myos-ui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+description = "Myos screens, navigation and state on the use-case layer, for Freya"
+publish = false
+
+[dependencies]
+# No default features: the shell decides gpu / accessibility / winit.
+freya = { version = "0.6.0-alpha.5", default-features = false, features = ["engine"] }
+# The kit's window launcher is the shell's.
+myos-uikit = { path = "../uikit", default-features = false }
+myos-app = { path = "../app" }
+myos-api = { path = "../api" }
+myos-core = { path = "../core" }
+myos-store = { path = "../store" }
+# The screens' messages (`locales/`) and CLDR formatting in the interface
+# language. Resolved through the workspace's istmo patch.
+istmo-i18n = { version = "0.1.1-alpha.14", default-features = false }
+jiff = { version = "1.0", default-features = false, features = ["std"] }
+# Use-case observables and platform events reach the UI over channels its
+# executor awaits.
+flume = { version = "0.11", default-features = false, features = ["async"] }
+log = "0.4"
+# Ids in the saved navigation.
+uuid = "1.29"
+
+[build-dependencies]
+# Checks `locales/` (every language has every message of `en`) and embeds it.
+istmo-i18n = { version = "0.1.1-alpha.14", default-features = false }
+
+[dev-dependencies]
+freya-testing = "0.6.0-alpha.5"
+# Fresh temporary directories per test.
+uuid = { version = "1.29", features = ["v7"] }
+zeroize = "1.9"
+# A small catalog file for the screen tests (plaintext SQLite, the store's
+# build of the library).
+[target.'cfg(not(any(target_vendor = "apple", windows)))'.dev-dependencies]
+rusqlite = { version = "0.43", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
+[target.'cfg(any(target_vendor = "apple", windows))'.dev-dependencies]
+rusqlite = { version = "0.43", default-features = false, features = ["bundled-sqlcipher"] }
+
+[lints.rust]
+missing_docs = "warn"
+# No `missing_debug_implementations`: components hold Freya elements.
+unreachable_pub = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+unwrap_used = "deny"
+allow_attributes_without_reason = "deny"
+# Screens are long builder chains in reading order.
+too_many_lines = "allow"
+# Counts and pixel sizes on screen stay far from the limits of these
+# conversions (a session has a few dozen sets, a list a few hundred rows).
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+# Render code branches on `Option`s with `match`, which reads in screen
+# order; `map_or_else` chains of elements do not.
+option_if_let_else = "allow"
+single_match_else = "allow"
+# Component props are compared for re-rendering; `Eq` adds nothing.
+derive_partial_eq_without_eq = "allow"

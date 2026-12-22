@@ -8,10 +8,10 @@
 
 pub mod app;
 pub mod config;
-pub mod messages;
 pub mod reference;
 pub mod shell;
 pub mod storage;
+pub mod ui;
 
 #[cfg(not(any(
     target_os = "android",
@@ -34,9 +34,6 @@ use istmo::plugins::{
     AppLifecycle, DeepLinks, DeviceInfoClient, NetworkStateClient, SafeArea, SystemInfoClient,
     ThemePreferenceClient,
 };
-
-// The app's messages (`locales/<language>/*.ftl`, checked by build.rs).
-istmo_i18n::catalog!();
 
 // Plugin crates (`istmo-data-store`, `istmo-notifications`, …) are wired
 // automatically from their manifests; built-in `istmo::plugins` clients

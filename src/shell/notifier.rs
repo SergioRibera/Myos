@@ -16,11 +16,13 @@ use myos_app::platform::{Notification, NotificationPermission, Notifier};
 use myos_core::reminder::ReminderKind;
 
 use super::block_on;
-use crate::messages::{self, text};
+use myos_ui::messages::{self, text};
 
 const SERVICE: &str = "notifications";
 /// The channel every reminder goes to.
 const CHANNEL: &str = "reminders";
+/// The rest timer's notification (one at a time; a new rest replaces it).
+const REST_ID: &str = "rest-timer";
 
 fn failed(err: &impl std::fmt::Display) -> PlatformError {
     PlatformError::Failed {
@@ -122,6 +124,43 @@ impl IstmoNotifier {
             | ReminderKind::Meals
             | ReminderKind::WeighIn => shown,
         })
+    }
+}
+
+impl IstmoNotifier {
+    /// Notify at `at` that the rest is over, replacing the previous rest.
+    ///
+    /// # Errors
+    ///
+    /// The plugin refused (no permission, unsupported).
+    pub fn schedule_rest(
+        &self,
+        at: jiff::Timestamp,
+        title: String,
+        body: String,
+    ) -> Result<(), PlatformError> {
+        let client = self.client()?;
+        self.ensure_channel(client)?;
+        let shown = Shown::new(REST_ID, title)
+            .and_then(|shown| shown.with_body(body).with_channel(CHANNEL))
+            .map_err(|err| failed(&err))?;
+        block_on(client.schedule_checked(shown, Trigger::At(at.as_millisecond())))
+            .map(drop)
+            .map_err(platform_error)
+    }
+
+    /// Cancel the rest notification, shown or pending.
+    ///
+    /// # Errors
+    ///
+    /// The plugin refused.
+    pub fn cancel_rest(&self) -> Result<(), PlatformError> {
+        let client = self.client()?;
+        let id =
+            istmo_notifications::NotificationId::try_from(REST_ID).map_err(|err| failed(&err))?;
+        block_on(client.cancel(id))
+            .map_err(NotificationError::from)
+            .map_err(platform_error)
     }
 }
 

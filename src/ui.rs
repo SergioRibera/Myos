@@ -1,0 +1,325 @@
+//! The window: the screens (`myos-ui`) fed from istmo.
+//!
+//! - [`ShellPlatform`] is what the screens ask of the device: haptics
+//!   (`istmo-haptics`), the system back (`istmo-back`), the rest timer's
+//!   notification (`istmo-notifications`) and the saved navigation (the
+//!   device settings). Plugin calls run on one worker thread, so the UI
+//!   thread never waits for the platform.
+//! - [`feeds`] follow the system appearance, text scale, motion,
+//!   contrast, insets and keyboard (`ThemePreference`, `SafeArea`), the
+//!   links the app is opened with (`DeepLinks`) and the system back.
+
+use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use istmo::Runtime;
+use istmo::plugins::{ColorScheme, SafeArea, ThemePreference, ThemePreferenceClient};
+use myos_app::links::Route;
+use myos_app::platform::KeyValue;
+use myos_ui::platform::{Haptic, RestAlarm, UiPlatform};
+use myos_ui::{Feeds, ShellInit};
+use myos_uikit::{Appearance, Environment, Insets, Pointer};
+
+use crate::shell::block_on;
+use crate::shell::notifier::IstmoNotifier;
+use crate::shell::settings::DataStoreSettings;
+
+/// Device setting holding the navigation of the last run.
+const NAVIGATION_KEY: &str = "ui-navigation";
+
+/// The input model of this build's platform.
+const fn pointer() -> Pointer {
+    if cfg!(target_os = "android") {
+        Pointer::TouchAndroid
+    } else if cfg!(target_os = "ios") {
+        Pointer::TouchIos
+    } else {
+        Pointer::Fine
+    }
+}
+
+/// What the screens asked the device to do.
+#[derive(Debug)]
+enum Command {
+    Haptic(Haptic),
+    BackEnabled(bool),
+    DefaultBack,
+    Rest(RestAlarm),
+    CancelRest,
+    SaveNavigation(String),
+}
+
+/// The screens' device services over istmo.
+#[derive(Debug)]
+pub struct ShellPlatform {
+    commands: mpsc::Sender<Command>,
+    saved: Option<String>,
+}
+
+/// Run one command on the worker.
+fn run(
+    command: Command,
+    runtime: &Arc<Runtime>,
+    notifier: &IstmoNotifier,
+    settings: &DataStoreSettings,
+) {
+    match command {
+        Command::Haptic(feedback) => {
+            use istmo_haptics::{Feedback, HapticsClient, ImpactStyle, NotificationType};
+            let feedback = match feedback {
+                Haptic::Selection => Feedback::Selection,
+                Haptic::Boundary => Feedback::Impact(ImpactStyle::Light),
+                Haptic::Success => Feedback::Notification(NotificationType::Success),
+                Haptic::Warning => Feedback::Notification(NotificationType::Warning),
+            };
+            if let Ok(client) = HapticsClient::from_runtime(runtime)
+                && let Err(err) = block_on(client.play(feedback))
+            {
+                log::debug!("no haptic feedback: {err}");
+            }
+        }
+        Command::BackEnabled(enabled) => {
+            if let Ok(client) = istmo_back::BackNavigationClient::from_runtime(runtime)
+                && let Err(err) = block_on(client.set_enabled(enabled))
+            {
+                log::debug!("system back not taken: {err}");
+            }
+        }
+        Command::DefaultBack => {
+            if let Ok(client) = istmo_back::BackNavigationClient::from_runtime(runtime)
+                && let Err(err) = block_on(client.default_back())
+            {
+                log::debug!("system back not passed on: {err}");
+            }
+        }
+        Command::Rest(alarm) => {
+            if let Err(err) = notifier.schedule_rest(alarm.at, alarm.title, alarm.body) {
+                log::info!("rest timer without a notification: {err}");
+            }
+        }
+        Command::CancelRest => {
+            if let Err(err) = notifier.cancel_rest() {
+                log::debug!("rest notification not cancelled: {err}");
+            }
+        }
+        Command::SaveNavigation(state) => {
+            if let Err(err) = settings.set(NAVIGATION_KEY, &state) {
+                log::debug!("navigation not kept: {err}");
+            }
+        }
+    }
+}
+
+impl ShellPlatform {
+    /// Services of `runtime`, with the navigation the last run kept.
+    #[must_use]
+    pub fn start(runtime: &Arc<Runtime>, settings: Arc<DataStoreSettings>) -> Self {
+        let saved = settings.get(NAVIGATION_KEY).ok().flatten();
+        let (commands, received) = mpsc::channel::<Command>();
+        let runtime = Arc::clone(runtime);
+        let spawned = std::thread::Builder::new()
+            .name("myos-ui-platform".into())
+            .spawn(move || {
+                let notifier = IstmoNotifier::new(&runtime);
+                while let Ok(command) = received.recv() {
+                    run(command, &runtime, &notifier, &settings);
+                }
+            });
+        if let Err(err) = spawned {
+            log::error!("device services unavailable to the screens: {err}");
+        }
+        Self { commands, saved }
+    }
+
+    fn send(&self, command: Command) {
+        if self.commands.send(command).is_err() {
+            log::debug!("device services stopped");
+        }
+    }
+}
+
+impl UiPlatform for ShellPlatform {
+    fn haptic(&self, feedback: Haptic) {
+        self.send(Command::Haptic(feedback));
+    }
+
+    fn set_back_enabled(&self, enabled: bool) {
+        self.send(Command::BackEnabled(enabled));
+    }
+
+    fn default_back(&self) {
+        self.send(Command::DefaultBack);
+    }
+
+    fn schedule_rest_alarm(&self, alarm: RestAlarm) {
+        self.send(Command::Rest(alarm));
+    }
+
+    fn cancel_rest_alarm(&self) {
+        self.send(Command::CancelRest);
+    }
+
+    fn save_navigation(&self, state: &str) {
+        self.send(Command::SaveNavigation(state.to_owned()));
+    }
+
+    fn saved_navigation(&self) -> Option<String> {
+        self.saved.clone()
+    }
+}
+
+/// The environment fields istmo's theme preference sets.
+const fn apply_theme(environment: &mut Environment, preference: &ThemePreference) {
+    environment.system_appearance = match preference.color_scheme {
+        ColorScheme::Light => Some(Appearance::Light),
+        ColorScheme::Dark => Some(Appearance::Dark),
+        // The system decides: the window's own preference stands in.
+        ColorScheme::Auto => None,
+    };
+    environment.text_scale = preference.font_scale;
+    environment.reduced_motion = preference.reduce_motion;
+    environment.high_contrast = preference.high_contrast;
+}
+
+/// The environment fields istmo's safe area sets.
+const fn apply_insets(environment: &mut Environment, insets: istmo::plugins::SafeAreaInsets) {
+    let padding = insets.padding();
+    environment.safe_area = Insets {
+        top: padding.top,
+        right: padding.right,
+        bottom: padding.bottom,
+        left: padding.left,
+    };
+    environment.keyboard = insets.ime.bottom;
+}
+
+/// The environment now, and a feed of its changes.
+fn environment(runtime: &Arc<Runtime>) -> (Environment, flume::Receiver<Environment>) {
+    let mut now = Environment {
+        pointer: pointer(),
+        ..Environment::default()
+    };
+    let theme = ThemePreferenceClient::from_runtime(runtime).ok();
+    if let Some(preference) = theme
+        .as_ref()
+        .and_then(|theme| theme.current().ok().flatten())
+    {
+        apply_theme(&mut now, &preference);
+    }
+    let insets = SafeArea::from_runtime(runtime).ok();
+    if let Some(current) = insets
+        .as_ref()
+        .and_then(|insets| insets.current().ok().flatten())
+    {
+        apply_insets(&mut now, current);
+    }
+    let shared = Arc::new(Mutex::new(now));
+    let (tell, feed) = flume::unbounded();
+    if let Some(theme) = theme {
+        let stream = theme.stream();
+        let shared = Arc::clone(&shared);
+        let tell = tell.clone();
+        let spawned = std::thread::Builder::new()
+            .name("myos-ui-theme".into())
+            .spawn(move || {
+                while let Ok(preference) = stream.recv() {
+                    let mut environment = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                    apply_theme(&mut environment, &preference);
+                    if tell.send(*environment).is_err() {
+                        return;
+                    }
+                }
+            });
+        if let Err(err) = spawned {
+            log::warn!("the screens do not follow the system theme: {err}");
+        }
+    }
+    if let Some(insets) = insets {
+        let stream = insets.stream();
+        let spawned = std::thread::Builder::new()
+            .name("myos-ui-insets".into())
+            .spawn(move || {
+                while let Ok(current) = stream.recv() {
+                    let mut environment = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                    apply_insets(&mut environment, current);
+                    if tell.send(*environment).is_err() {
+                        return;
+                    }
+                }
+            });
+        if let Err(err) = spawned {
+            log::warn!("the screens do not follow the insets: {err}");
+        }
+    }
+    (now, feed)
+}
+
+/// Forward the routed links the app is opened with.
+fn links(
+    opened: Option<Receiver<Route>>,
+) -> Option<flume::Receiver<(myos_app::links::LinkKind, String)>> {
+    let opened = opened?;
+    let (tell, feed) = flume::unbounded();
+    let spawned = std::thread::Builder::new()
+        .name("myos-ui-links".into())
+        .spawn(move || {
+            while let Ok(route) = opened.recv() {
+                if tell
+                    .send((route.kind, route.token.expose().to_owned()))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+    spawned.ok().map(|_| feed)
+}
+
+/// Forward the system back (Android back button and gesture).
+fn back(runtime: &Arc<Runtime>) -> Option<flume::Receiver<()>> {
+    let client = istmo_back::BackNavigationClient::from_runtime(runtime).ok()?;
+    let events = client.events().ok()?;
+    let (tell, feed) = flume::unbounded();
+    let spawned = std::thread::Builder::new()
+        .name("myos-ui-back".into())
+        .spawn(move || {
+            while let Ok(item) = events.recv() {
+                if item == istmo::StreamItem::Event(istmo_back::BackEvent::Invoked)
+                    && tell.send(()).is_err()
+                {
+                    return;
+                }
+            }
+        });
+    spawned.ok().map(|_| feed)
+}
+
+/// Everything the screens start with.
+pub fn shell_init(
+    runtime: &Arc<Runtime>,
+    core: myos_ui::Core,
+    links_base: myos_app::links::PublicLinks,
+    opened: Option<Receiver<Route>>,
+    settings: Arc<DataStoreSettings>,
+) -> ShellInit {
+    let (environment, environment_feed) = environment(runtime);
+    ShellInit {
+        core,
+        platform: Rc::new(ShellPlatform::start(runtime, settings)),
+        links: links_base,
+        environment,
+        feeds: Feeds {
+            environment: Some(environment_feed),
+            links: links(opened),
+            back: back(runtime),
+        },
+        start: None,
+    }
+}
+
+/// The window's root.
+#[must_use]
+pub fn root() -> impl freya::prelude::IntoElement {
+    myos_ui::Root
+}

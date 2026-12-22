@@ -38,6 +38,8 @@ use crate::storage::{self, Opened, Reset, StorageError};
 const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 /// Retry delay after a failed check or an interrupted download.
 const RETRY_INTERVAL: Duration = Duration::from_secs(15 * 60);
+/// How often finished background work is applied while the window runs.
+const POLL_INTERVAL: Duration = Duration::from_secs(30);
 /// Device setting holding this installation's id (sessions list it).
 const DEVICE_KEY: &str = "device-id";
 
@@ -45,7 +47,7 @@ const DEVICE_KEY: &str = "device-id";
 /// `None` when it cannot be followed (the reference language stays).
 fn follow_language(system: Option<&SystemInfoClient>) -> Option<SystemFollower> {
     let i18n = I18n::global();
-    i18n.set_supported(crate::CATALOG.languages());
+    i18n.set_supported(myos_ui::catalog().languages());
     let system = system?;
     i18n.follow_system(system)
         .inspect_err(|err| log::warn!("the interface language does not follow the system: {err}"))
@@ -210,6 +212,8 @@ pub struct App {
     theme: Option<ThemePreferenceClient>,
     /// Keeps the interface language following the system.
     _language: Option<SystemFollower>,
+    /// The device settings (the screens keep their navigation there).
+    settings: Arc<DataStoreSettings>,
 }
 
 fn chain(error: &dyn std::error::Error) -> String {
@@ -295,7 +299,7 @@ impl App {
                 name: device_name(&runtime),
                 platform: platform(),
             },
-            settings,
+            settings: Arc::clone(&settings) as Arc<dyn KeyValue>,
             sign_in: Arc::new(IstmoSignIn::new(Arc::clone(&runtime), config.clone())),
             notifier: Arc::new(IstmoNotifier::new(&runtime)),
             health: Arc::new(IstmoHealth::new(&runtime)),
@@ -324,6 +328,7 @@ impl App {
                 .ok(),
             links: config.links,
             _language: language,
+            settings,
             runtime,
             core,
             storage_error,
@@ -508,15 +513,91 @@ impl App {
         self.reset
     }
 
-    /// Desktop entry point of the `freya` shell.
-    pub fn run_desktop(self) {
-        // TODO: launch the freya UI here.
-        log::info!("myos desktop shell started: {self:?}");
+    /// What the screens start with; the links the app is opened with go
+    /// to them from now on.
+    fn ui_init(&mut self) -> myos_ui::ShellInit {
+        crate::ui::shell_init(
+            &self.runtime,
+            self.core.clone(),
+            self.links.clone(),
+            self.opened.take(),
+            Arc::clone(&self.settings),
+        )
     }
 
-    /// Mobile entry point of the `freya` shell.
-    pub fn run_mobile(self) {
-        // TODO: launch the freya UI here.
-        log::info!("myos mobile shell started: {self:?}");
+    /// Keep applying finished background work (reference updates) while
+    /// the window runs.
+    fn poll_in_background(mut self) {
+        let spawned = std::thread::Builder::new()
+            .name("myos-updates".into())
+            .spawn(move || {
+                loop {
+                    self.poll();
+                    std::thread::sleep(POLL_INTERVAL);
+                }
+            });
+        if let Err(err) = spawned {
+            log::warn!("reference updates are not applied: {err}");
+        }
+    }
+
+    /// The window of this app.
+    fn window(shell: myos_ui::Shell) -> freya::prelude::WindowConfig {
+        use freya::prelude::WindowConfig;
+        let window = WindowConfig::new(crate::ui::root)
+            .with_title("Myos")
+            .with_size(1280., 820.)
+            .with_min_size(360., 600.)
+            .with_app_id(crate::storage::APP_ID)
+            .with_background(myos_uikit::Palette::DARK.ground)
+            .with_root_context(shell);
+        match istmo::app_icon!() {
+            Some(icon) => window.with_icon_bytes(icon),
+            None => window,
+        }
+    }
+
+    /// Desktop entry point: the window on Freya's own event loop.
+    pub fn run_desktop(mut self) {
+        use freya::prelude::{LaunchConfig, launch};
+        use myos_uikit::LaunchConfigExt as _;
+        let shell = myos_ui::Shell::from(self.ui_init());
+        self.poll_in_background();
+        launch(
+            LaunchConfig::new()
+                .with_myos_fonts()
+                .with_window(Self::window(shell)),
+        );
+    }
+
+    /// Mobile entry point: on Android the event loop is built on the
+    /// activity istmo received; iOS uses Freya's default one.
+    pub fn run_mobile(mut self) {
+        use freya::prelude::{LaunchConfig, launch};
+        use myos_uikit::LaunchConfigExt as _;
+        let shell = myos_ui::Shell::from(self.ui_init());
+        self.poll_in_background();
+        let config = LaunchConfig::new()
+            .with_myos_fonts()
+            .with_window(Self::window(shell));
+        #[cfg(target_os = "android")]
+        let config = {
+            use winit::platform::android::EventLoopBuilderExtAndroid as _;
+            let Some(android) = istmo::android::android_app() else {
+                log::error!("no Android activity to draw in");
+                return;
+            };
+            match winit::event_loop::EventLoop::builder()
+                .with_android_app(android)
+                .build()
+            {
+                Ok(event_loop) => config.with_event_loop(event_loop),
+                Err(err) => {
+                    log::error!("cannot create the event loop: {err}");
+                    return;
+                }
+            }
+        };
+        launch(config);
     }
 }

@@ -1,0 +1,1185 @@
+//! Sesión en vivo (M3), gym mode: one exercise at a time, its sets, big
+//! steppers, effort, the rest timer, supersets, unilateral sides, cardio
+//! and swimming entries, and finishing into the summary.
+
+use std::time::Duration;
+
+use freya::prelude::*;
+use istmo_i18n::t;
+use jiff::Timestamp;
+use myos_app::Screen as Read;
+use myos_app::SyncPhase;
+use myos_app::quantity::Units;
+use myos_app::training::{ExerciseDetail, LiveSessionView, SessionView};
+use myos_core::exercise::{ExerciseId, Modality};
+use myos_core::muscle::MuscleRole;
+use myos_core::profile::EffortScale;
+use myos_core::session::{Effort, Rir, Rpe, SetId, SetRecord, Side, Stroke};
+use myos_core::units::{Distance, Mass};
+use myos_uikit::{self as ui, IconName};
+
+use super::common::{self, failed};
+use crate::context::{Shell, use_data, use_nav, use_revision, use_shell};
+use crate::nav::{LibraryPurpose, Nav, Route};
+use crate::platform::{Haptic, RestAlarm};
+
+/// The live session screen.
+#[derive(Clone, PartialEq)]
+pub struct Live;
+
+/// Default rest after a set.
+pub const REST: Duration = Duration::from_secs(90);
+/// Rest steps of the timer's −/+ buttons.
+const REST_STEP: Duration = Duration::from_secs(15);
+
+/// What the steppers hold before the set is logged.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Draft {
+    /// External load.
+    pub load: Option<Mass>,
+    /// Repetitions.
+    pub reps: u16,
+    /// Effort chosen on the scale (index), if any.
+    pub effort: Option<usize>,
+    /// Side trained.
+    pub side: Side,
+    /// Cardio and swimming time, seconds.
+    pub seconds: u32,
+    /// Cardio and swimming distance, meters.
+    pub meters: u32,
+    /// Swimming stroke.
+    pub stroke: Stroke,
+}
+
+impl Default for Draft {
+    fn default() -> Self {
+        Self {
+            load: None,
+            reps: 10,
+            effort: None,
+            side: Side::Both,
+            seconds: 20 * 60,
+            meters: 1_000,
+            stroke: Stroke::Freestyle,
+        }
+    }
+}
+
+/// The scale shown for effort: RIR 0..4+ or RPE 6..10.
+#[must_use]
+pub fn effort_options(scale: EffortScale) -> Vec<String> {
+    match scale {
+        EffortScale::Rir => ["0", "1", "2", "3", "4+"].map(str::to_owned).to_vec(),
+        EffortScale::Rpe => ["6", "7", "8", "9", "10"].map(str::to_owned).to_vec(),
+    }
+}
+
+/// The effort of option `index` on `scale`.
+#[must_use]
+pub fn effort_of(scale: EffortScale, index: usize) -> Option<Effort> {
+    let index = u8::try_from(index).ok()?;
+    match scale {
+        EffortScale::Rir => Rir::new(index).map(Effort::Rir),
+        EffortScale::Rpe => Rpe::new(f64::from(index) + 6.0).map(Effort::Rpe),
+    }
+}
+
+/// The option of a logged effort on `scale`.
+#[must_use]
+pub fn option_of(scale: EffortScale, effort: Effort) -> Option<usize> {
+    let rir = effort.reps_in_reserve().round().clamp(0.0, 4.0);
+    match scale {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "clamped to 0..=4"
+        )]
+        EffortScale::Rir => Some(rir as usize),
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "clamped to 0..=4"
+        )]
+        EffortScale::Rpe => Some(4 - rir as usize),
+    }
+}
+
+/// The set the draft describes, for `exercise` measured as `modality`.
+#[must_use]
+pub fn record(
+    exercise: ExerciseId,
+    modality: Modality,
+    draft: &Draft,
+    scale: EffortScale,
+    superset: Option<u16>,
+) -> SetRecord {
+    let mut set = SetRecord::new(exercise).with_side(draft.side);
+    match modality {
+        Modality::Strength | Modality::Calisthenics => {
+            set = match draft.load {
+                Some(load) => set.with_lift(load, draft.reps),
+                None => set.with_reps(draft.reps),
+            };
+            if let Some(effort) = draft.effort.and_then(|index| effort_of(scale, index)) {
+                set = set.with_effort(effort);
+            }
+        }
+        Modality::Cardio => {
+            set = set
+                .with_duration(Duration::from_secs(u64::from(draft.seconds)))
+                .with_distance(Distance::from_meters(draft.meters));
+        }
+        Modality::Swimming => {
+            set = set
+                .with_duration(Duration::from_secs(u64::from(draft.seconds)))
+                .with_distance(Distance::from_meters(draft.meters))
+                .with_stroke(draft.stroke);
+        }
+    }
+    match superset {
+        Some(group) => set.in_superset(group),
+        None => set,
+    }
+}
+
+/// The draft that repeats `set` (the next set starts as the last one).
+#[must_use]
+pub fn draft_of(set: &SetRecord, scale: EffortScale) -> Draft {
+    Draft {
+        load: set.load,
+        reps: set.reps.unwrap_or(10),
+        effort: set.effort.and_then(|effort| option_of(scale, effort)),
+        side: set.side,
+        seconds: set.duration.map_or(20 * 60, |duration| {
+            u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)
+        }),
+        meters: set.distance.map_or(1_000, Distance::meters),
+        stroke: set.stroke.unwrap_or(Stroke::Freestyle),
+    }
+}
+
+/// Weight step of the stepper in the user's unit (kg: 2.5, lb: 5).
+#[must_use]
+pub fn step_load(units: Units, load: Option<Mass>, up: bool) -> Option<Mass> {
+    let delta = match units.mass {
+        myos_core::profile::MassUnit::Kilogram => 2.5,
+        myos_core::profile::MassUnit::Pound => 5.0,
+    };
+    let now = load.map_or(0.0, |load| units.mass(load).value);
+    let next = if up { now + delta } else { now - delta };
+    if next <= 0.0 {
+        None
+    } else {
+        units.parse_mass((next / delta).round() * delta)
+    }
+}
+
+/// One line of a logged set: `24 × 10`, `20 min · 3,2 km`.
+#[must_use]
+pub fn set_line(set: &SetRecord, units: Units) -> String {
+    match (set.load, set.reps, set.duration, set.distance) {
+        (Some(load), Some(reps), _, _) => format!(
+            "{} \u{00d7} {reps}",
+            crate::format::load_number(units, load)
+        ),
+        (None, Some(reps), _, _) => t!("set-reps-only", count = i64::from(reps)),
+        (_, _, Some(duration), Some(distance)) => format!(
+            "{} \u{00b7} {}",
+            crate::format::duration(duration.as_secs()),
+            distance_text(distance, units)
+        ),
+        (_, _, Some(duration), None) => crate::format::duration(duration.as_secs()),
+        (_, _, None, Some(distance)) => distance_text(distance, units),
+        (_, None, None, None) => common::t("set-empty"),
+    }
+}
+
+fn distance_text(distance: Distance, units: Units) -> String {
+    let amount = units.distance(distance);
+    let unit = match amount.unit {
+        myos_core::profile::DistanceUnit::Kilometer => istmo_i18n::format::DistanceUnit::Kilometer,
+        myos_core::profile::DistanceUnit::Mile => istmo_i18n::format::DistanceUnit::Mile,
+    };
+    let formatter = crate::format::formatter();
+    format!(
+        "{} {}",
+        formatter.number(amount.value, istmo_i18n::Fraction::up_to(2)),
+        formatter.distance_label(unit)
+    )
+}
+
+/// The exercises of the session in order: those with sets, then the ones
+/// planned without a set yet.
+#[must_use]
+pub fn exercises(view: &SessionView, planned: &[ExerciseId]) -> Vec<ExerciseId> {
+    let mut order: Vec<ExerciseId> = view.groups.iter().map(|group| group.exercise.id).collect();
+    for exercise in planned {
+        if !order.contains(exercise) {
+            order.push(*exercise);
+        }
+    }
+    order
+}
+
+fn offline_pill() -> Option<Element> {
+    let sync = use_data(|core| core.sync_status().get().phase);
+    matches!(*sync.read(), SyncPhase::Offline).then(|| {
+        ui::Banner::new(
+            ui::Signal::Neutral,
+            IconName::WifiOff,
+            common::t("live-offline"),
+        )
+        .style(ui::BannerStyle::Pill)
+        .into_element()
+    })
+}
+
+/// End the session and show its summary.
+fn finish(shell: &Shell, mut nav: State<Nav>, live: LiveSessionView) {
+    match shell.core().training().end_session(live.id) {
+        Ok(()) => {
+            shell.haptic(Haptic::Success);
+            shell.platform().cancel_rest_alarm();
+            let mut nav = nav.write();
+            nav.clear_plan();
+            nav.replace(Route::Summary(live.id, live.day));
+        }
+        Err(err) => {
+            log::warn!("cannot end the session: {err}");
+            shell.haptic(Haptic::Warning);
+        }
+    }
+}
+
+impl Component for Live {
+    fn render(&self) -> impl IntoElement {
+        let live = use_data(|core| core.training().live_session().ok().flatten());
+        match live() {
+            Some(live) => LiveLoaded(live).into_element(),
+            None => NoLiveSession.into_element(),
+        }
+    }
+}
+
+/// The live session once found.
+#[derive(Clone, PartialEq)]
+struct LiveLoaded(LiveSessionView);
+
+impl Component for LiveLoaded {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let revision = use_revision();
+        let live = self.0;
+        let id = use_reactive(&live);
+        let view = use_memo(move || {
+            let _seen = *revision.read();
+            let live = *id.read();
+            shell.core().training().session(live.id, live.day, None)
+        });
+        let read = view.read().clone();
+        match read {
+            Read::Ready(view) => LiveBody { live, view }.into_element(),
+            Read::Empty(_) => NoLiveSession.into_element(),
+            Read::Failed(error) => rect()
+                .expanded()
+                .padding(ui::Space::XL)
+                .child(
+                    ui::NavBar::new(common::t("live-title"))
+                        .back_label(common::t("action-back"))
+                        .on_back(move || {
+                            nav.write().back();
+                        }),
+                )
+                .child(failed(&error, None))
+                .into_element(),
+        }
+    }
+}
+
+/// No session is being logged (it was finished on another device, or
+/// deleted): offer to start one.
+#[derive(Clone, PartialEq)]
+struct NoLiveSession;
+
+impl Component for NoLiveSession {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        common::page(vec![
+            common::nav_bar(common::t("live-title")).into_element(),
+            ui::Card::new()
+                .child(
+                    ui::EmptyState::new(common::t("live-none-title"), common::t("live-none-body"))
+                        .art(ui::EmptyArt::Icon(IconName::Dumbbell))
+                        .action(
+                            common::t("today-start-session"),
+                            Some(IconName::Play),
+                            move || {
+                                nav.write().back();
+                                super::today::start_session(&shell, nav);
+                            },
+                        ),
+                )
+                .into_element(),
+        ])
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct LiveBody {
+    live: LiveSessionView,
+    view: SessionView,
+}
+
+impl Component for LiveBody {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let live = self.live;
+        let class = ui::use_width_class();
+        let planned = nav.read().planned().to_vec();
+        let order = exercises(&self.view, &planned);
+        let mut selected = use_state(|| 0_usize);
+        let mut tick = use_state(|| 0_u64);
+        let mut rest_until = use_state(|| None::<Timestamp>);
+        let mut confirm_finish = use_state(|| false);
+        use_hook(move || {
+            spawn(async move {
+                loop {
+                    freya::prelude::timer(Duration::from_secs(1)).await;
+                    let next = *tick.peek() + 1;
+                    tick.set(next);
+                }
+            });
+        });
+        let _second = tick();
+        let now = shell.core().now();
+        let elapsed = now.duration_since(live.started_at).unsigned_abs().as_secs();
+        let title = self
+            .view
+            .groups
+            .first()
+            .and_then(|group| group.exercise.name.clone())
+            .unwrap_or_else(|| common::t("live-title"));
+        let finish_shell = shell;
+        let header = rect()
+            .width(Size::fill())
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .content(Content::flex())
+            .spacing(ui::Space::MD)
+            .child(
+                ui::IconButton::new(IconName::ChevronDown, common::t("live-minimize")).on_press(
+                    move || {
+                        nav.write().back();
+                    },
+                ),
+            )
+            .child(
+                rect()
+                    .width(Size::flex(1.))
+                    .cross_align(Alignment::Center)
+                    .child(
+                        ui::Text::new(title)
+                            .role(ui::TextRole::BodyStrong)
+                            .max_lines(1),
+                    )
+                    .child(
+                        ui::Text::new(crate::format::clock(elapsed))
+                            .role(ui::TextRole::Detail)
+                            .tone(ui::Tone::Accent),
+                    ),
+            )
+            .child(
+                ui::Button::secondary(common::t("live-finish"))
+                    .size(ui::ButtonSize::Medium)
+                    .on_press(move || confirm_finish.set(true)),
+            );
+
+        let count = order.len();
+        let current = selected().min(count.saturating_sub(1));
+        let mut children = vec![header.into_element()];
+        children.extend(offline_pill());
+        if count == 0 {
+            children.push(
+                ui::Card::new()
+                    .child(
+                        ui::EmptyState::new(
+                            common::t("live-empty-title"),
+                            common::t("live-empty-body"),
+                        )
+                        .art(ui::EmptyArt::Icon(IconName::Dumbbell))
+                        .action(
+                            common::t("live-add-exercise"),
+                            Some(IconName::Plus),
+                            move || {
+                                nav.write()
+                                    .push(Route::Library(LibraryPurpose::AddToSession(None)));
+                            },
+                        ),
+                    )
+                    .into_element(),
+            );
+        } else {
+            children.push(
+                ui::StepProgress::new(
+                    count,
+                    current,
+                    t!(
+                        "live-exercise-of",
+                        current = (current + 1) as i64,
+                        total = count as i64
+                    ),
+                )
+                .into_element(),
+            );
+            if let Some(exercise) = order.get(current).copied() {
+                children.push(
+                    rect()
+                        .key(exercise.uuid())
+                        .width(Size::fill())
+                        .child(ExerciseLog {
+                            live,
+                            exercise,
+                            view: self.view.clone(),
+                            index: current,
+                            total: count,
+                        })
+                        .into_element(),
+                );
+            }
+            children.push(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .spacing(ui::Space::SM)
+                    .content(Content::flex())
+                    .cross_align(Alignment::Center)
+                    .child(
+                        ui::IconButton::new(IconName::ChevronLeft, common::t("live-previous"))
+                            .enabled(current > 0)
+                            .on_press(move || selected.set(current.saturating_sub(1))),
+                    )
+                    .child(
+                        rect().width(Size::flex(1.)).child(
+                            ui::Button::ghost(common::t("live-add-exercise"))
+                                .size(ui::ButtonSize::Medium)
+                                .icon(IconName::Plus)
+                                .expanded()
+                                .on_press(move || {
+                                    nav.write()
+                                        .push(Route::Library(LibraryPurpose::AddToSession(None)));
+                                }),
+                        ),
+                    )
+                    .child(
+                        ui::IconButton::new(IconName::ChevronRight, common::t("live-next"))
+                            .enabled(current + 1 < count)
+                            .on_press(move || selected.set(current + 1)),
+                    )
+                    .into_element(),
+            );
+        }
+        children.push(
+            RestTimer {
+                until: rest_until(),
+            }
+            .into_element(),
+        );
+        let rest_context = use_provide_context(|| RestContext(rest_until));
+        let _ = rest_context;
+        let dialog = confirm_finish().then(|| {
+            ui::Dialog::new(
+                common::t("live-finish-title"),
+                t!("live-finish-body", count = i64::from(self.view.card.sets)),
+                common::t("live-finish"),
+            )
+            .icon(IconName::Check)
+            .on_confirm(move || {
+                confirm_finish.set(false);
+                rest_until.set(None);
+                finish(&finish_shell, nav, live);
+            })
+            .cancel(common::t("action-cancel"), move || {
+                confirm_finish.set(false);
+            })
+        });
+        let gutter = class.gutter();
+        rect()
+            .expanded()
+            .background(ui::use_theme().palette.ground)
+            .child(
+                ScrollView::new().child(
+                    ui::SafeArea::new(ui::Edges::ALL).child(
+                        rect()
+                            .width(Size::fill())
+                            .max_width(Size::px(720.))
+                            .padding((ui::Space::LG, gutter))
+                            .spacing(ui::Space::LG)
+                            .children(children),
+                    ),
+                ),
+            )
+            .maybe_child(dialog)
+    }
+}
+
+/// The rest timer shared by the set logger and the timer card.
+#[derive(Clone, Copy, PartialEq)]
+struct RestContext(State<Option<Timestamp>>);
+
+/// Start (or restart) the rest timer: until `seconds` from now, with an
+/// alarm.
+fn start_rest(shell: &Shell, mut until: State<Option<Timestamp>>, seconds: Duration) {
+    let Ok(end) = shell.core().now().checked_add(seconds) else {
+        return;
+    };
+    until.set(Some(end));
+    shell.platform().schedule_rest_alarm(RestAlarm {
+        at: end,
+        title: common::t("rest-alarm-title"),
+        body: common::t("rest-alarm-body"),
+    });
+}
+
+#[derive(Clone, PartialEq)]
+struct RestTimer {
+    until: Option<Timestamp>,
+}
+
+impl Component for RestTimer {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let Some(RestContext(mut state)) = try_consume_context::<RestContext>() else {
+            return rect().into_element();
+        };
+        let Some(end) = self.until else {
+            return rect().into_element();
+        };
+        let left = end.duration_since(shell.core().now()).as_secs().max(0);
+        let left = u64::try_from(left).unwrap_or(0);
+        let fraction = (left as f32 / REST.as_secs_f32()).clamp(0., 1.);
+        let minus = shell.clone();
+        let plus = shell.clone();
+        let skip = shell;
+        ui::Card::new()
+            .width(Size::fill())
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .cross_align(Alignment::Center)
+                    .spacing(ui::Space::LG)
+                    .content(Content::flex())
+                    .child(
+                        ui::ProgressRing::new(fraction, common::t("rest-label"))
+                            .center(crate::format::clock(left)),
+                    )
+                    .child(
+                        rect().width(Size::flex(1.)).child(
+                            ui::Text::new(if left == 0 {
+                                common::t("rest-done")
+                            } else {
+                                common::t("rest-label")
+                            })
+                            .role(ui::TextRole::BodyStrong),
+                        ),
+                    )
+                    .child(
+                        ui::Stepper::new(crate::format::clock(left))
+                            .at_min(left == 0)
+                            .on_decrement(move || {
+                                let next = Duration::from_secs(left).saturating_sub(REST_STEP);
+                                start_rest(&minus, state, next);
+                            })
+                            .on_increment(move || {
+                                start_rest(&plus, state, Duration::from_secs(left) + REST_STEP);
+                            }),
+                    )
+                    .child(
+                        ui::IconButton::new(IconName::Close, common::t("rest-skip")).on_press(
+                            move || {
+                                state.set(None);
+                                skip.platform().cancel_rest_alarm();
+                            },
+                        ),
+                    ),
+            )
+            .into_element()
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct ExerciseLog {
+    live: LiveSessionView,
+    exercise: ExerciseId,
+    view: SessionView,
+    index: usize,
+    total: usize,
+}
+
+fn primary_muscles(detail: &ExerciseDetail) -> Vec<myos_core::muscle::Muscle> {
+    detail
+        .definition
+        .as_ref()
+        .map(|definition| {
+            definition
+                .targets
+                .iter()
+                .filter(|target| target.role == MuscleRole::Primary)
+                .map(|target| target.muscle)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl Component for ExerciseLog {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let exercise = self.exercise;
+        let session = self.live.id;
+        let target = use_reactive(&exercise);
+        let detail = use_data(move |core| core.training().exercise(*target.read()));
+        let previous = use_data(move |core| {
+            core.training()
+                .previous_sets(*target.read(), session)
+                .unwrap_or_default()
+        });
+        let settings = use_data(|core| core.settings().view());
+        let (units, scale) = match &*settings.read() {
+            Read::Ready(view) => (view.units, view.preferences.effort_scale),
+            Read::Empty(_) | Read::Failed(_) => (Units::default(), EffortScale::Rir),
+        };
+        let detail = detail.read().clone();
+        let modality = match &detail {
+            Read::Ready(detail) => detail
+                .definition
+                .as_ref()
+                .map_or(Modality::Strength, |definition| definition.modality),
+            Read::Empty(_) | Read::Failed(_) => Modality::Strength,
+        };
+        let name = match &detail {
+            Read::Ready(detail) => detail.exercise.name.clone(),
+            Read::Empty(_) | Read::Failed(_) => None,
+        }
+        .unwrap_or_else(|| common::t("exercise-unnamed"));
+        let done: Vec<(SetId, SetRecord)> = self
+            .view
+            .groups
+            .iter()
+            .find(|group| group.exercise.id == exercise)
+            .map(|group| group.sets.clone())
+            .unwrap_or_default();
+        let previous = previous.read().clone();
+        let start = done
+            .last()
+            .map(|(_, set)| set.clone())
+            .or_else(|| previous.first().cloned());
+        let mut draft =
+            use_state(move || start.map(|set| draft_of(&set, scale)).unwrap_or_default());
+        let mut editing = use_state(|| None::<SetId>);
+        let superset = done.iter().find_map(|(_, set)| set.superset);
+        let mut grouped = use_state(move || superset.is_some());
+        let group_number = u16::try_from(self.index / 2 + 1).unwrap_or(1);
+        let current = *draft.read();
+        let rest = try_consume_context::<RestContext>().map(|rest| rest.0);
+
+        // Muscles of the exercise.
+        let chips = match &detail {
+            Read::Ready(detail) => primary_muscles(detail)
+                .into_iter()
+                .map(|muscle| {
+                    ui::Chip::new(crate::format::muscle(muscle))
+                        .kind(ui::ChipKind::Neutral)
+                        .into_element()
+                })
+                .collect(),
+            Read::Empty(_) | Read::Failed(_) => Vec::new(),
+        };
+        let heading = rect()
+            .width(Size::fill())
+            .spacing(ui::Space::SM)
+            .child(
+                ui::Text::new(
+                    t!(
+                        "live-exercise-overline",
+                        current = (self.index + 1) as i64,
+                        total = self.total as i64
+                    )
+                    .to_uppercase(),
+                )
+                .role(ui::TextRole::Tag)
+                .tone(ui::Tone::Muted),
+            )
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .cross_align(Alignment::Center)
+                    .content(Content::flex())
+                    .child(
+                        rect()
+                            .width(Size::flex(1.))
+                            .child(ui::Text::new(name).role(ui::TextRole::Title1)),
+                    )
+                    .child(
+                        ui::Button::ghost(common::t("live-how"))
+                            .size(ui::ButtonSize::Medium)
+                            .icon(IconName::Play)
+                            .on_press(move || nav.write().push(Route::Exercise(exercise))),
+                    ),
+            )
+            .child(rect().horizontal().spacing(ui::Space::SM).children(chips));
+
+        // Sets table: logged sets, then the one being entered.
+        let previous_line = |index: usize| {
+            previous
+                .get(index)
+                .map_or_else(|| "\u{2014}".to_owned(), |set| set_line(set, units))
+        };
+        let effort_text = |set: &SetRecord| {
+            set.effort
+                .and_then(|effort| option_of(scale, effort))
+                .and_then(|index| effort_options(scale).get(index).cloned())
+                .unwrap_or_else(|| "\u{00b7}".to_owned())
+        };
+        let strength = matches!(modality, Modality::Strength | Modality::Calisthenics);
+        let mut rows: Vec<Element> = done
+            .iter()
+            .enumerate()
+            .map(|(index, (set_id, set))| {
+                let set_id = *set_id;
+                let set = set.clone();
+                let (weight, reps) = if strength {
+                    (
+                        set.load.map_or_else(
+                            || "\u{2014}".to_owned(),
+                            |load| crate::format::load_number(units, load),
+                        ),
+                        set.reps.map_or_else(String::new, |reps| reps.to_string()),
+                    )
+                } else {
+                    (set_line(&set, units), String::new())
+                };
+                ui::SetRow::new(u16::try_from(index + 1).unwrap_or(u16::MAX), weight, reps)
+                    .previous(previous_line(index))
+                    .effort(effort_text(&set))
+                    .state(if editing() == Some(set_id) {
+                        ui::SetState::Active
+                    } else {
+                        ui::SetState::Done
+                    })
+                    .on_toggle(move || {
+                        draft.set(draft_of(&set, scale));
+                        editing.set(Some(set_id));
+                    })
+                    .into_element()
+            })
+            .collect();
+        if editing().is_none() {
+            let next = done.len();
+            let preview = record(exercise, modality, &current, scale, None);
+            let (weight, reps) = if strength {
+                (
+                    current.load.map_or_else(
+                        || "\u{2014}".to_owned(),
+                        |load| crate::format::load_number(units, load),
+                    ),
+                    current.reps.to_string(),
+                )
+            } else {
+                (set_line(&preview, units), String::new())
+            };
+            rows.push(
+                ui::SetRow::new(u16::try_from(next + 1).unwrap_or(u16::MAX), weight, reps)
+                    .previous(previous_line(next))
+                    .state(ui::SetState::Active)
+                    .into_element(),
+            );
+        }
+        let table = ui::Card::new()
+            .width(Size::fill())
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .children(
+                        [
+                            "sets-col-set",
+                            "sets-col-previous",
+                            if strength {
+                                "sets-col-load"
+                            } else {
+                                "sets-col-result"
+                            },
+                            if strength {
+                                "sets-col-reps"
+                            } else {
+                                "sets-col-empty"
+                            },
+                            if scale == EffortScale::Rir {
+                                "sets-col-rir"
+                            } else {
+                                "sets-col-rpe"
+                            },
+                        ]
+                        .map(|id| {
+                            rect()
+                                .width(Size::flex(1.))
+                                .child(
+                                    ui::Text::new(common::t(id).to_uppercase())
+                                        .role(ui::TextRole::Tag)
+                                        .tone(ui::Tone::Muted)
+                                        .max_lines(1),
+                                )
+                                .into_element()
+                        })
+                        .to_vec(),
+                    ),
+            )
+            .children(rows);
+
+        // Entry: steppers by modality, side, effort.
+        let mass_label = crate::format::mass_label(units);
+        let entry: Element = match modality {
+            Modality::Strength | Modality::Calisthenics => rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::flex())
+                .spacing(ui::Space::LG)
+                .child(
+                    rect().width(Size::flex(1.)).child(
+                        ui::NumberStepper::new(
+                            common::t(if modality == Modality::Calisthenics {
+                                "live-ballast"
+                            } else {
+                                "live-weight"
+                            }),
+                            current.load.map_or_else(
+                                || "0".to_owned(),
+                                |load| crate::format::load_number(units, load),
+                            ),
+                            mass_label,
+                        )
+                        .at_min(current.load.is_none())
+                        .on_decrement({
+                            let shell = shell.clone();
+                            move || {
+                                let now = draft.read().load;
+                                if now.is_none() {
+                                    shell.haptic(Haptic::Boundary);
+                                } else {
+                                    draft.write().load = step_load(units, now, false);
+                                    shell.haptic(Haptic::Selection);
+                                }
+                            }
+                        })
+                        .on_increment({
+                            let shell = shell.clone();
+                            move || {
+                                let now = draft.read().load;
+                                draft.write().load = step_load(units, now, true);
+                                shell.haptic(Haptic::Selection);
+                            }
+                        }),
+                    ),
+                )
+                .child(
+                    rect().width(Size::flex(1.)).child(
+                        ui::NumberStepper::new(
+                            common::t("live-reps"),
+                            current.reps.to_string(),
+                            common::t("live-reps-unit"),
+                        )
+                        .at_min(current.reps <= 1)
+                        .on_decrement({
+                            let shell = shell.clone();
+                            move || {
+                                let reps = draft.read().reps;
+                                if reps <= 1 {
+                                    shell.haptic(Haptic::Boundary);
+                                } else {
+                                    draft.write().reps = reps - 1;
+                                    shell.haptic(Haptic::Selection);
+                                }
+                            }
+                        })
+                        .on_increment({
+                            let shell = shell.clone();
+                            move || {
+                                let reps = draft.read().reps;
+                                draft.write().reps = reps.saturating_add(1);
+                                shell.haptic(Haptic::Selection);
+                            }
+                        }),
+                    ),
+                )
+                .into_element(),
+            Modality::Cardio | Modality::Swimming => {
+                let (distance_step, distance_unit) = if modality == Modality::Swimming {
+                    (25, common::t("unit-meters"))
+                } else {
+                    (100, common::t("unit-meters"))
+                };
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .spacing(ui::Space::LG)
+                    .child(
+                        rect().width(Size::flex(1.)).child(
+                            ui::NumberStepper::new(
+                                common::t("live-time"),
+                                (current.seconds / 60).to_string(),
+                                common::t("unit-minutes"),
+                            )
+                            .at_min(current.seconds <= 60)
+                            .on_decrement(move || {
+                                let seconds = draft.read().seconds;
+                                draft.write().seconds = seconds.saturating_sub(60).max(60);
+                            })
+                            .on_increment(move || {
+                                let seconds = draft.read().seconds;
+                                draft.write().seconds = seconds.saturating_add(60);
+                            }),
+                        ),
+                    )
+                    .child(
+                        rect().width(Size::flex(1.)).child(
+                            ui::NumberStepper::new(
+                                common::t("live-distance"),
+                                crate::format::integer(i64::from(current.meters)),
+                                distance_unit,
+                            )
+                            .at_min(current.meters <= distance_step)
+                            .on_decrement(move || {
+                                let meters = draft.read().meters;
+                                draft.write().meters =
+                                    meters.saturating_sub(distance_step).max(distance_step);
+                            })
+                            .on_increment(move || {
+                                let meters = draft.read().meters;
+                                draft.write().meters = meters.saturating_add(distance_step);
+                            }),
+                        ),
+                    )
+                    .into_element()
+            }
+        };
+        let sides = vec![
+            common::t("side-both").into(),
+            common::t("side-left").into(),
+            common::t("side-right").into(),
+        ];
+        let side_index = match current.side {
+            Side::Both => 0,
+            Side::Left => 1,
+            Side::Right => 2,
+        };
+        let side_control =
+            ui::SegmentedControl::new(sides, side_index).on_select(move |index: usize| {
+                draft.write().side = match index {
+                    1 => Side::Left,
+                    2 => Side::Right,
+                    _ => Side::Both,
+                };
+            });
+        let strokes = (modality == Modality::Swimming).then(|| {
+            let options = vec![
+                common::t("stroke-freestyle").into(),
+                common::t("stroke-backstroke").into(),
+                common::t("stroke-breaststroke").into(),
+                common::t("stroke-butterfly").into(),
+            ];
+            let at = match current.stroke {
+                Stroke::Backstroke => 1,
+                Stroke::Breaststroke => 2,
+                Stroke::Butterfly => 3,
+                _ => 0,
+            };
+            ui::SegmentedControl::new(options, at).on_select(move |index: usize| {
+                draft.write().stroke = match index {
+                    1 => Stroke::Backstroke,
+                    2 => Stroke::Breaststroke,
+                    3 => Stroke::Butterfly,
+                    _ => Stroke::Freestyle,
+                };
+            })
+        });
+        let effort = strength.then(|| {
+            ui::ScaleSelector::new(
+                common::t(if scale == EffortScale::Rir {
+                    "live-rir"
+                } else {
+                    "live-rpe"
+                }),
+                effort_options(scale).into_iter().map(Into::into).collect(),
+            )
+            .selected(current.effort)
+            .on_select(move |index: usize| {
+                let now = draft.read().effort;
+                draft.write().effort = if now == Some(index) {
+                    None
+                } else {
+                    Some(index)
+                };
+            })
+        });
+        let superset_chip = (self.total > 1).then(|| {
+            ui::Chip::new(common::t("live-superset"))
+                .icon(IconName::Link)
+                .kind(if grouped() {
+                    ui::ChipKind::Selected
+                } else {
+                    ui::ChipKind::Neutral
+                })
+                .on_press(move || grouped.toggle())
+        });
+
+        // Log, save an edit, or delete it.
+        let log_shell = shell.clone();
+        let log = move || {
+            let draft_now = *draft.read();
+            let set = record(
+                exercise,
+                modality,
+                &draft_now,
+                scale,
+                grouped().then_some(group_number),
+            );
+            let training = log_shell.core().training();
+            let result = match editing() {
+                Some(set_id) => training.update_set(set_id, &set).map(|()| set_id),
+                None => training.log_set(session, &set, None),
+            };
+            match result {
+                Ok(_) => {
+                    log_shell.haptic(Haptic::Success);
+                    if editing().is_none()
+                        && let Some(rest) = rest
+                    {
+                        start_rest(&log_shell, rest, REST);
+                    }
+                    editing.set(None);
+                    nav.write().unplan(exercise);
+                }
+                Err(err) => {
+                    log::warn!("cannot log the set: {err}");
+                    log_shell.haptic(Haptic::Warning);
+                }
+            }
+        };
+        let delete_shell = shell;
+        let actions = match editing() {
+            Some(set_id) => rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::flex())
+                .spacing(ui::Space::SM)
+                .child(
+                    rect().width(Size::flex(1.)).child(
+                        ui::Button::destructive(common::t("live-delete-set"))
+                            .size(ui::ButtonSize::Large)
+                            .expanded()
+                            .icon(IconName::Trash)
+                            .on_press(move || {
+                                match delete_shell.core().training().delete_set(set_id) {
+                                    Ok(()) => delete_shell.haptic(Haptic::Success),
+                                    Err(err) => log::warn!("cannot delete the set: {err}"),
+                                }
+                                editing.set(None);
+                            }),
+                    ),
+                )
+                .child(
+                    rect().width(Size::flex(1.)).child(
+                        ui::Button::primary(common::t("live-save-set"))
+                            .size(ui::ButtonSize::Large)
+                            .expanded()
+                            .icon(IconName::Check)
+                            .on_press(log),
+                    ),
+                )
+                .into_element(),
+            None => ui::Button::primary(common::t("live-set-done"))
+                .size(ui::ButtonSize::Large)
+                .expanded()
+                .icon(IconName::Check)
+                .on_press(log)
+                .into_element(),
+        };
+        let entry_card = ui::Card::new()
+            .width(Size::fill())
+            .child(entry)
+            .maybe_child(strokes)
+            .child(side_control)
+            .maybe_child(effort)
+            .maybe_child(superset_chip);
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::LG)
+            .child(heading)
+            .child(table)
+            .child(entry_card)
+            .child(actions)
+            .into_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effort_round_trips_on_both_scales() {
+        for scale in [EffortScale::Rir, EffortScale::Rpe] {
+            for index in 0..5 {
+                let effort = effort_of(scale, index).expect("on the scale");
+                assert_eq!(option_of(scale, effort), Some(index), "{scale:?} {index}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_draft_becomes_the_set_of_its_kind() {
+        let exercise = ExerciseId::from(uuid::Uuid::from_u128(3));
+        let draft = Draft {
+            load: Mass::from_kg(24.0),
+            reps: 10,
+            effort: Some(2),
+            side: Side::Left,
+            ..Draft::default()
+        };
+        let set = record(
+            exercise,
+            Modality::Strength,
+            &draft,
+            EffortScale::Rir,
+            Some(1),
+        );
+        assert_eq!(set.load, Mass::from_kg(24.0));
+        assert_eq!(set.reps, Some(10));
+        assert_eq!(set.side, Side::Left);
+        assert_eq!(set.superset, Some(1));
+        assert_eq!(set.effort, Rir::new(2).map(Effort::Rir));
+        assert_eq!(draft_of(&set, EffortScale::Rir), draft);
+        let swim = record(exercise, Modality::Swimming, &draft, EffortScale::Rir, None);
+        assert_eq!(swim.distance, Some(Distance::from_meters(1_000)));
+        assert_eq!(swim.stroke, Some(Stroke::Freestyle));
+        assert_eq!(swim.load, None);
+    }
+
+    #[test]
+    fn the_weight_steps_in_the_users_unit() {
+        let kg = Units::default();
+        assert_eq!(step_load(kg, None, true), Mass::from_kg(2.5));
+        assert_eq!(step_load(kg, Mass::from_kg(2.5), false), None);
+        assert_eq!(
+            step_load(kg, Mass::from_kg(22.0), true),
+            Mass::from_kg(25.0)
+        );
+    }
+}

@@ -68,10 +68,23 @@ myos-catalog-update = { path = "crates/catalog-update" }
 myos-app = { path = "crates/app" }
 myos-api = { path = "crates/api" }
 myos-core = { path = "crates/core" }
+# The screens and the kit; Freya's window launcher with accessibility.
+myos-ui = { path = "crates/ui" }
+myos-uikit = { path = "crates/uikit" }
+freya = { version = "0.6.0-alpha.5", default-features = false, features = ["winit", "accessibility", "engine"] }
+# Platform events reach the screens over channels their executor awaits.
+flume = { version = "0.11", default-features = false, features = ["async"] }
 jiff = { version = "1.0", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.14"
+# The event loop is built on the activity istmo received; the feature
+# gives Freya's winit the GameActivity backend (IstmoGameActivity).
+winit = { version = "=0.31.0-beta.5", features = ["android-game-activity"] }
+
+# GPU rendering everywhere Freya has a driver; iOS renders in software.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+freya = { version = "0.6.0-alpha.5", default-features = false, features = ["gpu"] }
 
 # The browser sign-in host of the desktop shell (system browser and a
 # loopback callback).
@@ -82,8 +95,6 @@ istmo-web-auth = { version = "0.1.1-alpha.14", features = ["desktop"] }
 # `istmo_build::emit()` reads `istmo.toml`, collects every plugin's
 # manifest and contract, and generates the Kotlin / Swift glue.
 istmo-build = "0.1.1-alpha.14"
-# Checks `locales/` (every language has every message of `en`) and embeds it.
-istmo-i18n  = { version = "0.1.1-alpha.14", default-features = false }
 
 [lints.rust]
 # Toolchains older than clippy 1.100 do not know `unused_async_trait_impl`.

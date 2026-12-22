@@ -1,0 +1,252 @@
+//! Numbers, quantities and dates in the interface language and the user's
+//! units (istmo-i18n CLDR data and regional settings).
+
+use istmo_i18n::format::{DatePattern, DurationStyle, MonthWidth, WeekdayWidth};
+use istmo_i18n::{Formatter, Fraction, I18n};
+use jiff::civil::Date;
+use myos_app::quantity::Units;
+use myos_core::muscle::Muscle;
+use myos_core::profile::MassUnit;
+use myos_core::units::Mass;
+
+/// The formatter of the interface language.
+#[must_use]
+pub fn formatter() -> Formatter {
+    I18n::global().formatter()
+}
+
+/// The CLDR date of a civil date (`None` only for years CLDR cannot hold).
+fn cldr(date: Date) -> Option<istmo_i18n::Date> {
+    let month = u8::try_from(date.month()).ok()?;
+    let day = u8::try_from(date.day()).ok()?;
+    istmo_i18n::Date::new(i32::from(date.year()), month, day).ok()
+}
+
+/// Set equivalents: whole numbers, one decimal when not whole (`2`, `1,5`).
+#[must_use]
+pub fn sets(value: f64) -> String {
+    formatter().number(value, Fraction::up_to(1))
+}
+
+/// A signed difference of set equivalents (`+3`, `−6`), rounded.
+#[must_use]
+pub fn signed_sets(value: f64) -> String {
+    let rounded = value.round();
+    let magnitude = formatter().number(rounded.abs(), Fraction::NONE);
+    if rounded > 0.0 {
+        format!("+{magnitude}")
+    } else if rounded < 0.0 {
+        format!("\u{2212}{magnitude}")
+    } else {
+        magnitude
+    }
+}
+
+/// A whole number with the user's separators.
+#[must_use]
+pub fn integer(value: i64) -> String {
+    formatter().integer(value)
+}
+
+/// A percentage of `ratio` (0.62 → `62 %` in Spanish, `62%` in English).
+#[must_use]
+pub fn percent(ratio: f64) -> String {
+    formatter().percent(ratio, Fraction::NONE)
+}
+
+/// A load in the user's unit, number only (`24`, `22,5`).
+#[must_use]
+pub fn load_number(units: Units, mass: Mass) -> String {
+    formatter().number(units.mass(mass).value, Fraction::up_to(1))
+}
+
+/// The label of the user's mass unit (`kg`, `lb`).
+#[must_use]
+pub fn mass_label(units: Units) -> String {
+    let unit = match units.mass {
+        MassUnit::Kilogram => istmo_i18n::format::MassUnit::Kilogram,
+        MassUnit::Pound => istmo_i18n::format::MassUnit::Pound,
+    };
+    formatter().mass_label(unit)
+}
+
+/// A load with its unit (`24 kg`).
+#[must_use]
+pub fn load(units: Units, mass: Mass) -> String {
+    format!("{} {}", load_number(units, mass), mass_label(units))
+}
+
+/// A mass of `kilograms` in the user's unit, with the unit, whole.
+#[must_use]
+pub fn tonnage(units: Units, kilograms: f64) -> String {
+    let value = match units.mass {
+        MassUnit::Kilogram => kilograms,
+        MassUnit::Pound => kilograms / 0.453_592_37,
+    };
+    format!(
+        "{} {}",
+        formatter().number(value, Fraction::NONE),
+        mass_label(units)
+    )
+}
+
+/// `martes 18 nov` style overline of a day.
+#[must_use]
+pub fn day_overline(day: Date) -> String {
+    cldr(day).map_or_else(String::new, |date| {
+        formatter().date_pattern(date, DatePattern::WeekdayMonthDay)
+    })
+}
+
+/// A day relative to today (`Today`, `Yesterday`, `Dec 22`).
+#[must_use]
+pub fn relative_day(day: Date, today: Date) -> String {
+    match (cldr(day), cldr(today)) {
+        (Some(day), Some(today)) => formatter().relative_date(day, today),
+        _ => String::new(),
+    }
+}
+
+/// A span of days (`11 – 17 nov`).
+#[must_use]
+pub fn day_span(first: Date, last: Date) -> String {
+    let format = |day: Date| {
+        cldr(day).map_or_else(String::new, |date| {
+            formatter().date_pattern(date, DatePattern::MonthDay)
+        })
+    };
+    format!("{} \u{2013} {}", format(first), format(last))
+}
+
+/// The narrow name of a weekday of the week strip (`L`, `M`).
+#[must_use]
+pub fn weekday_initial(day: Date) -> String {
+    let weekday = match day.weekday() {
+        jiff::civil::Weekday::Monday => istmo_i18n::Weekday::Monday,
+        jiff::civil::Weekday::Tuesday => istmo_i18n::Weekday::Tuesday,
+        jiff::civil::Weekday::Wednesday => istmo_i18n::Weekday::Wednesday,
+        jiff::civil::Weekday::Thursday => istmo_i18n::Weekday::Thursday,
+        jiff::civil::Weekday::Friday => istmo_i18n::Weekday::Friday,
+        jiff::civil::Weekday::Saturday => istmo_i18n::Weekday::Saturday,
+        jiff::civil::Weekday::Sunday => istmo_i18n::Weekday::Sunday,
+    };
+    formatter()
+        .weekday_name(weekday, WeekdayWidth::Narrow)
+        .to_owned()
+}
+
+/// The abbreviated name of a month (`nov`).
+#[must_use]
+pub fn month_short(day: Date) -> String {
+    u8::try_from(day.month())
+        .ok()
+        .and_then(|month| formatter().month_name(month, MonthWidth::Abbreviated))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// A clock of `seconds` (`1:24`).
+#[must_use]
+pub fn clock(seconds: u64) -> String {
+    formatter().duration(
+        std::time::Duration::from_secs(seconds),
+        DurationStyle::Clock,
+    )
+}
+
+/// A duration in minutes or hours (`48 min`, `1 h y 5 min`).
+#[must_use]
+pub fn duration(seconds: u64) -> String {
+    let rounded = seconds.div_ceil(60) * 60;
+    formatter().duration(
+        std::time::Duration::from_secs(rounded),
+        DurationStyle::Short,
+    )
+}
+
+/// The message id of a muscle's name.
+#[must_use]
+pub const fn muscle_id(muscle: Muscle) -> &'static str {
+    match muscle {
+        Muscle::Neck => "muscle-neck",
+        Muscle::Trapezius => "muscle-trapezius",
+        Muscle::FrontDeltoids => "muscle-front-deltoids",
+        Muscle::RearDeltoids => "muscle-rear-deltoids",
+        Muscle::LateralDeltoids => "muscle-lateral-deltoids",
+        Muscle::Chest => "muscle-chest",
+        Muscle::Biceps => "muscle-biceps",
+        Muscle::Triceps => "muscle-triceps",
+        Muscle::Forearms => "muscle-forearms",
+        Muscle::Abs => "muscle-abs",
+        Muscle::Obliques => "muscle-obliques",
+        Muscle::UpperBack => "muscle-upper-back",
+        Muscle::LowerBack => "muscle-lower-back",
+        Muscle::Glutes => "muscle-glutes",
+        Muscle::Abductors => "muscle-abductors",
+        Muscle::Adductors => "muscle-adductors",
+        Muscle::Quadriceps => "muscle-quadriceps",
+        Muscle::Hamstrings => "muscle-hamstrings",
+        Muscle::Calves => "muscle-calves",
+        Muscle::Soleus => "muscle-soleus",
+    }
+}
+
+/// A muscle's name in the interface language.
+#[must_use]
+pub fn muscle(muscle: Muscle) -> String {
+    crate::CATALOG.text(muscle_id(muscle))
+}
+
+/// The name of a piece of equipment.
+#[must_use]
+pub fn equipment(equipment: myos_core::equipment::Equipment) -> String {
+    use myos_core::equipment::Equipment as E;
+    crate::CATALOG.text(match equipment {
+        E::Barbell => "equipment-barbell",
+        E::Dumbbell => "equipment-dumbbell",
+        E::Kettlebell => "equipment-kettlebell",
+        E::Cable => "equipment-cable",
+        E::Machine => "equipment-machine",
+        E::Bands => "equipment-bands",
+        E::MedicineBall => "equipment-medicine-ball",
+        E::ExerciseBall => "equipment-exercise-ball",
+        E::EzCurlBar => "equipment-ez-bar",
+        E::FoamRoller => "equipment-foam-roller",
+        E::PullUpBar => "equipment-pull-up-bar",
+        E::Bench => "equipment-bench",
+        E::Pool => "equipment-pool",
+        E::Other => "equipment-other",
+    })
+}
+
+/// What an exercise needs: its equipment, or "no equipment".
+#[must_use]
+pub fn equipment_set(set: myos_core::equipment::EquipmentSet) -> String {
+    if set.is_empty() {
+        return crate::CATALOG.text("equipment-none");
+    }
+    set.iter().map(equipment).collect::<Vec<_>>().join(", ")
+}
+
+/// The name of a training level.
+#[must_use]
+pub fn level(level: myos_core::profile::Level) -> String {
+    use myos_core::profile::Level as L;
+    crate::CATALOG.text(match level {
+        L::Beginner => "level-beginner",
+        L::Intermediate => "level-intermediate",
+        L::Advanced => "level-advanced",
+    })
+}
+
+/// The name of a kind of training.
+#[must_use]
+pub fn modality(modality: myos_core::exercise::Modality) -> String {
+    use myos_core::exercise::Modality as M;
+    crate::CATALOG.text(match modality {
+        M::Strength => "kind-strength",
+        M::Calisthenics => "kind-calisthenics",
+        M::Cardio => "kind-cardio",
+        M::Swimming => "kind-swim",
+    })
+}

@@ -1,0 +1,571 @@
+## Acciones comunes
+
+action-back = Atrás
+action-cancel = Cancelar
+action-continue = Continuar
+action-done = Listo
+action-retry = Reintentar
+action-save = Guardar
+action-see-all = Ver todo
+action-skip = Omitir
+state-failed-title = Algo salió mal
+
+## Navegación
+
+nav-today = Hoy
+nav-map = Mapa
+nav-progress = Progreso
+nav-me = Yo
+nav-register = Registrar
+nav-context = Personal
+
+## Músculos
+
+muscle-neck = Cuello
+muscle-trapezius = Trapecio
+muscle-front-deltoids = Deltoides frontal
+muscle-rear-deltoids = Deltoides posterior
+muscle-lateral-deltoids = Deltoides lateral
+muscle-chest = Pecho
+muscle-biceps = Bíceps
+muscle-triceps = Tríceps
+muscle-forearms = Antebrazos
+muscle-abs = Abdominales
+muscle-obliques = Oblicuos
+muscle-upper-back = Dorsales
+muscle-lower-back = Lumbares
+muscle-glutes = Glúteos
+muscle-abductors = Abductores
+muscle-adductors = Aductores
+muscle-quadriceps = Cuádriceps
+muscle-hamstrings = Isquios
+muscle-calves = Gemelos
+muscle-soleus = Sóleo
+
+## Rangos
+
+range-within = en rango
+range-none = sin rango aún
+range-to-go = { $count ->
+    [one] falta { $count }
+   *[other] faltan { $count }
+}
+
+## Objetivos, niveles, fases, tipos
+
+goal-hypertrophy = Ganar músculo
+goal-hypertrophy-detail = Más volumen en todos los grupos
+goal-strength = Ganar fuerza
+goal-strength-detail = Más peso, menos repeticiones
+goal-fat-loss = Perder grasa
+goal-fat-loss-detail = Mantener fuerza, sumar cardio
+goal-endurance = Resistencia
+goal-endurance-detail = Aguantar más, recuperar antes
+goal-performance = Rendimiento
+goal-performance-detail = Correr, nadar o un deporte
+goal-health = Salud general
+goal-health-detail = Moverte y estar en forma
+level-beginner = Principiante
+level-beginner-detail = Menos de 1 año
+level-intermediate = Intermedio
+level-intermediate-detail = 1 a 3 años constante
+level-advanced = Avanzado
+level-advanced-detail = Más de 3 años, técnica sólida
+phase-calibration = calibración
+phase-accumulation = acumulación
+phase-deload = descarga
+phase-intensification = intensificación
+phase-taper = afinamiento
+phase-maintenance = mantenimiento
+kind-strength = Fuerza
+kind-strength-detail = Series, peso, esfuerzo
+kind-cardio = Cardio
+kind-cardio-detail = Distancia, ritmo, FC
+kind-calisthenics = Calistenia
+kind-calisthenics-detail = Reps, tiempo, lastre
+kind-swim = Natación
+kind-swim-detail = Metros, estilo, ritmo
+
+## Equipo
+
+equipment-barbell = Barra
+equipment-dumbbell = Mancuernas
+equipment-kettlebell = Kettlebell
+equipment-cable = Poleas
+equipment-machine = Máquinas
+equipment-bands = Bandas elásticas
+equipment-medicine-ball = Balón medicinal
+equipment-exercise-ball = Fitball
+equipment-ez-bar = Barra Z
+equipment-foam-roller = Rodillo
+equipment-pull-up-bar = Barra de dominadas
+equipment-bench = Banco
+equipment-pool = Piscina
+equipment-other = Otro
+equipment-none = Sin equipo
+
+## Hoy
+
+today-greeting = Hola
+today-empty-body = Registra una sesión y tu semana aparece aquí.
+today-start-session = Empezar sesión
+today-first-session = Empezar primera sesión
+today-resume-session = Volver a tu sesión
+today-last-session = Última sesión
+today-log-past = o registra algo que ya hiciste
+week-strip-title = Tu semana
+week-title = Tu semana muscular
+week-subtitle = Volumen por músculo vs. tu rango
+week-goal = del objetivo
+week-goal-sets = { $done }/{ $wanted } series
+week-goal-summary = { $done } de { $wanted } series hacia los mínimos de la semana
+week-see-map = Ver mapa completo
+week-day-trained = { $day }, entrenaste
+week-day-empty = { $day }, sin registro
+first-map-title = Tu mapa está vacío
+first-map-body = Registra tu primera sesión y verás qué músculos se encienden.
+first-map-import = Importar historial
+first-map-import-note = Desde Apple Salud o Health Connect
+
+## Sugerencias y "¿por qué?"
+
+suggestion-deficit = { $muscle }: por debajo de tu rango
+suggestion-excess = { $muscle }: por encima de tu rango
+suggestion-spike = { $muscle }: un salto grande esta semana
+suggestion-frequency-muscle = { $muscle }: cada cuánto lo entrenas
+suggestion-volume = Volumen semanal
+suggestion-frequency = Cada cuánto entrenas
+suggestion-imbalance = Grupos desequilibrados
+suggestion-deload = Toca una semana más liviana
+suggestion-exercise = Un ejercicio para probar
+suggestion-intensity = Cargas frente a tu plan
+suggestion-newer = Una versión más nueva de Myos escribió esta sugerencia. Actualiza la app para leerla.
+why-title = ¿Por qué esta sugerencia?
+why-open = ¿Por qué esto?
+why-not-for-me = No aplica a mí
+why-understood = Entendido
+why-gone = Esta sugerencia ya fue respondida.
+why-disclaimer = Estimación según tu registro y rangos de referencia. No reemplaza a un profesional de la salud.
+why-explanation-title = Lo que vimos
+why-logged-title = Lo que registraste
+why-logged = { $volume } series esta semana.
+why-logged-estimated = { $volume } series esta semana; { $estimated } estimadas por cardio o natación.
+why-range-title = Tu rango
+why-range = De { $min } a { $upper } series por semana para tu objetivo.
+why-basis-title = De dónde sale la regla
+why-basis-evidence = Metaanálisis, ensayos y consensos.
+why-basis-derived = Lectura de Myos de la evidencia, convertida en un número.
+why-basis-conventional = Práctica habitual de entrenadores, sin un ensayo detrás.
+why-basis-unknown = No registrado.
+why-confidence-title = Qué tan seguros estamos
+why-confidence-high = Alta: los números detrás están completos.
+why-confidence-moderate = Media: una parte es estimada.
+why-confidence-low = Baja: tómalo como una pista.
+why-dismiss-injury = Tengo una lesión
+why-dismiss-elsewhere = Lo entrené en otro lado
+why-dismiss-not-goal = No es mi objetivo
+why-below-min = { $muscle } recibió unas { $volume } series esta semana. Para { $goal }, los estudios suelen ver progreso desde unas { $min } series.
+why-below-min-indirect = { $muscle } trabaja sobre todo en otros ejercicios ({ $volume } series esta semana) y esas cuentan la mitad. Con poco trabajo directo suele bastar.
+why-above-upper = { $muscle } recibió { $volume } series, por encima de las { $upper } que aún suelen sumar.
+why-strength-above-upper = Para fuerza, { $muscle } recibió { $volume } series, más de las { $upper } que suelen ayudar.
+why-well-above-upper = { $muscle } saltó a { $volume } series desde { $previous } la semana pasada.
+why-phase-above-upper = En esta fase de { $phase }, { $muscle } recibió { $volume } series, por encima de las { $upper } previstas.
+why-spike = { $muscle } recibió { $volume } series, muy por encima de tus { $average } habituales.
+why-balance = { $pair }: { $first } frente a { $second } series esta semana.
+why-quads-hamstrings = Isquios { $hamstrings } series frente a cuádriceps { $quadriceps }: la rodilla carga la diferencia.
+why-left-right-volume = Un lado hizo { $percent } más que el otro.
+why-left-right-strength = Un lado levanta { $percent } más que el otro.
+why-session-ceiling = { $volume } series de { $muscle } en una sesión: pasadas unas diez, lo extra suma poco.
+why-strength-session-sets = { $count ->
+    [one] { $count } serie por sesión es poco para fuerza.
+   *[other] { $count } series por sesión es poco para fuerza.
+}
+why-strength-frequency = { $count ->
+    [one] { $count } sesión de fuerza esta semana.
+   *[other] { $count } sesiones de fuerza esta semana.
+}
+why-health-frequency = { $count ->
+    [one] Fuerza { $count } día esta semana; se recomiendan dos o más.
+   *[other] Fuerza { $count } días esta semana; se recomiendan dos o más.
+}
+why-sessions-for-target = Llegar a { $target } series de { $muscle } lleva unas { $needed } sesiones; hiciste { $sessions }.
+why-taper-intensity = Las cargas bajaron en { $dropped } de { $compared } ejercicios durante el afinamiento.
+why-deload-due = { $count ->
+    [one] { $count } semana en la fase: una semana más liviana puede ayudar.
+   *[other] { $count } semanas en la fase: una semana más liviana puede ayudar.
+}
+why-effort-rising = Las series se sienten más duras con el mismo peso en { $rising } de { $compared } ejercicios. Una semana más liviana puede ayudar.
+pair-horizontal = Empuje frente a tirón
+pair-deltoids = Deltoides frontal frente a posterior
+pair-vertical = Press sobre la cabeza frente a dominadas
+pair-quads-hamstrings = Cuádriceps frente a isquios
+pair-trunk = Abdominales frente a lumbares
+tag-deficit = Déficit
+tag-excess = Exceso
+tag-imbalance = Desequilibrio
+tag-deload = Descarga
+tag-exercise = Ejercicio
+tag-frequency = Frecuencia
+tag-intensity = Intensidad
+
+## Mapa y qué te falta
+
+map-title = Mapa
+map-front = Frente
+map-back = Espalda
+map-flip = Girar
+map-tap-hint = Toca un músculo para ver detalle
+map-ranges = Series / semana · rango
+map-see-missing = Ver qué te falta
+map-deficits = { $count ->
+    [one] { $count } déficit
+   *[other] { $count } déficits
+}
+map-empty-title = Sin registros en este período
+map-empty-body = Tus primeras sesiones llenan el mapa. Los déficits aparecen cuando termina la semana.
+map-empty-action = Registrar una sesión
+period-week = Semana
+period-month = Mes
+period-three-months = 3 meses
+legend-volume = volumen
+legend-excess = exceso
+legend-deficit = déficit
+missing-title = Qué te falta
+missing-subtitle = { $count ->
+    [one] { $count } sugerencia para tu semana · tú decides
+   *[other] { $count } sugerencias para tu semana · tú decides
+}
+missing-suggested = Sugerencias
+missing-exercises-for = Ver ejercicios para este músculo
+missing-empty-title = Todavía no hay con qué comparar
+missing-empty-body = Myos necesita una semana de entrenamiento para saber qué te falta. Mientras, registra lo que haces.
+missing-empty-action = Registrar una sesión
+missing-empty-note = Elige un objetivo para tener rangos con qué comparar.
+missing-disclaimer = Estimación según tu registro y rangos de referencia. No reemplaza a un profesional de la salud.
+
+## Detalle de músculo
+
+muscle-this-week = series esta semana
+muscle-status-deficit = Déficit · { $diff }
+muscle-status-excess = Exceso · { $diff }
+muscle-range = Rango { $min }–{ $upper }
+muscle-range-source = según tu objetivo
+muscle-estimated = ≈ { $count } estimadas
+muscle-estimated-short = ≈ estimado
+muscle-sides = Izquierda { $left } · derecha { $right }
+muscle-weeks = Últimas 8 semanas
+muscle-weeks-summary = Series por semana en las últimas ocho semanas
+muscle-sources = De dónde viene
+muscle-no-sources = Nada lo entrenó esta semana.
+muscle-see-exercises = Ver ejercicios sugeridos
+muscle-empty-title = Sin datos de este músculo
+muscle-empty-body = Registra una sesión y aparece aquí.
+sets-count = { $count ->
+    [one] { $count } serie
+   *[other] { $count } series
+}
+unit-sets = series
+unit-meters = m
+unit-minutes = min
+
+## Registro
+
+register-title = ¿Qué hiciste?
+register-subtitle = Todo va al mismo historial. Funciona sin conexión.
+register-recent = Recientes
+register-recent-detail = { $day } · { $count ->
+    [one] { $count } ejercicio
+   *[other] { $count } ejercicios
+}
+register-repeat = Repetir
+register-import = Importar de Apple Salud o Health Connect
+live-title = Sesión
+live-minimize = Minimizar la sesión
+live-finish = Terminar
+live-finish-title = ¿Terminar la sesión?
+live-finish-body = { $count ->
+    [one] { $count } serie registrada. Puedes agregar o editar series después.
+   *[other] { $count } series registradas. Puedes agregar o editar series después.
+}
+live-offline = Sin conexión · se guarda en el teléfono
+live-exercise-of = Ejercicio { $current } de { $total }
+live-exercise-overline = Ejercicio { $current } de { $total }
+live-how = Cómo
+live-weight = Peso
+live-ballast = Lastre
+live-reps = Reps
+live-reps-unit = reps
+live-time = Tiempo
+live-distance = Distancia
+live-rir = Reps en reserva
+live-rpe = Esfuerzo (RPE)
+live-superset = Superserie
+live-set-done = Serie hecha
+live-save-set = Guardar serie
+live-delete-set = Borrar serie
+live-add-exercise = Agregar ejercicio
+live-previous = Anterior
+live-next = Siguiente
+live-empty-title = Agrega tu primer ejercicio
+live-empty-body = Busca en la biblioteca o elige uno para un músculo.
+live-none-title = No hay una sesión en curso
+live-none-body = Se terminó o se borró. Empieza otra cuando quieras.
+sets-col-set = Serie
+sets-col-previous = Anterior
+sets-col-load = Peso
+sets-col-reps = Reps
+sets-col-result = Resultado
+sets-col-empty = { "" }
+sets-col-rir = RIR
+sets-col-rpe = RPE
+set-reps-only = { $count ->
+    [one] { $count } rep
+   *[other] { $count } reps
+}
+set-empty = Sin datos
+side-both = Ambos
+side-left = Izquierda
+side-right = Derecha
+stroke-freestyle = Libre
+stroke-backstroke = Espalda
+stroke-breaststroke = Pecho
+stroke-butterfly = Mariposa
+rest-label = descanso
+rest-done = Descanso terminado
+rest-skip = Saltar descanso
+rest-alarm-title = Descanso terminado
+rest-alarm-body = Hora de la siguiente serie.
+edit-set-title = Editar serie
+
+## Resumen
+
+summary-overline = Sesión guardada
+summary-headline-in-range = { $muscle } vuelve a su rango
+summary-headline-sets = { $count ->
+    [one] { $count } serie registrada
+   *[other] { $count } series registradas
+}
+summary-duration = duración
+summary-sets = series
+summary-volume = volumen
+summary-done = Listo
+summary-see-sets = Ver y editar las series
+summary-empty-title = Esta sesión no tiene series
+summary-empty-body = No se registró nada en ella.
+record-one-rep-max = Mejor 1RM estimado
+record-heaviest-for-reps = Más peso a { $count ->
+    [one] { $count } rep
+   *[other] { $count } reps
+}
+record-most-reps-at = Más reps con { $load }
+record-session-volume = Más volumen en una sesión
+record-most-reps = Más reps
+record-longest-hold = Isometría más larga
+record-longest-distance = Mayor distancia
+record-longest-duration = Sesión más larga
+record-fastest-pace = Mejor ritmo
+
+## Progreso e historial
+
+progress-title = Progreso
+progress-one-rep-max = 1RM estimado
+progress-chart = 1RM estimado a lo largo del tiempo
+progress-records = Récords
+progress-sessions = Sesiones
+progress-empty-title = Todavía no hay historial
+progress-empty-body = Tu fuerza y tus récords aparecen aquí cuando registres.
+progress-empty-note = Cada ejercicio estima su 1RM a partir de tus series.
+history-title = Historial
+session-detail-summary = { $count ->
+    [one] { $count } serie · toca una para editarla
+   *[other] { $count } series · toca una para editarla
+}
+session-delete = Borrar sesión
+session-delete-title = ¿Borrar esta sesión?
+session-delete-body = Sus series dejan de contar para tu semana. No se puede deshacer.
+session-gone-title = No encontramos la sesión
+session-gone-body = Se borró, quizás en otro dispositivo.
+
+## Biblioteca y ejercicio
+
+library-title = Biblioteca de ejercicios
+library-add-title = Agregar ejercicio
+library-search = Buscar ejercicios
+library-my-equipment = Mi equipo
+library-for-muscle = Para tus { $muscle }
+library-count = { $count ->
+    [one] { $count } ejercicio
+   *[other] { $count } ejercicios
+}
+library-more = { $count ->
+    [one] { $count } más: afina la búsqueda para verlo
+   *[other] { $count } más: afina la búsqueda para verlos
+}
+library-add = { $count ->
+    [one] Agregar { $count } ejercicio
+   *[other] Agregar { $count } ejercicios
+}
+library-none-title = Ningún ejercicio coincide
+library-none-body = Prueba otras palabras o menos filtros.
+library-clear = Quitar filtros
+library-no-catalog-body = El catálogo de ejercicios se está instalando. Estará listo en un momento.
+exercise-unnamed = Ejercicio sin nombre
+exercise-tab-muscles = Músculos
+exercise-tab-history = Tu historial
+exercise-primary = Músculos principales
+exercise-secondary = También trabaja
+exercise-kind = Tipo
+exercise-equipment = Equipo
+exercise-level = Nivel
+exercise-unknown = Este dispositivo todavía no conoce este ejercicio. Sus músculos aparecen cuando el catálogo se sincronice.
+exercise-variants = Variantes según tu equipo
+exercise-add-to-session = Agregar a la sesión
+exercise-start-with = Empezar una sesión con él
+exercise-history-empty-title = Todavía no lo hiciste
+exercise-history-empty-body = Tus récords y tu 1RM estimado aparecen aquí después de tus primeras series.
+exercise-gone-title = No encontramos el ejercicio
+exercise-gone-body = Puede que se haya quitado del catálogo.
+
+## Yo
+
+me-title = Yo
+me-weight = Peso
+me-weigh = Pesar
+me-weight-more = { $count ->
+    [one] Registra { $count } pesaje más para ver la tendencia.
+   *[other] Registra { $count } pesajes más para ver la tendencia.
+}
+me-weight-trend = Tendencia { $weight }
+me-account = Cuenta
+me-sign-in = Crear cuenta o entrar
+me-sharing = Compartes con
+me-sharing-empty-title = No compartes datos con nadie
+me-sharing-empty-body = Si un entrenador o nutricionista te invita, verás la solicitud aquí y eliges qué compartir.
+weigh-in-title = Pesaje
+weigh-in-subtitle = Se guarda cifrado en este dispositivo.
+weigh-in-failed = No se pudo guardar el peso. Inténtalo de nuevo.
+appearance-title = Apariencia
+appearance-subtitle = Claro, oscuro o según el sistema.
+
+## Cuenta
+
+sign-in-title = Tu cuenta
+sign-in-subtitle = Sincroniza entre dispositivos y comparte con tus profesionales.
+sign-in-optional = Myos funciona sin cuenta y sin conexión.
+sign-in-email-heading = O con tu correo
+sign-in-email = Correo
+sign-in-email-hint = tu@ejemplo.com
+sign-in-send-code = Enviarme un código
+sign-in-code = Código
+sign-in-code-hint = Los dígitos que te enviamos
+sign-in-verify = Entrar
+sign-in-mismatch = Este dispositivo tiene datos de otra cuenta. Bórralos para seguir con esta cuenta.
+sign-in-erase-continue = Borrar y continuar
+
+## Enlaces
+
+link-routine-title = Rutina compartida
+link-invitation-title = Invitación
+link-org-title = Unirte a una organización
+link-offline-title = Estás sin conexión
+link-offline-body = Abrir un enlace necesita conexión. Reintenta cuando vuelvas a estar en línea.
+link-sign-in-title = Entra para continuar
+link-sign-in-body = Este enlace necesita tu cuenta.
+link-routine-copy = Copia
+link-routine-follow = Seguir
+link-routine-detail = { $days ->
+    [one] { $days } día
+   *[other] { $days } días
+} · { $exercises ->
+    [one] { $exercises } ejercicio
+   *[other] { $exercises } ejercicios
+}
+link-routine-loads = Incluye las cargas.
+link-routine-no-loads = Las cargas las pones tú.
+link-routine-save = Guardar una copia
+link-routine-follow-action = Seguir la rutina
+link-routine-saved = Rutina guardada
+link-routine-saved-body = Ya está en tus rutinas.
+link-invitation-from = { $name }, { $kind }
+link-invitation-from-org = { $name }, { $kind } en { $org }
+link-invitation-body = Quiere seguir tu entrenamiento. Tú eliges qué compartir y puedes dejar de hacerlo cuando quieras.
+link-invitation-share = Qué compartes
+link-invitation-cycle = Los datos del ciclo se comparten solo si los activas arriba.
+link-invitation-cycle-limited = Solo el estado de hoy (período o no)
+link-invitation-cycle-full = Todos los registros del ciclo
+link-invitation-accept = Compartir y aceptar
+link-invitation-revocable = Puedes revocar el acceso cuando quieras.
+link-invitation-accepted = Invitación aceptada
+link-invitation-accepted-body = Ahora ve lo que elegiste compartir.
+link-org-body = Te invitaron a unirte a un gimnasio o equipo como parte del staff.
+link-org-join = Unirme
+link-org-joined = Te uniste
+link-org-joined-body = La organización aparece en tu panel profesional.
+grant-training = Entrenamiento
+grant-body = Cuerpo
+grant-diet = Alimentación
+grant-wellbeing = Bienestar
+grant-cycle = Ciclo
+pro-trainer = entrenador
+pro-nutritionist = nutricionista
+pro-other = profesional
+
+## Bienvenida
+
+welcome-title = Mira qué músculos estás trabajando.
+welcome-body = Registra fuerza, cardio, calistenia y natación. Myos te muestra el impacto en cada músculo y qué te falta.
+welcome-start = Empezar
+welcome-have-account = Ya tengo cuenta
+welcome-offline = Funciona sin cuenta y sin conexión.
+welcome-not-medical = Myos da estimaciones, no consejo médico.
+onboarding-step-of = Paso { $current } de { $total }
+onboarding-goal-title = ¿Qué buscas?
+onboarding-goal-subtitle = Define tus rangos de volumen. Puedes cambiarlo cuando quieras.
+onboarding-training-title = ¿Qué entrenas?
+onboarding-training-subtitle = Elige todo lo que hagas.
+onboarding-days = Días por semana
+onboarding-level = Nivel
+onboarding-start-title = ¿Cómo vienes?
+onboarding-start-subtitle = Así sabemos si empezar midiendo o directo con tu plan.
+start-continuous = Entreno seguido
+start-continuous-detail = 3 o más meses sin parar
+start-returning = Hace meses que no entreno
+start-returning-detail = Arranco de nuevo
+start-beginner = Nunca entrené
+start-beginner-detail = Empiezo de cero
+start-injury = Vuelvo de una lesión
+start-injury-detail = Quiero ir con cuidado
+start-calibration-title = Empezamos con 2 semanas de calibración
+start-calibration-body = Tests guiados para saber cuánto levantas y aguantas. Mientras tanto no marcamos déficits.
+start-calibration-injury = Tests guiados para saber cuánto levantas y aguantas. Mientras tanto no marcamos déficits. Con lesión, consulta antes a un profesional.
+onboarding-equipment-title = ¿Con qué entrenas?
+onboarding-equipment-subtitle = Solo te sugerimos ejercicios que puedas hacer.
+onboarding-equipment-gym = Gimnasio completo
+onboarding-equipment-barbell = Barra y discos
+onboarding-equipment-machines = Máquinas
+onboarding-equipment-note = ¿Entrenas en varios lugares? Después puedes crear perfiles de equipo (casa, gimnasio, viaje) y elegirlo al empezar.
+onboarding-equipment-profile = Mi equipo
+onboarding-body-title = Tu cuerpo
+onboarding-body-subtitle = Opcional. Afina tus rangos y el cálculo de calorías.
+onboarding-body-weight = Peso ({ $unit })
+onboarding-body-weight-hint = 78,4
+onboarding-body-height = Altura (cm)
+onboarding-body-height-hint = 178
+onboarding-body-year = Año de nacimiento
+onboarding-body-year-hint = 1994
+onboarding-body-year-error = Revisa el año: Myos es para mayores de 16.
+onboarding-body-sex = Sexo para estimar rangos
+sex-female = Mujer
+sex-male = Hombre
+sex-other = Prefiero no decir
+onboarding-body-private = Se guarda cifrado en tu teléfono. Solo se comparte si tú lo autorizas.
+onboarding-connect-title = Trae lo que ya mediste
+onboarding-connect-subtitle = Importa entrenamientos de tu reloj o apps. Así el mapa no empieza vacío.
+connect-health = Salud
+connect-health-detail = Apple Salud o Health Connect: entrenamientos, peso, sueño
+connect-notifications = Recordatorios
+connect-notifications-detail = Temporizador de descanso y los recordatorios que elijas
+connect-allow = Permitir
+connect-done = Listo
+connect-privacy = Pedimos permiso solo para leer entrenamientos, distancia y frecuencia cardíaca, y para escribir el peso que registres. Nunca publicamos nada.
+onboarding-see-map = Ver mi mapa

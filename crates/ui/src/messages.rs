@@ -26,6 +26,34 @@ pub fn text(id: &str) -> String {
     crate::CATALOG.text(id)
 }
 
+/// The text of a failure, with its parameters.
+#[must_use]
+pub fn error_text(error: &myos_app::UserError) -> String {
+    use myos_app::error::Param;
+    let args: Vec<(&str, istmo_i18n::Arg)> = error
+        .params
+        .iter()
+        .map(|(name, param)| {
+            let arg = match param {
+                Param::Count(count) => istmo_i18n::Arg::from(*count),
+                Param::Day(day) => istmo_i18n::Arg::from(crate::format::day_overline(*day)),
+                Param::Instant(millis) => istmo_i18n::Arg::from(
+                    jiff::Timestamp::from_millisecond(*millis)
+                        .map(|at| {
+                            crate::format::day_overline(
+                                jiff::tz::Offset::UTC.to_datetime(at).date(),
+                            )
+                        })
+                        .unwrap_or_default(),
+                ),
+                Param::Key(key) => istmo_i18n::Arg::from(*key),
+            };
+            (*name, arg)
+        })
+        .collect();
+    crate::CATALOG.text_with(error.id.message_id(), &args)
+}
+
 impl MessageId for ErrorId {
     fn message_id(&self) -> &'static str {
         Self::message_id(*self)

@@ -1,0 +1,203 @@
+//! What every screen reaches: the use cases, the device services, the
+//! navigation and the data revision screens re-read on.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use freya::prelude::*;
+use myos_app::HttpBackend;
+use myos_app::links::{LinkKind, PublicLinks};
+use myos_uikit::Environment;
+
+use crate::nav::Nav;
+use crate::platform::{Haptic, UiPlatform};
+
+/// The use cases the screens run on.
+pub type Core = myos_app::App<HttpBackend>;
+
+/// Events the shell feeds the screens from istmo.
+#[derive(Debug, Default)]
+pub struct Feeds {
+    /// System appearance, text scale, motion, contrast, insets, pointer.
+    pub environment: Option<flume::Receiver<Environment>>,
+    /// Links the app was opened with, routed.
+    pub links: Option<flume::Receiver<(LinkKind, String)>>,
+    /// The system back (Android back button and gesture).
+    pub back: Option<flume::Receiver<()>>,
+}
+
+/// Everything the shell hands the screens.
+pub struct ShellInit {
+    /// The use cases.
+    pub core: Core,
+    /// Device services.
+    pub platform: Rc<dyn UiPlatform>,
+    /// Share and invitation links are built on this base.
+    pub links: PublicLinks,
+    /// The environment at start.
+    pub environment: Environment,
+    /// Event feeds, taken once by the root.
+    pub feeds: Feeds,
+    /// Where to open; `None` restores the saved navigation.
+    pub start: Option<Nav>,
+}
+
+/// The shell's handles, shared by every screen (a root context).
+#[derive(Clone)]
+pub struct Shell(Rc<ShellParts>);
+
+struct ShellParts {
+    core: Core,
+    platform: Rc<dyn UiPlatform>,
+    links: PublicLinks,
+    environment: Environment,
+    feeds: RefCell<Feeds>,
+    start: Option<Nav>,
+}
+
+impl PartialEq for Shell {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl From<ShellInit> for Shell {
+    fn from(init: ShellInit) -> Self {
+        Self(Rc::new(ShellParts {
+            core: init.core,
+            platform: init.platform,
+            links: init.links,
+            environment: init.environment,
+            feeds: RefCell::new(init.feeds),
+            start: init.start,
+        }))
+    }
+}
+
+impl Shell {
+    /// The use cases.
+    #[must_use]
+    pub fn core(&self) -> &Core {
+        &self.0.core
+    }
+
+    /// Device services.
+    #[must_use]
+    pub fn platform(&self) -> &dyn UiPlatform {
+        self.0.platform.as_ref()
+    }
+
+    /// The public base of share and invitation links.
+    #[must_use]
+    pub fn links(&self) -> &PublicLinks {
+        &self.0.links
+    }
+
+    /// The environment at start.
+    #[must_use]
+    pub fn environment(&self) -> Environment {
+        self.0.environment
+    }
+
+    /// Where to open: the given navigation, else the saved one.
+    #[must_use]
+    pub fn start(&self) -> Nav {
+        self.0.start.clone().unwrap_or_else(|| {
+            self.platform()
+                .saved_navigation()
+                .map(|text| Nav::decode(&text))
+                .unwrap_or_default()
+        })
+    }
+
+    /// Take the feeds (once).
+    #[must_use]
+    pub fn take_feeds(&self) -> Feeds {
+        std::mem::take(&mut *self.0.feeds.borrow_mut())
+    }
+
+    /// Play `feedback`.
+    pub fn haptic(&self, feedback: Haptic) {
+        self.platform().haptic(feedback);
+    }
+}
+
+/// The shell's handles. Not a hook: callable from builder helpers.
+///
+/// # Panics
+///
+/// Outside a window whose root provides a [`Shell`].
+#[must_use]
+pub fn use_shell() -> Shell {
+    try_consume_context::<Shell>().expect("invariant: the window root provides the shell")
+}
+
+/// Bumped every time local data changes: screens read in a memo that
+/// reads it.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Revision(pub State<u64>);
+
+/// The data revision.
+///
+/// # Panics
+///
+/// Outside a [`crate::Root`].
+#[must_use]
+pub fn use_revision() -> State<u64> {
+    try_consume_context::<Revision>()
+        .expect("invariant: the window root provides the revision")
+        .0
+}
+
+/// The navigation.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Navigation(pub State<Nav>);
+
+/// The navigation state.
+///
+/// # Panics
+///
+/// Outside a [`crate::Root`].
+#[must_use]
+pub fn use_nav() -> State<Nav> {
+    try_consume_context::<Navigation>()
+        .expect("invariant: the window root provides the navigation")
+        .0
+}
+
+/// Read `read` from the use cases now and again whenever local data
+/// changes.
+pub fn use_data<T: PartialEq + 'static>(mut read: impl FnMut(&Core) -> T + 'static) -> Memo<T> {
+    let shell = use_shell();
+    let revision = use_revision();
+    use_memo(move || {
+        let _seen = *revision.read();
+        read(shell.core())
+    })
+}
+
+/// Follow a use-case observable: its value now, and again whenever it
+/// changes (made once per component).
+pub fn use_observable<T: Clone + PartialEq + 'static>(
+    make: impl FnOnce() -> myos_app::observe::Observable<T>,
+) -> (myos_app::observe::Observable<T>, State<T>) {
+    use_hook(move || {
+        let observable = make();
+        let mut subscription = observable.subscribe();
+        let mut state = State::create(observable.get());
+        spawn(async move {
+            while let Some(value) = subscription.next().await {
+                if *state.peek() != value {
+                    state.set(value);
+                }
+            }
+        });
+        (observable, state)
+    })
+}
+
+/// Today on the user's clock. Not a hook.
+#[must_use]
+pub fn today() -> jiff::civil::Date {
+    use_shell().core().today()
+}

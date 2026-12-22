@@ -1,0 +1,267 @@
+//! Pieces every screen shares: the page frame, the body map from the
+//! week's loads, and the failed state.
+
+use freya::prelude::*;
+use myos_app::UserError;
+use myos_app::training::{MuscleLoad, RangeStatus};
+use myos_core::muscle::Muscle;
+use myos_uikit::{self as ui, BodyRegion, IconName, MuscleMapState, RegionState};
+
+/// A message of the screens' catalog.
+#[must_use]
+pub fn t(id: &str) -> String {
+    crate::CATALOG.text(id)
+}
+
+/// The body map region of a muscle.
+#[must_use]
+pub const fn region(muscle: Muscle) -> BodyRegion {
+    match muscle {
+        Muscle::Neck => BodyRegion::Neck,
+        Muscle::Trapezius => BodyRegion::Trapezius,
+        Muscle::FrontDeltoids => BodyRegion::FrontDeltoids,
+        Muscle::RearDeltoids => BodyRegion::BackDeltoids,
+        Muscle::LateralDeltoids => BodyRegion::LateralDeltoids,
+        Muscle::Chest => BodyRegion::Chest,
+        Muscle::Biceps => BodyRegion::Biceps,
+        Muscle::Triceps => BodyRegion::Triceps,
+        Muscle::Forearms => BodyRegion::Forearms,
+        Muscle::Abs => BodyRegion::Abs,
+        Muscle::Obliques => BodyRegion::Obliques,
+        Muscle::UpperBack => BodyRegion::UpperBack,
+        Muscle::LowerBack => BodyRegion::LowerBack,
+        Muscle::Glutes => BodyRegion::Glutes,
+        Muscle::Abductors => BodyRegion::Abductors,
+        Muscle::Adductors => BodyRegion::Adductors,
+        Muscle::Quadriceps => BodyRegion::Quadriceps,
+        Muscle::Hamstrings => BodyRegion::Hamstrings,
+        Muscle::Calves => BodyRegion::Calves,
+        Muscle::Soleus => BodyRegion::Soleus,
+    }
+}
+
+/// The muscle a pressed region stands for (`None` for the head and knees).
+#[must_use]
+pub fn muscle_of(pressed: BodyRegion) -> Option<Muscle> {
+    Muscle::ALL
+        .into_iter()
+        .find(|muscle| region(*muscle) == pressed)
+}
+
+/// Fill step of `volume` on the ramp: 0 untrained, 3 at the range's
+/// minimum or more (without a range, 3 at 10 set equivalents).
+#[must_use]
+pub fn level(volume: f64, range: Option<(f64, f64, f64)>) -> u8 {
+    let full = range.map_or(10.0, |(min, _, _)| min.max(1.0));
+    let ratio = volume / full;
+    if volume <= 0.0 {
+        0
+    } else if ratio < 1.0 / 3.0 {
+        1
+    } else if ratio < 1.0 {
+        2
+    } else {
+        3
+    }
+}
+
+/// How a muscle draws: excess coral, a deficit dashed only once the week
+/// is over (a week in progress shows progress), otherwise its fill step.
+#[must_use]
+pub fn region_state(load: &MuscleLoad, volume: f64, week_complete: bool) -> RegionState {
+    let step = level(volume, load.range);
+    match load.status {
+        RangeStatus::Above => RegionState::Excess,
+        RangeStatus::Below if week_complete => RegionState::Deficit(step),
+        RangeStatus::Below | RangeStatus::Within | RangeStatus::NoRange => {
+            if volume <= 0.0 && load.volume <= 0.0 {
+                RegionState::Empty
+            } else {
+                RegionState::Load(step)
+            }
+        }
+    }
+}
+
+/// The body map of a week, each side on its own volume.
+#[must_use]
+pub fn map_state(loads: &[MuscleLoad], week_complete: bool) -> MuscleMapState {
+    loads
+        .iter()
+        .flat_map(|load| {
+            let (left, right) = load.sides;
+            [
+                (
+                    region(load.muscle),
+                    ui::Side::Left,
+                    region_state(load, left, week_complete),
+                ),
+                (
+                    region(load.muscle),
+                    ui::Side::Right,
+                    region_state(load, right, week_complete),
+                ),
+            ]
+        })
+        .collect()
+}
+
+/// The signal of a muscle's status in lists and legends.
+#[must_use]
+pub const fn signal(status: RangeStatus, week_complete: bool) -> ui::Signal {
+    match status {
+        RangeStatus::Above => ui::Signal::Excess,
+        RangeStatus::Below if week_complete => ui::Signal::Deficit,
+        RangeStatus::Within => ui::Signal::Positive,
+        RangeStatus::Below | RangeStatus::NoRange => ui::Signal::Neutral,
+    }
+}
+
+/// Short status of a muscle against its range (`en rango`, `−6`, `+3`);
+/// below the range in a week still running it is what is left to do.
+#[must_use]
+pub fn status_text(load: &MuscleLoad, week_complete: bool) -> String {
+    match (load.status, load.range) {
+        (RangeStatus::Within, _) => t("range-within"),
+        (RangeStatus::Below, Some(_)) if !week_complete => to_go(load),
+        (RangeStatus::Below, Some((min, _, _))) => crate::format::signed_sets(load.volume - min),
+        (RangeStatus::Above, Some((_, _, upper))) => {
+            crate::format::signed_sets(load.volume - upper)
+        }
+        (RangeStatus::Below | RangeStatus::Above | RangeStatus::NoRange, _) => t("range-none"),
+    }
+}
+
+/// Whole sets still missing to reach a muscle's range minimum.
+#[must_use]
+pub fn to_go(load: &MuscleLoad) -> String {
+    let missing = load
+        .range
+        .map_or(0.0, |(min, _, _)| (min - load.volume).max(0.0));
+    istmo_i18n::t!("range-to-go", count = missing.ceil() as i64)
+}
+
+/// A status pill: `text` in the tone of `signal`.
+#[must_use]
+pub fn tag(text: impl Into<String>, signal: ui::Signal) -> ui::Tag {
+    ui::Tag::new(signal, text.into())
+}
+
+/// A vertical page: scrolls, keeps the gutter of the width class and the
+/// top inset, and leaves room for the floating tab bar.
+#[must_use]
+pub fn page(children: Vec<Element>) -> Element {
+    page_of(PAGE_WIDTH, children)
+}
+
+/// Widest reading column of a page on tablets and desktops.
+pub const PAGE_WIDTH: f32 = 760.;
+/// Widest dashboard grid (Hoy on desktop).
+pub const GRID_WIDTH: f32 = 1180.;
+
+/// [`page`] with its column at most `max` wide (phones use the whole
+/// width).
+#[must_use]
+pub fn page_of(max: f32, children: Vec<Element>) -> Element {
+    let class = ui::use_width_class();
+    let gutter = class.gutter();
+    let (bottom, max) = if class == ui::WidthClass::Compact {
+        (ui::Space::XXL, f32::MAX)
+    } else {
+        (ui::Space::XL, max)
+    };
+    ScrollView::new()
+        .child(
+            ui::SafeArea::new(ui::Edges::TOP).child(
+                rect()
+                    .width(Size::fill())
+                    .cross_align(Alignment::Center)
+                    .child(
+                        rect()
+                            .width(Size::fill())
+                            .max_width(Size::px(max))
+                            .padding((ui::Space::LG, gutter, bottom, gutter))
+                            .spacing(ui::Space::LG)
+                            .children(children),
+                    ),
+            ),
+        )
+        .into_element()
+}
+
+/// A failed read: the error and, when it can pass, retry.
+#[must_use]
+pub fn failed(error: &UserError, retry: Option<ui::Action>) -> Element {
+    let state = ui::ErrorState::new(t("state-failed-title"), crate::messages::error_text(error));
+    let state = match retry {
+        Some(retry) if error.id.retryable() => state.retry(t("action-retry"), retry),
+        _ => state,
+    };
+    ui::Card::new().child(state).into_element()
+}
+
+/// A back bar for a secondary screen.
+#[must_use]
+pub fn nav_bar(title: impl Into<String>) -> ui::NavBar {
+    let mut nav = crate::context::use_nav();
+    ui::NavBar::new(title.into())
+        .back_label(t("action-back"))
+        .on_back(move || {
+            nav.write().back();
+        })
+}
+
+/// An icon tile with an accent icon (register sheet, onboarding options).
+#[must_use]
+pub fn icon_tile(icon: IconName) -> Element {
+    let palette = ui::use_theme().palette;
+    rect()
+        .width(Size::px(40.))
+        .height(Size::px(40.))
+        .center()
+        .corner_radius(12.)
+        .background(palette.ground)
+        .child(ui::Icon::new(icon).color(palette.accent))
+        .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_muscle_has_its_own_region_and_back() {
+        for muscle in Muscle::ALL {
+            assert_eq!(muscle_of(region(muscle)), Some(muscle));
+        }
+        assert_eq!(muscle_of(BodyRegion::Head), None);
+    }
+
+    #[test]
+    fn the_ramp_fills_toward_the_range_minimum() {
+        let range = Some((10.0, 14.0, 20.0));
+        assert_eq!(level(0.0, range), 0);
+        assert_eq!(level(2.0, range), 1);
+        assert_eq!(level(6.0, range), 2);
+        assert_eq!(level(12.0, range), 3);
+    }
+
+    #[test]
+    fn deficits_show_only_once_the_week_is_over() {
+        let load = MuscleLoad {
+            muscle: Muscle::Hamstrings,
+            volume: 2.0,
+            estimated: 0.0,
+            sides: (2.0, 2.0),
+            range: Some((10.0, 14.0, 18.0)),
+            status: RangeStatus::Below,
+        };
+        assert_eq!(region_state(&load, 2.0, false), RegionState::Load(1));
+        assert_eq!(region_state(&load, 2.0, true), RegionState::Deficit(1));
+        let excess = MuscleLoad {
+            status: RangeStatus::Above,
+            ..load
+        };
+        assert_eq!(region_state(&excess, 20.0, false), RegionState::Excess);
+    }
+}

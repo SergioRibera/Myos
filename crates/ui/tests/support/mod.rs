@@ -1,0 +1,640 @@
+//! A real app over a temporary database for the screen tests: a small
+//! catalog file, a fixed clock, in-memory device services, and seeded
+//! histories (first day, a trained week).
+
+#![allow(dead_code, reason = "each test binary uses part of the support")]
+#![allow(
+    unreachable_pub,
+    reason = "items shared by test binaries through `mod support`"
+)]
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use freya::prelude::*;
+use freya_testing::TestingRunner;
+use jiff::Timestamp;
+use jiff::civil::{Date, date};
+use myos_api::auth::{DeviceInfo, Platform as Os};
+use myos_app::platform::{
+    Clock, Credential, CredentialRequest, InlineExecutor, KeyValue, Notification,
+    NotificationPermission, Notifier, SecretStore, SignInError, SignInMethod, SignInProvider,
+    StoreOpener,
+};
+use myos_app::{HttpBackend, Platform, PlatformError};
+use myos_core::code::Code as _;
+use myos_core::equipment::{Equipment, EquipmentItem, EquipmentProfile, EquipmentSet};
+use myos_core::exercise::{ExerciseId, Modality};
+use myos_core::muscle::{Muscle, MuscleRole};
+use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Theme};
+use myos_core::session::{SessionOrigin, SetRecord};
+use myos_core::units::Mass;
+use myos_store::catalog::{CATALOG_SCHEMA, CATALOG_SCHEMA_VERSION, Reference};
+use myos_store::{DatabaseKey, SessionDraft, Store};
+use myos_ui::nav::Nav;
+use myos_ui::platform::Recorder;
+use myos_ui::{Shell, ShellInit};
+use myos_uikit::{Environment, FONT_FAMILY, Pointer, fonts};
+use zeroize::Zeroizing;
+
+/// The fixed "now": Wednesday 18 November 2026, 10:00 UTC.
+pub const NOW_MS: i64 = 1_794_996_000_000;
+
+/// Today on the fixed clock.
+#[must_use]
+pub const fn today() -> Date {
+    date(2026, 11, 18)
+}
+
+/// Exercises of the test catalog: id, slug, modality, English and Spanish
+/// names, primary and secondary muscles, equipment.
+pub struct Fixture {
+    pub id: u128,
+    pub slug: &'static str,
+    pub modality: Modality,
+    pub en: &'static str,
+    pub es: &'static str,
+    pub primary: &'static [Muscle],
+    pub secondary: &'static [Muscle],
+    pub equipment: &'static [Equipment],
+}
+
+/// The id of test exercise `n`.
+#[must_use]
+pub fn exercise(n: u128) -> ExerciseId {
+    ExerciseId::from(uuid::Uuid::from_u128(n))
+}
+
+pub const BENCH: u128 = 0x1001;
+pub const ROW: u128 = 0x1002;
+pub const RDL: u128 = 0x1003;
+pub const SQUAT: u128 = 0x1004;
+pub const LATERAL: u128 = 0x1005;
+pub const RUN: u128 = 0x1006;
+pub const SWIM: u128 = 0x1007;
+pub const PULL_UP: u128 = 0x1008;
+
+pub const CATALOG: [Fixture; 8] = [
+    Fixture {
+        id: BENCH,
+        slug: "bench-press",
+        modality: Modality::Strength,
+        en: "Bench press",
+        es: "Press de banca",
+        primary: &[Muscle::Chest],
+        secondary: &[Muscle::Triceps, Muscle::FrontDeltoids],
+        equipment: &[Equipment::Barbell, Equipment::Bench],
+    },
+    Fixture {
+        id: ROW,
+        slug: "dumbbell-row",
+        modality: Modality::Strength,
+        en: "Dumbbell row",
+        es: "Remo con mancuerna",
+        primary: &[Muscle::UpperBack],
+        secondary: &[Muscle::Biceps, Muscle::Trapezius],
+        equipment: &[Equipment::Dumbbell],
+    },
+    Fixture {
+        id: RDL,
+        slug: "romanian-deadlift",
+        modality: Modality::Strength,
+        en: "Romanian deadlift",
+        es: "Peso muerto rumano",
+        primary: &[Muscle::Hamstrings],
+        secondary: &[Muscle::Glutes, Muscle::LowerBack],
+        equipment: &[Equipment::Dumbbell],
+    },
+    Fixture {
+        id: SQUAT,
+        slug: "back-squat",
+        modality: Modality::Strength,
+        en: "Back squat",
+        es: "Sentadilla",
+        primary: &[Muscle::Quadriceps],
+        secondary: &[Muscle::Glutes, Muscle::Adductors],
+        equipment: &[Equipment::Barbell],
+    },
+    Fixture {
+        id: LATERAL,
+        slug: "lateral-raise",
+        modality: Modality::Strength,
+        en: "Lateral raise",
+        es: "Elevación lateral",
+        primary: &[Muscle::LateralDeltoids],
+        secondary: &[],
+        equipment: &[Equipment::Dumbbell],
+    },
+    Fixture {
+        id: RUN,
+        slug: "running",
+        modality: Modality::Cardio,
+        en: "Running",
+        es: "Correr",
+        primary: &[Muscle::Quadriceps, Muscle::Calves],
+        secondary: &[Muscle::Hamstrings, Muscle::Glutes],
+        equipment: &[],
+    },
+    Fixture {
+        id: SWIM,
+        slug: "freestyle-swim",
+        modality: Modality::Swimming,
+        en: "Freestyle swim",
+        es: "Natación libre",
+        primary: &[Muscle::UpperBack, Muscle::FrontDeltoids],
+        secondary: &[Muscle::Triceps],
+        equipment: &[Equipment::Pool],
+    },
+    Fixture {
+        id: PULL_UP,
+        slug: "pull-up",
+        modality: Modality::Calisthenics,
+        en: "Pull-up",
+        es: "Dominada",
+        primary: &[Muscle::UpperBack],
+        secondary: &[Muscle::Biceps],
+        equipment: &[Equipment::PullUpBar],
+    },
+];
+
+/// Write the test catalog to `path`.
+pub fn build_catalog(path: &Path) {
+    let conn = rusqlite::Connection::open(path).expect("catalog file");
+    conn.execute_batch(CATALOG_SCHEMA).expect("catalog schema");
+    conn.execute(
+        "INSERT INTO catalog_meta (key, value) VALUES ('schema_version', ?1), ('version', '7')",
+        [CATALOG_SCHEMA_VERSION.to_string()],
+    )
+    .expect("meta");
+    for fixture in CATALOG {
+        let equipment = fixture
+            .equipment
+            .iter()
+            .fold(EquipmentSet::default(), |set, item| set.with(*item));
+        let activity = match fixture.slug {
+            "running" => Some(myos_core::cardio::CardioActivity::Running.code()),
+            _ => None,
+        };
+        conn.execute(
+            "INSERT INTO exercise (id, slug, modality, cardio_activity, equipment_mask, level, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1, 1)",
+            rusqlite::params![
+                uuid::Uuid::from_u128(fixture.id).as_bytes().as_slice(),
+                fixture.slug,
+                fixture.modality.code(),
+                activity,
+                equipment.bits().cast_signed(),
+            ],
+        )
+        .expect("exercise");
+        for (lang, name) in [("en", fixture.en), ("es", fixture.es)] {
+            conn.execute(
+                "INSERT INTO exercise_name (exercise_id, lang, name) VALUES (?1, ?2, ?3)",
+                rusqlite::params![
+                    uuid::Uuid::from_u128(fixture.id).as_bytes().as_slice(),
+                    lang,
+                    name
+                ],
+            )
+            .expect("name");
+        }
+        for (muscles, role) in [
+            (fixture.primary, MuscleRole::Primary),
+            (fixture.secondary, MuscleRole::Secondary),
+        ] {
+            for muscle in muscles {
+                conn.execute(
+                    "INSERT INTO exercise_target (exercise_id, muscle, role) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![
+                        uuid::Uuid::from_u128(fixture.id).as_bytes().as_slice(),
+                        muscle.code(),
+                        role.code()
+                    ],
+                )
+                .expect("target");
+            }
+        }
+    }
+    conn.execute_batch("INSERT INTO exercise_search (exercise_search) VALUES ('rebuild')")
+        .expect("search index");
+}
+
+#[derive(Debug, Default)]
+struct Memory(Mutex<HashMap<String, String>>);
+
+impl SecretStore for Memory {
+    fn get(&self, key: &str) -> Result<Option<Zeroizing<String>>, PlatformError> {
+        Ok(self
+            .0
+            .lock()
+            .expect("lock")
+            .get(key)
+            .cloned()
+            .map(Zeroizing::new))
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), PlatformError> {
+        self.0
+            .lock()
+            .expect("lock")
+            .insert(key.into(), value.into());
+        Ok(())
+    }
+    fn remove(&self, key: &str) -> Result<(), PlatformError> {
+        self.0.lock().expect("lock").remove(key);
+        Ok(())
+    }
+}
+
+impl KeyValue for Memory {
+    fn get(&self, key: &str) -> Result<Option<String>, PlatformError> {
+        Ok(self.0.lock().expect("lock").get(key).cloned())
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), PlatformError> {
+        self.0
+            .lock()
+            .expect("lock")
+            .insert(key.into(), value.into());
+        Ok(())
+    }
+    fn remove(&self, key: &str) -> Result<(), PlatformError> {
+        self.0.lock().expect("lock").remove(key);
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct NoSignIn;
+
+impl SignInProvider for NoSignIn {
+    fn methods(&self) -> Vec<SignInMethod> {
+        vec![SignInMethod::Apple, SignInMethod::Google]
+    }
+    fn credential(&self, _request: &CredentialRequest) -> Result<Credential, SignInError> {
+        Err(SignInError::Unavailable)
+    }
+}
+
+#[derive(Debug)]
+struct Quiet;
+
+impl Notifier for Quiet {
+    fn permission(&self) -> NotificationPermission {
+        NotificationPermission::NotDetermined
+    }
+    fn request_permission(&self) -> NotificationPermission {
+        NotificationPermission::Granted
+    }
+    fn schedule(&self, _notification: &Notification) -> Result<(), PlatformError> {
+        Ok(())
+    }
+    fn cancel_prefixed(&self, _prefix: &str) -> Result<(), PlatformError> {
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct Fixed;
+
+impl Clock for Fixed {
+    fn now(&self) -> Timestamp {
+        Timestamp::from_millisecond(NOW_MS).expect("valid instant")
+    }
+    fn offset_min(&self) -> i16 {
+        0
+    }
+}
+
+#[derive(Debug)]
+struct Files {
+    catalog: PathBuf,
+}
+
+impl StoreOpener for Files {
+    fn open_secondary(&self) -> Result<Store, myos_store::Error> {
+        Err(myos_store::Error::NotFound("secondary"))
+    }
+    fn reset(&self, store: Store) -> Result<Store, myos_store::Error> {
+        Ok(store)
+    }
+    fn attach_references(&self, store: &mut Store) -> Result<(), myos_store::Error> {
+        store
+            .attach_reference(Reference::Catalog, &self.catalog)
+            .map(drop)
+    }
+}
+
+/// What the database holds before the app starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seed {
+    /// Nothing: onboarding from the start.
+    Fresh,
+    /// Onboarding done, a goal, nothing logged.
+    FirstDay,
+    /// A trained week and the weeks before, records, a weigh-in.
+    Trained,
+    /// [`Seed::Trained`] with a session being logged now.
+    Live,
+    /// No database at all: every read fails.
+    Broken,
+}
+
+/// A started app and where its files are.
+pub struct Harness {
+    pub dir: PathBuf,
+    pub core: myos_ui::Core,
+    pub recorder: Recorder,
+}
+
+fn session(
+    store: &mut Store,
+    day: Date,
+    hour: i64,
+    sets: &[SetRecord],
+    end: bool,
+) -> myos_core::session::SessionId {
+    let started_at = day.at(i8::try_from(hour).expect("hour"), 0, 0, 0);
+    let started_at = jiff::tz::Offset::UTC
+        .to_timestamp(started_at)
+        .expect("instant");
+    let id = store
+        .start_session(SessionDraft {
+            started_at,
+            day,
+            tz_offset_min: 0,
+            origin: SessionOrigin::Manual,
+        })
+        .expect("session");
+    for set in sets {
+        store.log_set(id, set).expect("set");
+    }
+    if end {
+        store
+            .end_session(
+                id,
+                started_at
+                    .checked_add(jiff::SignedDuration::from_mins(48))
+                    .expect("end"),
+            )
+            .expect("end");
+    }
+    id
+}
+
+fn lift(id: u128, kg: f64, reps: u16) -> SetRecord {
+    SetRecord::new(exercise(id)).with_lift(Mass::from_kg(kg).expect("mass"), reps)
+}
+
+fn seed(store: &mut Store, seed: Seed, theme: Theme) {
+    let preferences = Preferences {
+        theme,
+        ..Preferences::default()
+    };
+    store.set_preferences(&preferences).expect("preferences");
+    if seed == Seed::Fresh {
+        return;
+    }
+    store
+        .set_goal(GoalPeriod {
+            from: date(2026, 9, 1),
+            goal: Goal::Hypertrophy,
+            level: Level::Intermediate,
+        })
+        .expect("goal");
+    store
+        .create_equipment_profile(&EquipmentProfile {
+            name: "Gym".into(),
+            is_default: true,
+            items: [
+                Equipment::Barbell,
+                Equipment::Dumbbell,
+                Equipment::Bench,
+                Equipment::PullUpBar,
+            ]
+            .into_iter()
+            .map(|equipment| EquipmentItem {
+                equipment,
+                max_load: None,
+            })
+            .collect(),
+        })
+        .expect("equipment");
+    if seed == Seed::FirstDay {
+        return;
+    }
+    for weeks_back in (1..=8_i64).rev() {
+        let day = today()
+            .checked_sub(jiff::Span::new().weeks(weeks_back))
+            .expect("day");
+        let load = 2.5f64.mul_add((8 - weeks_back) as f64, 70.0);
+        session(
+            store,
+            day,
+            18,
+            &[
+                lift(BENCH, load, 8),
+                lift(BENCH, load, 8),
+                lift(BENCH, load, 7),
+                lift(SQUAT, load + 20.0, 6),
+                lift(SQUAT, load + 20.0, 6),
+                lift(ROW, 22.0 + (8 - weeks_back) as f64, 10),
+            ],
+            true,
+        );
+    }
+    let monday = date(2026, 11, 16);
+    session(
+        store,
+        monday,
+        18,
+        &[
+            lift(BENCH, 92.5, 8),
+            lift(BENCH, 92.5, 8),
+            lift(BENCH, 90.0, 9),
+            lift(BENCH, 90.0, 8),
+            lift(LATERAL, 10.0, 15),
+            lift(LATERAL, 10.0, 14),
+            lift(SQUAT, 110.0, 6),
+            lift(SQUAT, 110.0, 6),
+            lift(SQUAT, 110.0, 5),
+            lift(RDL, 80.0, 8).with_side(myos_core::session::Side::Left),
+        ],
+        true,
+    );
+    session(
+        store,
+        date(2026, 11, 17),
+        7,
+        &[SetRecord::new(exercise(RUN))
+            .with_duration(std::time::Duration::from_secs(1_680))
+            .with_distance(myos_core::units::Distance::from_meters(5_200))],
+        true,
+    );
+    let weigh = |store: &mut Store, day: Date, grams: i64| {
+        let measurement = myos_core::body::BodyMeasurement {
+            kind: myos_core::body::MeasurementKind::Weight,
+            side: None,
+            method: myos_core::body::MeasurementMethod::Unspecified,
+            value: grams,
+            measured_at: jiff::tz::Offset::UTC
+                .to_timestamp(day.at(7, 0, 0, 0))
+                .expect("instant"),
+            day,
+            source: myos_core::body::MeasurementSource::Manual,
+            note: None,
+        };
+        store.record_measurement(&measurement, 0).expect("weight");
+    };
+    weigh(store, date(2026, 11, 10), 79_000);
+    weigh(store, date(2026, 11, 14), 78_700);
+    weigh(store, date(2026, 11, 18), 78_400);
+    if seed == Seed::Live {
+        let now = Timestamp::from_millisecond(NOW_MS).expect("now");
+        let started = now
+            .checked_sub(jiff::SignedDuration::from_mins(18))
+            .expect("start");
+        let id = store
+            .start_session(SessionDraft {
+                started_at: started,
+                day: today(),
+                tz_offset_min: 0,
+                origin: SessionOrigin::Manual,
+            })
+            .expect("live");
+        for set in [lift(ROW, 22.0, 10), lift(ROW, 24.0, 10)] {
+            store.log_set(id, &set).expect("live set");
+        }
+    }
+}
+
+/// Start an app over a fresh temporary database seeded with `seed`.
+pub fn start(name: &str, seed_with: Seed, theme: Theme) -> Harness {
+    let dir = std::env::temp_dir().join(format!(
+        "myos-ui-{name}-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let catalog = dir.join("catalog.db");
+    build_catalog(&catalog);
+    let settings = Arc::new(Memory::default());
+    if !matches!(seed_with, Seed::Fresh) {
+        settings.0.lock().expect("lock").insert(
+            "onboarding".into(),
+            "welcome,goal,training,start,equipment,body,connect".into(),
+        );
+    }
+    let store = if seed_with == Seed::Broken {
+        None
+    } else {
+        let key = DatabaseKey::generate().expect("key");
+        let mut store = Store::open(dir.join("user.db"), &key).expect("store");
+        store
+            .attach_reference(Reference::Catalog, &catalog)
+            .expect("catalog");
+        seed(&mut store, seed_with, theme);
+        Some(store)
+    };
+    let platform = Platform {
+        secrets: Arc::new(Memory::default()),
+        settings,
+        sign_in: Arc::new(NoSignIn),
+        notifier: Arc::new(Quiet),
+        health: Arc::new(myos_app::health::NoHealth),
+        stores: Arc::new(Files { catalog }),
+        clock: Arc::new(Fixed),
+        executor: Arc::new(InlineExecutor),
+        device: DeviceInfo {
+            device_id: uuid::Uuid::from_u128(1),
+            name: Some("Test".into()),
+            platform: Os::Linux,
+        },
+    };
+    let backend = HttpBackend::new("http://127.0.0.1:9").expect("backend");
+    let core = myos_app::App::start(backend, store, platform, "es");
+    core.set_online(false);
+    Harness {
+        dir,
+        core,
+        recorder: Recorder::default(),
+    }
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let _gone = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+thread_local! {
+    static SHELL: std::cell::RefCell<Option<Shell>> = const { std::cell::RefCell::new(None) };
+}
+
+fn app() -> Element {
+    myos_ui::Root.into_element()
+}
+
+/// A window of `size` over `harness` opened at `nav` with `environment`.
+pub fn window(
+    harness: &Harness,
+    nav: Nav,
+    environment: Environment,
+    size: (f32, f32),
+) -> TestingRunner {
+    let shell = Shell::from(ShellInit {
+        core: harness.core.clone(),
+        platform: Rc::new(harness.recorder.clone()),
+        links: myos_app::links::PublicLinks::new("https://myos.example").expect("base"),
+        environment,
+        feeds: myos_ui::Feeds::default(),
+        start: Some(nav),
+    });
+    let (mut test, ()) = TestingRunner::new(
+        app,
+        (size.0, size.1).into(),
+        move |runner| {
+            runner.provide_root_context(move || shell);
+        },
+        1.,
+    );
+    for face in fonts::FACES {
+        test.set_fonts(HashMap::from([(FONT_FAMILY, face)]));
+    }
+    test.set_default_fonts(&[FONT_FAMILY.into()]);
+    test.sync_and_update();
+    test.poll_n(std::time::Duration::from_millis(16), 6);
+    test.sync_and_update();
+    test
+}
+
+/// The phone environment of the tests.
+#[must_use]
+pub fn phone(text_scale: f32) -> Environment {
+    Environment {
+        pointer: Pointer::TouchAndroid,
+        text_scale,
+        safe_area: myos_uikit::Insets {
+            top: 24.,
+            right: 0.,
+            bottom: 16.,
+            left: 0.,
+        },
+        ..Environment::default()
+    }
+}
+
+/// The desktop environment of the tests.
+#[must_use]
+pub fn desktop() -> Environment {
+    Environment {
+        pointer: Pointer::Fine,
+        ..Environment::default()
+    }
+}
+
+/// Where snapshots go, when asked for.
+#[must_use]
+pub fn snapshot_dir() -> Option<PathBuf> {
+    std::env::var_os("MYOS_UI_SNAPSHOT").map(PathBuf::from)
+}

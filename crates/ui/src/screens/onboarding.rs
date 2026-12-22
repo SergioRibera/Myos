@@ -1,0 +1,977 @@
+//! Onboarding: O1 welcome, O2 goal, O3 what you train, O3b starting point,
+//! O4 equipment, O5 body (optional), O6 connect (optional; each permission
+//! explained before the system asks).
+
+use freya::prelude::*;
+use istmo_i18n::t;
+use myos_app::settings::{OnboardingStep, StartingPoint};
+use myos_app::{Action, Observable};
+use myos_core::body::{BodyMeasurement, MeasurementKind, MeasurementMethod, MeasurementSource};
+use myos_core::equipment::{Equipment, EquipmentItem, EquipmentProfile};
+use myos_core::exercise::Modality;
+use myos_core::profile::{Goal, GoalPeriod, Level, Profile, Sex};
+use myos_core::units::Length;
+use myos_uikit::{self as ui, IconName};
+
+use super::common::{self, icon_tile};
+use super::suggestion::goal_name;
+use crate::context::{Shell, use_data, use_observable, use_shell};
+use crate::platform::Haptic;
+
+/// The onboarding flow, starting at the first step not passed yet.
+#[derive(Clone, PartialEq)]
+pub struct Onboarding {
+    first: OnboardingStep,
+}
+
+impl Onboarding {
+    /// Onboarding from `first`.
+    #[must_use]
+    pub const fn new(first: OnboardingStep) -> Self {
+        Self { first }
+    }
+}
+
+/// Goals offered, with their icon and detail.
+pub const GOALS: [(Goal, IconName, &str); 6] = [
+    (
+        Goal::Hypertrophy,
+        IconName::Dumbbell,
+        "goal-hypertrophy-detail",
+    ),
+    (Goal::Strength, IconName::Bolt, "goal-strength-detail"),
+    (Goal::FatLoss, IconName::Flame, "goal-fat-loss-detail"),
+    (Goal::Endurance, IconName::Heart, "goal-endurance-detail"),
+    (Goal::Performance, IconName::Run, "goal-performance-detail"),
+    (Goal::Health, IconName::Profile, "goal-health-detail"),
+];
+
+/// Equipment choices of O4: each sets the pieces it stands for.
+pub const EQUIPMENT: [(&str, &[Equipment]); 9] = [
+    (
+        "onboarding-equipment-gym",
+        &[
+            Equipment::Barbell,
+            Equipment::Dumbbell,
+            Equipment::Kettlebell,
+            Equipment::Cable,
+            Equipment::Machine,
+            Equipment::Bands,
+            Equipment::EzCurlBar,
+            Equipment::PullUpBar,
+            Equipment::Bench,
+            Equipment::MedicineBall,
+            Equipment::ExerciseBall,
+        ],
+    ),
+    ("equipment-dumbbell", &[Equipment::Dumbbell]),
+    (
+        "onboarding-equipment-barbell",
+        &[Equipment::Barbell, Equipment::EzCurlBar],
+    ),
+    ("equipment-pull-up-bar", &[Equipment::PullUpBar]),
+    ("equipment-bands", &[Equipment::Bands]),
+    ("equipment-kettlebell", &[Equipment::Kettlebell]),
+    ("equipment-bench", &[Equipment::Bench]),
+    (
+        "onboarding-equipment-machines",
+        &[Equipment::Machine, Equipment::Cable],
+    ),
+    ("equipment-pool", &[Equipment::Pool]),
+];
+
+/// The step after `step`.
+fn next_of(step: OnboardingStep) -> Option<OnboardingStep> {
+    let at = OnboardingStep::ALL.iter().position(|item| *item == step)?;
+    OnboardingStep::ALL.get(at + 1).copied()
+}
+
+/// Mark `step` passed and move on.
+fn pass(shell: &Shell, mut current: State<OnboardingStep>, step: OnboardingStep) {
+    match shell.core().settings().pass_step(step) {
+        Ok(_) => {
+            if let Some(next) = next_of(step) {
+                current.set(next);
+            }
+        }
+        Err(err) => {
+            log::warn!("onboarding step not saved: {err}");
+            shell.haptic(Haptic::Warning);
+        }
+    }
+}
+
+/// The frame of every step but the welcome: back, progress, skip, title,
+/// content, and the bottom button.
+fn frame(
+    step: OnboardingStep,
+    mut current: State<OnboardingStep>,
+    title: String,
+    subtitle: String,
+    content: Vec<Element>,
+    skip: Option<ui::Action>,
+    footer: Element,
+) -> Element {
+    let index = OnboardingStep::ALL
+        .iter()
+        .position(|item| *item == step)
+        .unwrap_or(1)
+        .saturating_sub(1);
+    let previous = step.previous();
+    let class = ui::use_width_class();
+    let gutter = class.gutter();
+    let bar = rect()
+        .width(Size::fill())
+        .horizontal()
+        .cross_align(Alignment::Center)
+        .content(Content::flex())
+        .spacing(ui::Space::MD)
+        .child(
+            ui::IconButton::new(IconName::Back, common::t("action-back"))
+                .enabled(previous.is_some())
+                .on_press(move || {
+                    if let Some(previous) = previous {
+                        current.set(previous);
+                    }
+                }),
+        )
+        .child(rect().width(Size::flex(1.)).child(ui::StepProgress::new(
+            6,
+            index,
+            t!(
+                "onboarding-step-of",
+                current = (index + 1) as i64,
+                total = 6
+            ),
+        )))
+        .maybe_child(skip.map(|skip| {
+            ui::Button::plain(common::t("action-skip"))
+                .size(ui::ButtonSize::Small)
+                .on_press(skip)
+        }));
+    rect()
+        .expanded()
+        .background(ui::use_theme().palette.ground)
+        .content(Content::flex())
+        .child(
+            ScrollView::new().height(Size::flex(1.)).child(
+                ui::SafeArea::new(ui::Edges::TOP).child(
+                    rect()
+                        .width(Size::fill())
+                        .max_width(Size::px(560.))
+                        .padding((ui::Space::LG, gutter))
+                        .spacing(ui::Space::LG)
+                        .child(bar)
+                        .child(ui::Text::new(title).role(ui::TextRole::Title1))
+                        .child(
+                            ui::Text::new(subtitle)
+                                .role(ui::TextRole::Body)
+                                .tone(ui::Tone::Muted),
+                        )
+                        .children(content),
+                ),
+            ),
+        )
+        .child(
+            ui::SafeArea::new(ui::Edges::BOTTOM).child(
+                rect()
+                    .width(Size::fill())
+                    .max_width(Size::px(560.))
+                    .padding((ui::Space::MD, gutter, ui::Space::LG, gutter))
+                    .child(footer),
+            ),
+        )
+        .into_element()
+}
+
+fn continue_button(on_press: impl FnMut() + 'static, enabled: bool) -> Element {
+    let on_press = on_press;
+    ui::Button::primary(common::t("action-continue"))
+        .size(ui::ButtonSize::Large)
+        .expanded()
+        .enabled(enabled)
+        .on_press(on_press)
+        .into_element()
+}
+
+impl Component for Onboarding {
+    fn render(&self) -> impl IntoElement {
+        let first = self.first;
+        let current = use_state(move || first);
+        let step = current();
+        match step {
+            OnboardingStep::Welcome => Welcome(current).into_element(),
+            OnboardingStep::Goal => GoalStep(current).into_element(),
+            OnboardingStep::Training => TrainingStep(current).into_element(),
+            OnboardingStep::StartingPoint => StartStep(current).into_element(),
+            OnboardingStep::Equipment => EquipmentStep(current).into_element(),
+            OnboardingStep::Body => BodyStep(current).into_element(),
+            OnboardingStep::Connect => ConnectStep(current).into_element(),
+        }
+    }
+}
+
+/// O1.
+#[derive(Clone, PartialEq)]
+struct Welcome(State<OnboardingStep>);
+
+impl Component for Welcome {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let current = self.0;
+        let mut signing_in = use_state(|| false);
+        let palette = ui::use_theme().palette;
+        let map = ui::MuscleMapState::default()
+            .with(ui::BodyRegion::Chest, ui::RegionState::Load(3))
+            .with(ui::BodyRegion::FrontDeltoids, ui::RegionState::Load(2))
+            .with(ui::BodyRegion::LateralDeltoids, ui::RegionState::Load(2))
+            .with(ui::BodyRegion::Biceps, ui::RegionState::Load(2))
+            .with(ui::BodyRegion::Abs, ui::RegionState::Load(1))
+            .with(ui::BodyRegion::Quadriceps, ui::RegionState::Load(3))
+            .with(ui::BodyRegion::Forearms, ui::RegionState::Load(1));
+        let class = ui::use_width_class();
+        let gutter = class.gutter();
+        let start = shell;
+        rect()
+            .expanded()
+            .background(palette.ground)
+            .child(
+                ScrollView::new().child(
+                    ui::SafeArea::new(ui::Edges::ALL).child(
+                        rect()
+                            .width(Size::fill())
+                            .max_width(Size::px(560.))
+                            .padding((ui::Space::XL, gutter))
+                            .spacing(ui::Space::LG)
+                            .cross_align(Alignment::Center)
+                            .child(ui::Logo::new(38.))
+                            .child(
+                                ui::MuscleMap::new(ui::BodyView::Front)
+                                    .state(map)
+                                    .width(Size::px(190.))
+                                    .height(Size::px(364.)),
+                            )
+                            .child(
+                                ui::Text::new(common::t("welcome-title"))
+                                    .role(ui::TextRole::Display)
+                                    .align(TextAlign::Center),
+                            )
+                            .child(
+                                ui::Text::new(common::t("welcome-body"))
+                                    .role(ui::TextRole::Body)
+                                    .tone(ui::Tone::Muted)
+                                    .align(TextAlign::Center),
+                            )
+                            .child(
+                                ui::Button::primary(common::t("welcome-start"))
+                                    .size(ui::ButtonSize::Large)
+                                    .expanded()
+                                    .on_press(move || {
+                                        pass(&start, current, OnboardingStep::Welcome);
+                                    }),
+                            )
+                            .child(
+                                ui::Button::plain(common::t("welcome-have-account"))
+                                    .on_press(move || signing_in.set(true)),
+                            )
+                            .child(
+                                ui::Text::new(common::t("welcome-offline"))
+                                    .role(ui::TextRole::Caption)
+                                    .tone(ui::Tone::Subtle)
+                                    .align(TextAlign::Center),
+                            )
+                            .child(
+                                ui::Text::new(common::t("welcome-not-medical"))
+                                    .role(ui::TextRole::Caption)
+                                    .tone(ui::Tone::Subtle)
+                                    .align(TextAlign::Center),
+                            ),
+                    ),
+                ),
+            )
+            .maybe_child(signing_in().then(|| WelcomeSignIn(signing_in).into_element()))
+    }
+}
+
+/// The sign-in sheet over the welcome screen.
+#[derive(Clone, PartialEq)]
+struct WelcomeSignIn(State<bool>);
+
+impl Component for WelcomeSignIn {
+    fn render(&self) -> impl IntoElement {
+        let mut open = self.0;
+        // The sign-in sheet closes through the navigation; here it closes
+        // the welcome's own flag.
+        let nav = crate::context::use_nav();
+        use_hook(move || {
+            let mut nav = nav;
+            nav.write().open(crate::nav::Sheet::SignIn);
+        });
+        use_side_effect(move || {
+            if nav.read().sheet().is_none() {
+                open.set(false);
+            }
+        });
+        super::sign_in::SignIn.into_element()
+    }
+}
+
+/// O2.
+#[derive(Clone, PartialEq)]
+struct GoalStep(State<OnboardingStep>);
+
+impl Component for GoalStep {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let current = self.0;
+        let saved = use_data(|core| core.settings().view().data().and_then(|view| view.goal));
+        let mut chosen = use_state(move || saved().map(|goal| goal.goal));
+        let options = GOALS
+            .iter()
+            .map(|(goal, icon, detail)| {
+                let goal = *goal;
+                ui::SelectOption::new(*icon, goal_name(goal))
+                    .description(common::t(detail))
+                    .selected(chosen() == Some(goal))
+                    .on_press(move || chosen.set(Some(goal)))
+                    .into_element()
+            })
+            .collect();
+        let save = shell;
+        frame(
+            OnboardingStep::Goal,
+            current,
+            common::t("onboarding-goal-title"),
+            common::t("onboarding-goal-subtitle"),
+            options,
+            None,
+            continue_button(
+                move || {
+                    let Some(goal) = chosen() else { return };
+                    let level = saved().map_or(Level::Beginner, |period| period.level);
+                    let period = GoalPeriod {
+                        from: crate::context::today(),
+                        goal,
+                        level,
+                    };
+                    match save.core().settings().set_goal(period) {
+                        Ok(()) => pass(&save, current, OnboardingStep::Goal),
+                        Err(err) => log::warn!("goal not saved: {err}"),
+                    }
+                },
+                chosen().is_some(),
+            ),
+        )
+    }
+}
+
+/// O3.
+#[derive(Clone, PartialEq)]
+struct TrainingStep(State<OnboardingStep>);
+
+const MODALITIES: [(Modality, IconName); 4] = [
+    (Modality::Strength, IconName::Dumbbell),
+    (Modality::Cardio, IconName::Run),
+    (Modality::Calisthenics, IconName::Calibration),
+    (Modality::Swimming, IconName::Swim),
+];
+
+const LEVELS: [(Level, &str); 3] = [
+    (Level::Beginner, "level-beginner-detail"),
+    (Level::Intermediate, "level-intermediate-detail"),
+    (Level::Advanced, "level-advanced-detail"),
+];
+
+impl Component for TrainingStep {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let current = self.0;
+        let stored = use_data(|core| core.settings().habits().unwrap_or_default());
+        let saved = use_data(|core| core.settings().view().data().and_then(|view| view.goal));
+        let mut habits = use_state(move || *stored.read());
+        let mut level = use_state(move || saved().map(|goal| goal.level));
+        let palette = ui::use_theme().palette;
+        let now = *habits.read();
+        let tiles: Vec<Element> = MODALITIES
+            .iter()
+            .map(|(modality, icon)| {
+                let modality = *modality;
+                let on = now.modalities.contains(modality);
+                rect()
+                    .width(Size::flex(1.))
+                    .min_height(Size::px(88.))
+                    .padding(ui::Space::MD)
+                    .corner_radius(20.)
+                    .background(if on {
+                        palette.surface_raised
+                    } else {
+                        palette.surface
+                    })
+                    .border(
+                        Border::new()
+                            .fill(if on { palette.ink } else { palette.line })
+                            .width(if on { 1.5 } else { 1. }),
+                    )
+                    .spacing(ui::Space::SM)
+                    .a11y_role(AccessibilityRole::CheckBox)
+                    .a11y_focusable(true)
+                    .on_press(move |_| {
+                        let mut habits = habits.write();
+                        let mut set = myos_core::code::CodeSet::default();
+                        for kind in habits.modalities.iter() {
+                            if kind != modality {
+                                set.insert(kind);
+                            }
+                        }
+                        if !on {
+                            set.insert(modality);
+                        }
+                        habits.modalities = set;
+                    })
+                    .child(
+                        rect()
+                            .width(Size::fill())
+                            .horizontal()
+                            .content(Content::flex())
+                            .child(rect().width(Size::flex(1.)).child(icon_tile(*icon)))
+                            .child(
+                                ui::Icon::new(if on { IconName::Check } else { IconName::Plus })
+                                    .color(if on {
+                                        palette.accent
+                                    } else {
+                                        palette.ink_subtle
+                                    }),
+                            ),
+                    )
+                    .child(
+                        ui::Text::new(crate::format::modality(modality))
+                            .role(ui::TextRole::BodyStrong),
+                    )
+                    .into_element()
+            })
+            .collect();
+        let mut rows = Vec::new();
+        for pair in tiles.chunks(2) {
+            rows.push(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .spacing(ui::Space::SM)
+                    .children(pair.to_vec())
+                    .into_element(),
+            );
+        }
+        rows.push(ui::SectionHeader::new(common::t("onboarding-days")).into_element());
+        rows.push(
+            ui::SegmentedControl::new(
+                (1..=7).map(|day: u8| day.to_string().into()).collect(),
+                usize::from(now.days_per_week.clamp(1, 7) - 1),
+            )
+            .on_select(move |index: usize| {
+                habits.write().days_per_week = u8::try_from(index + 1).unwrap_or(3);
+            })
+            .into_element(),
+        );
+        rows.push(ui::SectionHeader::new(common::t("onboarding-level")).into_element());
+        for (option, detail) in LEVELS {
+            rows.push(
+                ui::SelectOption::new(IconName::Progress, crate::format::level(option))
+                    .description(common::t(detail))
+                    .selected(level() == Some(option))
+                    .on_press(move || level.set(Some(option)))
+                    .into_element(),
+            );
+        }
+        let save = shell;
+        frame(
+            OnboardingStep::Training,
+            current,
+            common::t("onboarding-training-title"),
+            common::t("onboarding-training-subtitle"),
+            rows,
+            None,
+            continue_button(
+                move || {
+                    let Some(level) = level() else { return };
+                    let settings = save.core().settings();
+                    let goal = settings.view().data().and_then(|view| view.goal);
+                    let period = GoalPeriod {
+                        from: crate::context::today(),
+                        goal: goal.map_or(Goal::Health, |goal| goal.goal),
+                        level,
+                    };
+                    let result = settings
+                        .set_habits(*habits.read())
+                        .and_then(|()| settings.set_goal(period));
+                    match result {
+                        Ok(()) => pass(&save, current, OnboardingStep::Training),
+                        Err(err) => log::warn!("training habits not saved: {err}"),
+                    }
+                },
+                level().is_some() && !now.modalities.is_empty(),
+            ),
+        )
+    }
+}
+
+/// O3b.
+#[derive(Clone, PartialEq)]
+struct StartStep(State<OnboardingStep>);
+
+const STARTS: [(StartingPoint, IconName, &str, &str); 4] = [
+    (
+        StartingPoint::Continuous,
+        IconName::Dumbbell,
+        "start-continuous",
+        "start-continuous-detail",
+    ),
+    (
+        StartingPoint::Returning,
+        IconName::Timer,
+        "start-returning",
+        "start-returning-detail",
+    ),
+    (
+        StartingPoint::Beginner,
+        IconName::Profile,
+        "start-beginner",
+        "start-beginner-detail",
+    ),
+    (
+        StartingPoint::Injury,
+        IconName::Alert,
+        "start-injury",
+        "start-injury-detail",
+    ),
+];
+
+impl Component for StartStep {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let current = self.0;
+        let stored = use_data(|core| core.settings().starting_point().ok().flatten());
+        let mut chosen = use_state(move || *stored.read());
+        let mut content: Vec<Element> = STARTS
+            .iter()
+            .map(|(point, icon, title, detail)| {
+                let point = *point;
+                ui::SelectOption::new(*icon, common::t(title))
+                    .description(common::t(detail))
+                    .selected(chosen() == Some(point))
+                    .on_press(move || chosen.set(Some(point)))
+                    .into_element()
+            })
+            .collect();
+        if chosen().is_some_and(StartingPoint::calibrates) {
+            let palette = ui::use_theme().palette;
+            content.push(
+                rect()
+                    .width(Size::fill())
+                    .padding(ui::Space::LG)
+                    .corner_radius(20.)
+                    .border(Border::new().fill(palette.deficit).width(1.5))
+                    .spacing(ui::Space::SM)
+                    .child(
+                        ui::Text::new(common::t("start-calibration-title").to_uppercase())
+                            .role(ui::TextRole::Tag)
+                            .tone(ui::Tone::Deficit),
+                    )
+                    .child(
+                        ui::Text::new(if chosen() == Some(StartingPoint::Injury) {
+                            common::t("start-calibration-injury")
+                        } else {
+                            common::t("start-calibration-body")
+                        })
+                        .role(ui::TextRole::Detail)
+                        .tone(ui::Tone::Muted),
+                    )
+                    .into_element(),
+            );
+        }
+        let save = shell;
+        frame(
+            OnboardingStep::StartingPoint,
+            current,
+            common::t("onboarding-start-title"),
+            common::t("onboarding-start-subtitle"),
+            content,
+            None,
+            continue_button(
+                move || {
+                    let Some(point) = chosen() else { return };
+                    match save.core().settings().set_starting_point(point) {
+                        Ok(()) => pass(&save, current, OnboardingStep::StartingPoint),
+                        Err(err) => log::warn!("starting point not saved: {err}"),
+                    }
+                },
+                chosen().is_some(),
+            ),
+        )
+    }
+}
+
+/// O4.
+#[derive(Clone, PartialEq)]
+struct EquipmentStep(State<OnboardingStep>);
+
+impl Component for EquipmentStep {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let current = self.0;
+        let stored = use_data(|core| {
+            core.settings()
+                .view()
+                .data()
+                .and_then(|view| view.equipment.first().cloned())
+        });
+        let mut pieces = use_state(move || {
+            stored
+                .read()
+                .as_ref()
+                .map(|(_, profile)| profile.available())
+                .unwrap_or_default()
+        });
+        let mut none = use_state(|| false);
+        let have = *pieces.read();
+        let mut chips: Vec<Element> = EQUIPMENT
+            .iter()
+            .map(|(label, items)| {
+                let items: Vec<Equipment> = items.to_vec();
+                let on = items.iter().all(|item| have.contains(*item));
+                ui::Chip::new(common::t(label))
+                    .kind(if on {
+                        ui::ChipKind::Selected
+                    } else {
+                        ui::ChipKind::Neutral
+                    })
+                    .icon(if on { IconName::Check } else { IconName::Plus })
+                    .on_press(move || {
+                        none.set(false);
+                        let mut set = *pieces.read();
+                        if on {
+                            set = set.iter().filter(|item| !items.contains(item)).collect();
+                        } else {
+                            for item in &items {
+                                set.insert(*item);
+                            }
+                        }
+                        pieces.set(set);
+                    })
+                    .into_element()
+            })
+            .collect();
+        chips.push(
+            ui::Chip::new(common::t("equipment-none"))
+                .kind(if none() {
+                    ui::ChipKind::Selected
+                } else {
+                    ui::ChipKind::Neutral
+                })
+                .on_press(move || {
+                    none.toggle();
+                    pieces.set(myos_core::equipment::EquipmentSet::default());
+                })
+                .into_element(),
+        );
+        let mut rows = Vec::new();
+        for line in chips.chunks(2) {
+            rows.push(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .spacing(ui::Space::SM)
+                    .children(line.to_vec())
+                    .into_element(),
+            );
+        }
+        rows.push(
+            ui::Banner::new(
+                ui::Signal::Neutral,
+                IconName::Info,
+                common::t("onboarding-equipment-note"),
+            )
+            .into_element(),
+        );
+        let save = shell;
+        let existing = stored.read().as_ref().map(|(id, _)| *id);
+        frame(
+            OnboardingStep::Equipment,
+            current,
+            common::t("onboarding-equipment-title"),
+            common::t("onboarding-equipment-subtitle"),
+            rows,
+            None,
+            continue_button(
+                move || {
+                    let profile = EquipmentProfile {
+                        name: common::t("onboarding-equipment-profile"),
+                        is_default: true,
+                        items: pieces
+                            .read()
+                            .iter()
+                            .map(|equipment| EquipmentItem {
+                                equipment,
+                                max_load: None,
+                            })
+                            .collect(),
+                    };
+                    let settings = save.core().settings();
+                    let result = match existing {
+                        Some(id) => settings.update_equipment(id, &profile),
+                        None => settings.add_equipment(&profile).map(|_| ()),
+                    };
+                    match result {
+                        Ok(()) => pass(&save, current, OnboardingStep::Equipment),
+                        Err(err) => log::warn!("equipment not saved: {err}"),
+                    }
+                },
+                none() || !have.is_empty(),
+            ),
+        )
+    }
+}
+
+/// O5.
+#[derive(Clone, PartialEq)]
+struct BodyStep(State<OnboardingStep>);
+
+/// A number typed with the user's decimal separator.
+fn parse_number(text: &str) -> Option<f64> {
+    let text = text.trim().replace(',', ".");
+    if text.is_empty() {
+        return None;
+    }
+    text.parse()
+        .ok()
+        .filter(|value: &f64| value.is_finite() && *value > 0.0)
+}
+
+impl Component for BodyStep {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let current = self.0;
+        let units = use_data(|core| core.settings().units().unwrap_or_default());
+        let weight = use_state(String::new);
+        let height = use_state(String::new);
+        let year = use_state(String::new);
+        let mut sex = use_state(|| None::<Sex>);
+        let mut error = use_state(|| None::<String>);
+        let units = units();
+        let mass_label = crate::format::mass_label(units);
+        let sexes = vec![
+            common::t("sex-female").into(),
+            common::t("sex-male").into(),
+            common::t("sex-other").into(),
+        ];
+        let sex_index = match sex() {
+            Some(Sex::Female) => 0,
+            Some(Sex::Male) => 1,
+            Some(Sex::Other) | None => 2,
+        };
+        let content = vec![
+            ui::TextField::new(weight)
+                .label(t!("onboarding-body-weight", unit = mass_label))
+                .placeholder(common::t("onboarding-body-weight-hint"))
+                .into_element(),
+            ui::TextField::new(height)
+                .label(common::t("onboarding-body-height"))
+                .placeholder(common::t("onboarding-body-height-hint"))
+                .into_element(),
+            ui::TextField::new(year)
+                .label(common::t("onboarding-body-year"))
+                .placeholder(common::t("onboarding-body-year-hint"))
+                .error(error.read().clone())
+                .into_element(),
+            ui::SectionHeader::new(common::t("onboarding-body-sex")).into_element(),
+            ui::SegmentedControl::new(sexes, sex_index)
+                .on_select(move |index: usize| {
+                    sex.set(match index {
+                        0 => Some(Sex::Female),
+                        1 => Some(Sex::Male),
+                        _ => Some(Sex::Other),
+                    });
+                })
+                .into_element(),
+            rect()
+                .horizontal()
+                .spacing(ui::Space::SM)
+                .child(ui::Icon::new(IconName::Lock).color(ui::use_theme().palette.ink_subtle))
+                .child(
+                    ui::Text::new(common::t("onboarding-body-private"))
+                        .role(ui::TextRole::Caption)
+                        .tone(ui::Tone::Subtle),
+                )
+                .into_element(),
+        ];
+        let skip_shell = shell.clone();
+        let save = shell;
+        frame(
+            OnboardingStep::Body,
+            current,
+            common::t("onboarding-body-title"),
+            common::t("onboarding-body-subtitle"),
+            content,
+            Some(ui::Action::new(move || {
+                pass(&skip_shell, current, OnboardingStep::Body);
+            })),
+            continue_button(
+                move || {
+                    let birth_year = year.read().trim().parse::<i16>().ok();
+                    let profile = Profile {
+                        birth_year,
+                        sex: sex(),
+                        height: parse_number(&height.read()).map(|cm| {
+                            Length::from_millimeters((cm * 10.0).round().clamp(0.0, 3_000.0) as u32)
+                        }),
+                        max_heart_rate: None,
+                        resting_heart_rate: None,
+                        somatotype: None,
+                    };
+                    let settings = save.core().settings();
+                    if let Err(err) = settings.set_profile(&profile) {
+                        log::info!("profile refused: {err}");
+                        error.set(Some(common::t("onboarding-body-year-error")));
+                        save.haptic(Haptic::Warning);
+                        return;
+                    }
+                    if let Some(mass) =
+                        parse_number(&weight.read()).and_then(|value| units.parse_mass(value))
+                    {
+                        let measurement = BodyMeasurement {
+                            kind: MeasurementKind::Weight,
+                            side: None,
+                            method: MeasurementMethod::Unspecified,
+                            value: i64::from(mass.grams()),
+                            measured_at: save.core().now(),
+                            day: save.core().today(),
+                            source: MeasurementSource::Manual,
+                            note: None,
+                        };
+                        if let Err(err) = save.core().body().record(&measurement) {
+                            log::warn!("weight not saved: {err}");
+                        }
+                    }
+                    pass(&save, current, OnboardingStep::Body);
+                },
+                true,
+            ),
+        )
+    }
+}
+
+/// O6.
+#[derive(Clone, PartialEq)]
+struct ConnectStep(State<OnboardingStep>);
+
+impl Component for ConnectStep {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let current = self.0;
+        let health = use_data(|core| core.health().availability());
+        let reminders = use_data(|core| core.reminders().view().data().map(|view| view.permission));
+        let (health_action, health_state) = use_observable(|| Observable::new(Action::Idle));
+        let (notify_action, notify_state) = use_observable(|| Observable::new(Action::Idle));
+        let mut content = Vec::new();
+        let available = matches!(health(), myos_app::health::HealthAvailability::Available);
+        let health_button = {
+            let core = shell.core().clone();
+            let action = health_action;
+            match &*health_state.read() {
+                Action::Done => ui::Button::secondary(common::t("connect-done"))
+                    .size(ui::ButtonSize::Medium)
+                    .icon(IconName::Check)
+                    .enabled(false),
+                state => ui::Button::secondary(common::t("connect-allow"))
+                    .size(ui::ButtonSize::Medium)
+                    .loading(matches!(state, Action::Running))
+                    .enabled(available)
+                    .on_press(move || {
+                        core.perform(&action, |app| {
+                            app.health().request_access()?;
+                            app.health().import().map(|_| ())
+                        });
+                    }),
+            }
+        };
+        content.push(
+            ui::ListRow::new(common::t("connect-health"))
+                .subtitle(if available {
+                    common::t("connect-health-detail")
+                } else {
+                    common::t(crate::messages::MessageId::message_id(&health()))
+                })
+                .leading(ui::Leading::Tile(IconName::Heart, ui::Signal::Neutral))
+                .trailing(ui::Trailing::Element(health_button.into_element()))
+                .into_element(),
+        );
+        let notify_button = {
+            let core = shell.core().clone();
+            let action = notify_action;
+            let granted = matches!(
+                reminders(),
+                Some(myos_app::platform::NotificationPermission::Granted)
+            );
+            if granted || matches!(&*notify_state.read(), Action::Done) {
+                ui::Button::secondary(common::t("connect-done"))
+                    .size(ui::ButtonSize::Medium)
+                    .icon(IconName::Check)
+                    .enabled(false)
+            } else {
+                ui::Button::secondary(common::t("connect-allow"))
+                    .size(ui::ButtonSize::Medium)
+                    .loading(matches!(&*notify_state.read(), Action::Running))
+                    .on_press(move || {
+                        core.perform(&action, |app| {
+                            app.reminders().request_permission().map(|_| ())
+                        });
+                    })
+            }
+        };
+        content.push(
+            ui::ListRow::new(common::t("connect-notifications"))
+                .subtitle(common::t("connect-notifications-detail"))
+                .leading(ui::Leading::Tile(IconName::Bell, ui::Signal::Neutral))
+                .trailing(ui::Trailing::Element(notify_button.into_element()))
+                .into_element(),
+        );
+        for state in [&*health_state.read(), &*notify_state.read()] {
+            if let Action::Failed(error) = state {
+                content.push(
+                    ui::Banner::new(
+                        ui::Signal::Excess,
+                        IconName::Alert,
+                        crate::messages::error_text(error),
+                    )
+                    .into_element(),
+                );
+            }
+        }
+        content.push(
+            ui::Text::new(common::t("connect-privacy"))
+                .role(ui::TextRole::Caption)
+                .tone(ui::Tone::Subtle)
+                .into_element(),
+        );
+        let skip_shell = shell.clone();
+        let done = shell;
+        frame(
+            OnboardingStep::Connect,
+            current,
+            common::t("onboarding-connect-title"),
+            common::t("onboarding-connect-subtitle"),
+            content,
+            Some(ui::Action::new(move || {
+                pass(&skip_shell, current, OnboardingStep::Connect);
+            })),
+            ui::Button::primary(common::t("onboarding-see-map"))
+                .size(ui::ButtonSize::Large)
+                .expanded()
+                .on_press(move || {
+                    pass(&done, current, OnboardingStep::Connect);
+                    done.haptic(Haptic::Success);
+                })
+                .into_element(),
+        )
+    }
+}

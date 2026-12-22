@@ -1,0 +1,117 @@
+//! "¿Por qué esta sugerencia?" (S1): the explanation, the numbers behind
+//! it, where the rule comes from, how sure it is, and the ways to say it
+//! does not apply.
+
+use freya::prelude::*;
+use istmo_i18n::t;
+use myos_app::Screen as Read;
+use myos_app::insights::{Reply, SuggestionCard};
+use myos_core::analysis::InputKey;
+use myos_core::load::SetEquivalents;
+use myos_core::plan::SuggestionId;
+use myos_uikit as ui;
+
+use super::common;
+use super::suggestion;
+use crate::context::{use_data, use_nav, use_shell};
+use crate::platform::Haptic;
+
+/// The sheet of one suggestion.
+#[derive(Clone, PartialEq)]
+pub struct Why(pub SuggestionId);
+
+fn input(card: &SuggestionCard, key: InputKey) -> Option<f64> {
+    card.inputs
+        .iter()
+        .find(|input| input.key == key)
+        .map(|input| SetEquivalents::from_milli(input.value).get())
+}
+
+/// What was logged and the range it was compared with, when the rule
+/// recorded them.
+fn numbers(card: &SuggestionCard) -> Vec<(String, String)> {
+    let mut reasons = Vec::new();
+    if let Some(volume) = input(card, InputKey::WeekVolume) {
+        let estimated = input(card, InputKey::EstimatedVolume).unwrap_or(0.0);
+        let text = if estimated > 0.0 {
+            t!(
+                "why-logged-estimated",
+                volume = crate::format::sets(volume),
+                estimated = crate::format::sets(estimated)
+            )
+        } else {
+            t!("why-logged", volume = crate::format::sets(volume))
+        };
+        reasons.push((common::t("why-logged-title"), text));
+    }
+    if let (Some(min), Some(upper)) = (
+        input(card, InputKey::RangeMin),
+        input(card, InputKey::RangeUpper),
+    ) {
+        reasons.push((
+            common::t("why-range-title"),
+            t!(
+                "why-range",
+                min = crate::format::sets(min),
+                upper = crate::format::sets(upper)
+            ),
+        ));
+    }
+    reasons
+}
+
+impl Component for Why {
+    fn render(&self) -> impl IntoElement {
+        let id = self.0;
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let cards = use_data(|core| core.insights().suggestions());
+        let card = match &*cards.read() {
+            Read::Ready(cards) => cards.iter().find(|card| card.id == id).cloned(),
+            Read::Empty(_) | Read::Failed(_) => None,
+        };
+        let Some(card) = card else {
+            // Answered elsewhere (another device synced it): nothing to show.
+            return ui::Sheet::new()
+                .title(common::t("why-title"))
+                .on_dismiss(move || nav.write().close())
+                .child(
+                    ui::Text::new(common::t("why-gone"))
+                        .role(ui::TextRole::Body)
+                        .tone(ui::Tone::Muted),
+                )
+                .into_element();
+        };
+        let mut sheet = ui::WhySheet::new(
+            suggestion::title(&card),
+            common::t("why-disclaimer"),
+            common::t("why-understood"),
+        )
+        .reason(common::t("why-explanation-title"), suggestion::body(&card));
+        for (title, text) in numbers(&card) {
+            sheet = sheet.reason(title, text);
+        }
+        sheet = sheet
+            .reason(common::t("why-basis-title"), suggestion::basis(card.basis))
+            .reason(
+                common::t("why-confidence-title"),
+                suggestion::confidence(&card),
+            )
+            .dismiss_heading(common::t("why-not-for-me"));
+        for (reason, label) in suggestion::DISMISS_REASONS {
+            let shell = shell.clone();
+            sheet = sheet.dismissal(common::t(label), move || {
+                match shell
+                    .core()
+                    .insights()
+                    .answer(id, Reply::NotApplicable(Some(reason)))
+                {
+                    Ok(()) => shell.haptic(Haptic::Success),
+                    Err(err) => log::warn!("answer failed: {err}"),
+                }
+                nav.write().close();
+            });
+        }
+        sheet.on_close(move || nav.write().close()).into_element()
+    }
+}

@@ -1,0 +1,527 @@
+//! Hoy (M1) and its first day (E1): the week strip, the muscle week on the
+//! body map, today's suggestion and the way into logging.
+
+use freya::prelude::*;
+use istmo_i18n::t;
+use jiff::civil::Date;
+use myos_app::Screen as Read;
+use myos_app::insights::{Reply, SuggestionCard};
+use myos_app::training::{HomeNotice, HomeView, MuscleLoad, RangeStatus, SessionCard};
+use myos_core::volume::DaySpan;
+use myos_uikit::{self as ui, IconName};
+
+use super::common::{self, failed, map_state, page, page_of};
+use super::suggestion;
+use crate::context::{use_data, use_nav, use_shell};
+use crate::messages::MessageId as _;
+use crate::nav::{Route, Sheet, Tab};
+use crate::platform::Haptic;
+
+/// The Hoy tab root.
+#[derive(Clone, PartialEq)]
+pub struct Today;
+
+/// Muscles the legend lists: the most notable first (excess, deficits,
+/// then the most trained), at most four.
+#[must_use]
+pub fn notable(muscles: &[MuscleLoad]) -> Vec<MuscleLoad> {
+    let rank = |load: &MuscleLoad| match load.status {
+        RangeStatus::Above => 0,
+        RangeStatus::Below => 1,
+        RangeStatus::Within => 2,
+        RangeStatus::NoRange => 3,
+    };
+    let mut trained: Vec<MuscleLoad> = muscles
+        .iter()
+        .filter(|load| load.volume > 0.0 || load.status == RangeStatus::Below)
+        .cloned()
+        .collect();
+    trained.sort_by(|a, b| rank(a).cmp(&rank(b)).then(b.volume.total_cmp(&a.volume)));
+    trained.truncate(4);
+    trained
+}
+
+/// Part of the week's range minimums reached: counted sets up to each
+/// minimum over the sum of the minimums.
+#[must_use]
+pub fn goal_progress(muscles: &[MuscleLoad]) -> Option<(f64, f64)> {
+    let (done, wanted) = muscles
+        .iter()
+        .filter_map(|load| load.range.map(|(min, _, _)| (load.volume.min(min), min)))
+        .fold((0.0, 0.0), |(done, wanted), (part, min)| {
+            (done + part, wanted + min)
+        });
+    (wanted > 0.0).then_some((done, wanted))
+}
+
+fn week_strip(week: DaySpan, today: Date, sessions: &[SessionCard]) -> ui::WeekStrip {
+    let mut days = Vec::new();
+    let mut today_index = 0;
+    let mut day = week.first();
+    for index in 0..7 {
+        let trained = sessions.iter().any(|session| session.day == day);
+        if day == today {
+            today_index = index;
+        }
+        days.push(ui::WeekDay {
+            label: crate::format::weekday_initial(day).into(),
+            state: if trained {
+                ui::DayState::Done
+            } else {
+                ui::DayState::Empty
+            },
+            description: if trained {
+                t!("week-day-trained", day = crate::format::day_overline(day))
+            } else {
+                t!("week-day-empty", day = crate::format::day_overline(day))
+            }
+            .into(),
+        });
+        match day.tomorrow() {
+            Ok(next) => day = next,
+            Err(_) => break,
+        }
+    }
+    ui::WeekStrip::new(days).today(today_index)
+}
+
+fn legend_row(load: &MuscleLoad, week_complete: bool) -> Element {
+    let palette = ui::use_theme().palette;
+    let signal = common::signal(load.status, week_complete);
+    let color = match signal {
+        ui::Signal::Excess => palette.excess,
+        ui::Signal::Deficit => palette.deficit,
+        ui::Signal::Positive | ui::Signal::Neutral => palette.accent,
+    };
+    let status = match (load.status, week_complete) {
+        (RangeStatus::Below, false) => common::to_go(load),
+        _ => common::status_text(load, true),
+    };
+    let tone = match signal {
+        ui::Signal::Excess => ui::Tone::Excess,
+        ui::Signal::Deficit => ui::Tone::Deficit,
+        ui::Signal::Positive | ui::Signal::Neutral => ui::Tone::Primary,
+    };
+    rect()
+        .width(Size::fill())
+        .horizontal()
+        .cross_align(Alignment::Center)
+        .spacing(ui::Space::SM)
+        .child(
+            rect()
+                .width(Size::px(8.))
+                .height(Size::px(8.))
+                .corner_radius(4.)
+                .background(color),
+        )
+        .child(
+            rect().width(Size::flex(1.)).child(
+                ui::Text::new(crate::format::muscle(load.muscle))
+                    .role(ui::TextRole::Detail)
+                    .max_lines(1),
+            ),
+        )
+        .child(ui::Text::new(status).role(ui::TextRole::Detail).tone(tone))
+        .content(Content::flex())
+        .into_element()
+}
+
+/// The "Tu semana muscular" card: both views, the goal ring and the legend.
+fn week_card(home: &HomeView) -> Element {
+    let mut nav = use_nav();
+    let class = ui::use_width_class();
+    let state = map_state(&home.muscles, home.week_complete);
+    let (figure_w, figure_h) = match class {
+        ui::WidthClass::Compact => (78., 150.),
+        ui::WidthClass::Medium => (110., 210.),
+        ui::WidthClass::Expanded => (150., 288.),
+    };
+    let figure = |view: ui::BodyView| {
+        ui::MuscleMap::new(view)
+            .state(state)
+            .width(Size::px(figure_w))
+            .height(Size::px(figure_h))
+            .on_region_press(move |hit: ui::MuscleHit| {
+                if let Some(muscle) = common::muscle_of(hit.region) {
+                    nav.write().push(Route::Muscle(muscle));
+                }
+            })
+    };
+    let progress = goal_progress(&home.muscles);
+    let ring = progress.map(|(done, wanted)| {
+        rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(ui::Space::MD)
+            .child(
+                ui::ProgressRing::new(
+                    (done / wanted) as f32,
+                    t!(
+                        "week-goal-summary",
+                        done = crate::format::sets(done),
+                        wanted = crate::format::sets(wanted)
+                    ),
+                )
+                .center(crate::format::percent(done / wanted)),
+            )
+            .child(
+                rect()
+                    .child(
+                        ui::Text::new(common::t("week-goal"))
+                            .role(ui::TextRole::Detail)
+                            .tone(ui::Tone::Muted),
+                    )
+                    .child(
+                        ui::Text::new(t!(
+                            "week-goal-sets",
+                            done = crate::format::sets(done.floor()),
+                            wanted = crate::format::sets(wanted.ceil())
+                        ))
+                        .role(ui::TextRole::BodyStrong),
+                    ),
+            )
+            .into_element()
+    });
+    let legend = notable(&home.muscles);
+    ui::Card::new()
+        .width(Size::fill())
+        .child(ui::Text::new(common::t("week-title")).role(ui::TextRole::CardTitle))
+        .child(
+            ui::Text::new(common::t("week-subtitle"))
+                .role(ui::TextRole::Detail)
+                .tone(ui::Tone::Muted),
+        )
+        .child(
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .spacing(ui::Space::LG)
+                .content(Content::flex())
+                .child(
+                    rect()
+                        .horizontal()
+                        .spacing(ui::Space::XS)
+                        .child(figure(ui::BodyView::Front))
+                        .child(figure(ui::BodyView::Back)),
+                )
+                .child(
+                    rect()
+                        .width(Size::flex(1.))
+                        .spacing(ui::Space::SM)
+                        .maybe_child(ring)
+                        .children(
+                            legend
+                                .iter()
+                                .map(|load| legend_row(load, home.week_complete)),
+                        )
+                        .child(
+                            ui::Button::plain(common::t("week-see-map"))
+                                .size(ui::ButtonSize::Small)
+                                .on_press(move || nav.write().select(Tab::Map)),
+                        ),
+                ),
+        )
+        .into_element()
+}
+
+/// The empty map card of the first day (E1).
+#[derive(Clone, PartialEq)]
+struct FirstDayCard;
+
+impl Component for FirstDayCard {
+    fn render(&self) -> impl IntoElement {
+        first_day_card()
+    }
+}
+
+fn first_day_card() -> Element {
+    let shell = use_shell();
+    let health = use_data(|core| core.health().availability());
+    let import = matches!(health(), myos_app::health::HealthAvailability::Available);
+    let state = ui::EmptyState::new(common::t("first-map-title"), common::t("first-map-body"))
+        .art(ui::EmptyArt::Element(
+            ui::MuscleMap::new(ui::BodyView::Front)
+                .width(Size::px(90.))
+                .height(Size::px(172.))
+                .into_element(),
+        ))
+        .horizontal();
+    let state = if import {
+        state
+            .action(
+                common::t("first-map-import"),
+                Some(IconName::Sync),
+                move || {
+                    let core = shell.core().clone();
+                    let spawned = std::thread::Builder::new()
+                        .name("myos-health-import".into())
+                        .spawn(move || {
+                            if let Err(err) = core
+                                .health()
+                                .request_access()
+                                .and_then(|_| core.health().import())
+                            {
+                                log::warn!("health import failed: {err}");
+                            }
+                        });
+                    if let Err(err) = spawned {
+                        log::warn!("cannot start the health import: {err}");
+                    }
+                },
+            )
+            .note(common::t("first-map-import-note"))
+    } else {
+        state
+    };
+    ui::Card::new()
+        .width(Size::fill())
+        .child(state)
+        .into_element()
+}
+
+fn suggestion_card(card: &SuggestionCard) -> Element {
+    let shell = use_shell();
+    let mut nav = use_nav();
+    let id = card.id;
+    let accept = shell.clone();
+    let dismiss = shell;
+    ui::SuggestionCard::new(suggestion::title(card), suggestion::body(card))
+        .on_accept(move || {
+            if let Err(err) = accept.core().insights().answer(id, Reply::Accept) {
+                log::warn!("answer failed: {err}");
+            }
+            accept.haptic(Haptic::Success);
+        })
+        .on_explain(move || nav.write().open(Sheet::Why(id)))
+        .on_dismiss(move || {
+            if let Err(err) = dismiss.core().insights().answer(id, Reply::Ignore(None)) {
+                log::warn!("answer failed: {err}");
+            }
+        })
+        .into_element()
+}
+
+/// The latest session, opening its detail.
+fn last_session(card: &SessionCard) -> Element {
+    let mut nav = use_nav();
+    let (id, day) = (card.id, card.day);
+    let names: Vec<String> = card
+        .exercises
+        .iter()
+        .take(3)
+        .filter_map(|exercise| exercise.name.clone())
+        .collect();
+    ui::Card::new()
+        .width(Size::fill())
+        .child(ui::Text::new(common::t("today-last-session")).role(ui::TextRole::CardTitle))
+        .child(
+            ui::ListRow::new(crate::format::relative_day(
+                card.day,
+                crate::context::today(),
+            ))
+            .subtitle(names.join(" \u{00b7} "))
+            .value(t!("sets-count", count = i64::from(card.sets)))
+            .leading(ui::Leading::Tile(IconName::Dumbbell, ui::Signal::Neutral))
+            .trailing(ui::Trailing::Chevron)
+            .on_press(move || nav.write().push(Route::Session(id, day))),
+        )
+        .into_element()
+}
+
+/// Start a session (or return to the one being logged).
+pub fn start_session(shell: &crate::context::Shell, mut nav: State<Nav>) {
+    let training = shell.core().training();
+    let live = training.live_session().ok().flatten();
+    if live.is_none()
+        && let Err(err) = training.start_session(None)
+    {
+        log::warn!("cannot start a session: {err}");
+        shell.haptic(Haptic::Warning);
+        return;
+    }
+    nav.write().push(Route::Live);
+}
+
+use crate::nav::Nav;
+
+impl Component for Today {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let home = use_data(|core| core.training().home());
+        let suggestions = use_data(|core| core.insights().suggestions());
+        let live = use_data(|core| core.training().live_session().ok().flatten());
+        let week = use_data(|core| {
+            let today = core.today();
+            core.training().history(DaySpan::iso_week(today))
+        });
+        let today = crate::context::today();
+        let wide = ui::use_width_class() == ui::WidthClass::Expanded;
+        let title = if wide {
+            ui::LargeTitle::new(common::t("today-greeting"))
+                .subtitle(crate::format::day_overline(today))
+        } else {
+            ui::LargeTitle::new(common::t("today-greeting"))
+                .overline(crate::format::day_overline(today).to_uppercase())
+        };
+        let title_element = title.into_element();
+        let mut children = vec![title_element.clone()];
+        match &*home.read() {
+            Read::Ready(home) => {
+                let sessions = match &*week.read() {
+                    Read::Ready(sessions) => sessions.clone(),
+                    Read::Empty(_) | Read::Failed(_) => Vec::new(),
+                };
+                let notices: Vec<Element> = home
+                    .notices
+                    .iter()
+                    .filter(|notice| **notice != HomeNotice::NothingRecent)
+                    .map(|notice| {
+                        ui::Banner::new(
+                            ui::Signal::Neutral,
+                            IconName::Info,
+                            common::t(notice.message_id()),
+                        )
+                        .into_element()
+                    })
+                    .collect();
+                let first_day =
+                    home.notices.contains(&HomeNotice::NothingRecent) && home.counted_sets == 0;
+                let map_card = if first_day {
+                    FirstDayCard.into_element()
+                } else {
+                    week_card(home)
+                };
+                let suggestion = match &*suggestions.read() {
+                    Read::Ready(cards) => cards.first().map(suggestion_card),
+                    Read::Empty(_) | Read::Failed(_) => None,
+                };
+                let label = if live().is_some() {
+                    common::t("today-resume-session")
+                } else if first_day {
+                    common::t("today-first-session")
+                } else {
+                    common::t("today-start-session")
+                };
+                let start = shell;
+                let cta = ui::Button::primary(label)
+                    .size(if wide {
+                        ui::ButtonSize::Medium
+                    } else {
+                        ui::ButtonSize::Large
+                    })
+                    .icon(IconName::Play)
+                    .on_press(move || start_session(&start, nav));
+                let log_past = rect()
+                    .width(Size::fill())
+                    .center()
+                    .child(
+                        ui::Button::plain(common::t("today-log-past"))
+                            .size(ui::ButtonSize::Small)
+                            .on_press(move || nav.write().open(Sheet::Register)),
+                    )
+                    .into_element();
+                let strip = week_strip(home.week, today, &sessions);
+                if wide {
+                    // DB1: title and the main action on one row, the map on
+                    // the left, the week and the suggestion on the right.
+                    children = vec![
+                        rect()
+                            .width(Size::fill())
+                            .horizontal()
+                            .cross_align(Alignment::Center)
+                            .content(Content::flex())
+                            .child(rect().width(Size::flex(1.)).child(title_element))
+                            .child(cta)
+                            .into_element(),
+                    ];
+                    children.extend(notices);
+                    children.push(
+                        rect()
+                            .width(Size::fill())
+                            .horizontal()
+                            .content(Content::flex())
+                            .spacing(ui::Space::XXL)
+                            .child(rect().width(Size::flex(1.)).child(map_card))
+                            .child(
+                                rect()
+                                    .width(Size::flex(1.))
+                                    .spacing(ui::Space::LG)
+                                    .child(
+                                        ui::Card::new()
+                                            .width(Size::fill())
+                                            .child(
+                                                ui::Text::new(common::t("week-strip-title"))
+                                                    .role(ui::TextRole::CardTitle),
+                                            )
+                                            .child(strip),
+                                    )
+                                    .maybe_child(suggestion)
+                                    .maybe_child(home.last_session.as_ref().map(last_session))
+                                    .child(log_past),
+                            )
+                            .into_element(),
+                    );
+                    return page_of(common::GRID_WIDTH, children);
+                }
+                children.push(strip.into_element());
+                children.extend(notices);
+                children.push(map_card);
+                children.extend(suggestion);
+                children.push(cta.expanded().into_element());
+                children.push(log_past);
+            }
+            Read::Empty(empty) => children.push(
+                ui::Card::new()
+                    .child(ui::EmptyState::new(
+                        common::t(empty.message_id()),
+                        common::t("today-empty-body"),
+                    ))
+                    .into_element(),
+            ),
+            Read::Failed(error) => children.push(failed(error, None)),
+        }
+        page(children)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use myos_core::muscle::Muscle;
+
+    fn load(muscle: Muscle, volume: f64, status: RangeStatus) -> MuscleLoad {
+        MuscleLoad {
+            muscle,
+            volume,
+            estimated: 0.0,
+            sides: (volume, volume),
+            range: Some((10.0, 14.0, 18.0)),
+            status,
+        }
+    }
+
+    #[test]
+    fn the_legend_leads_with_what_needs_attention() {
+        let muscles = [
+            load(Muscle::Chest, 14.0, RangeStatus::Within),
+            load(Muscle::LowerBack, 20.0, RangeStatus::Above),
+            load(Muscle::Hamstrings, 2.0, RangeStatus::Below),
+            load(Muscle::Calves, 0.0, RangeStatus::NoRange),
+        ];
+        let shown: Vec<Muscle> = notable(&muscles).iter().map(|load| load.muscle).collect();
+        assert_eq!(
+            shown,
+            [Muscle::LowerBack, Muscle::Hamstrings, Muscle::Chest]
+        );
+    }
+
+    #[test]
+    fn goal_progress_counts_each_muscle_up_to_its_minimum() {
+        let muscles = [
+            load(Muscle::Chest, 14.0, RangeStatus::Within),
+            load(Muscle::Hamstrings, 2.0, RangeStatus::Below),
+        ];
+        assert_eq!(goal_progress(&muscles), Some((12.0, 20.0)));
+    }
+}
