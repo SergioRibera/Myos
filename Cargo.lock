@@ -3287,6 +3287,7 @@ dependencies = [
 name = "myos-uikit"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
  "freya",
  "freya-testing",
  "istmo-i18n",

@@ -4,6 +4,7 @@ use freya::prelude::*;
 
 use super::Action;
 use super::press::use_press;
+use super::states::Spinner;
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::theme::use_theme;
@@ -28,9 +29,13 @@ pub enum ButtonKind {
 /// Height of a [`Button`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ButtonSize {
-    /// 56 px, full-width actions.
+    /// 60 px: the one call to action at the bottom of a phone screen.
+    Large,
+    /// 56 px, full-width actions (Penpot component `Botón`).
     #[default]
     Regular,
+    /// 40 px: desktop page headers, dialog rows.
+    Medium,
     /// 28 px, actions inside cards.
     Small,
 }
@@ -62,7 +67,7 @@ impl ButtonKind {
                 pressed: palette.surface_raised,
                 border: Some(palette.line),
                 ink: match size {
-                    ButtonSize::Regular => palette.ink,
+                    ButtonSize::Large | ButtonSize::Regular | ButtonSize::Medium => palette.ink,
                     ButtonSize::Small => palette.ink_muted,
                 },
             },
@@ -101,6 +106,7 @@ pub struct Button {
     size: ButtonSize,
     icon: Option<IconName>,
     enabled: bool,
+    loading: bool,
     on_press: Option<Action>,
     layout: LayoutData,
 }
@@ -115,6 +121,7 @@ impl Button {
             size: ButtonSize::Regular,
             icon: None,
             enabled: true,
+            loading: false,
             on_press: None,
             layout: LayoutData::default(),
         }
@@ -177,6 +184,14 @@ impl Button {
         self
     }
 
+    /// Work in progress: a spinner replaces the icon and presses are
+    /// ignored, so the action cannot run twice.
+    #[must_use]
+    pub const fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
     /// Called on click, tap, Enter or Space.
     #[must_use]
     pub fn on_press(mut self, on_press: impl Into<Action>) -> Self {
@@ -199,10 +214,13 @@ impl Component for Button {
         let press = use_press();
         let colors = self.kind.colors(palette, self.size);
         let (height, padding, role, icon_size) = match self.size {
+            ButtonSize::Large => (Dimen::BUTTON_LARGE, Space::XXL, TextRole::Action, 20.),
             ButtonSize::Regular => (Dimen::BUTTON, Space::XXL, TextRole::Action, 20.),
+            ButtonSize::Medium => (Dimen::BUTTON_MEDIUM, Space::XL, TextRole::BodyStrong, 18.),
             ButtonSize::Small => (Dimen::BUTTON_SMALL, 14., TextRole::ActionSmall, 14.),
         };
-        let fill = if self.enabled && press.active() {
+        let interactive = self.enabled && !self.loading;
+        let fill = if interactive && press.active() {
             Some(colors.pressed)
         } else {
             colors.fill
@@ -230,10 +248,21 @@ impl Component for Button {
                 fill.unwrap_or_else(|| colors.pressed.with_a(0)),
             ))
             .border(border)
-            .maybe_child(
-                self.icon
-                    .map(|icon| Icon::new(icon).size(icon_size).color(colors.ink)),
-            )
+            .maybe_child(if self.loading {
+                Some(
+                    Spinner::new()
+                        .size(icon_size)
+                        .color(colors.ink)
+                        .into_element(),
+                )
+            } else {
+                self.icon.map(|icon| {
+                    Icon::new(icon)
+                        .size(icon_size)
+                        .color(colors.ink)
+                        .into_element()
+                })
+            })
             .child(
                 label()
                     .text(self.label.clone())
@@ -241,6 +270,18 @@ impl Component for Button {
                     .color(colors.ink)
                     .max_lines(1),
             );
+        let body = body.a11y_builder({
+            let loading = self.loading;
+            move |node| {
+                if loading {
+                    node.set_busy();
+                }
+            }
+        });
+        if self.loading && self.enabled {
+            // Keep the full color while busy; only input is blocked.
+            return press.wire(body, AccessibilityRole::Button, true, None);
+        }
         press.wire(
             body,
             AccessibilityRole::Button,
