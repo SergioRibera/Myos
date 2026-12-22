@@ -40,7 +40,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Tu cuerpo | `Body` | O5 | optional (skip); year refused under 16 with the field's error |
 | Conectar | `Connect` | O6 | health available / unavailable (its availability message), allowed; notifications asked, granted; each explained before the system asks; failures as banners |
 | Hoy | tab root | M1, DB1 | ready (week strip, muscle week with goal ring and legend, suggestion, start or resume session); first day (E1: empty map, import when the health store is available); notices (no catalog, no goal); failed |
-| Registrar | `Sheet::Register` | M2 | kinds (each opens the live session and the library for that kind), recent sessions with repeat, import from the health store when available |
+| Registrar | `Sheet::Register` | M2 | kinds (kit `KindTile`, 102 px at 100 %, two a row; one a row above 130 % text; each opens the live session and the library for that kind), recent sessions with repeat, import from the health store when available |
 | ¿Por qué? | `Sheet::Why` | S1 | explanation, logged volume (estimated part), range, basis, confidence, dismiss reasons; answered elsewhere |
 | Mapa | tab root | M5 | week / month / three months; single view with "Girar"; deficits chip; legend; ranges; empty period (E2); failed |
 | Qué te falta | `Route::Missing` | M6 | suggestion cards with exercises, why, not for me; nothing to compare (E3) |

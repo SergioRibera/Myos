@@ -99,54 +99,56 @@ impl Component for Register {
             let shell = shell.clone();
             move || begin(&shell, nav, &[], Some(modality))
         };
-        let mut sheet = ui::Sheet::new()
-            .title(common::t("register-title"))
-            .subtitle(common::t("register-subtitle"))
-            .on_dismiss(move || nav.write().close())
-            // Penpot: 8 px between the tiles of a row, 10 px between rows.
-            .child(
-                rect()
-                    .width(Size::fill())
-                    .spacing(10.)
-                    .child(
+        let tiles = [
+            tile(
+                IconName::Dumbbell,
+                "kind-strength",
+                "kind-strength-detail",
+                start(Modality::Strength),
+            ),
+            tile(
+                IconName::Run,
+                "kind-cardio",
+                "kind-cardio-detail",
+                start(Modality::Cardio),
+            ),
+            tile(
+                IconName::Calibration,
+                "kind-calisthenics",
+                "kind-calisthenics-detail",
+                start(Modality::Calisthenics),
+            ),
+            tile(
+                IconName::Swim,
+                "kind-swim",
+                "kind-swim-detail",
+                start(Modality::Swimming),
+            ),
+        ];
+        let per_row = if ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT {
+            1
+        } else {
+            2
+        };
+        let mut sheet =
+            ui::Sheet::new()
+                .title(common::t("register-title"))
+                .subtitle(common::t("register-subtitle"))
+                .on_dismiss(move || nav.write().close())
+                // Penpot: 8 px between the tiles of a row, 10 px between rows.
+                // Above 130 % text the tiles stack, one a row, like other
+                // side-by-side content, so a long kind name never breaks.
+                .child(rect().width(Size::fill()).spacing(10.).children(
+                    tiles.chunks(per_row).map(|line| {
                         rect()
                             .width(Size::fill())
                             .horizontal()
                             .content(Content::flex())
                             .spacing(ui::Space::SM)
-                            .child(tile(
-                                IconName::Dumbbell,
-                                "kind-strength",
-                                "kind-strength-detail",
-                                start(Modality::Strength),
-                            ))
-                            .child(tile(
-                                IconName::Run,
-                                "kind-cardio",
-                                "kind-cardio-detail",
-                                start(Modality::Cardio),
-                            )),
-                    )
-                    .child(
-                        rect()
-                            .width(Size::fill())
-                            .horizontal()
-                            .content(Content::flex())
-                            .spacing(ui::Space::SM)
-                            .child(tile(
-                                IconName::Calibration,
-                                "kind-calisthenics",
-                                "kind-calisthenics-detail",
-                                start(Modality::Calisthenics),
-                            ))
-                            .child(tile(
-                                IconName::Swim,
-                                "kind-swim",
-                                "kind-swim-detail",
-                                start(Modality::Swimming),
-                            )),
-                    ),
-            );
+                            .children(line.to_vec())
+                            .into_element()
+                    }),
+                ));
         if let Read::Ready(sessions) = &*recent.read()
             && !sessions.is_empty()
         {
