@@ -1,0 +1,222 @@
+//! Random tokens, hashes and keyed hashes.
+//!
+//! Tokens the server hands out are 32 random bytes, unpadded base64url; only
+//! their SHA-256 is stored. E-mail addresses and one-time codes are stored
+//! as HMAC-SHA256 under the server's auth key, so a database dump alone
+//! reveals neither (a 6-digit code would fall to a plain hash at once).
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ring::rand::{SecureRandom as _, SystemRandom};
+use ring::{digest, hmac};
+
+/// The system random generator failed.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("system random generator failed")]
+pub struct RandomError;
+
+/// `N` random bytes.
+pub fn random<const N: usize>() -> Result<[u8; N], RandomError> {
+    let mut bytes = [0_u8; N];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| RandomError)?;
+    Ok(bytes)
+}
+
+/// SHA-256 of `bytes`.
+#[must_use]
+pub fn sha256(bytes: &[u8]) -> [u8; 32] {
+    let mut out = [0_u8; 32];
+    out.copy_from_slice(digest::digest(&digest::SHA256, bytes).as_ref());
+    out
+}
+
+/// Lowercase hex.
+#[must_use]
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
+            let _infallible = write!(out, "{byte:02x}");
+            out
+        })
+}
+
+/// A fresh secret token and the hash the server stores.
+#[derive(Clone)]
+pub struct Token {
+    /// What the client receives.
+    pub text: String,
+    /// SHA-256 of `text`.
+    pub hash: [u8; 32],
+}
+
+impl std::fmt::Debug for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Token(..)")
+    }
+}
+
+impl Token {
+    /// 32 random bytes as unpadded base64url.
+    pub fn generate() -> Result<Self, RandomError> {
+        let text = URL_SAFE_NO_PAD.encode(random::<32>()?);
+        let hash = Self::hash_of(&text);
+        Ok(Self { text, hash })
+    }
+
+    /// The stored hash of a token a client presents.
+    #[must_use]
+    pub fn hash_of(text: &str) -> [u8; 32] {
+        sha256(text.as_bytes())
+    }
+}
+
+/// Decode unpadded base64url of exactly `N` bytes.
+#[must_use]
+pub fn decode_fixed<const N: usize>(text: &str) -> Option<[u8; N]> {
+    let bytes = URL_SAFE_NO_PAD.decode(text.as_bytes()).ok()?;
+    bytes.try_into().ok()
+}
+
+/// Constant-time equality of two byte strings (length is not secret).
+#[must_use]
+pub fn constant_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0_u8, |diff, (x, y)| diff | (x ^ y)) == 0
+}
+
+/// HMAC-SHA256 under the server's auth key.
+#[derive(Clone)]
+pub struct Keyed {
+    key: hmac::Key,
+}
+
+impl std::fmt::Debug for Keyed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Keyed(..)")
+    }
+}
+
+impl Keyed {
+    /// Key from `secret` (at least 32 bytes).
+    #[must_use]
+    pub fn new(secret: &[u8]) -> Self {
+        Self {
+            key: hmac::Key::new(hmac::HMAC_SHA256, secret),
+        }
+    }
+
+    fn tag(&self, domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+        let mut context = hmac::Context::with_key(&self.key);
+        context.update(domain);
+        for part in parts {
+            context.update(&u32::try_from(part.len()).unwrap_or(u32::MAX).to_be_bytes());
+            context.update(part);
+        }
+        let mut out = [0_u8; 32];
+        out.copy_from_slice(context.sign().as_ref());
+        out
+    }
+
+    /// Lookup key of a normalised e-mail address.
+    #[must_use]
+    pub fn email(&self, normalised: &str) -> [u8; 32] {
+        self.tag(b"myos.email.v1", &[normalised.as_bytes()])
+    }
+
+    /// Stored form of a one-time code sent to `email`.
+    #[must_use]
+    pub fn code(&self, email: &[u8; 32], code: &str) -> [u8; 32] {
+        self.tag(b"myos.code.v1", &[email, code.as_bytes()])
+    }
+
+    /// Whether `code` matches a stored `mac`, in constant time.
+    #[must_use]
+    pub fn code_matches(&self, email: &[u8; 32], code: &str, mac: &[u8]) -> bool {
+        constant_eq(&self.code(email, code), mac)
+    }
+}
+
+/// A uniformly random decimal code of `digits` digits.
+pub fn decimal_code(digits: usize) -> Result<String, RandomError> {
+    let mut code = String::with_capacity(digits);
+    while code.len() < digits {
+        // Rejection sampling: bytes ≥ 250 would bias the digits.
+        let byte = random::<1>()?[0];
+        if byte < 250 {
+            code.push(char::from(b'0' + byte % 10));
+        }
+    }
+    Ok(code)
+}
+
+/// Normalise an e-mail address: trimmed, lowercase, one `@` between two
+/// non-empty parts, no blanks or control characters, at most 254 bytes.
+#[must_use]
+pub fn normalise_email(input: &str) -> Option<String> {
+    let email = input.trim().to_lowercase();
+    let (local, domain) = email.split_once('@')?;
+    let valid = email.len() <= myos_api::auth::EMAIL_MAX
+        && !local.is_empty()
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains('@')
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control());
+    valid.then_some(email)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_are_distinct_and_hash_consistently() {
+        let a = Token::generate().expect("random");
+        let b = Token::generate().expect("random");
+        assert_ne!(a.text, b.text);
+        assert_eq!(a.text.len(), 43);
+        assert_eq!(Token::hash_of(&a.text), a.hash);
+        assert_eq!(format!("{a:?}"), "Token(..)");
+    }
+
+    #[test]
+    fn codes_and_addresses() {
+        let code = decimal_code(6).expect("random");
+        assert_eq!(code.len(), 6);
+        assert!(code.bytes().all(|b| b.is_ascii_digit()));
+        assert_eq!(
+            normalise_email("  Ana@Example.COM ").as_deref(),
+            Some("ana@example.com")
+        );
+        for bad in [
+            "",
+            "ana",
+            "@example.com",
+            "ana@",
+            "ana@com",
+            "a b@x.io",
+            "a@b@c.io",
+        ] {
+            assert!(normalise_email(bad).is_none(), "{bad}");
+        }
+        let keyed = Keyed::new(&[7; 32]);
+        let email = keyed.email("ana@example.com");
+        let mac = keyed.code(&email, "123456");
+        assert!(keyed.code_matches(&email, "123456", &mac));
+        assert!(!keyed.code_matches(&email, "123457", &mac));
+        assert_ne!(Keyed::new(&[8; 32]).email("ana@example.com"), email);
+    }
+
+    #[test]
+    fn constant_time_compare() {
+        assert!(constant_eq(b"abc", b"abc"));
+        assert!(!constant_eq(b"abc", b"abd"));
+        assert!(!constant_eq(b"abc", b"ab"));
+        assert_eq!(hex(&[0, 255, 16]), "00ff10");
+        assert_eq!(decode_fixed::<2>("AQI"), Some([1, 2]));
+        assert_eq!(decode_fixed::<3>("AQI"), None);
+    }
+}

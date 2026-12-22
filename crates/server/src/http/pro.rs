@@ -1,0 +1,322 @@
+//! The professional side: profile, client invitations, audited client
+//! reads, deliveries, organizations.
+
+use axum::Router;
+use axum::extract::{Extension, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, patch, post};
+use myos_api::ErrorCode;
+use myos_api::deliveries::{CreateDelivery, DeliveryInfo};
+use myos_api::links::{ClientEntry, CreateClientInvite};
+use myos_api::orgs::{
+    CreateInvite, CreateOrganization, CreateSite, InviteCreated, InviteInfo, Member, OrgMetrics,
+    Organization, ProfessionalProfile, Site, TokenRequest, UpdateMember,
+};
+use myos_api::summary::ClientSummary;
+use serde::Deserialize;
+use uuid::Uuid;
+
+use super::account::invite_hash;
+use super::sync::binary;
+use super::{ApiError, ApiResult, AppState, Body, Params, QueryOf, json};
+use crate::auth::Principal;
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/pro/profile", get(profile).put(set_profile))
+        .route("/v1/pro/client-invites", post(create_client_invite))
+        .route("/v1/pro/client-invites/{id}", delete(revoke_client_invite))
+        .route("/v1/pro/clients", get(clients))
+        .route("/v1/pro/clients/{client}/rows", get(client_rows))
+        .route("/v1/pro/clients/{client}/summary", get(client_summary))
+        .route("/v1/pro/clients/{client}/deliveries", post(create_delivery))
+        .route("/v1/pro/alerts", get(alerts))
+        .route("/v1/orgs", post(create_org).get(orgs))
+        .route("/v1/orgs/invites/accept", post(accept_invite))
+        .route("/v1/orgs/{org}", get(org).patch(rename_org))
+        .route("/v1/orgs/{org}/sites", get(sites).post(create_site))
+        .route("/v1/orgs/{org}/sites/{site}", delete(delete_site))
+        .route("/v1/orgs/{org}/members", get(members))
+        .route(
+            "/v1/orgs/{org}/members/{user}",
+            patch(update_member).delete(remove_member),
+        )
+        .route("/v1/orgs/{org}/invites", get(invites).post(create_invite))
+        .route("/v1/orgs/{org}/invites/{invite}", delete(revoke_invite))
+        .route("/v1/orgs/{org}/metrics", get(metrics))
+}
+
+async fn profile(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+) -> ApiResult<ProfessionalProfile> {
+    json(state.db.professional(principal.user).await?)
+}
+
+async fn set_profile(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Body(profile): Body<ProfessionalProfile>,
+) -> ApiResult<ProfessionalProfile> {
+    profile.validate()?;
+    state.db.set_professional(principal.user, &profile).await?;
+    json(profile)
+}
+
+async fn create_client_invite(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Body(request): Body<CreateClientInvite>,
+) -> ApiResult<InviteCreated> {
+    request.validate()?;
+    json(
+        state
+            .db
+            .create_client_invite(principal.user, &request)
+            .await?,
+    )
+}
+
+async fn revoke_client_invite(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(id): Params<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    state.db.revoke_client_invite(principal.user, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn clients(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+) -> ApiResult<Vec<ClientEntry>> {
+    json(state.db.pro_clients(principal.user).await?)
+}
+
+/// Query of `GET /v1/pro/clients/{client}/rows`.
+#[derive(Debug, Deserialize)]
+struct RowsQuery {
+    #[serde(default)]
+    after: i64,
+    #[serde(default = "default_limit")]
+    limit: u32,
+}
+
+const fn default_limit() -> u32 {
+    500
+}
+
+/// The client's rows the professional may read, as a TLV pull page
+/// (`myos_sync_wire::message`); page until an empty page.
+async fn client_rows(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(client): Params<Uuid>,
+    QueryOf(query): QueryOf<RowsQuery>,
+) -> Response {
+    match state
+        .db
+        .pro_client_rows(principal.user, client, query.after, query.limit)
+        .await
+    {
+        Ok(page) => page
+            .encode()
+            .map_or_else(|_| ApiError(ErrorCode::Internal).into_response(), binary),
+        Err(error) => ApiError::from(error).into_response(),
+    }
+}
+
+async fn client_summary(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(client): Params<Uuid>,
+) -> ApiResult<ClientSummary> {
+    json(state.db.pro_client_summary(principal.user, client).await?)
+}
+
+async fn alerts(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+) -> ApiResult<Vec<ClientSummary>> {
+    let entries = state.db.pro_clients(principal.user).await?;
+    json(
+        entries
+            .into_iter()
+            .filter_map(|entry| entry.summary)
+            .filter(|summary| !summary.alerts.is_empty())
+            .collect(),
+    )
+}
+
+async fn create_delivery(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(client): Params<Uuid>,
+    Body(request): Body<CreateDelivery>,
+) -> ApiResult<DeliveryInfo> {
+    request.validate()?;
+    json(
+        state
+            .db
+            .create_delivery(principal.user, client, &request)
+            .await?,
+    )
+}
+
+async fn create_org(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Body(request): Body<CreateOrganization>,
+) -> ApiResult<Organization> {
+    request.validate()?;
+    json(
+        state
+            .db
+            .create_org(principal.user, &request.name, state.config.org_defaults)
+            .await?,
+    )
+}
+
+async fn orgs(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+) -> ApiResult<Vec<Organization>> {
+    json(state.db.orgs(principal.user).await?)
+}
+
+async fn org(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(org): Params<Uuid>,
+) -> ApiResult<Organization> {
+    json(state.db.org(principal.user, org).await?)
+}
+
+async fn rename_org(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(org): Params<Uuid>,
+    Body(request): Body<CreateOrganization>,
+) -> ApiResult<Organization> {
+    request.validate()?;
+    state
+        .db
+        .rename_org(principal.user, org, &request.name)
+        .await?;
+    json(state.db.org(principal.user, org).await?)
+}
+
+async fn sites(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(org): Params<Uuid>,
+) -> ApiResult<Vec<Site>> {
+    json(state.db.sites(principal.user, org).await?)
+}
+
+async fn create_site(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(org): Params<Uuid>,
+    Body(request): Body<CreateSite>,
+) -> ApiResult<Site> {
+    request.validate()?;
+    json(
+        state
+            .db
+            .create_site(principal.user, org, &request.name)
+            .await?,
+    )
+}
+
+async fn delete_site(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params((org, site)): Params<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    state.db.delete_site(principal.user, org, site).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn members(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(org): Params<Uuid>,
+) -> ApiResult<Vec<Member>> {
+    json(state.db.members(principal.user, org).await?)
+}
+
+async fn update_member(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params((org, member)): Params<(Uuid, Uuid)>,
+    Body(update): Body<UpdateMember>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .db
+        .update_member(principal.user, org, member, update)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_member(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params((org, member)): Params<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    state.db.remove_member(principal.user, org, member).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn invites(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(org): Params<Uuid>,
+) -> ApiResult<Vec<InviteInfo>> {
+    json(state.db.org_invites(principal.user, org).await?)
+}
+
+async fn create_invite(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(org): Params<Uuid>,
+    Body(request): Body<CreateInvite>,
+) -> ApiResult<InviteCreated> {
+    request.validate()?;
+    json(
+        state
+            .db
+            .create_org_invite(principal.user, org, request)
+            .await?,
+    )
+}
+
+async fn revoke_invite(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params((org, invite)): Params<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .db
+        .revoke_org_invite(principal.user, org, invite)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn accept_invite(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Body(request): Body<TokenRequest>,
+) -> ApiResult<Organization> {
+    let hash = invite_hash(request.token.expose())?;
+    json(state.db.accept_org_invite(principal.user, &hash).await?)
+}
+
+async fn metrics(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(org): Params<Uuid>,
+) -> ApiResult<OrgMetrics> {
+    json(state.db.org_metrics(principal.user, org).await?)
+}

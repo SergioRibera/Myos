@@ -4,156 +4,67 @@
 #![cfg(feature = "dev-auth")]
 #![expect(clippy::unwrap_used, reason = "tests: a panic is the failure report")]
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use jiff::Timestamp;
 use jiff::civil::date;
+use myos_api::links::{AcceptLink, CreateClientInvite, GrantRequest};
+use myos_api::{CycleLevel, GrantCategory, Secret};
 use myos_core::id::Id;
 use myos_core::profile::{Preferences, Theme};
 use myos_core::session::{SessionOrigin, SetRecord};
 use myos_core::units::Mass;
 use myos_core::volume::DaySpan;
-use myos_server::auth::DevTokens;
+use myos_server::auth::{DevTokens, SessionAuth};
 use myos_server::db::reject;
 use myos_server::db::{Db, DbError, DbTls};
-use myos_server::http::{AppState, router};
+use myos_server::http::{AppState, HttpConfig, router};
+use myos_server::identity::Identity;
+use myos_server::mail::MemoryMailer;
+use myos_server::oidc::{NoExchange, StaticKeys, Verifier};
 use myos_store::{DatabaseKey, SessionDraft, Store};
 use myos_sync_http::HttpTransport;
-use myos_sync_wire::category::{Category, CycleAccess};
+use myos_sync_http::api::ApiClient;
 use myos_sync_wire::merge;
 use myos_sync_wire::protocol::{PushBatch, PushOp, PushResult};
 use myos_sync_wire::tlv::Tlv;
 use uuid::Uuid;
 
-/// A `PostgreSQL` cluster on a unix socket in a temporary directory.
-struct Cluster {
-    dir: PathBuf,
-}
+#[allow(dead_code, reason = "shared by several test binaries")]
+mod common;
 
-impl Cluster {
-    fn start() -> Option<Self> {
-        let available = Command::new("initdb").arg("--version").output().is_ok();
-        if !available {
-            eprintln!("skipping: initdb not on PATH");
-            return None;
-        }
-        let dir = std::env::temp_dir().join(format!("myos-pg-{}", Uuid::now_v7()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let data = dir.join("data");
-        let ok = Command::new("initdb")
-            .args([
-                "-D",
-                data.to_str().unwrap(),
-                "-U",
-                "postgres",
-                "--auth=trust",
-                "-E",
-                "UTF8",
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success();
-        assert!(ok, "initdb failed");
-        let options = format!("-k {} -c listen_addresses=''", dir.display());
-        let ok = Command::new("pg_ctl")
-            .args([
-                "-D",
-                data.to_str().unwrap(),
-                "-o",
-                &options,
-                "-l",
-                dir.join("log").to_str().unwrap(),
-                "-w",
-                "start",
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success();
-        assert!(ok, "pg_ctl start failed");
-        let cluster = Self { dir };
-        // The schema belongs to the migration role; the server runs as an
-        // ordinary member of `myos_runtime`: superusers and table owners
-        // escape row-level security, which these tests also check.
-        cluster.psql("CREATE ROLE myos_owner LOGIN");
-        cluster.psql("CREATE ROLE myos_runtime NOLOGIN");
-        cluster.psql("CREATE ROLE myos_app LOGIN IN ROLE myos_runtime");
-        cluster.psql("CREATE DATABASE myos OWNER myos_owner");
-        Some(cluster)
-    }
-
-    fn psql(&self, sql: &str) {
-        let ok = Command::new("psql")
-            .args([
-                "-h",
-                self.dir.to_str().unwrap(),
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-c",
-                sql,
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success();
-        assert!(ok, "psql failed: {sql}");
-    }
-
-    /// Connection settings of the runtime role.
-    fn config(&self) -> tokio_postgres::Config {
-        self.config_as("myos_app")
-    }
-
-    fn config_as(&self, user: &str) -> tokio_postgres::Config {
-        let mut config = tokio_postgres::Config::new();
-        config.host_path(&self.dir).user(user).dbname("myos");
-        config
-    }
-
-    /// Migrate as the owner, then open the runtime pool (checked).
-    fn db(&self, runtime: &tokio::runtime::Runtime, connections: usize) -> Db {
-        let tls = DbTls::new(None).unwrap();
-        let owner = Db::new(self.config_as("myos_owner"), 1, &tls).unwrap();
-        runtime.block_on(owner.migrate()).unwrap();
-        let db = Db::new(self.config(), connections, &tls).unwrap();
-        runtime.block_on(db.check_runtime()).unwrap();
-        db
-    }
-
-    fn socket_dir(&self) -> &Path {
-        &self.dir
-    }
-}
-
-impl Drop for Cluster {
-    fn drop(&mut self) {
-        let _stopped = Command::new("pg_ctl")
-            .args([
-                "-D",
-                self.dir.join("data").to_str().unwrap(),
-                "-m",
-                "immediate",
-                "stop",
-            ])
-            .output();
-        let _removed = std::fs::remove_dir_all(&self.dir);
-    }
-}
+use common::Cluster;
 
 /// Server on a random local port; returns its base URL.
 fn serve(runtime: &tokio::runtime::Runtime, db: Db, tokens: DevTokens) -> String {
-    let state = AppState::new(db, Arc::new(tokens), 1);
+    let identity = Identity::new(
+        db.clone(),
+        &[5; 32],
+        Verifier::new(Arc::new(StaticKeys::default()), HashMap::new()),
+        Arc::new(NoExchange),
+        Arc::new(MemoryMailer::default()),
+    );
+    let state = AppState::new(
+        db.clone(),
+        Arc::new(SessionAuth::new(db).with_dev_tokens(tokens)),
+        Arc::new(identity),
+        HttpConfig {
+            rates: common::generous(),
+            ..HttpConfig::default()
+        },
+    );
     let listener = runtime
         .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
         .unwrap();
     let address = listener.local_addr().unwrap();
     runtime.spawn(async move {
-        axum::serve(listener, router(state)).await.unwrap();
+        axum::serve(
+            listener,
+            router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
     });
     format!("http://{address}")
 }
@@ -484,40 +395,80 @@ fn consent_is_written_only_through_the_database_functions() {
         return;
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let db = cluster.db(&runtime, 2);
+    let db = cluster.db(&runtime, 4);
     let client = Uuid::now_v7();
     let coach = Uuid::now_v7();
     let stranger = Uuid::now_v7();
+    let base = serve(
+        &runtime,
+        db.clone(),
+        DevTokens::default()
+            .with("client", client)
+            .with("coach", coach)
+            .with("stranger", stranger),
+    );
+    let api = |token: &str| {
+        let mut api = ApiClient::new(&base).unwrap();
+        api.set_access_token(&Secret(token.to_owned()));
+        api
+    };
+    let (client_api, coach_api, stranger_api) = (api("client"), api("coach"), api("stranger"));
+    coach_api
+        .set_professional_profile(&myos_api::orgs::ProfessionalProfile {
+            display_name: "Coach".into(),
+            kind: myos_api::orgs::ProfessionalKind::Trainer,
+        })
+        .unwrap();
 
-    // Grants go through the functions: caller from the session, the time
-    // from the database, history logged.
-    let limited = runtime
-        .block_on(db.grant_consent(
-            client,
-            coach,
-            Category::Cycle,
-            Some(CycleAccess::Limited),
-            1,
-        ))
+    // Grants go through the functions, on a live link: caller from the
+    // session, the time from the database, history logged.
+    let invite = coach_api
+        .create_client_invite(&CreateClientInvite {
+            org_id: None,
+            categories: vec![GrantCategory::Wellbeing, GrantCategory::Cycle],
+            cycle_level: Some(CycleLevel::Limited),
+            expires_in_hours: 24,
+        })
         .unwrap();
-    let wellbeing = runtime
-        .block_on(db.grant_consent(client, coach, Category::Wellbeing, None, 1))
+    let grant = |category, cycle_level| GrantRequest {
+        category,
+        cycle_level,
+        data_from_day: None,
+        expires_at_ms: None,
+    };
+    let link = client_api
+        .accept_link(&AcceptLink {
+            token: invite.token,
+            grants: vec![
+                grant(GrantCategory::Cycle, Some(CycleLevel::Limited)),
+                grant(GrantCategory::Wellbeing, None),
+            ],
+            terms_version: 1,
+        })
         .unwrap();
-    // A cycle grant without a level, or settings, is refused.
-    assert!(matches!(
-        runtime.block_on(db.grant_consent(client, coach, Category::Cycle, None, 1)),
-        Err(DbError::InvalidConsent)
-    ));
-    assert!(matches!(
-        runtime.block_on(db.grant_consent(client, coach, Category::Settings, None, 1)),
-        Err(DbError::InvalidConsent)
-    ));
-    // Nobody revokes a grant that is not theirs.
+    let id_of = |category| {
+        link.grants
+            .iter()
+            .find(|grant| grant.category == category)
+            .unwrap()
+            .id
+    };
+    let limited = id_of(GrantCategory::Cycle);
+    let wellbeing = id_of(GrantCategory::Wellbeing);
+    // A cycle grant without a level is refused.
     assert!(
-        runtime
-            .block_on(db.revoke_consent(stranger, limited))
+        client_api
+            .add_grant(
+                link.id,
+                &myos_api::links::AddGrant {
+                    grant: grant(GrantCategory::Cycle, None),
+                    terms_version: 1,
+                },
+            )
             .is_err()
     );
+    // Nobody revokes a grant that is not theirs.
+    assert!(stranger_api.revoke_grant(limited).is_err());
 
     runtime.block_on(async {
         let act = |user: Uuid| format!("SELECT set_config('app.user_id', '{user}', true)");
@@ -600,14 +551,8 @@ fn consent_is_written_only_through_the_database_functions() {
 
     // The professional ends one grant; a revoked grant is frozen, even for
     // the table owner, and history cannot be rewritten by it either.
-    runtime
-        .block_on(db.revoke_consent(coach, wellbeing))
-        .unwrap();
-    assert!(
-        runtime
-            .block_on(db.revoke_consent(client, wellbeing))
-            .is_err()
-    );
+    coach_api.revoke_grant(wellbeing).unwrap();
+    assert!(client_api.revoke_grant(wellbeing).is_err());
     runtime.block_on(async {
         let (mut owner, connection) = cluster
             .config_as("myos_owner")
@@ -639,12 +584,9 @@ fn consent_is_written_only_through_the_database_functions() {
     });
 
     // Account erasure ends the grants the user still had.
-    runtime.block_on(db.erase_account(client)).unwrap();
-    assert!(
-        runtime
-            .block_on(db.revoke_consent(client, limited))
-            .is_err()
-    );
+    runtime.block_on(db.purge_account(client)).unwrap();
+    assert!(coach_api.revoke_grant(limited).is_err());
+    assert_eq!(coach_api.links().unwrap(), []);
 }
 
 /// A per-field payload: `fields` written at `hlc` by node 1.
@@ -781,19 +723,6 @@ fn erasure_reaches_every_device_and_the_server() {
     assert_eq!(tablet.sessions_in(week()).unwrap().sessions, []);
     assert_eq!(tablet.preferences().unwrap().theme, Theme::Dark);
 
-    // The account goes: nothing is left to pull.
-    let status = agent
-        .delete(format!("{base}/v1/account"))
-        .header("Authorization", "Bearer alice")
-        .call()
-        .unwrap()
-        .status()
-        .as_u16();
-    assert_eq!(status, 204);
-    assert_eq!(
-        runtime.block_on(db.pull(alice, 0, 1000, 1)).unwrap().rows,
-        []
-    );
     // An unknown category is refused.
     let status = agent
         .post(format!("{base}/v1/erase?category=99"))
@@ -803,6 +732,25 @@ fn erasure_reaches_every_device_and_the_server() {
         .status()
         .as_u16();
     assert_eq!(status, 400);
+
+    // The account goes: nothing is left to pull, and the device is told.
+    runtime.block_on(db.purge_account(alice)).unwrap();
+    assert_eq!(
+        runtime.block_on(db.pull(alice, 0, 1000, 1)).unwrap().rows,
+        []
+    );
+    assert!(matches!(
+        phone.sync_once(&mut phone_link),
+        Err(myos_store::Error::Transport(_))
+    ));
+    let status = agent
+        .get(format!("{base}/v1/pull"))
+        .header("Authorization", "Bearer alice")
+        .call()
+        .unwrap()
+        .status()
+        .as_u16();
+    assert_eq!(status, 410);
 }
 
 #[test]

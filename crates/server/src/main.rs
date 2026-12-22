@@ -1,43 +1,43 @@
-//! Sync server binary.
-//!
-//! Environment: `MYOS_DATABASE_URL` (libpq style; the runtime role, a member
-//! of `myos_runtime`), `MYOS_MIGRATE_URL` (optional; the role that owns the
-//! schema: migrations run with it at start), `MYOS_DATABASE_CA` (optional
-//! PEM file of a private certificate authority), `MYOS_LISTEN` (default
-//! `127.0.0.1:8080`), `MYOS_MIN_PROTO` (default 1), `RUST_LOG`; with the
-//! `dev-auth` feature, `MYOS_DEV_TOKENS` (`token=uuid,…`). A database on
-//! another host is always reached over verified TLS.
+//! Server binary. Settings come from the environment (`docs/server.md`);
+//! with the `dev-auth` feature, `MYOS_DEV_TOKENS` (`token=uuid,…`) adds
+//! static development tokens.
 
+use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use myos_server::auth::Authenticator;
+use myos_api::auth::Provider;
+use myos_server::auth::SessionAuth;
+use myos_server::config::{Config, Env};
 use myos_server::db::{Db, DbTls};
-use myos_server::http::{AppState, router};
+use myos_server::http::{AppState, HttpConfig, router};
+use myos_server::identity::Identity;
+use myos_server::mail::{Mailer, NoMailer, SmtpMailer};
+use myos_server::oidc::{HttpExchange, HttpKeys, Verifier};
 
 #[derive(Debug, thiserror::Error)]
 enum StartError {
-    #[error("MYOS_DATABASE_URL is not set")]
-    NoDatabase,
+    #[error("configuration")]
+    Config(#[from] myos_server::config::ConfigError),
     #[error("MYOS_DATABASE_URL is invalid")]
     DatabaseUrl(#[source] tokio_postgres::Error),
     #[error("MYOS_MIGRATE_URL is invalid")]
     MigrateUrl(#[source] tokio_postgres::Error),
     #[error("database setup failed")]
     Database(#[from] myos_server::db::DbError),
-    #[error("no authenticator configured (build with an identity provider or `dev-auth`)")]
-    NoAuth,
+    #[error("mail setup failed")]
+    Mail(#[from] myos_server::mail::MailError),
     #[error("cannot listen")]
     Listen(#[source] std::io::Error),
 }
 
-fn authenticator() -> Result<Arc<dyn Authenticator>, StartError> {
-    #[cfg(feature = "dev-auth")]
-    if let Ok(spec) = std::env::var("MYOS_DEV_TOKENS") {
-        tracing::warn!("development tokens enabled");
-        return Ok(Arc::new(myos_server::auth::DevTokens::parse(&spec)));
+fn mailer(config: &Config) -> Result<Arc<dyn Mailer>, StartError> {
+    if let Some((url, from)) = &config.smtp {
+        return Ok(Arc::new(SmtpMailer::new(url, from)?));
     }
-    Err(StartError::NoAuth)
+    tracing::warn!("no SMTP configured: sign-in by mail is unavailable");
+    Ok(Arc::new(NoMailer))
 }
 
 #[tokio::main]
@@ -45,41 +45,87 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
-    let ca = std::env::var_os("MYOS_DATABASE_CA").map(std::path::PathBuf::from);
-    let tls = DbTls::new(ca.as_deref()).map_err(StartError::Database)?;
-    if let Ok(url) = std::env::var("MYOS_MIGRATE_URL") {
-        let config = url.parse().map_err(StartError::MigrateUrl)?;
-        let owner = Db::new(config, 1, &tls).map_err(StartError::Database)?;
+    let mut config = Config::from_source(&Env).map_err(StartError::Config)?;
+    let tls = DbTls::new(config.database_ca.as_deref()).map_err(StartError::Database)?;
+    if let Some(url) = &config.migrate_url {
+        let owner = Db::new(url.parse().map_err(StartError::MigrateUrl)?, 1, &tls)
+            .map_err(StartError::Database)?;
         owner.migrate().await.map_err(StartError::Database)?;
     }
-    let url = std::env::var("MYOS_DATABASE_URL").map_err(|_| StartError::NoDatabase)?;
-    let config = url.parse().map_err(StartError::DatabaseUrl)?;
-    let db = Db::new(config, 16, &tls).map_err(StartError::Database)?;
+    let db = Db::new(
+        config
+            .database_url
+            .parse()
+            .map_err(StartError::DatabaseUrl)?,
+        16,
+        &tls,
+    )
+    .map_err(StartError::Database)?;
     db.check_runtime().await.map_err(StartError::Database)?;
-    let min_proto = std::env::var("MYOS_MIN_PROTO")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(1);
-    let state = AppState::new(db.clone(), authenticator()?, min_proto);
+
+    let verifier = Verifier::new(
+        Arc::new(HttpKeys::default()),
+        HashMap::from([
+            (Provider::Google, config.google_audiences.clone()),
+            (Provider::Apple, config.apple_audiences.clone()),
+        ]),
+    );
+    let identity = Identity::new(
+        db.clone(),
+        &config.auth_secret,
+        verifier,
+        Arc::new(HttpExchange::new(
+            config.google_client.clone(),
+            config.apple_client.take(),
+        )),
+        mailer(&config)?,
+    );
+    let auth = SessionAuth::new(db.clone());
+    #[cfg(feature = "dev-auth")]
+    let auth = match std::env::var("MYOS_DEV_TOKENS") {
+        Ok(spec) => {
+            tracing::warn!("development tokens enabled");
+            auth.with_dev_tokens(myos_server::auth::DevTokens::parse(&spec))
+        }
+        Err(_) => auth,
+    };
+    let state = AppState::new(
+        db.clone(),
+        Arc::new(auth),
+        Arc::new(identity),
+        HttpConfig {
+            min_proto: config.min_proto,
+            org_defaults: config.org_defaults,
+            trusted_proxies: config.trusted_proxies.clone(),
+            rates: myos_server::limit::Rates::default(),
+        },
+    );
+
+    let interval = Duration::from_secs(config.job_interval_s.max(60));
+    let tombstone_days = config.tombstone_days;
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(3600));
+        let mut tick = tokio::time::interval(interval);
         loop {
             tick.tick().await;
-            if let Err(error) = db.purge_receipts().await {
-                tracing::warn!(%error, "receipt purge failed");
+            match db.run_jobs(tombstone_days).await {
+                Ok(report) => tracing::info!(?report, "jobs ran"),
+                Err(error) => tracing::warn!(%error, "jobs failed"),
             }
         }
     });
-    let listen = std::env::var("MYOS_LISTEN").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
-    let listener = tokio::net::TcpListener::bind(&listen)
+
+    let listener = tokio::net::TcpListener::bind(&config.listen)
         .await
         .map_err(StartError::Listen)?;
-    tracing::info!(%listen, "myos server listening");
-    axum::serve(listener, router(state))
-        .with_graceful_shutdown(async {
-            let _signal = tokio::signal::ctrl_c().await;
-        })
-        .await
-        .map_err(StartError::Listen)?;
+    tracing::info!(listen = %config.listen, "myos server listening");
+    axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _signal = tokio::signal::ctrl_c().await;
+    })
+    .await
+    .map_err(StartError::Listen)?;
     Ok(())
 }

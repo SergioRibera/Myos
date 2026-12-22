@@ -1,70 +1,131 @@
-//! HTTP surface: `POST /v1/push`, `GET /v1/pull`,
-//! `POST /v1/erase?category=<code>`, `DELETE /v1/account`, `GET /health`.
+//! HTTP surface. `docs/api.md` lists every route.
 //!
-//! Bodies are TLV messages ([`myos_sync_wire::message`]), authenticated with
-//! `Authorization: Bearer <token>`. The token is checked before anything
-//! else, the body included; each user has a few requests in flight at most,
-//! and a body must arrive within [`BODY_TIMEOUT`].
+//! Sync bodies are TLV messages ([`myos_sync_wire::message`]); everything
+//! else is JSON ([`myos_api`]), errors as [`myos_api::ErrorBody`]. The
+//! bearer token is checked before any body is read; requests are limited
+//! per client address and per account, each account has a few requests in
+//! flight at most, a body must arrive within [`BODY_TIMEOUT`] and a request
+//! finishes within 30 s. Logs carry the request id, method, route template,
+//! status and latency, never tokens, bodies or query strings.
+
+mod account;
+mod auth;
+mod pro;
+mod shares;
+mod sync;
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Extension, Query, Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{
+    ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, MatchedPath, Request, State,
+};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
-use myos_sync_wire::category::Category;
-use myos_sync_wire::message::MESSAGE_LIMIT;
-use myos_sync_wire::protocol::{PushBatch, PushResponse};
+use axum::routing::get;
+use myos_api::{ErrorBody, ErrorCode};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tower::limit::GlobalConcurrencyLimitLayer;
+use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
+use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
-use crate::auth::Authenticator;
-use crate::db::{Db, MAX_OPS, now_ms};
+use crate::auth::{Authenticated, Authenticator};
+use crate::db::{AccountState, Db, DbError, OrgDefaults};
+use crate::identity::Identity;
+use crate::limit::{Limits, Rates, client_address};
+
+/// Settings of the HTTP surface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpConfig {
+    /// Oldest client protocol still allowed to write.
+    pub min_proto: u32,
+    /// Seats and clients of new organizations.
+    pub org_defaults: OrgDefaults,
+    /// Proxies whose `X-Forwarded-For` is believed.
+    pub trusted_proxies: Vec<IpAddr>,
+    /// Request rates.
+    pub rates: Rates,
+}
+
+impl Default for HttpConfig {
+    fn default() -> Self {
+        Self {
+            min_proto: 1,
+            org_defaults: OrgDefaults::default(),
+            trusted_proxies: Vec::new(),
+            rates: Rates::default(),
+        }
+    }
+}
 
 /// Shared state of the handlers.
 #[derive(Clone)]
 pub struct AppState {
-    /// Sync store.
+    /// Store.
     pub db: Db,
-    /// Token → user.
+    /// Token → caller.
     pub auth: Arc<dyn Authenticator>,
-    /// Oldest client protocol still allowed to write.
-    pub min_proto: u32,
-    /// Requests in flight per user.
+    /// Sign-in.
+    pub identity: Arc<Identity>,
+    /// Settings.
+    pub config: Arc<HttpConfig>,
     users: Arc<UserSlots>,
+    limits: Arc<Limits>,
 }
 
 impl AppState {
-    /// State over `db`, authenticating with `auth`.
+    /// State over `db`.
     #[must_use]
-    pub fn new(db: Db, auth: Arc<dyn Authenticator>, min_proto: u32) -> Self {
+    pub fn new(
+        db: Db,
+        auth: Arc<dyn Authenticator>,
+        identity: Arc<Identity>,
+        config: HttpConfig,
+    ) -> Self {
         Self {
             db,
             auth,
-            min_proto,
+            identity,
+            limits: Arc::new(Limits::from(config.rates)),
+            config: Arc::new(config),
             users: Arc::default(),
         }
     }
 }
 
-/// Requests one user may have in flight; more get `429`.
+impl std::fmt::Debug for AppState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppState")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Requests one account may have in flight; more get `429`.
 const PER_USER: usize = 4;
 
 /// Longest wait for a request body to arrive.
 pub const BODY_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Request slots per user (entries go when a user has none in flight).
+/// Requests handled at once.
+const MAX_CONCURRENT: usize = 64;
+
+/// Request slots per account (entries go when an account has none in
+/// flight).
 #[derive(Debug, Default)]
 struct UserSlots(Mutex<HashMap<Uuid, Arc<Semaphore>>>);
 
-/// A request slot of one user, held until the response is built.
+/// A request slot of one account, held until the response is built.
 #[derive(Debug)]
 struct Slot {
     slots: Arc<UserSlots>,
@@ -104,206 +165,294 @@ impl Drop for Slot {
     }
 }
 
-/// The authenticated caller of a request.
-#[derive(Debug, Clone, Copy)]
-struct Caller(Uuid);
+/// An API error: status and [`ErrorBody`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ApiError(pub ErrorCode);
 
-impl std::fmt::Debug for AppState {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AppState")
-            .field("min_proto", &self.min_proto)
-            .finish_non_exhaustive()
+/// HTTP status of an error code.
+#[must_use]
+pub const fn status_of(code: ErrorCode) -> StatusCode {
+    match code {
+        ErrorCode::Unauthorized
+        | ErrorCode::InvalidToken
+        | ErrorCode::InvalidCode
+        | ErrorCode::InvalidNonce => StatusCode::UNAUTHORIZED,
+        ErrorCode::AccountDeleted => StatusCode::GONE,
+        ErrorCode::Forbidden | ErrorCode::NoGrant => StatusCode::FORBIDDEN,
+        ErrorCode::NotFound | ErrorCode::ShareUnavailable => StatusCode::NOT_FOUND,
+        ErrorCode::Conflict
+        | ErrorCode::IdentityInUse
+        | ErrorCode::LastIdentity
+        | ErrorCode::SeatLimit
+        | ErrorCode::ClientLimit
+        | ErrorCode::LinkInactive
+        | ErrorCode::ShareExhausted => StatusCode::CONFLICT,
+        ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
+        ErrorCode::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+        ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+        ErrorCode::ProviderUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+        ErrorCode::ProviderNotConfigured => StatusCode::NOT_IMPLEMENTED,
+        ErrorCode::DeletionPending => StatusCode::LOCKED,
+        ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
-/// Requests handled at once.
-const MAX_CONCURRENT: usize = 64;
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (status_of(self.0), axum::Json(ErrorBody { error: self.0 })).into_response()
+    }
+}
 
-/// Query of `GET /v1/pull`.
+impl From<ErrorCode> for ApiError {
+    fn from(code: ErrorCode) -> Self {
+        Self(code)
+    }
+}
+
+impl From<DbError> for ApiError {
+    fn from(error: DbError) -> Self {
+        match error {
+            DbError::Refused(code) => Self(code),
+            other => {
+                internal(&other);
+                Self(ErrorCode::Internal)
+            }
+        }
+    }
+}
+
+/// Log a server failure without values: database errors are reported by
+/// SQLSTATE only, since their messages may quote row values.
+fn internal(error: &DbError) {
+    match error {
+        DbError::Postgres(postgres) => {
+            let state = postgres.code().map_or("none", |state| state.code());
+            tracing::error!(sqlstate = state, "database failure");
+        }
+        other => tracing::error!(error = %other, "request failed"),
+    }
+}
+
+/// Result of a JSON handler.
+pub type ApiResult<T> = Result<axum::Json<T>, ApiError>;
+
+/// `Ok(Json(value))`.
+#[expect(clippy::unnecessary_wraps, reason = "handlers return ApiResult")]
+const fn json<T: Serialize>(value: T) -> ApiResult<T> {
+    Ok(axum::Json(value))
+}
+
+/// A JSON body; malformed bodies answer [`ErrorCode::InvalidRequest`].
 #[derive(Debug)]
-struct PullQuery {
-    stream: u16,
-    after: i64,
-    limit: u32,
-}
+pub struct Body<T>(pub T);
 
-impl PullQuery {
-    fn parse(query: &HashMap<String, String>) -> Option<Self> {
-        Some(Self {
-            stream: query
-                .get("stream")
-                .map_or(Some(1), |value| value.parse().ok())?,
-            after: query
-                .get("after")
-                .map_or(Some(0), |value| value.parse().ok())?,
-            limit: query
-                .get("limit")
-                .map_or(Some(500), |value| value.parse().ok())?,
-        })
+impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Body<T> {
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match axum::Json::<T>::from_request(request, state).await {
+            Ok(axum::Json(value)) => Ok(Self(value)),
+            Err(JsonRejection::BytesRejection(_)) => Err(ApiError(ErrorCode::TooLarge)),
+            Err(_) => Err(ApiError(ErrorCode::InvalidRequest)),
+        }
     }
 }
 
-/// The router with every route.
-///
-/// Layers run outside in: the overall timeout, then authentication and the
-/// per-user slot (no body read yet), then the shared concurrency limit,
-/// then the body timeout and size limit.
-pub fn router(state: AppState) -> Router {
-    let api = Router::new()
-        .route("/v1/push", post(push))
-        .route("/v1/pull", get(pull))
-        .route("/v1/erase", post(erase))
-        .route("/v1/account", delete(erase_account))
-        .layer(DefaultBodyLimit::max(MESSAGE_LIMIT))
-        .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))
-        // Requests past this wait in line instead of piling up memory (a
-        // push decodes up to the message limit several times). One limit
-        // shared by every route.
-        .layer(GlobalConcurrencyLimitLayer::new(MAX_CONCURRENT))
-        .layer(middleware::from_fn_with_state(state.clone(), authenticate));
-    Router::new()
-        .route("/health", get(|| async { "ok" }))
-        .merge(api)
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            Duration::from_secs(30),
-        ))
-        .with_state(state)
+/// Path parameters; malformed ones answer [`ErrorCode::InvalidRequest`].
+#[derive(Debug)]
+pub struct Params<T>(pub T);
+
+impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for Params<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        axum::extract::Path::<T>::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Path(value)| Self(value))
+            .map_err(|_: PathRejection| ApiError(ErrorCode::InvalidRequest))
+    }
 }
 
-fn user(state: &AppState, headers: &HeaderMap) -> Option<Uuid> {
+/// Query parameters; malformed ones answer [`ErrorCode::InvalidRequest`].
+#[derive(Debug)]
+pub struct QueryOf<T>(pub T);
+
+impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for QueryOf<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        axum::extract::Query::<T>::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Query(value)| Self(value))
+            .map_err(|_: QueryRejection| ApiError(ErrorCode::InvalidRequest))
+    }
+}
+
+/// The caller's address (see [`client_address`]).
+fn address(state: &AppState, request: &Request) -> IpAddr {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip());
+    let forwarded = request
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok());
+    client_address(peer, forwarded, &state.config.trusted_proxies)
+}
+
+/// Every request: one bucket per client address.
+async fn limit_address(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if !state.limits.address.allow(address(&state, &request)) {
+        return ApiError(ErrorCode::RateLimited).into_response();
+    }
+    next.run(request).await
+}
+
+/// Sign-in and anonymous routes: a stricter bucket per client address.
+async fn limit_sensitive(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if !state.limits.sensitive.allow(address(&state, &request)) {
+        return ApiError(ErrorCode::RateLimited).into_response();
+    }
+    next.run(request).await
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
-        .and_then(|token| state.auth.authenticate(token))
+        .filter(|token| !token.is_empty() && token.len() <= myos_api::auth::TOKEN_MAX)
 }
 
-/// Refuse unauthenticated requests before their body is read, and hold one
-/// of the caller's slots while the request runs.
+/// Writes still allowed while a deletion is pending: cancelling it,
+/// signing out.
+fn allowed_while_frozen(method: &Method, path: &str) -> bool {
+    *method == Method::GET
+        || path == "/v1/account/deletion"
+        || path.starts_with("/v1/auth/sign-out")
+        || (*method == Method::DELETE && path.starts_with("/v1/auth/sessions/"))
+}
+
+/// Refuse requests without a valid token before their body is read, limit
+/// them per account, hold one of the account's slots while the request
+/// runs, and freeze writes of an account whose deletion is pending.
 async fn authenticate(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
-    let Some(caller) = user(&state, request.headers()) else {
-        return StatusCode::UNAUTHORIZED.into_response();
+    let Some(token) = bearer(request.headers()) else {
+        return ApiError(ErrorCode::Unauthorized).into_response();
     };
-    let Some(slot) = state.users.take(caller) else {
-        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    let principal = match state.auth.authenticate(token).await {
+        Ok(Authenticated::User(principal)) => principal,
+        Ok(Authenticated::Deleted) => return ApiError(ErrorCode::AccountDeleted).into_response(),
+        Ok(Authenticated::Invalid) => return ApiError(ErrorCode::Unauthorized).into_response(),
+        Err(error) => return ApiError::from(error).into_response(),
     };
-    request.extensions_mut().insert(Caller(caller));
+    if !state.limits.account.allow(principal.user) {
+        return ApiError(ErrorCode::RateLimited).into_response();
+    }
+    let Some(slot) = state.users.take(principal.user) else {
+        return ApiError(ErrorCode::RateLimited).into_response();
+    };
+    let path = request.extensions().get::<MatchedPath>().map_or_else(
+        || request.uri().path().to_owned(),
+        |path| path.as_str().to_owned(),
+    );
+    if !allowed_while_frozen(request.method(), &path) {
+        match state.db.account_state(principal.user).await {
+            Ok(AccountState::PendingDeletion) => {
+                return ApiError(ErrorCode::DeletionPending).into_response();
+            }
+            Ok(AccountState::Deleted) => {
+                return ApiError(ErrorCode::AccountDeleted).into_response();
+            }
+            Ok(AccountState::Active) => {}
+            Err(error) => return ApiError::from(error).into_response(),
+        }
+    }
+    request.extensions_mut().insert(principal);
     let response = next.run(request).await;
     drop(slot);
     response
 }
 
-fn binary(bytes: Vec<u8>) -> Response {
-    ([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response()
-}
-
-fn internal(error: &dyn std::error::Error) -> StatusCode {
-    let mut chain = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        chain.push_str(": ");
-        chain.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    tracing::error!(error = %chain, "request failed");
-    StatusCode::INTERNAL_SERVER_ERROR
-}
-
-async fn push(
-    State(state): State<AppState>,
-    Extension(Caller(user)): Extension<Caller>,
-    body: Bytes,
-) -> Response {
-    let Ok(batch) = PushBatch::decode(&body) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    if batch.ops.len() > MAX_OPS {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-    }
-    // Clients older than the minimum protocol may not write; the response
-    // tells them so and they turn read-only.
-    let outcomes = if batch.proto < state.min_proto {
-        Vec::new()
-    } else {
-        match state.db.push(user, &batch).await {
-            Ok(outcomes) => outcomes,
-            Err(error) => return internal(&error).into_response(),
+/// Readiness: the database answers.
+async fn ready(State(state): State<AppState>) -> StatusCode {
+    match state.db.ping().await {
+        Ok(()) => StatusCode::OK,
+        Err(error) => {
+            internal(&error);
+            StatusCode::SERVICE_UNAVAILABLE
         }
-    };
-    let response = PushResponse {
-        outcomes,
-        server_time_ms: now_ms(),
-        min_proto: state.min_proto,
-    };
-    match response.encode() {
-        Ok(bytes) => binary(bytes),
-        Err(error) => internal(&error).into_response(),
     }
 }
 
-async fn pull(
-    State(state): State<AppState>,
-    Extension(Caller(user)): Extension<Caller>,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    let Some(query) = PullQuery::parse(&query) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    if query.stream != myos_sync_wire::protocol::STREAM_OWN {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    match state
-        .db
-        .pull(user, query.after, query.limit, state.min_proto)
-        .await
-    {
-        Ok(page) => match page.encode() {
-            Ok(bytes) => binary(bytes),
-            Err(error) => internal(&error).into_response(),
-        },
-        Err(error) => internal(&error).into_response(),
-    }
-}
-
-/// Erase every row of one data category (`?category=<code>`) on the
-/// server: each becomes a tombstone without data that devices pull.
-async fn erase(
-    State(state): State<AppState>,
-    Extension(Caller(user)): Extension<Caller>,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    let Some(category) = query
-        .get("category")
-        .and_then(|code| code.parse::<u16>().ok())
-        .and_then(Category::from_code)
-    else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    match state.db.erase_category(user, category).await {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => internal(&error).into_response(),
-    }
-}
-
-/// Delete everything the server holds for the caller.
-async fn erase_account(
-    State(state): State<AppState>,
-    Extension(Caller(user)): Extension<Caller>,
-) -> Response {
-    match state.db.erase_account(user).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => internal(&error).into_response(),
-    }
+/// The router with every route.
+///
+/// Layers run outside in: request id, trace, overall timeout, the per
+/// address limit; then, for authenticated routes, authentication with the
+/// per-account limit and slot (no body read yet), the shared concurrency
+/// limit, the body timeout and size limit.
+pub fn router(state: AppState) -> Router {
+    let authenticated = Router::new()
+        .merge(sync::routes())
+        .merge(
+            Router::new()
+                .merge(auth::routes())
+                .merge(account::routes())
+                .merge(pro::routes())
+                .merge(shares::routes())
+                .layer(DefaultBodyLimit::max(myos_api::common::BODY_LIMIT)),
+        )
+        .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))
+        .layer(GlobalConcurrencyLimitLayer::new(MAX_CONCURRENT))
+        .layer(middleware::from_fn_with_state(state.clone(), authenticate));
+    let public = Router::new()
+        .merge(auth::public_routes())
+        .merge(shares::public_routes())
+        .layer(DefaultBodyLimit::max(myos_api::common::BODY_LIMIT))
+        .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))
+        .layer(GlobalConcurrencyLimitLayer::new(MAX_CONCURRENT))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            limit_sensitive,
+        ));
+    Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .route("/ready", get(ready))
+        .merge(public)
+        .merge(authenticated)
+        .layer(middleware::from_fn_with_state(state.clone(), limit_address))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(30),
+        ))
+        .layer(
+            TraceLayer::new_for_http().make_span_with(|request: &Request| {
+                let route = request
+                    .extensions()
+                    .get::<MatchedPath>()
+                    .map_or("unmatched", MatchedPath::as_str);
+                let id = request
+                    .headers()
+                    .get("x-request-id")
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or("");
+                tracing::info_span!("request", method = %request.method(), route, id)
+            }),
+        )
+        .layer(PropagateRequestIdLayer::x_request_id())
+        .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+        .with_state(state)
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
+    use axum::http::Method;
     use uuid::Uuid;
 
-    use super::{PER_USER, UserSlots};
+    use super::{PER_USER, UserSlots, allowed_while_frozen, status_of};
 
     #[test]
     fn each_user_has_a_few_slots_and_frees_them() {
@@ -324,5 +473,20 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_empty();
         assert!(empty, "users with nothing in flight leave the map");
+    }
+
+    #[test]
+    fn frozen_accounts_still_cancel_and_sign_out() {
+        assert!(allowed_while_frozen(
+            &Method::DELETE,
+            "/v1/account/deletion"
+        ));
+        assert!(allowed_while_frozen(&Method::POST, "/v1/auth/sign-out"));
+        assert!(allowed_while_frozen(&Method::GET, "/v1/account/export"));
+        assert!(!allowed_while_frozen(&Method::POST, "/v1/push"));
+        assert_eq!(
+            status_of(myos_api::ErrorCode::AccountDeleted),
+            axum::http::StatusCode::GONE
+        );
     }
 }

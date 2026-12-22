@@ -3,33 +3,54 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
-use myos_sync_wire::category::{Category, CycleAccess};
+use myos_api::ErrorCode;
+use myos_sync_wire::category::Category;
 use myos_sync_wire::merge::{self, Outcome, Version};
 use myos_sync_wire::protocol::{
     PullPage, PushBatch, PushOp, PushOutcome, PushResult, RemoteRow, op,
 };
 use myos_sync_wire::tlv::Tlv;
+use myos_sync_wire::{dating, share};
 use tokio_postgres::Transaction;
 use tokio_postgres::config::{Host, SslMode};
 use tokio_postgres_rustls::MakeRustlsConnect;
 use uuid::Uuid;
+
+mod account;
+mod identity;
+mod jobs;
+mod links;
+mod orgs;
+mod shares;
+
+pub use account::AccountState;
+pub(crate) use identity::EndReason;
+pub use identity::{
+    ACCESS_TTL_S, Access, CODE_ATTEMPTS, CODE_TTL_S, CODES_PER_HOUR, NONCE_TTL_S, REFRESH_TTL_S,
+    Refreshed,
+};
+pub use jobs::JobReport;
+pub use orgs::OrgDefaults;
+pub use shares::ResolvedShare;
 
 /// Migrations, in order. Never edit a shipped entry: append.
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_sync.sql"),
     include_str!("../migrations/0002_consent.sql"),
     include_str!("../migrations/0003_roles_consent.sql"),
+    include_str!("../migrations/0004_identity.sql"),
+    include_str!("../migrations/0005_professional.sql"),
 ];
 
 /// Largest payload of one row.
-const PAYLOAD_LIMIT: usize = 1024 * 1024;
+pub(crate) const PAYLOAD_LIMIT: usize = 1024 * 1024;
 /// Largest number of ops in one push.
 pub const MAX_OPS: usize = 500;
 /// Largest pull page, in rows.
 pub const MAX_PAGE: u32 = 1000;
 /// Largest pull page, in payload bytes (one row always fits): keeps pages
 /// under the message limit clients decode.
-const PAGE_BYTES: i64 = 6 * 1024 * 1024;
+pub(crate) const PAGE_BYTES: i64 = 6 * 1024 * 1024;
 /// Clocks further ahead of the server than this are refused.
 const MAX_AHEAD_MS: u64 = 60 * 1000;
 /// Receipts older than this are purged.
@@ -62,7 +83,20 @@ const MERGED: i16 = 4;
 pub enum DbError {
     /// `PostgreSQL` reported an error.
     #[error("database error: {0}")]
-    Postgres(#[from] tokio_postgres::Error),
+    Postgres(#[source] tokio_postgres::Error),
+    /// The request is refused (permissions, state, limits): an answer for
+    /// the caller, not a server failure.
+    #[error("refused: {0:?}")]
+    Refused(ErrorCode),
+    /// An applied migration differs from the one this build carries.
+    #[error("migration {version} changed after it was applied")]
+    ChangedMigration {
+        /// Version whose text changed.
+        version: i32,
+    },
+    /// The system random generator failed.
+    #[error("random generator failed")]
+    Random(#[from] crate::secret::RandomError),
     /// No connection could be taken from the pool.
     #[error("database pool error: {0}")]
     Pool(#[from] deadpool_postgres::PoolError),
@@ -103,6 +137,38 @@ pub enum DbError {
     /// access level on a category without one.
     #[error("invalid consent")]
     InvalidConsent,
+}
+
+impl From<tokio_postgres::Error> for DbError {
+    /// Errors the schema raises on purpose (custom SQLSTATEs of the
+    /// functions, privilege and constraint violations) become refusals.
+    fn from(error: tokio_postgres::Error) -> Self {
+        use tokio_postgres::error::SqlState;
+        let Some(state) = error.code() else {
+            return Self::Postgres(error);
+        };
+        let refused = match state.code() {
+            "MYNF0" | "P0002" => ErrorCode::NotFound,
+            "MYFB0" | "42501" => ErrorCode::Forbidden,
+            "MYCF0" => ErrorCode::Conflict,
+            "MYIR0" => ErrorCode::InvalidRequest,
+            "MYIV0" => ErrorCode::InvalidToken,
+            "MYSL0" => ErrorCode::SeatLimit,
+            "MYCL0" => ErrorCode::ClientLimit,
+            "MYLI0" => ErrorCode::LinkInactive,
+            "MYNG0" => ErrorCode::NoGrant,
+            "MYSX0" => ErrorCode::ShareExhausted,
+            _ if *state == SqlState::UNIQUE_VIOLATION => ErrorCode::Conflict,
+            _ if *state == SqlState::CHECK_VIOLATION
+                || *state == SqlState::FOREIGN_KEY_VIOLATION
+                || *state == SqlState::NOT_NULL_VIOLATION =>
+            {
+                ErrorCode::InvalidRequest
+            }
+            _ => return Self::Postgres(error),
+        };
+        Self::Refused(refused)
+    }
 }
 
 /// TLS to `PostgreSQL`: the Mozilla roots, plus an optional private
@@ -196,7 +262,7 @@ impl std::fmt::Debug for Db {
 
 /// Bind every statement of `tx` to `user` (row-level security) and bound
 /// how long it may run or wait.
-async fn act_as(tx: &Transaction<'_>, user: Uuid) -> Result<(), DbError> {
+pub(crate) async fn act_as(tx: &Transaction<'_>, user: Uuid) -> Result<(), DbError> {
     tx.execute(
         "SELECT set_config('app.user_id', $1, true),
                 set_config('statement_timeout', '15s', true),
@@ -208,7 +274,49 @@ async fn act_as(tx: &Transaction<'_>, user: Uuid) -> Result<(), DbError> {
     Ok(())
 }
 
+/// Run `tx` in a named scope (`auth`, sign-in before a caller is known;
+/// `maintenance`, jobs) with the same timeouts as [`act_as`].
+pub(crate) async fn act_in(tx: &Transaction<'_>, scope: Scope) -> Result<(), DbError> {
+    let (name, value) = match scope {
+        Scope::Auth => ("app.scope", "auth"),
+        Scope::Maintenance => ("app.maintenance", "on"),
+        Scope::Public => ("app.scope", "public"),
+    };
+    tx.execute(
+        "SELECT set_config($1, $2, true),
+                set_config('statement_timeout', '15s', true),
+                set_config('lock_timeout', '5s', true),
+                set_config('idle_in_transaction_session_timeout', '30s', true)",
+        &[&name, &value],
+    )
+    .await?;
+    Ok(())
+}
+
+/// A scope that row-level security policies name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    /// Sign-in: secrets looked up before anyone is authenticated.
+    Auth,
+    /// Background jobs across accounts.
+    Maintenance,
+    /// Anonymous requests (share previews): no policy names it, so only
+    /// SECURITY DEFINER functions reach rows.
+    Public,
+}
+
 impl Db {
+    /// Whether the database answers (readiness).
+    pub async fn ping(&self) -> Result<(), DbError> {
+        self.client().await?.execute("SELECT 1", &[]).await?;
+        Ok(())
+    }
+
+    /// A pooled connection.
+    pub(crate) async fn client(&self) -> Result<deadpool_postgres::Object, DbError> {
+        Ok(self.pool.get().await?)
+    }
+
     /// Pool over `config`. A database on another host is always reached
     /// over TLS with a verified certificate: `sslmode=disable` or `prefer`
     /// is raised to `require` unless every host is local.
@@ -229,24 +337,20 @@ impl Db {
         Ok(Self { pool })
     }
 
-    /// Apply pending migrations (serialised across server instances).
+    /// Apply pending migrations (serialised across server instances). Each
+    /// applied migration keeps the SHA-256 of its text; a migration whose
+    /// text changed after it was applied stops the server.
     pub async fn migrate(&self) -> Result<(), DbError> {
         let mut client = self.pool.get().await?;
         let tx = client.transaction().await?;
         tx.execute("SELECT pg_advisory_xact_lock(7419)", &[])
             .await?;
-        tx.batch_execute("CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY)")
-            .await?;
-        let applied: i32 = tx
-            .query_one("SELECT coalesce(max(version), 0) FROM schema_version", &[])
-            .await?
-            .get(0);
-        if usize::try_from(applied).is_ok_and(|applied| applied > MIGRATIONS.len()) {
-            return Err(DbError::NewerSchema {
-                found: applied,
-                supported: MIGRATIONS.len(),
-            });
-        }
+        tx.batch_execute(
+            "CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY);
+             ALTER TABLE schema_version ADD COLUMN IF NOT EXISTS checksum bytea;",
+        )
+        .await?;
+        let applied = verify_checksums(&tx, true).await?;
         for (index, sql) in MIGRATIONS.iter().enumerate() {
             let version = i32::try_from(index + 1).unwrap_or(i32::MAX);
             if version <= applied {
@@ -254,8 +358,8 @@ impl Db {
             }
             tx.batch_execute(sql).await?;
             tx.execute(
-                "INSERT INTO schema_version (version) VALUES ($1)",
-                &[&version],
+                "INSERT INTO schema_version (version, checksum) VALUES ($1, $2)",
+                &[&version, &checksum(sql).as_slice()],
             )
             .await?;
         }
@@ -267,21 +371,13 @@ impl Db {
     /// connection's role is bound by row-level security (not a superuser,
     /// not BYPASSRLS, not the owner of the tables).
     pub async fn check_runtime(&self) -> Result<(), DbError> {
-        let client = self.pool.get().await?;
-        let found: i32 = client
-            .query_one("SELECT coalesce(max(version), 0) FROM schema_version", &[])
-            .await?
-            .get(0);
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        let found = verify_checksums(&tx, false).await?;
+        tx.commit().await?;
         let expected = MIGRATIONS.len();
-        match usize::try_from(found) {
-            Ok(found_version) if found_version == expected => {}
-            Ok(found_version) if found_version > expected => {
-                return Err(DbError::NewerSchema {
-                    found,
-                    supported: expected,
-                });
-            }
-            _ => return Err(DbError::NotMigrated { found, expected }),
+        if usize::try_from(found).is_ok_and(|found| found < expected) {
+            return Err(DbError::NotMigrated { found, expected });
         }
         let row = client
             .query_one(
@@ -343,7 +439,7 @@ impl Db {
             let rev = next_rev(&tx, user).await?;
             tx.execute(
                 "UPDATE sync_row SET op = $4, hlc = $5, node = $6, rev = $7, payload = $8,
-                   received_at = now()
+                   day = NULL, parent_id = NULL, received_at = now()
                  WHERE user_id = $1 AND entity = $2 AND row_id = $3",
                 &[
                     &user,
@@ -357,73 +453,13 @@ impl Db {
                 ],
             )
             .await?;
+            if u16::try_from(entity).ok() == Some(share::entity::ROUTINE_SHARE) {
+                index_share(&tx, user, row_id, None, None).await?;
+            }
             erased += 1;
         }
         tx.commit().await?;
         Ok(erased)
-    }
-
-    /// Delete everything stored for `user`: rows, receipts, the revision
-    /// counter; every live consent the user gave or holds is revoked (the
-    /// grants and their history stay as the record of consent, without
-    /// health data).
-    pub async fn erase_account(&self, user: Uuid) -> Result<(), DbError> {
-        let mut client = self.pool.get().await?;
-        let tx = client.transaction().await?;
-        act_as(&tx, user).await?;
-        lock_user(&tx, user).await?;
-        tx.execute("SELECT consent_revoke_all()", &[]).await?;
-        tx.execute("DELETE FROM sync_row WHERE user_id = $1", &[&user])
-            .await?;
-        tx.execute("DELETE FROM push_receipt WHERE user_id = $1", &[&user])
-            .await?;
-        tx.execute("DELETE FROM user_rev WHERE user_id = $1", &[&user])
-            .await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
-    /// `user` (a client) grants `professional` access to `category`
-    /// (`access` exactly for the cycle category). Returns the grant id.
-    pub async fn grant_consent(
-        &self,
-        user: Uuid,
-        professional: Uuid,
-        category: Category,
-        access: Option<CycleAccess>,
-        terms_version: i32,
-    ) -> Result<Uuid, DbError> {
-        if !category.shareable() || (category == Category::Cycle) != access.is_some() {
-            return Err(DbError::InvalidConsent);
-        }
-        let code = i16::try_from(category.code()).map_err(|_| DbError::InvalidConsent)?;
-        let access = access
-            .map(|access| i16::try_from(access.code()))
-            .transpose()
-            .map_err(|_| DbError::InvalidConsent)?;
-        let mut client = self.pool.get().await?;
-        let tx = client.transaction().await?;
-        act_as(&tx, user).await?;
-        let id: Uuid = tx
-            .query_one(
-                "SELECT consent_grant_create($1, $2, $3, NULL, NULL, $4)",
-                &[&professional, &code, &access, &terms_version],
-            )
-            .await?
-            .get(0);
-        tx.commit().await?;
-        Ok(id)
-    }
-
-    /// `user` (the client or the professional) revokes a live grant.
-    pub async fn revoke_consent(&self, user: Uuid, grant: Uuid) -> Result<(), DbError> {
-        let mut client = self.pool.get().await?;
-        let tx = client.transaction().await?;
-        act_as(&tx, user).await?;
-        tx.execute("SELECT consent_grant_revoke($1)", &[&grant])
-            .await?;
-        tx.commit().await?;
-        Ok(())
     }
 
     /// Apply a push batch for `user` in one transaction.
@@ -474,6 +510,23 @@ impl Db {
         let mut client = self.pool.get().await?;
         let tx = client.transaction().await?;
         act_as(&tx, user).await?;
+        let horizon: i64 = tx
+            .query_opt("SELECT horizon FROM user_rev WHERE user_id = $1", &[&user])
+            .await?
+            .map_or(0, |row| row.get(0));
+        // Deletes below the horizon are gone: a device in that range must
+        // start over from 0 (it then drops what it did not receive).
+        if after > 0 && after < horizon {
+            tx.commit().await?;
+            return Ok(PullPage {
+                next: after,
+                rows: Vec::new(),
+                more: false,
+                server_time_ms: now_ms(),
+                min_proto,
+                horizon,
+            });
+        }
         // `octet_length` reads the stored size without detoasting.
         let rows = tx
             .query(
@@ -516,7 +569,7 @@ impl Db {
             more,
             server_time_ms: now_ms(),
             min_proto,
-            horizon: 0,
+            horizon,
         })
     }
 
@@ -539,13 +592,85 @@ impl Db {
     }
 }
 
+/// Keep the token index of a share row: present while the row carries a
+/// token hash and a routine, gone with its tombstone.
+async fn index_share(
+    tx: &Transaction<'_>,
+    user: Uuid,
+    share_id: Uuid,
+    hash: Option<&[u8]>,
+    routine: Option<Uuid>,
+) -> Result<(), DbError> {
+    tx.execute(
+        "DELETE FROM share_index WHERE user_id = $1 AND share_id = $2",
+        &[&user, &share_id],
+    )
+    .await?;
+    if let (Some(hash), Some(routine)) = (hash, routine) {
+        tx.execute(
+            "INSERT INTO share_index (token_hash, user_id, share_id, routine_id)
+             VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO NOTHING",
+            &[&hash, &user, &share_id, &routine],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// SHA-256 of a migration's text.
+fn checksum(sql: &str) -> [u8; 32] {
+    crate::secret::sha256(sql.as_bytes())
+}
+
+/// Compare the checksum of every applied migration with this build's and
+/// return the newest applied version. `fill` (the migration role) records
+/// the checksum of migrations applied before checksums existed; without it
+/// a missing checksum counts as a change.
+async fn verify_checksums(tx: &Transaction<'_>, fill: bool) -> Result<i32, DbError> {
+    let rows = tx
+        .query(
+            "SELECT version, checksum FROM schema_version ORDER BY version",
+            &[],
+        )
+        .await?;
+    let mut newest = 0;
+    for row in &rows {
+        let version: i32 = row.get(0);
+        let stored: Option<Vec<u8>> = row.get(1);
+        newest = newest.max(version);
+        let Some(sql) = usize::try_from(version)
+            .ok()
+            .and_then(|version| version.checked_sub(1))
+            .and_then(|index| MIGRATIONS.get(index))
+        else {
+            return Err(DbError::NewerSchema {
+                found: version,
+                supported: MIGRATIONS.len(),
+            });
+        };
+        let expected = checksum(sql);
+        match stored {
+            Some(stored) if stored == expected => {}
+            None if fill => {
+                tx.execute(
+                    "UPDATE schema_version SET checksum = $2 WHERE version = $1",
+                    &[&version, &expected.as_slice()],
+                )
+                .await?;
+            }
+            Some(_) | None => return Err(DbError::ChangedMigration { version }),
+        }
+    }
+    Ok(newest)
+}
+
 /// Node of writes the server makes itself (erasure).
-const SERVER_NODE: i64 = 0;
+pub(crate) const SERVER_NODE: i64 = 0;
 
 /// Lock the user's revision row (created when missing) until commit: writes
 /// of one user run one at a time (no lost update on new rows, no lock-order
 /// deadlock between rows) and revisions commit in order.
-async fn lock_user(tx: &Transaction<'_>, user: Uuid) -> Result<(), DbError> {
+pub(crate) async fn lock_user(tx: &Transaction<'_>, user: Uuid) -> Result<(), DbError> {
     tx.execute(
         "INSERT INTO user_rev (user_id) VALUES ($1)
          ON CONFLICT (user_id) DO UPDATE SET rev = user_rev.rev",
@@ -789,6 +914,14 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
             code: reject::INVALID,
         });
     };
+    let entity = push.entity;
+    let day = dating::row_day(entity, &payload);
+    let parent = dating::row_parent(entity, &payload);
+    let share = (entity == share::entity::ROUTINE_SHARE)
+        .then(|| payload.bytes(share::share_tag::TOKEN_HASH))
+        .flatten()
+        .filter(|hash| hash.len() == 32)
+        .map(<[u8]>::to_vec);
     let payload = payload.encode();
     // A merge can grow a row past what later merges and pulls accept.
     if payload.len() > PAYLOAD_LIMIT || readable(&payload).is_err() {
@@ -799,12 +932,13 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
     let rev = next_rev(tx, user).await?;
     let op_code = i16::try_from(op_code).map_err(|_| DbError::Corrupt)?;
     tx.execute(
-        "INSERT INTO sync_row (user_id, entity, row_id, op, hlc, node, rev, payload_ver, payload)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        "INSERT INTO sync_row
+           (user_id, entity, row_id, op, hlc, node, rev, payload_ver, payload, day, parent_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          ON CONFLICT (user_id, entity, row_id) DO UPDATE SET
            op = excluded.op, hlc = excluded.hlc, node = excluded.node, rev = excluded.rev,
            payload_ver = excluded.payload_ver, payload = excluded.payload,
-           received_at = now()",
+           day = excluded.day, parent_id = excluded.parent_id, received_at = now()",
         &[
             &user,
             &valid.entity,
@@ -815,9 +949,14 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
             &rev,
             &valid.payload_ver,
             &payload,
+            &day,
+            &parent,
         ],
     )
     .await?;
+    if entity == share::entity::ROUTINE_SHARE {
+        index_share(tx, user, push.row_id, share.as_deref(), parent).await?;
+    }
     Ok(if merged {
         PushResult::Merged { server_rev: rev }
     } else {
@@ -901,5 +1040,43 @@ mod tests {
                 "{category:?}"
             );
         }
+    }
+
+    #[test]
+    fn dating_table_mirrors_the_wire_crate() {
+        use myos_sync_wire::dating;
+        let sql = super::MIGRATIONS[4];
+        let start = sql
+            .find("INSERT INTO entity_dating ")
+            .expect("invariant: the migration seeds the table");
+        let end = sql[start..].find(';').expect("invariant: statement ends") + start;
+        let seeded: Vec<(u16, Option<u16>)> = sql[start..end]
+            .split('(')
+            .skip(2)
+            .filter_map(|tuple| {
+                let mut parts = tuple.split([',', ')']).map(str::trim);
+                let entity = parts.next()?.parse().ok()?;
+                Some((entity, parts.next()?.parse().ok()))
+            })
+            .collect();
+        let expected: Vec<(u16, Option<u16>)> = ENTITY_CATEGORIES
+            .iter()
+            .map(|&(entity, _)| entity)
+            .filter(|&entity| dating::is_dated(entity))
+            .map(|entity| {
+                let parent = dating::day_tag(entity)
+                    .is_none()
+                    .then(|| dating::parent(entity).map(|(_, parent)| parent))
+                    .flatten();
+                (entity, parent)
+            })
+            .collect();
+        assert_eq!(seeded, expected);
+    }
+
+    #[test]
+    fn checksums_follow_the_text() {
+        assert_ne!(super::checksum("a"), super::checksum("b"));
+        assert_eq!(super::checksum("a"), super::checksum("a"));
     }
 }

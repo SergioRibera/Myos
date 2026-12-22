@@ -1,0 +1,262 @@
+//! Sign-in: ID tokens and codes of `OpenID` Connect providers, one-time codes
+//! mailed to an address, sessions with rotating refresh tokens, linked
+//! identities.
+
+use std::sync::Arc;
+
+use myos_api::ErrorCode;
+use myos_api::auth::{
+    CodeSignIn, EmailStart, EmailVerify, IdTokenSignIn, IdentityKind, LinkEmail, LinkIdToken,
+    NonceResponse, Provider, SignedIn, TokenPair,
+};
+use uuid::Uuid;
+
+use crate::db::{Db, DbError, Refreshed};
+use crate::mail::{MailLanguage, Mailer};
+use crate::oidc::{CodeExchange, OidcError, Verifier};
+use crate::secret::{Keyed, Token, constant_eq, decimal_code, hex, normalise_email, sha256};
+
+const fn refusal(error: OidcError) -> DbError {
+    DbError::Refused(match error {
+        OidcError::NotConfigured => ErrorCode::ProviderNotConfigured,
+        OidcError::Unavailable => ErrorCode::ProviderUnavailable,
+        OidcError::Malformed | OidcError::Signature | OidcError::Claim(_) => {
+            ErrorCode::InvalidToken
+        }
+    })
+}
+
+/// Everything sign-in needs.
+pub struct Identity {
+    db: Db,
+    keyed: Keyed,
+    verifier: Verifier,
+    exchange: Arc<dyn CodeExchange>,
+    mailer: Arc<dyn Mailer>,
+}
+
+impl std::fmt::Debug for Identity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Identity")
+            .field("verifier", &self.verifier)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A new pair of tokens for a session.
+struct Fresh {
+    access: Token,
+    refresh: Token,
+}
+
+impl Fresh {
+    fn generate() -> Result<Self, DbError> {
+        Ok(Self {
+            access: Token::generate()?,
+            refresh: Token::generate()?,
+        })
+    }
+
+    fn pair(self, session: Uuid) -> TokenPair {
+        TokenPair {
+            access_token: myos_api::Secret(self.access.text),
+            access_expires_in_s: crate::db::ACCESS_TTL_S,
+            refresh_token: myos_api::Secret(self.refresh.text),
+            refresh_expires_in_s: crate::db::REFRESH_TTL_S,
+            session_id: session,
+        }
+    }
+}
+
+impl Identity {
+    /// Sign-in over `db`; `secret` keys the hashes of addresses and codes
+    /// (at least 32 bytes, kept across restarts).
+    #[must_use]
+    pub fn new(
+        db: Db,
+        secret: &[u8],
+        verifier: Verifier,
+        exchange: Arc<dyn CodeExchange>,
+        mailer: Arc<dyn Mailer>,
+    ) -> Self {
+        Self {
+            db,
+            keyed: Keyed::new(secret),
+            verifier,
+            exchange,
+            mailer,
+        }
+    }
+
+    /// A single-use nonce for the next ID token.
+    pub async fn nonce(&self) -> Result<NonceResponse, DbError> {
+        let token = Token::generate()?;
+        self.db.store_nonce(&token.hash).await?;
+        Ok(NonceResponse {
+            nonce: myos_api::Secret(token.text),
+            expires_in_s: crate::db::NONCE_TTL_S,
+        })
+    }
+
+    /// The provider subject of a valid ID token carrying a live nonce of
+    /// ours (as issued, or its SHA-256 in hex as Apple carries it). The
+    /// nonce is used up.
+    async fn subject(
+        &self,
+        provider: Provider,
+        id_token: &str,
+        nonce: &str,
+    ) -> Result<String, DbError> {
+        let now_s = crate::db::now_ms() / 1000;
+        let claims = self
+            .verifier
+            .verify(provider, id_token, now_s)
+            .await
+            .map_err(refusal)?;
+        let carried = claims.nonce.unwrap_or_default();
+        let matches = constant_eq(carried.as_bytes(), nonce.as_bytes())
+            || constant_eq(
+                carried.as_bytes(),
+                hex(&sha256(nonce.as_bytes())).as_bytes(),
+            );
+        if !matches || !self.db.take_nonce(&Token::hash_of(nonce)).await? {
+            return Err(DbError::Refused(ErrorCode::InvalidNonce));
+        }
+        Ok(claims.sub)
+    }
+
+    async fn finish(
+        &self,
+        kind: IdentityKind,
+        subject: &str,
+        device: &myos_api::auth::DeviceInfo,
+    ) -> Result<SignedIn, DbError> {
+        let fresh = Fresh::generate()?;
+        let (user, created, session) = self
+            .db
+            .sign_in(kind, subject, device, &fresh.access, &fresh.refresh)
+            .await?;
+        Ok(SignedIn {
+            tokens: fresh.pair(session),
+            account: self.db.account(user).await?,
+            created,
+        })
+    }
+
+    /// Sign in with an ID token obtained on the device.
+    pub async fn sign_in_id_token(&self, request: &IdTokenSignIn) -> Result<SignedIn, DbError> {
+        let subject = self
+            .subject(
+                request.provider,
+                request.id_token.expose(),
+                request.nonce.expose(),
+            )
+            .await?;
+        self.finish(request.provider.into(), &subject, &request.device)
+            .await
+    }
+
+    /// Sign in with an authorization code from a browser flow.
+    pub async fn sign_in_code(&self, request: &CodeSignIn) -> Result<SignedIn, DbError> {
+        let id_token = self
+            .exchange
+            .exchange(
+                request.provider,
+                request.code.expose(),
+                request.code_verifier.expose(),
+                &request.redirect_uri,
+            )
+            .await
+            .map_err(refusal)?;
+        let subject = self
+            .subject(request.provider, &id_token, request.nonce.expose())
+            .await?;
+        self.finish(request.provider.into(), &subject, &request.device)
+            .await
+    }
+
+    /// Mail a one-time code (at most a few an hour per address).
+    pub async fn email_start(&self, request: &EmailStart) -> Result<(), DbError> {
+        let email = normalise_email(request.email.expose())
+            .ok_or(DbError::Refused(ErrorCode::InvalidRequest))?;
+        let hash = self.keyed.email(&email);
+        let code = decimal_code(myos_api::auth::CODE_DIGITS)?;
+        if !self
+            .db
+            .issue_code(&hash, &self.keyed.code(&hash, &code))
+            .await?
+        {
+            return Err(DbError::Refused(ErrorCode::RateLimited));
+        }
+        let minutes = crate::db::CODE_TTL_S / 60;
+        let language = MailLanguage::from_tag(request.locale.as_deref());
+        self.mailer
+            .send_code(&email, &code, language, minutes)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "sign-in code not sent");
+                DbError::Refused(ErrorCode::ProviderUnavailable)
+            })
+    }
+
+    /// The identity subject of a correct mailed code (the code is used up).
+    async fn email_subject(&self, email: &str, code: &str) -> Result<String, DbError> {
+        let email = normalise_email(email).ok_or(DbError::Refused(ErrorCode::InvalidCode))?;
+        let hash = self.keyed.email(&email);
+        if !self.db.check_code(&self.keyed, &hash, code).await? {
+            return Err(DbError::Refused(ErrorCode::InvalidCode));
+        }
+        Ok(hex(&hash))
+    }
+
+    /// Sign in with a mailed code.
+    pub async fn email_verify(&self, request: &EmailVerify) -> Result<SignedIn, DbError> {
+        let subject = self
+            .email_subject(request.email.expose(), request.code.expose())
+            .await?;
+        self.finish(IdentityKind::Email, &subject, &request.device)
+            .await
+    }
+
+    /// Rotate a refresh token.
+    pub async fn refresh(&self, token: &str) -> Result<TokenPair, DbError> {
+        let fresh = Fresh::generate()?;
+        match self
+            .db
+            .refresh(&Token::hash_of(token), &fresh.access, &fresh.refresh)
+            .await?
+        {
+            Refreshed::Rotated { session, .. } => Ok(fresh.pair(session)),
+            Refreshed::Reused => {
+                tracing::warn!("refresh token reused: session ended");
+                Err(DbError::Refused(ErrorCode::InvalidToken))
+            }
+            Refreshed::Invalid => Err(DbError::Refused(ErrorCode::InvalidToken)),
+            Refreshed::Deleted => Err(DbError::Refused(ErrorCode::AccountDeleted)),
+        }
+    }
+
+    /// Link a provider account to `user`.
+    pub async fn link_id_token(&self, user: Uuid, request: &LinkIdToken) -> Result<(), DbError> {
+        let subject = self
+            .subject(
+                request.provider,
+                request.id_token.expose(),
+                request.nonce.expose(),
+            )
+            .await?;
+        self.db
+            .link_identity(user, request.provider.into(), &subject)
+            .await
+    }
+
+    /// Link an address to `user`.
+    pub async fn link_email(&self, user: Uuid, request: &LinkEmail) -> Result<(), DbError> {
+        let subject = self
+            .email_subject(request.email.expose(), request.code.expose())
+            .await?;
+        self.db
+            .link_identity(user, IdentityKind::Email, &subject)
+            .await
+    }
+}

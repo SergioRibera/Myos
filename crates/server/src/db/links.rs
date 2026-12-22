@@ -1,0 +1,668 @@
+//! Client invitations, links, consent grants, audited professional reads,
+//! client summaries and deliveries.
+
+use myos_api::deliveries::{CreateDelivery, DeliveryInfo, DeliveryKind, DeliveryState};
+use myos_api::links::{
+    AcceptLink, AddGrant, AuditEntry, ClientEntry, CreateClientInvite, GrantInfo, GrantRequest,
+    LinkInfo, LinkPreview,
+};
+use myos_api::orgs::{InviteCreated, ProfessionalKind};
+use myos_api::summary::{Alert, AlertKind, ClientSummary, PublishSummary};
+use myos_api::{Bytes, CycleLevel, ErrorCode, GrantCategory};
+use myos_sync_wire::protocol::{PullPage, RemoteRow};
+use tokio_postgres::Transaction;
+use uuid::Uuid;
+
+use super::account::{audit_entry, categories, cycle_level};
+use super::{Db, DbError, MAX_PAGE, PAGE_BYTES, act_as, now_ms};
+use crate::secret::Token;
+
+/// Which links of the caller to load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Side {
+    /// Links where the caller is the client.
+    Client,
+    /// Links where the caller is the professional.
+    Professional,
+    /// Both.
+    Both,
+}
+
+const fn level(level: CycleLevel) -> i16 {
+    match level {
+        CycleLevel::Limited => 1,
+        CycleLevel::Full => 2,
+    }
+}
+
+fn level_code(cycle: Option<CycleLevel>) -> Option<i16> {
+    cycle.map(level)
+}
+
+fn category_code(category: GrantCategory) -> i16 {
+    i16::try_from(category.code()).unwrap_or(i16::MAX)
+}
+
+fn grant_info(row: &tokio_postgres::Row) -> Result<GrantInfo, DbError> {
+    let category: i16 = row.get(2);
+    Ok(GrantInfo {
+        id: row.get(0),
+        category: u16::try_from(category)
+            .ok()
+            .and_then(GrantCategory::from_code)
+            .ok_or(DbError::Corrupt)?,
+        cycle_level: cycle_level(row.get(3)),
+        data_from_day: row.get(4),
+        expires_at_ms: row.get(5),
+        granted_at_ms: row.get(6),
+        revoked_at_ms: row.get(7),
+    })
+}
+
+/// Links of `user` on `side` (ended ones too with `all`), with their
+/// grants.
+pub(super) async fn load_links(
+    tx: &Transaction<'_>,
+    user: Uuid,
+    side: Side,
+    all: bool,
+) -> Result<Vec<LinkInfo>, DbError> {
+    let (as_client, as_professional) = match side {
+        Side::Client => (true, false),
+        Side::Professional => (false, true),
+        Side::Both => (true, true),
+    };
+    let rows = tx
+        .query(
+            "SELECT l.id, l.client_id, l.professional_id, p.display_name, l.org_id, o.name,
+                    epoch_ms(l.created_at), epoch_ms(l.ended_at)
+             FROM client_link l
+             LEFT JOIN professional p ON p.user_id = l.professional_id
+             LEFT JOIN organization o ON o.id = l.org_id
+             WHERE (($2 AND l.client_id = $1) OR ($3 AND l.professional_id = $1))
+               AND ($4 OR l.ended_at IS NULL)
+             ORDER BY l.created_at",
+            &[&user, &as_client, &as_professional, &all],
+        )
+        .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.get(0)).collect();
+    let grants = tx
+        .query(
+            "SELECT id, link_id, category, access, data_from - date '1970-01-01',
+                    epoch_ms(expires_at), epoch_ms(granted_at), epoch_ms(revoked_at)
+             FROM consent_grant WHERE link_id = ANY ($1) ORDER BY granted_at, id",
+            &[&ids],
+        )
+        .await?;
+    rows.iter()
+        .map(|row| {
+            let id: Uuid = row.get(0);
+            Ok(LinkInfo {
+                id,
+                client_id: row.get(1),
+                professional_id: row.get(2),
+                professional_name: row.get(3),
+                org_id: row.get(4),
+                org_name: row.get(5),
+                created_at_ms: row.get(6),
+                ended_at_ms: row.get(7),
+                grants: grants
+                    .iter()
+                    .filter(|grant| grant.get::<_, Uuid>(1) == id)
+                    .map(grant_info)
+                    .collect::<Result<_, _>>()?,
+            })
+        })
+        .collect()
+}
+
+/// Reads of the caller's data, and reads the caller made, newest first
+/// (at most 1000).
+pub(super) async fn load_audit(
+    tx: &Transaction<'_>,
+    user: Uuid,
+) -> Result<Vec<AuditEntry>, DbError> {
+    tx.query(
+        "SELECT actor_id, client_id, categories, action, rows, epoch_ms(at) FROM access_audit
+         WHERE client_id = $1 OR actor_id = $1 ORDER BY at DESC, id DESC LIMIT 1000",
+        &[&user],
+    )
+    .await?
+    .iter()
+    .map(audit_entry)
+    .collect()
+}
+
+fn delivery_info(row: &tokio_postgres::Row) -> Result<DeliveryInfo, DbError> {
+    let about: Option<i16> = row.get(6);
+    Ok(DeliveryInfo {
+        id: row.get(0),
+        professional_id: row.get(1),
+        client_id: row.get(2),
+        kind: DeliveryKind::from_code(row.get(3)).ok_or(DbError::Corrupt)?,
+        title: row.get(4),
+        content: Bytes(row.get(5)),
+        about_entity: about.and_then(|code| u16::try_from(code).ok()),
+        about_id: row.get(7),
+        state: DeliveryState::from_code(row.get(8)).ok_or(DbError::Corrupt)?,
+        created_at_ms: row.get(9),
+        answered_at_ms: row.get(10),
+    })
+}
+
+const DELIVERY_COLUMNS: &str = "id, professional_id, client_id, kind, title, content, \
+     about_entity, about_id, state, epoch_ms(created_at), epoch_ms(answered_at)";
+
+/// Deliveries the caller sent or received (one with `id`), newest first.
+pub(super) async fn load_deliveries(
+    tx: &Transaction<'_>,
+    user: Uuid,
+    id: Option<Uuid>,
+) -> Result<Vec<DeliveryInfo>, DbError> {
+    tx.query(
+        &format!(
+            "SELECT {DELIVERY_COLUMNS} FROM delivery
+             WHERE (client_id = $1 OR professional_id = $1) AND ($2::uuid IS NULL OR id = $2)
+             ORDER BY created_at DESC LIMIT 500"
+        ),
+        &[&user, &id],
+    )
+    .await?
+    .iter()
+    .map(delivery_info)
+    .collect()
+}
+
+fn summary(row: &tokio_postgres::Row) -> ClientSummary {
+    let kinds: Vec<i16> = row.get(3);
+    let values: Vec<i64> = row.get(4);
+    let bp: Option<i32> = row.get(2);
+    ClientSummary {
+        client_id: row.get(0),
+        last_session_day: row.get(1),
+        week_adherence_bp: bp.and_then(|bp| u32::try_from(bp).ok()),
+        alerts: kinds
+            .iter()
+            .zip(&values)
+            .filter_map(|(&kind, &value)| {
+                Some(Alert {
+                    kind: AlertKind::from_code(kind)?,
+                    value,
+                })
+            })
+            .collect(),
+        updated_at_ms: row.get(5),
+    }
+}
+
+async fn add_grant(
+    tx: &Transaction<'_>,
+    link: Uuid,
+    grant: &GrantRequest,
+    terms_version: u32,
+) -> Result<Uuid, DbError> {
+    let terms =
+        i32::try_from(terms_version).map_err(|_| DbError::Refused(ErrorCode::InvalidRequest))?;
+    Ok(tx
+        .query_one(
+            "SELECT consent_grant_create($1, $2, $3, date '1970-01-01' + $4::integer,
+                                         to_timestamp($5::bigint / 1000.0), $6)",
+            &[
+                &link,
+                &category_code(grant.category),
+                &level_code(grant.cycle_level),
+                &grant.data_from_day,
+                &grant.expires_at_ms,
+                &terms,
+            ],
+        )
+        .await?
+        .get(0))
+}
+
+impl Db {
+    /// A professional invites a client (single use).
+    pub(crate) async fn create_client_invite(
+        &self,
+        professional: Uuid,
+        request: &CreateClientInvite,
+    ) -> Result<InviteCreated, DbError> {
+        let token = Token::generate()?;
+        let codes: Vec<i16> = request
+            .categories
+            .iter()
+            .copied()
+            .map(category_code)
+            .collect();
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        let exists = tx
+            .query_opt(
+                "SELECT 1 FROM professional WHERE user_id = $1",
+                &[&professional],
+            )
+            .await?
+            .is_some();
+        if !exists {
+            return Err(DbError::Refused(ErrorCode::Forbidden));
+        }
+        let id = Uuid::now_v7();
+        let row = tx
+            .query_one(
+                "INSERT INTO client_invite
+                   (id, professional_id, org_id, token_hash, categories, cycle_access, expires_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(hours => $7))
+                 RETURNING epoch_ms(expires_at)",
+                &[
+                    &id,
+                    &professional,
+                    &request.org_id,
+                    &token.hash.as_slice(),
+                    &codes,
+                    &level_code(request.cycle_level),
+                    &i32::try_from(request.expires_in_hours).unwrap_or(i32::MAX),
+                ],
+            )
+            .await
+            // The policy refuses an organization the caller is not in.
+            .map_err(|error| match DbError::from(error) {
+                DbError::Refused(ErrorCode::Forbidden) | DbError::Postgres(_) => {
+                    DbError::Refused(ErrorCode::Forbidden)
+                }
+                other => other,
+            })?;
+        tx.commit().await?;
+        Ok(InviteCreated {
+            id,
+            token: myos_api::Secret(token.text),
+            expires_at_ms: row.get(0),
+        })
+    }
+
+    /// The professional withdraws an unused invitation.
+    pub(crate) async fn revoke_client_invite(
+        &self,
+        professional: Uuid,
+        id: Uuid,
+    ) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        let changed = tx
+            .execute(
+                "UPDATE client_invite SET revoked_at = now()
+                 WHERE id = $1 AND professional_id = $2 AND used_at IS NULL AND revoked_at IS NULL",
+                &[&id, &professional],
+            )
+            .await?;
+        tx.commit().await?;
+        if changed == 0 {
+            return Err(DbError::Refused(ErrorCode::NotFound));
+        }
+        Ok(())
+    }
+
+    /// What a client sees of an invitation.
+    pub(crate) async fn preview_link(
+        &self,
+        user: Uuid,
+        hash: &[u8; 32],
+    ) -> Result<LinkPreview, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let row = tx
+            .query_one(
+                "SELECT professional_id, display_name, kind, org_name, categories, cycle_access,
+                        epoch_ms(expires_at)
+                 FROM client_invite_preview($1)",
+                &[&hash.as_slice()],
+            )
+            .await?;
+        tx.commit().await?;
+        let codes: Vec<i16> = row.get(4);
+        Ok(LinkPreview {
+            professional_id: row.get(0),
+            professional_name: row.get(1),
+            professional_kind: ProfessionalKind::from_code(row.get(2)).ok_or(DbError::Corrupt)?,
+            org_name: row.get(3),
+            categories: categories(&codes),
+            cycle_level: cycle_level(row.get(5)),
+            expires_at_ms: row.get(6),
+        })
+    }
+
+    /// The client accepts an invitation with the grants it chose; all or
+    /// nothing.
+    pub(crate) async fn accept_link(
+        &self,
+        user: Uuid,
+        hash: &[u8; 32],
+        request: &AcceptLink,
+    ) -> Result<LinkInfo, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let link: Uuid = tx
+            .query_one("SELECT client_invite_accept($1)", &[&hash.as_slice()])
+            .await?
+            .get(0);
+        for grant in &request.grants {
+            add_grant(&tx, link, grant, request.terms_version).await?;
+        }
+        let info = load_links(&tx, user, Side::Client, false)
+            .await?
+            .into_iter()
+            .find(|info| info.id == link)
+            .ok_or(DbError::Corrupt)?;
+        tx.commit().await?;
+        Ok(info)
+    }
+
+    /// The client shares one more category on a live link.
+    pub(crate) async fn add_grant(
+        &self,
+        user: Uuid,
+        link: Uuid,
+        request: &AddGrant,
+    ) -> Result<GrantInfo, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let id = add_grant(&tx, link, &request.grant, request.terms_version).await?;
+        let row = tx
+            .query_one(
+                "SELECT id, link_id, category, access, data_from - date '1970-01-01',
+                        epoch_ms(expires_at), epoch_ms(granted_at), epoch_ms(revoked_at)
+                 FROM consent_grant WHERE id = $1",
+                &[&id],
+            )
+            .await?;
+        tx.commit().await?;
+        grant_info(&row)
+    }
+
+    /// The client changes the level of a live cycle grant.
+    pub(crate) async fn set_cycle_level(
+        &self,
+        user: Uuid,
+        grant: Uuid,
+        level: CycleLevel,
+    ) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        tx.execute(
+            "SELECT consent_grant_set_access($1, $2)",
+            &[&grant, &level_code(Some(level))],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The client or the professional ends one grant.
+    pub(crate) async fn revoke_grant(&self, user: Uuid, grant: Uuid) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        tx.execute("SELECT consent_grant_revoke($1)", &[&grant])
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Either party ends a link and every grant on it.
+    pub(crate) async fn end_link(&self, user: Uuid, link: Uuid) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        tx.execute("SELECT link_end($1)", &[&link]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The caller's live links as a client.
+    pub(crate) async fn client_links(&self, user: Uuid) -> Result<Vec<LinkInfo>, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let links = load_links(&tx, user, Side::Client, false).await?;
+        tx.commit().await?;
+        Ok(links)
+    }
+
+    /// Reads of the caller's data (and reads the caller made).
+    pub(crate) async fn audit(&self, user: Uuid) -> Result<Vec<AuditEntry>, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let audit = load_audit(&tx, user).await?;
+        tx.commit().await?;
+        Ok(audit)
+    }
+
+    /// The professional's live clients with what each summary may show
+    /// (every summary read is audited).
+    pub(crate) async fn pro_clients(
+        &self,
+        professional: Uuid,
+    ) -> Result<Vec<ClientEntry>, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        let links = load_links(&tx, professional, Side::Professional, false).await?;
+        let summaries: Vec<ClientSummary> = tx
+            .query(
+                "SELECT client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
+                        epoch_ms(updated_at)
+                 FROM pro_client_summaries(NULL)",
+                &[],
+            )
+            .await?
+            .iter()
+            .map(summary)
+            .collect();
+        tx.commit().await?;
+        Ok(links
+            .into_iter()
+            .map(|link| {
+                let summary = summaries
+                    .iter()
+                    .find(|summary| summary.client_id == link.client_id)
+                    .cloned();
+                ClientEntry { link, summary }
+            })
+            .collect())
+    }
+
+    /// The summary of one client, cut to the professional's grants.
+    pub(crate) async fn pro_client_summary(
+        &self,
+        professional: Uuid,
+        client_id: Uuid,
+    ) -> Result<ClientSummary, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        let found: Option<ClientSummary> = tx
+            .query_opt(
+                "SELECT client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
+                        epoch_ms(updated_at)
+                 FROM pro_client_summaries($1)",
+                &[&client_id],
+            )
+            .await?
+            .as_ref()
+            .map(summary);
+        tx.commit().await?;
+        found.ok_or(DbError::Refused(ErrorCode::NoGrant))
+    }
+
+    /// A page of a client's rows the professional may read (audited).
+    /// Page until an empty page.
+    pub(crate) async fn pro_client_rows(
+        &self,
+        professional: Uuid,
+        client_id: Uuid,
+        after: i64,
+        limit: u32,
+    ) -> Result<PullPage, DbError> {
+        let limit = i32::try_from(limit.clamp(1, MAX_PAGE)).unwrap_or(1);
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        let rows = tx
+            .query(
+                "SELECT entity, row_id, op, hlc, node, rev, payload_ver, payload
+                 FROM pro_client_rows($1, $2, $3, $4)",
+                &[&client_id, &after, &limit, &PAGE_BYTES],
+            )
+            .await?;
+        tx.commit().await?;
+        let mut page = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let entity: i16 = row.get(0);
+            let op: i16 = row.get(2);
+            let hlc: i64 = row.get(3);
+            let payload_ver: i16 = row.get(6);
+            page.push(RemoteRow {
+                entity: u16::try_from(entity).map_err(|_| DbError::Corrupt)?,
+                row_id: row.get(1),
+                op: u16::try_from(op).map_err(|_| DbError::Corrupt)?,
+                hlc: u64::try_from(hlc).map_err(|_| DbError::Corrupt)?,
+                node: row.get(4),
+                server_rev: row.get(5),
+                payload_ver: u16::try_from(payload_ver).map_err(|_| DbError::Corrupt)?,
+                payload: row.get(7),
+            });
+        }
+        Ok(PullPage {
+            next: page.last().map_or(after, |row| row.server_rev),
+            more: !page.is_empty(),
+            rows: page,
+            server_time_ms: now_ms(),
+            min_proto: 0,
+            horizon: 0,
+        })
+    }
+
+    /// The client's device publishes its summary.
+    pub(crate) async fn publish_summary(
+        &self,
+        user: Uuid,
+        summary: &PublishSummary,
+    ) -> Result<(), DbError> {
+        let kinds: Vec<i16> = summary
+            .alerts
+            .iter()
+            .map(|alert| alert.kind.code())
+            .collect();
+        let values: Vec<i64> = summary.alerts.iter().map(|alert| alert.value).collect();
+        let bp = summary
+            .week_adherence_bp
+            .map(|bp| i32::try_from(bp).unwrap_or(i32::MAX));
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        tx.execute(
+            "INSERT INTO client_summary
+               (client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (client_id) DO UPDATE SET
+               last_session_day = excluded.last_session_day,
+               week_adherence_bp = excluded.week_adherence_bp,
+               alert_kinds = excluded.alert_kinds, alert_values = excluded.alert_values,
+               updated_at = now()",
+            &[&user, &summary.last_session_day, &bp, &kinds, &values],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// A professional sends a linked client something; needs a live grant
+    /// of the kind's category.
+    pub(crate) async fn create_delivery(
+        &self,
+        professional: Uuid,
+        client_id: Uuid,
+        request: &CreateDelivery,
+    ) -> Result<DeliveryInfo, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        let granted: Option<Vec<i16>> = tx
+            .query_one("SELECT professional_categories($1)", &[&client_id])
+            .await?
+            .get(0);
+        if !granted
+            .unwrap_or_default()
+            .contains(&category_code(request.kind.category()))
+        {
+            return Err(DbError::Refused(ErrorCode::NoGrant));
+        }
+        let id = Uuid::now_v7();
+        let about = request
+            .about_entity
+            .map(|entity| i16::try_from(entity).unwrap_or(i16::MAX));
+        tx.execute(
+            "INSERT INTO delivery
+               (id, professional_id, client_id, kind, title, content, about_entity, about_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            &[
+                &id,
+                &professional,
+                &client_id,
+                &request.kind.code(),
+                &request.title,
+                &request.content.0,
+                &about,
+                &request.about_id,
+            ],
+        )
+        .await?;
+        let info = load_deliveries(&tx, professional, Some(id))
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(DbError::Corrupt)?;
+        tx.commit().await?;
+        Ok(info)
+    }
+
+    /// Deliveries the caller sent or received.
+    pub(crate) async fn deliveries(&self, user: Uuid) -> Result<Vec<DeliveryInfo>, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let list = load_deliveries(&tx, user, None).await?;
+        tx.commit().await?;
+        Ok(list)
+    }
+
+    /// Answer a pending delivery: the client accepts or dismisses, the
+    /// professional withdraws.
+    pub(crate) async fn answer_delivery(
+        &self,
+        user: Uuid,
+        id: Uuid,
+        state: DeliveryState,
+    ) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let changed = tx
+            .execute(
+                "UPDATE delivery SET state = $2, answered_at = now() WHERE id = $1 AND state = 1",
+                &[&id, &state.code()],
+            )
+            .await?;
+        tx.commit().await?;
+        if changed == 0 {
+            return Err(DbError::Refused(ErrorCode::NotFound));
+        }
+        Ok(())
+    }
+}
