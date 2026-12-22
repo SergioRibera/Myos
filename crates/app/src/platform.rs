@@ -1,0 +1,249 @@
+//! What the app shell provides.
+//!
+//! Platform services behind traits, so the use cases run the same on every target and in tests. The shell implements
+//! them with istmo plugins (secure storage, sign-in, notifications, health
+//! data, data store) and its own database paths.
+
+use std::sync::atomic::{AtomicI16, Ordering};
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+use myos_api::Secret;
+use myos_api::auth::Provider;
+use myos_store::Store;
+use zeroize::Zeroizing;
+
+use crate::error::PlatformError;
+
+/// Secrets of the signed-in account (refresh token, account key, follow
+/// tokens of received routines), in the platform credential store.
+pub trait SecretStore: Send + Sync {
+    /// The secret under `key`, if any.
+    fn get(&self, key: &str) -> Result<Option<Zeroizing<String>>, PlatformError>;
+    /// Store `value` under `key`, replacing what was there.
+    fn set(&self, key: &str, value: &str) -> Result<(), PlatformError>;
+    /// Delete `key` (no error when absent).
+    fn remove(&self, key: &str) -> Result<(), PlatformError>;
+}
+
+/// Small non-secret settings of this device (health import anchors, last
+/// sync time, onboarding progress), in the platform's key-value store.
+pub trait KeyValue: Send + Sync {
+    /// The value under `key`, if any.
+    fn get(&self, key: &str) -> Result<Option<String>, PlatformError>;
+    /// Store `value` under `key`.
+    fn set(&self, key: &str, value: &str) -> Result<(), PlatformError>;
+    /// Delete `key` (no error when absent).
+    fn remove(&self, key: &str) -> Result<(), PlatformError>;
+}
+
+/// A way to sign in the shell offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SignInMethod {
+    /// Native Google sign-in (`istmo-google-sign-in`): yields an ID token.
+    Google,
+    /// Native Sign in with Apple (Apple platforms): yields an ID token.
+    Apple,
+    /// Google in the system browser (`istmo-web-auth`, desktop): yields an
+    /// authorization code.
+    GoogleBrowser,
+    /// Apple in the system browser (`istmo-web-auth`, Android and desktop):
+    /// yields an authorization code.
+    AppleBrowser,
+}
+
+impl SignInMethod {
+    /// The identity provider behind the method.
+    #[must_use]
+    pub const fn provider(self) -> Provider {
+        match self {
+            Self::Google | Self::GoogleBrowser => Provider::Google,
+            Self::Apple | Self::AppleBrowser => Provider::Apple,
+        }
+    }
+}
+
+/// What the provider must bind its token to.
+#[derive(Debug, Clone)]
+pub struct CredentialRequest {
+    /// The method chosen.
+    pub method: SignInMethod,
+    /// The server's single-use nonce. Google and browser flows take it as
+    /// is; native Sign in with Apple takes [`CredentialRequest::apple_nonce`].
+    pub nonce: Secret,
+    /// SHA-256 (hex) of the nonce, for native Sign in with Apple.
+    pub apple_nonce: String,
+}
+
+/// What the provider returned.
+#[derive(Debug, Clone)]
+pub enum Credential {
+    /// An `OpenID` Connect ID token obtained on the device.
+    IdToken(Secret),
+    /// A browser flow's callback, with the PKCE verifier and redirect URI
+    /// it used.
+    AuthorizationCode {
+        /// The callback's code.
+        code: Secret,
+        /// The flow's PKCE verifier.
+        verifier: Secret,
+        /// The redirect URI the flow registered.
+        redirect_uri: String,
+    },
+}
+
+/// Why the provider gave no credential.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SignInError {
+    /// The user closed the dialog.
+    #[error("sign-in cancelled")]
+    Cancelled,
+    /// The method is not available on this device.
+    #[error("sign-in method unavailable")]
+    Unavailable,
+    /// The provider failed (message for logs).
+    #[error("sign-in failed: {0}")]
+    Failed(String),
+}
+
+/// Native sign-in. Blocking: the use cases call it on a worker thread.
+pub trait SignInProvider: Send + Sync {
+    /// The methods this device offers, in the order the UI lists them.
+    fn methods(&self) -> Vec<SignInMethod>;
+    /// Run `request.method` and return what it yields.
+    fn credential(&self, request: &CredentialRequest) -> Result<Credential, SignInError>;
+}
+
+/// The user database and its lifecycle, which the shell owns (paths, keys,
+/// backup exclusion).
+pub trait StoreOpener: Send + Sync {
+    /// A second connection to the open database, for background sync.
+    fn open_secondary(&self) -> Result<Store, myos_store::Error>;
+    /// Erase `store` (files and key) and open a fresh, empty database: sign
+    /// out with local erase, and the account deleted on the server.
+    fn reset(&self, store: Store) -> Result<Store, myos_store::Error>;
+    /// Attach the reference files (catalog) to another database: the
+    /// in-memory copy of a client's shared data the professional panel
+    /// reads. Without it client volume cannot be mapped to muscles.
+    fn attach_references(&self, store: &mut Store) -> Result<(), myos_store::Error>;
+}
+
+/// The device clock and the user's time zone.
+pub trait Clock: Send + Sync {
+    /// Now.
+    fn now(&self) -> Timestamp;
+    /// Offset of the user's clock from UTC, minutes.
+    fn offset_min(&self) -> i16;
+    /// Today on the user's clock.
+    fn today(&self) -> Date {
+        let offset = jiff::tz::Offset::from_seconds(i32::from(self.offset_min()) * 60)
+            .unwrap_or(jiff::tz::Offset::UTC);
+        offset.to_datetime(self.now()).date()
+    }
+    /// Now in Unix milliseconds.
+    fn now_ms(&self) -> i64 {
+        self.now().as_millisecond()
+    }
+}
+
+/// The system clock with the offset the shell reads from the platform
+/// (istmo system info) and updates when the zone changes.
+#[derive(Debug, Default)]
+pub struct SystemClock {
+    offset_min: AtomicI16,
+}
+
+impl SystemClock {
+    /// A clock at `offset_min` minutes from UTC.
+    #[must_use]
+    pub const fn with_offset(offset_min: i16) -> Self {
+        Self {
+            offset_min: AtomicI16::new(offset_min),
+        }
+    }
+
+    /// The user's zone changed.
+    pub fn set_offset(&self, offset_min: i16) {
+        self.offset_min.store(offset_min, Ordering::Relaxed);
+    }
+}
+
+impl Clock for SystemClock {
+    fn now(&self) -> Timestamp {
+        Timestamp::now()
+    }
+
+    fn offset_min(&self) -> i16 {
+        self.offset_min.load(Ordering::Relaxed)
+    }
+}
+
+/// A job for a worker.
+pub type Job = Box<dyn FnOnce() + Send + 'static>;
+
+/// Runs blocking work (network calls, imports) off the UI thread.
+pub trait Executor: Send + Sync {
+    /// Run `job`; `name` names the thread for diagnostics.
+    fn spawn(&self, name: &'static str, job: Job);
+}
+
+/// A named thread per job.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ThreadExecutor;
+
+impl Executor for ThreadExecutor {
+    fn spawn(&self, name: &'static str, job: Job) {
+        // The job is lost with the thread; its state stays as it was and the
+        // UI can retry.
+        if let Err(err) = std::thread::Builder::new().name(name.into()).spawn(job) {
+            log::warn!("cannot start thread {name}: {err}");
+        }
+    }
+}
+
+/// Runs every job at once on the caller's thread: tests and command-line
+/// tools.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct InlineExecutor;
+
+impl Executor for InlineExecutor {
+    fn spawn(&self, _name: &'static str, job: Job) {
+        job();
+    }
+}
+
+/// A scheduled local notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notification {
+    /// Stable id: scheduling it again replaces it.
+    pub id: String,
+    /// What it is about; the shell picks the translated text by kind.
+    pub kind: myos_core::reminder::ReminderKind,
+    /// When it fires.
+    pub at: Timestamp,
+}
+
+/// Whether the app may notify.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationPermission {
+    /// Allowed.
+    Granted,
+    /// Not asked yet.
+    NotDetermined,
+    /// Refused.
+    Denied,
+    /// The platform has no notifications.
+    Unsupported,
+}
+
+/// Local notifications (istmo notifications).
+pub trait Notifier: Send + Sync {
+    /// Current permission.
+    fn permission(&self) -> NotificationPermission;
+    /// Ask for the permission.
+    fn request_permission(&self) -> NotificationPermission;
+    /// Schedule `notification`, replacing one with the same id.
+    fn schedule(&self, notification: &Notification) -> Result<(), PlatformError>;
+    /// Cancel every notification whose id starts with `prefix`.
+    fn cancel_prefixed(&self, prefix: &str) -> Result<(), PlatformError>;
+}

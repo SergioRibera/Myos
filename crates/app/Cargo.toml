@@ -1,0 +1,52 @@
+[package]
+name = "myos-app"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+description = "Myos use cases: view models, intents and observable state for every screen"
+publish = false
+
+[dependencies]
+# Share-link tokens travel as unpadded base64url.
+base64 = "0.22"
+# Executor-agnostic notification of state changes (`recv_async` for UI
+# runtimes, blocking `recv` for threads).
+flume = { version = "0.11", default-features = false, features = ["async"] }
+log = "0.4"
+jiff = { version = "1.0", default-features = false, features = ["std"] }
+myos-api = { path = "../api" }
+myos-core = { path = "../core" }
+myos-store = { path = "../store" }
+myos-sync-http = { path = "../sync-http" }
+myos-sync-wire = { path = "../sync-wire" }
+thiserror = "2.0"
+uuid = { version = "1.29", features = ["v7"] }
+zeroize = "1.9"
+
+[dev-dependencies]
+# The end-to-end test starts the real server over a throwaway PostgreSQL
+# cluster, with the server tests' identity-provider fixtures.
+axum = "0.8"
+myos-server = { path = "../server" }
+ring = "0.17"
+serde_json = "1.0"
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "net"] }
+tokio-postgres = { version = "0.7", features = ["with-uuid-1"] }
+# Builds the connection error the client reports when offline.
+ureq = { version = "3.5", default-features = false }
+
+[lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+unwrap_used = "deny"
+allow_attributes_without_reason = "deny"
+redundant_pub_crate = "allow"

@@ -1,0 +1,680 @@
+//! Fakes of every platform trait and of the server, for the unit tests.
+#![expect(
+    clippy::unwrap_used,
+    clippy::significant_drop_in_scrutinee,
+    clippy::significant_drop_tightening,
+    reason = "test fakes: a panic is the failure report, locks are short"
+)]
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use jiff::Timestamp;
+use myos_api::Secret;
+use myos_api::account::{AccountInfo, DeletionScheduled};
+use myos_api::auth::{
+    DeviceInfo, EmailStart, EmailVerify, IdTokenSignIn, NonceResponse, Platform as Os, SignedIn,
+    TokenPair,
+};
+use myos_api::deliveries::DeliveryInfo;
+use myos_api::links::{AcceptLink, ClientEntry, GrantInfo, LinkInfo};
+use myos_api::shares::RedeemedShare;
+use myos_api::summary::PublishSummary;
+use myos_api::{Bytes, ErrorCode};
+use myos_store::{
+    DatabaseKey, PullPage, PushBatch, PushOutcome, PushResponse, PushResult, RemoteRow, Store,
+    SyncReport, Transport,
+};
+use myos_sync_http::api::ApiError;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::backend::{Backend, SyncFailure};
+use crate::error::PlatformError;
+use crate::health::{
+    ChangesPage, HealthAvailability, HealthError, HealthKind, HealthPlatform, HealthSource,
+    HealthWrite,
+};
+use crate::platform::{
+    Clock, Credential, CredentialRequest, InlineExecutor, KeyValue, Notification,
+    NotificationPermission, Notifier, SecretStore, SignInError, SignInMethod, SignInProvider,
+    StoreOpener,
+};
+use crate::{App, Platform};
+
+pub(crate) fn server_error(status: u16, code: Option<ErrorCode>) -> ApiError {
+    ApiError::Server { status, code }
+}
+
+/// A connection failure, as when the device is offline.
+pub(crate) fn offline() -> ApiError {
+    ApiError::Request(ureq::Error::ConnectionFailed)
+}
+
+#[derive(Default)]
+pub(crate) struct MemorySecrets(pub(crate) Mutex<HashMap<String, String>>);
+
+impl SecretStore for MemorySecrets {
+    fn get(&self, key: &str) -> Result<Option<Zeroizing<String>>, PlatformError> {
+        Ok(self.0.lock().unwrap().get(key).cloned().map(Zeroizing::new))
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), PlatformError> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(key.to_owned(), value.to_owned());
+        Ok(())
+    }
+    fn remove(&self, key: &str) -> Result<(), PlatformError> {
+        self.0.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct MemorySettings(pub(crate) Mutex<HashMap<String, String>>);
+
+impl KeyValue for MemorySettings {
+    fn get(&self, key: &str) -> Result<Option<String>, PlatformError> {
+        Ok(self.0.lock().unwrap().get(key).cloned())
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), PlatformError> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(key.to_owned(), value.to_owned());
+        Ok(())
+    }
+    fn remove(&self, key: &str) -> Result<(), PlatformError> {
+        self.0.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
+
+/// A provider that answers with an ID token for the nonce it was given.
+#[derive(Default)]
+pub(crate) struct FakeProvider {
+    pub(crate) refuse: Mutex<Option<SignInError>>,
+    pub(crate) seen: Mutex<Vec<CredentialRequest>>,
+    pub(crate) subject: Mutex<String>,
+}
+
+impl SignInProvider for FakeProvider {
+    fn methods(&self) -> Vec<SignInMethod> {
+        vec![SignInMethod::Google, SignInMethod::AppleBrowser]
+    }
+    fn credential(&self, request: &CredentialRequest) -> Result<Credential, SignInError> {
+        self.seen.lock().unwrap().push(request.clone());
+        if let Some(error) = self.refuse.lock().unwrap().take() {
+            return Err(error);
+        }
+        let subject = self.subject.lock().unwrap().clone();
+        Ok(Credential::IdToken(Secret(format!(
+            "{subject}|{}",
+            request.nonce.expose()
+        ))))
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct FakeNotifier {
+    pub(crate) scheduled: Mutex<Vec<Notification>>,
+    pub(crate) denied: Mutex<bool>,
+}
+
+impl Notifier for FakeNotifier {
+    fn permission(&self) -> NotificationPermission {
+        if *self.denied.lock().unwrap() {
+            NotificationPermission::Denied
+        } else {
+            NotificationPermission::Granted
+        }
+    }
+    fn request_permission(&self) -> NotificationPermission {
+        self.permission()
+    }
+    fn schedule(&self, notification: &Notification) -> Result<(), PlatformError> {
+        self.scheduled.lock().unwrap().push(notification.clone());
+        Ok(())
+    }
+    fn cancel_prefixed(&self, prefix: &str) -> Result<(), PlatformError> {
+        self.scheduled
+            .lock()
+            .unwrap()
+            .retain(|n| !n.id.starts_with(prefix));
+        Ok(())
+    }
+}
+
+/// A health store with scripted pages per kind.
+#[derive(Default)]
+pub(crate) struct FakeHealth {
+    pub(crate) pages: Mutex<HashMap<HealthKind, Vec<Result<ChangesPage, HealthError>>>>,
+    pub(crate) anchors_seen: Mutex<Vec<(HealthKind, Option<Vec<u8>>)>>,
+    pub(crate) written: Mutex<Vec<HealthWrite>>,
+}
+
+impl HealthSource for FakeHealth {
+    fn platform(&self) -> Option<HealthPlatform> {
+        Some(HealthPlatform::HealthConnect)
+    }
+    fn availability(&self) -> HealthAvailability {
+        HealthAvailability::Available
+    }
+    fn request_access(&self, kinds: &[HealthKind]) -> Result<Vec<HealthKind>, HealthError> {
+        Ok(kinds.to_vec())
+    }
+    fn changes(
+        &self,
+        kind: HealthKind,
+        anchor: Option<&[u8]>,
+        _limit: u32,
+    ) -> Result<ChangesPage, HealthError> {
+        self.anchors_seen
+            .lock()
+            .unwrap()
+            .push((kind, anchor.map(<[u8]>::to_vec)));
+        let mut pages = self.pages.lock().unwrap();
+        pages
+            .get_mut(&kind)
+            .filter(|queue| !queue.is_empty())
+            .map_or_else(
+                || {
+                    Ok(ChangesPage {
+                        changes: Vec::new(),
+                        anchor: anchor.map_or_else(|| vec![0], <[u8]>::to_vec),
+                        has_more: false,
+                    })
+                },
+                |queue| queue.remove(0),
+            )
+    }
+    fn write_weights(&self, records: &[HealthWrite]) -> Result<(), HealthError> {
+        self.written.lock().unwrap().extend_from_slice(records);
+        Ok(())
+    }
+}
+
+/// Database files in a temporary directory.
+pub(crate) struct TempStores {
+    pub(crate) dir: PathBuf,
+    key: DatabaseKey,
+}
+
+impl TempStores {
+    pub(crate) fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("myos-app-{}", Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self {
+            dir,
+            key: DatabaseKey::generate().unwrap(),
+        }
+    }
+
+    pub(crate) fn open(&self) -> Store {
+        Store::open(self.dir.join("user.db"), &self.key).unwrap()
+    }
+}
+
+impl Drop for TempStores {
+    fn drop(&mut self) {
+        let _removed = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl StoreOpener for TempStores {
+    fn open_secondary(&self) -> Result<Store, myos_store::Error> {
+        Store::open(self.dir.join("user.db"), &self.key)
+    }
+    fn reset(&self, store: Store) -> Result<Store, myos_store::Error> {
+        store.wipe()?;
+        Store::open(self.dir.join("user.db"), &self.key)
+    }
+    fn attach_references(&self, _store: &mut Store) -> Result<(), myos_store::Error> {
+        Ok(())
+    }
+}
+
+/// A clock the test moves.
+pub(crate) struct FakeClock(pub(crate) AtomicI64);
+
+impl FakeClock {
+    pub(crate) fn at(text: &str) -> Self {
+        Self(AtomicI64::new(
+            text.parse::<Timestamp>().unwrap().as_millisecond(),
+        ))
+    }
+    pub(crate) fn advance_minutes(&self, minutes: i64) {
+        self.0.fetch_add(minutes * 60_000, Ordering::SeqCst);
+    }
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> Timestamp {
+        Timestamp::from_millisecond(self.0.load(Ordering::SeqCst)).unwrap()
+    }
+    fn offset_min(&self) -> i16 {
+        0
+    }
+}
+
+/// What the fake server does on sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SyncScript {
+    Serve,
+    Unauthorized,
+    Deleted,
+    Offline,
+}
+
+/// Server state shared by every client fork.
+pub(crate) struct ServerState {
+    pub(crate) user: Uuid,
+    pub(crate) refresh: String,
+    pub(crate) access: String,
+    pub(crate) issued: u32,
+    pub(crate) refreshes: u32,
+    pub(crate) refresh_answer: Option<ApiError>,
+    pub(crate) reject_access_once: bool,
+    pub(crate) account_deleted: bool,
+    pub(crate) sync_script: Vec<SyncScript>,
+    pub(crate) rows: BTreeMap<(u16, Uuid), RemoteRow>,
+    pub(crate) rev: i64,
+    pub(crate) links: Vec<LinkInfo>,
+    pub(crate) deliveries: Vec<DeliveryInfo>,
+    pub(crate) accepted: Vec<Uuid>,
+    pub(crate) shares: HashMap<String, RedeemedShare>,
+    pub(crate) summaries: Vec<PublishSummary>,
+    pub(crate) clients: Vec<ClientEntry>,
+    pub(crate) calls: Vec<&'static str>,
+}
+
+impl ServerState {
+    fn new(user: Uuid) -> Self {
+        Self {
+            user,
+            refresh: String::new(),
+            access: String::new(),
+            issued: 0,
+            refreshes: 0,
+            refresh_answer: None,
+            reject_access_once: false,
+            account_deleted: false,
+            sync_script: Vec::new(),
+            rows: BTreeMap::new(),
+            rev: 0,
+            links: Vec::new(),
+            deliveries: Vec::new(),
+            accepted: Vec::new(),
+            shares: HashMap::new(),
+            summaries: Vec::new(),
+            clients: Vec::new(),
+            calls: Vec::new(),
+        }
+    }
+
+    fn pair(&mut self) -> TokenPair {
+        self.issued += 1;
+        self.access = format!("access-{}", self.issued);
+        self.refresh = format!("refresh-{}", self.issued);
+        TokenPair {
+            access_token: Secret(self.access.clone()),
+            access_expires_in_s: 900,
+            refresh_token: Secret(self.refresh.clone()),
+            refresh_expires_in_s: 60 * 86_400,
+            session_id: Uuid::from_u128(u128::from(self.issued)),
+        }
+    }
+
+    fn signed(&mut self) -> SignedIn {
+        SignedIn {
+            tokens: self.pair(),
+            account: AccountInfo {
+                user_id: self.user,
+                account_key: Bytes(vec![9; 32]),
+                id_epoch: 1,
+                created_at_ms: 0,
+                deletion_due_at_ms: None,
+            },
+            created: true,
+        }
+    }
+}
+
+/// The fake server, as a backend; forks share its state.
+#[derive(Clone)]
+pub(crate) struct FakeBackend {
+    pub(crate) state: Arc<Mutex<ServerState>>,
+    token: Option<String>,
+}
+
+impl FakeBackend {
+    pub(crate) fn new(user: Uuid) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(ServerState::new(user))),
+            token: None,
+        }
+    }
+
+    fn authorized(
+        &self,
+        call: &'static str,
+    ) -> Result<std::sync::MutexGuard<'_, ServerState>, ApiError> {
+        let mut state = self.state.lock().unwrap();
+        state.calls.push(call);
+        if state.account_deleted {
+            return Err(server_error(410, Some(ErrorCode::AccountDeleted)));
+        }
+        if state.reject_access_once {
+            state.reject_access_once = false;
+            return Err(server_error(401, Some(ErrorCode::Unauthorized)));
+        }
+        if self.token.as_deref() != Some(state.access.as_str()) {
+            return Err(server_error(401, Some(ErrorCode::Unauthorized)));
+        }
+        Ok(state)
+    }
+}
+
+struct FakeTransport<'a>(&'a mut ServerState);
+
+impl Transport for FakeTransport<'_> {
+    type Error = std::io::Error;
+
+    fn push(&mut self, batch: &PushBatch) -> Result<PushResponse, std::io::Error> {
+        let outcomes = batch
+            .ops
+            .iter()
+            .map(|op| {
+                self.0.rev += 1;
+                let rev = self.0.rev;
+                self.0.rows.insert(
+                    (op.entity, op.row_id),
+                    RemoteRow {
+                        entity: op.entity,
+                        row_id: op.row_id,
+                        op: op.op,
+                        hlc: op.hlc,
+                        node: op.node,
+                        server_rev: rev,
+                        payload_ver: op.payload_ver,
+                        payload: op.payload.clone(),
+                    },
+                );
+                PushOutcome {
+                    op_id: op.op_id,
+                    result: PushResult::Applied { server_rev: rev },
+                }
+            })
+            .collect();
+        Ok(PushResponse {
+            outcomes,
+            server_time_ms: Timestamp::now().as_millisecond(),
+            min_proto: 1,
+        })
+    }
+
+    fn pull(&mut self, _stream: u16, after: i64, limit: u32) -> Result<PullPage, std::io::Error> {
+        Ok(self.0.page(after, limit))
+    }
+}
+
+impl ServerState {
+    pub(crate) fn page(&self, after: i64, limit: u32) -> PullPage {
+        let mut rows: Vec<RemoteRow> = self
+            .rows
+            .values()
+            .filter(|row| row.server_rev > after)
+            .cloned()
+            .collect();
+        rows.sort_by_key(|row| row.server_rev);
+        let limit = limit as usize;
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        PullPage {
+            next: rows.last().map_or(after, |row| row.server_rev),
+            rows,
+            more,
+            server_time_ms: Timestamp::now().as_millisecond(),
+            min_proto: 1,
+            horizon: 0,
+        }
+    }
+}
+
+impl Backend for FakeBackend {
+    fn set_access_token(&mut self, token: &Secret) {
+        self.token = Some(token.expose().to_owned());
+    }
+    fn clear_access_token(&mut self) {
+        self.token = None;
+    }
+    fn fork(&self) -> Result<Self, ApiError> {
+        Ok(self.clone())
+    }
+    fn sync(&mut self, store: &mut Store) -> Result<SyncReport, SyncFailure> {
+        let mut state = match self.authorized("sync") {
+            Ok(state) => state,
+            Err(ApiError::Server { status: 410, .. }) => {
+                return Err(SyncFailure::AccountDeleted);
+            }
+            Err(_) => return Err(SyncFailure::Unauthorized),
+        };
+        let script = if state.sync_script.is_empty() {
+            SyncScript::Serve
+        } else {
+            state.sync_script.remove(0)
+        };
+        match script {
+            SyncScript::Serve => store
+                .sync_once(&mut FakeTransport(&mut state))
+                .map_err(SyncFailure::Failed),
+            SyncScript::Unauthorized => Err(SyncFailure::Unauthorized),
+            SyncScript::Deleted => Err(SyncFailure::AccountDeleted),
+            SyncScript::Offline => Err(SyncFailure::Offline(myos_store::Error::NoAccount)),
+        }
+    }
+    fn nonce(&mut self) -> Result<NonceResponse, ApiError> {
+        Ok(NonceResponse {
+            nonce: Secret(format!("nonce-{}", Uuid::now_v7())),
+            expires_in_s: 300,
+        })
+    }
+    fn sign_in_id_token(&mut self, request: &IdTokenSignIn) -> Result<SignedIn, ApiError> {
+        if !request.id_token.expose().ends_with(request.nonce.expose()) {
+            return Err(server_error(401, Some(ErrorCode::InvalidNonce)));
+        }
+        let mut state = self.state.lock().unwrap();
+        if let Some(subject) = request.id_token.expose().split('|').next()
+            && let Ok(user) = subject.parse()
+        {
+            state.user = user;
+        }
+        Ok(state.signed())
+    }
+    fn email_start(&mut self, _request: &EmailStart) -> Result<(), ApiError> {
+        Ok(())
+    }
+    fn email_verify(&mut self, request: &EmailVerify) -> Result<SignedIn, ApiError> {
+        if request.code.expose() != "123456" {
+            return Err(server_error(401, Some(ErrorCode::InvalidCode)));
+        }
+        Ok(self.state.lock().unwrap().signed())
+    }
+    fn refresh(&mut self, refresh_token: &Secret) -> Result<TokenPair, ApiError> {
+        let mut state = self.state.lock().unwrap();
+        state.refreshes += 1;
+        if let Some(error) = state.refresh_answer.take() {
+            return Err(error);
+        }
+        if state.account_deleted {
+            return Err(server_error(410, Some(ErrorCode::AccountDeleted)));
+        }
+        if refresh_token.expose() != state.refresh {
+            return Err(server_error(401, Some(ErrorCode::InvalidToken)));
+        }
+        Ok(state.pair())
+    }
+    fn sign_out(&mut self) -> Result<(), ApiError> {
+        self.authorized("sign out").map(drop)
+    }
+    fn account(&mut self) -> Result<AccountInfo, ApiError> {
+        let state = self.authorized("account")?;
+        Ok(AccountInfo {
+            user_id: state.user,
+            account_key: Bytes(vec![9; 32]),
+            id_epoch: 1,
+            created_at_ms: 0,
+            deletion_due_at_ms: None,
+        })
+    }
+    fn schedule_deletion(&mut self) -> Result<DeletionScheduled, ApiError> {
+        drop(self.authorized("schedule deletion")?);
+        Ok(DeletionScheduled { due_at_ms: 42 })
+    }
+    fn publish_summary(&mut self, summary: &PublishSummary) -> Result<(), ApiError> {
+        self.authorized("publish summary")?
+            .summaries
+            .push(summary.clone());
+        Ok(())
+    }
+    fn links(&mut self) -> Result<Vec<LinkInfo>, ApiError> {
+        Ok(self.authorized("links")?.links.clone())
+    }
+    fn accept_link(&mut self, request: &AcceptLink) -> Result<LinkInfo, ApiError> {
+        let mut state = self.authorized("accept link")?;
+        if request.token.expose() != "invite-ok" {
+            return Err(server_error(401, Some(ErrorCode::InvalidToken)));
+        }
+        let link = LinkInfo {
+            id: Uuid::now_v7(),
+            client_id: state.user,
+            professional_id: Uuid::from_u128(77),
+            professional_name: Some("Coach".into()),
+            org_id: None,
+            org_name: None,
+            created_at_ms: 0,
+            ended_at_ms: None,
+            grants: request
+                .grants
+                .iter()
+                .map(|grant| GrantInfo {
+                    id: Uuid::now_v7(),
+                    category: grant.category,
+                    cycle_level: grant.cycle_level,
+                    data_from_day: grant.data_from_day,
+                    expires_at_ms: grant.expires_at_ms,
+                    granted_at_ms: 0,
+                    revoked_at_ms: None,
+                })
+                .collect(),
+        };
+        state.links.push(link.clone());
+        Ok(link)
+    }
+    fn deliveries(&mut self) -> Result<Vec<DeliveryInfo>, ApiError> {
+        Ok(self.authorized("deliveries")?.deliveries.clone())
+    }
+    fn accept_delivery(&mut self, delivery: Uuid) -> Result<(), ApiError> {
+        self.authorized("accept delivery")?.accepted.push(delivery);
+        Ok(())
+    }
+    fn redeem_share(&mut self, token: &Secret) -> Result<RedeemedShare, ApiError> {
+        let state = self.authorized("redeem share")?;
+        state
+            .shares
+            .get(token.expose())
+            .cloned()
+            .ok_or_else(|| server_error(404, Some(ErrorCode::ShareUnavailable)))
+    }
+    fn pro_clients(&mut self) -> Result<Vec<ClientEntry>, ApiError> {
+        Ok(self.authorized("clients")?.clients.clone())
+    }
+    fn pro_client_rows(
+        &mut self,
+        _client: Uuid,
+        after: i64,
+        limit: u32,
+    ) -> Result<PullPage, ApiError> {
+        Ok(self.authorized("client rows")?.page(after, limit))
+    }
+}
+
+/// An app over fakes, with handles to them.
+pub(crate) struct Harness {
+    pub(crate) app: App<FakeBackend>,
+    pub(crate) server: Arc<Mutex<ServerState>>,
+    pub(crate) secrets: Arc<MemorySecrets>,
+    pub(crate) settings: Arc<MemorySettings>,
+    pub(crate) provider: Arc<FakeProvider>,
+    pub(crate) notifier: Arc<FakeNotifier>,
+    pub(crate) health: Arc<FakeHealth>,
+    pub(crate) clock: Arc<FakeClock>,
+    pub(crate) stores: Arc<TempStores>,
+}
+
+pub(crate) struct Parts {
+    pub(crate) server: FakeBackend,
+    pub(crate) secrets: Arc<MemorySecrets>,
+    pub(crate) settings: Arc<MemorySettings>,
+    pub(crate) stores: Arc<TempStores>,
+    pub(crate) clock: Arc<FakeClock>,
+}
+
+impl Parts {
+    pub(crate) fn new() -> Self {
+        Self {
+            server: FakeBackend::new(Uuid::from_u128(1)),
+            secrets: Arc::default(),
+            settings: Arc::default(),
+            stores: Arc::new(TempStores::new()),
+            clock: Arc::new(FakeClock::at("2027-03-03T10:00:00Z")),
+        }
+    }
+
+    /// Start (or restart) the app over these parts.
+    pub(crate) fn start(&self) -> Harness {
+        let provider = Arc::new(FakeProvider::default());
+        *provider.subject.lock().unwrap() = self.server.state.lock().unwrap().user.to_string();
+        let notifier = Arc::new(FakeNotifier::default());
+        let health = Arc::new(FakeHealth::default());
+        let platform = Platform {
+            secrets: self.secrets.clone(),
+            settings: self.settings.clone(),
+            sign_in: provider.clone(),
+            notifier: notifier.clone(),
+            health: health.clone(),
+            stores: self.stores.clone(),
+            clock: self.clock.clone(),
+            executor: Arc::new(InlineExecutor),
+            device: DeviceInfo {
+                device_id: Uuid::from_u128(5),
+                name: Some("Test".into()),
+                platform: Os::Linux,
+            },
+        };
+        let app = App::start_with(
+            FakeBackend {
+                state: self.server.state.clone(),
+                token: None,
+            },
+            Some(self.stores.open()),
+            platform,
+            "en",
+            false,
+        );
+        Harness {
+            app,
+            server: self.server.state.clone(),
+            secrets: self.secrets.clone(),
+            settings: self.settings.clone(),
+            provider,
+            notifier,
+            health,
+            clock: self.clock.clone(),
+            stores: self.stores.clone(),
+        }
+    }
+}

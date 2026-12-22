@@ -1,0 +1,819 @@
+//! Use cases end to end over fakes of every platform service and of the
+//! server.
+#![expect(clippy::unwrap_used, reason = "tests: a panic is the failure report")]
+
+use std::time::Duration;
+
+use myos_api::deliveries::{DeliveryInfo, DeliveryKind, DeliveryState};
+use myos_api::shares::{RedeemedShare, ShareMode as WireMode};
+use myos_api::{Bytes, CycleLevel, ErrorCode, GrantCategory};
+use myos_core::body::{BodyMeasurement, MeasurementKind, MeasurementMethod, MeasurementSource};
+use myos_core::id::Id;
+use myos_core::plan::{Multiplier, Phase, PhaseKind};
+use myos_core::profile::{Profile, Sex};
+use myos_core::reminder::{Reminder, ReminderKind, Schedule};
+use myos_core::routine::{
+    FollowMode, Progression, RoutineBlock, RoutineContent, RoutineDay, RoutineItem,
+};
+use myos_core::session::SetRecord;
+use myos_core::units::Mass;
+use myos_core::volume::DaySpan;
+use uuid::Uuid;
+
+use crate::auth::AuthState;
+use crate::consent::{Applied, GrantChoice};
+use crate::fakes::{Parts, SyncScript, offline, server_error};
+use crate::health::{ChangesPage, HealthChange, HealthData, HealthError, HealthKind, HealthRecord};
+use crate::platform::{SignInError, SignInMethod};
+use crate::settings::OnboardingStep;
+use crate::state::{Action, Empty, Remote, Screen};
+use crate::sync::{Round, run_round};
+use crate::{AppError, ErrorId, Observable};
+
+fn signed_in(parts: &Parts) -> crate::fakes::Harness {
+    let harness = parts.start();
+    let action = Observable::new(Action::Idle);
+    harness.app.sign_in(SignInMethod::Google, &action);
+    assert_eq!(action.get(), Action::Done);
+    harness
+}
+
+fn weigh_in(grams: i64, day: jiff::civil::Date) -> BodyMeasurement {
+    BodyMeasurement {
+        kind: MeasurementKind::Weight,
+        side: None,
+        method: MeasurementMethod::Scale,
+        value: grams,
+        measured_at: jiff::tz::Offset::UTC
+            .to_timestamp(day.to_datetime(jiff::civil::time(7, 0, 0, 0)))
+            .unwrap(),
+        day,
+        source: MeasurementSource::Manual,
+        note: None,
+    }
+}
+
+fn routine(load_kg: f64) -> RoutineContent {
+    RoutineContent {
+        days: vec![RoutineDay {
+            name: "A".into(),
+            blocks: vec![RoutineBlock {
+                items: vec![RoutineItem {
+                    id: Id::generate(),
+                    exercise: Id::generate(),
+                    sets: 3,
+                    reps: Some((5, 8)),
+                    effort: None,
+                    rest: None,
+                    load: Mass::from_kg(load_kg),
+                    progression: Progression::None,
+                    step: None,
+                }],
+                ..RoutineBlock::default()
+            }],
+        }],
+    }
+}
+
+#[test]
+fn signing_in_binds_the_nonce_stores_the_account_and_survives_a_restart() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let request = harness.provider.seen.lock().unwrap()[0].clone();
+    assert!(request.nonce.expose().starts_with("nonce-"));
+    assert_eq!(request.apple_nonce.len(), 64, "SHA-256 hex for Apple");
+    let AuthState::SignedIn(view) = harness.app.auth_state().get() else {
+        panic!("signed in");
+    };
+    assert!(view.created);
+    assert!(
+        harness
+            .secrets
+            .0
+            .lock()
+            .unwrap()
+            .contains_key(crate::auth::ACCOUNT_SECRET)
+    );
+    drop(harness);
+
+    let restarted = parts.start();
+    assert!(matches!(
+        restarted.app.auth_state().get(),
+        AuthState::SignedIn(_)
+    ));
+}
+
+#[test]
+fn a_cancelled_provider_leaves_the_user_signed_out() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    *harness.provider.refuse.lock().unwrap() = Some(SignInError::Cancelled);
+    let action = Observable::new(Action::Idle);
+    harness.app.sign_in(SignInMethod::Google, &action);
+    assert!(matches!(action.get(), Action::Failed(error) if error.id == ErrorId::SignInCancelled));
+    assert_eq!(harness.app.auth_state().get(), AuthState::SignedOut);
+}
+
+#[test]
+fn a_wrong_mailed_code_keeps_the_code_screen() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let action = Observable::new(Action::Idle);
+    harness
+        .app
+        .start_email_sign_in("ana@example.com".into(), &action);
+    assert_eq!(harness.app.auth_state().get(), AuthState::CodeSent);
+    harness
+        .app
+        .verify_email_code("ana@example.com".into(), "000000".into(), &action);
+    assert!(matches!(action.get(), Action::Failed(error) if error.id == ErrorId::InvalidCode));
+    assert_eq!(harness.app.auth_state().get(), AuthState::CodeSent);
+    harness
+        .app
+        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+    assert_eq!(action.get(), Action::Done);
+    harness
+        .app
+        .verify_email_code("ana@example.com".into(), "12".into(), &action);
+    assert!(matches!(action.get(), Action::Failed(error) if error.id == ErrorId::InvalidInput));
+}
+
+#[test]
+fn access_tokens_refresh_and_rotate_and_a_refused_one_is_retried_once() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let session = &harness.app.core.session;
+    session.call("account", crate::Backend::account).unwrap();
+    assert_eq!(harness.server.lock().unwrap().refreshes, 0, "fresh token");
+
+    harness.clock.advance_minutes(20);
+    session.call("account", crate::Backend::account).unwrap();
+    let refresh = harness.server.lock().unwrap().refresh.clone();
+    assert_eq!(harness.server.lock().unwrap().refreshes, 1);
+    let stored = harness.secrets.0.lock().unwrap()[crate::auth::ACCOUNT_SECRET].clone();
+    assert!(stored.contains(&refresh), "the rotated token is stored");
+
+    harness.server.lock().unwrap().reject_access_once = true;
+    session.call("account", crate::Backend::account).unwrap();
+    assert_eq!(
+        harness.server.lock().unwrap().refreshes,
+        2,
+        "refused, refreshed, retried"
+    );
+}
+
+#[test]
+fn an_ended_session_asks_to_sign_in_again_and_keeps_local_data() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let today = harness.app.core.clock().today();
+    harness.app.body().record(&weigh_in(80_000, today)).unwrap();
+    harness.clock.advance_minutes(20);
+    harness.server.lock().unwrap().refresh_answer =
+        Some(server_error(401, Some(ErrorCode::InvalidToken)));
+    let slot = Observable::new(Remote::Idle);
+    harness.app.consent().load_links(&slot);
+    assert_eq!(slot.get(), Remote::SignInRequired);
+    assert!(matches!(
+        harness.app.auth_state().get(),
+        AuthState::SignInRequired { .. }
+    ));
+    assert!(harness.app.body().weight().data().is_some(), "data kept");
+}
+
+#[test]
+fn a_deleted_account_erases_local_data() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let today = harness.app.core.clock().today();
+    harness.app.body().record(&weigh_in(80_000, today)).unwrap();
+    harness.server.lock().unwrap().account_deleted = true;
+    let error = harness
+        .app
+        .core
+        .session
+        .call("account", crate::Backend::account)
+        .unwrap_err();
+    assert!(matches!(error, AppError::AccountDeleted));
+    assert_eq!(harness.app.auth_state().get(), AuthState::AccountDeleted);
+    assert!(
+        !harness
+            .secrets
+            .0
+            .lock()
+            .unwrap()
+            .contains_key(crate::auth::ACCOUNT_SECRET)
+    );
+    assert_eq!(
+        harness.app.body().weight(),
+        Screen::Empty(Empty::NothingYet)
+    );
+}
+
+#[test]
+fn another_accounts_data_is_erased_only_when_the_user_says_so() {
+    let parts = Parts::new();
+    let first = signed_in(&parts);
+    let today = first.app.core.clock().today();
+    first.app.body().record(&weigh_in(70_000, today)).unwrap();
+    let action = Observable::new(Action::Idle);
+    first.app.sign_out(false, false, &action);
+    assert_eq!(action.get(), Action::Done);
+    assert!(
+        first.app.body().weight().data().is_some(),
+        "kept on sign-out"
+    );
+
+    let other = Uuid::from_u128(2);
+    *first.provider.subject.lock().unwrap() = other.to_string();
+    first.app.sign_in(SignInMethod::Google, &action);
+    assert!(matches!(action.get(), Action::Failed(error) if error.id == ErrorId::AccountMismatch));
+    assert_eq!(
+        first.app.auth_state().get(),
+        AuthState::AccountMismatch { user_id: other }
+    );
+
+    first.app.erase_and_continue(&action);
+    assert_eq!(action.get(), Action::Done);
+    assert!(
+        matches!(first.app.auth_state().get(), AuthState::SignedIn(view) if view.user_id == other)
+    );
+    assert!(first.app.body().weight().data().is_none(), "erased");
+}
+
+#[test]
+fn sync_rounds_refresh_once_and_report_offline_and_deletion() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let core = &harness.app.core;
+    let mut store = core.db.open_secondary().unwrap();
+    let mut api = core.session.fork().unwrap();
+    let today = core.clock().today();
+    harness.app.body().record(&weigh_in(81_000, today)).unwrap();
+
+    harness.server.lock().unwrap().sync_script = vec![SyncScript::Unauthorized];
+    assert!(matches!(
+        run_round(&core.session, &mut api, &mut store),
+        Round::Synced { .. }
+    ));
+    assert_eq!(
+        harness.server.lock().unwrap().rows.len(),
+        1,
+        "pushed after the retry"
+    );
+
+    harness.server.lock().unwrap().sync_script = vec![SyncScript::Offline];
+    assert_eq!(
+        run_round(&core.session, &mut api, &mut store),
+        Round::Offline
+    );
+
+    harness.server.lock().unwrap().sync_script = vec![SyncScript::Deleted];
+    assert_eq!(
+        run_round(&core.session, &mut api, &mut store),
+        Round::AccountDeleted
+    );
+    assert_eq!(harness.app.auth_state().get(), AuthState::AccountDeleted);
+}
+
+#[test]
+fn the_sync_thread_syncs_on_start_and_after_writes() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let core = &harness.app.core;
+    let status = harness.app.sync_status();
+    let syncer = crate::Syncer::start(
+        std::sync::Arc::clone(&core.session),
+        std::sync::Arc::clone(&core.db),
+        std::sync::Arc::clone(&core.platform.clock),
+        status.clone(),
+    )
+    .unwrap();
+    let mut seen = status.subscribe();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while status.get().last_synced_at_ms.is_none() && std::time::Instant::now() < deadline {
+        seen.wait(Duration::from_millis(200));
+    }
+    assert!(status.get().last_synced_at_ms.is_some());
+
+    let today = core.clock().today();
+    harness.app.body().record(&weigh_in(82_000, today)).unwrap();
+    syncer.wrote();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while harness.server.lock().unwrap().rows.is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(harness.server.lock().unwrap().rows.len(), 1);
+    syncer.stop();
+}
+
+#[test]
+fn logging_a_session_shows_in_history_and_the_session_screen() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let training = harness.app.training();
+    let home = training.home();
+    let Screen::Ready(home) = home else {
+        panic!("home")
+    };
+    assert!(
+        home.notices
+            .contains(&crate::training::HomeNotice::NoCatalog)
+    );
+    assert!(
+        home.notices
+            .contains(&crate::training::HomeNotice::NothingRecent)
+    );
+    assert_eq!(home.muscles.len(), myos_core::muscle::Muscle::ALL.len());
+
+    let changes = harness.app.changes();
+    let before = changes.version();
+    let session = training.start_session(None).unwrap();
+    let exercise = Id::generate();
+    let set = SetRecord::new(exercise).with_lift(Mass::from_kg(60.0).unwrap(), 8);
+    let set_id = training.log_set(session, &set, None).unwrap();
+    assert!(changes.version() > before, "writes tell screens to re-read");
+    let today = harness.app.core.clock().today();
+    let Screen::Ready(view) = training.session(session, today, None) else {
+        panic!("session")
+    };
+    assert_eq!(view.groups.len(), 1);
+    assert_eq!(view.groups[0].sets[0].0, set_id);
+    let week = DaySpan::iso_week(today);
+    let Screen::Ready(history) = training.history(week) else {
+        panic!("history")
+    };
+    assert_eq!(history[0].sets, 1);
+    training.delete_session(session).unwrap();
+    assert_eq!(
+        training.history(week),
+        Screen::Empty(Empty::NothingInPeriod)
+    );
+}
+
+#[test]
+fn a_routine_day_reports_its_progress() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let training = harness.app.training();
+    let content = routine(50.0);
+    let id = training.create_routine("Full body", &content).unwrap();
+    let Screen::Ready(view) = training.routine(id) else {
+        panic!("routine")
+    };
+    let version = view.routine.version;
+    let item = content.days[0].blocks[0].items[0].clone();
+    let session = training.start_session(Some(version)).unwrap();
+    training
+        .log_set(
+            session,
+            &SetRecord::new(item.exercise).with_lift(Mass::from_kg(50.0).unwrap(), 6),
+            Some(item.id),
+        )
+        .unwrap();
+    let today = harness.app.core.clock().today();
+    let Screen::Ready(view) = training.session(session, today, Some((version, 0))) else {
+        panic!("session")
+    };
+    let plan = view.plan.unwrap();
+    assert_eq!((plan.items[0].done, plan.items[0].item.sets), (1, 3));
+}
+
+#[test]
+fn snoozing_into_the_past_is_refused() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let now = harness.app.core.clock().now();
+    let result = harness.app.insights().answer(
+        Id::generate(),
+        crate::insights::Reply::Snooze { until: now },
+    );
+    assert!(matches!(
+        result,
+        Err(AppError::Invalid {
+            field: "snooze_until"
+        })
+    ));
+    assert_eq!(
+        harness.app.insights().suggestions(),
+        Screen::Empty(Empty::NothingYet)
+    );
+    assert_eq!(harness.app.insights().evaluate_week().unwrap().created, 0);
+}
+
+#[test]
+fn accepting_an_invitation_and_deliveries_adds_them_here() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let consent = harness.app.consent();
+    assert!(
+        consent
+            .accept("https://myos.example/i/invite-ok", &[])
+            .is_err(),
+        "something must be shared"
+    );
+    let mut choices = GrantChoice::everything();
+    choices.push(GrantChoice::cycle(CycleLevel::Limited));
+    let link = consent
+        .accept("https://myos.example/i/invite-ok", &choices)
+        .unwrap();
+    assert_eq!(link.grants.len(), 5);
+    let wrong = consent
+        .accept("https://myos.example/i/expired", &choices)
+        .unwrap_err();
+    assert_eq!(wrong.user_error().id, ErrorId::InvalidLink);
+
+    let me = harness.app.core.session.user().unwrap();
+    let delivery = |kind, content: Vec<u8>| DeliveryInfo {
+        id: Uuid::now_v7(),
+        professional_id: Uuid::from_u128(77),
+        client_id: me,
+        kind,
+        title: "From coach".into(),
+        content: Bytes(content),
+        about_entity: None,
+        about_id: None,
+        state: DeliveryState::Pending,
+        created_at_ms: 0,
+        answered_at_ms: None,
+    };
+    let routine_delivery = delivery(
+        DeliveryKind::Routine,
+        myos_store::transfer::routine_to_bytes(&routine(40.0)).unwrap(),
+    );
+    let phase = Phase {
+        starts_on: jiff::civil::date(2027, 3, 8),
+        ends_on: jiff::civil::date(2027, 3, 14),
+        kind: PhaseKind::Deload,
+        volume: Multiplier::from_basis_points(6_000).unwrap(),
+        intensity: Multiplier::NEUTRAL,
+    };
+    let phases_delivery = delivery(
+        DeliveryKind::Periodization,
+        myos_store::transfer::phases_to_bytes(&[phase]).unwrap(),
+    );
+    harness.server.lock().unwrap().deliveries =
+        vec![routine_delivery.clone(), phases_delivery.clone()];
+    let slot = Observable::new(Remote::Idle);
+    consent.load_deliveries(&slot);
+    assert_eq!(slot.get().data().map(Vec::len), Some(2));
+
+    let Applied::Routine(routine_id) = consent.accept_delivery(&routine_delivery).unwrap() else {
+        panic!("routine");
+    };
+    let stored = harness
+        .app
+        .core
+        .db
+        .read("r", |store| store.routine(routine_id))
+        .unwrap();
+    assert_eq!(
+        (stored.name.as_str(), stored.follow),
+        ("From coach", FollowMode::Copy)
+    );
+    assert_eq!(
+        consent.accept_delivery(&phases_delivery).unwrap(),
+        Applied::Periodization(1)
+    );
+    assert_eq!(harness.server.lock().unwrap().accepted.len(), 2);
+    let garbage = delivery(DeliveryKind::Routine, vec![0xff, 0xff]);
+    assert!(matches!(
+        consent.accept_delivery(&garbage),
+        Err(AppError::Unreadable { .. })
+    ));
+}
+
+#[test]
+fn followed_shares_take_new_versions() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let token = base64::Engine::encode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        [3_u8; 16],
+    );
+    let share = |version: u128, load: f64| RedeemedShare {
+        share_id: Uuid::from_u128(10),
+        routine_name: "Push pull".into(),
+        mode: WireMode::Follow,
+        includes_loads: true,
+        version_id: Uuid::from_u128(version),
+        content: Bytes(myos_store::transfer::routine_to_bytes(&routine(load)).unwrap()),
+    };
+    harness
+        .server
+        .lock()
+        .unwrap()
+        .shares
+        .insert(token.clone(), share(1, 40.0));
+    let sharing = harness.app.sharing();
+    let received = sharing
+        .redeem(&format!("https://myos.example/r/{token}"))
+        .unwrap();
+    assert!(received.follows);
+    assert_eq!(sharing.update_followed().unwrap(), 0, "same version");
+    harness
+        .server
+        .lock()
+        .unwrap()
+        .shares
+        .insert(token, share(2, 45.0));
+    assert_eq!(sharing.update_followed().unwrap(), 1);
+    let stored = harness
+        .app
+        .core
+        .db
+        .read("r", |store| store.routine(received.routine))
+        .unwrap();
+    assert_eq!(stored.number, 2);
+    harness.server.lock().unwrap().shares.clear();
+    assert_eq!(
+        sharing.update_followed().unwrap(),
+        0,
+        "a revoked share is let go"
+    );
+    assert_eq!(
+        harness.settings.0.lock().unwrap()[crate::sharing::FOLLOWED_KEY],
+        ""
+    );
+
+    let own = harness
+        .app
+        .training()
+        .create_routine("Mine", &routine(30.0))
+        .unwrap();
+    let link = sharing
+        .create(
+            own,
+            myos_core::routine::ShareMode::Copy,
+            false,
+            None,
+            "https://myos.example/r/",
+        )
+        .unwrap();
+    assert_eq!(link.url, link.qr_payload);
+    assert!(crate::sharing::parse_link(&link.url).is_some());
+    assert_eq!(sharing.shares(own).data().map(Vec::len), Some(1));
+}
+
+#[test]
+fn the_professional_reads_a_clients_rows_through_an_in_memory_copy() {
+    let parts = Parts::new();
+    let client = signed_in(&parts);
+    let core = &client.app.core;
+    let today = core.clock().today();
+    client.app.body().record(&weigh_in(75_000, today)).unwrap();
+    let mut store = core.db.open_secondary().unwrap();
+    let mut api = core.session.fork().unwrap();
+    assert!(matches!(
+        run_round(&core.session, &mut api, &mut store),
+        Round::Synced { .. }
+    ));
+    let client_id = core.session.user().unwrap();
+
+    // The same fake server answers the professional with those rows.
+    let entry = |categories: &[GrantCategory]| myos_api::links::ClientEntry {
+        link: myos_api::links::LinkInfo {
+            id: Uuid::now_v7(),
+            client_id,
+            professional_id: Uuid::from_u128(77),
+            professional_name: None,
+            org_id: None,
+            org_name: None,
+            created_at_ms: 0,
+            ended_at_ms: None,
+            grants: categories
+                .iter()
+                .map(|category| myos_api::links::GrantInfo {
+                    id: Uuid::now_v7(),
+                    category: *category,
+                    cycle_level: None,
+                    data_from_day: None,
+                    expires_at_ms: None,
+                    granted_at_ms: 0,
+                    revoked_at_ms: None,
+                })
+                .collect(),
+        },
+        summary: None,
+    };
+    client.server.lock().unwrap().clients = vec![entry(&[GrantCategory::Body])];
+    let pro = client.app.pro();
+    let slot = Observable::new(Remote::Idle);
+    pro.load_client(client_id, &slot);
+    let detail = slot.get().data().cloned().unwrap();
+    assert_eq!(detail.weight.map(|points| points.len()), Some(1));
+    assert!(detail.sessions.is_none(), "training not shared");
+
+    // A revoked category is read again from scratch.
+    client.server.lock().unwrap().clients = vec![entry(&[GrantCategory::Training])];
+    pro.load_client(client_id, &slot);
+    let detail = slot.get().data().cloned().unwrap();
+    assert!(detail.weight.is_none());
+    assert_eq!(detail.sessions.map(|sessions| sessions.len()), Some(0));
+
+    let cards = Observable::new(Remote::Idle);
+    pro.load_clients(&cards);
+    assert_eq!(cards.get().data().map(Vec::len), Some(1));
+}
+
+#[test]
+fn health_imports_are_incremental_and_idempotent() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let at = |text: &str| text.parse::<jiff::Timestamp>().unwrap().as_millisecond();
+    let mass = HealthRecord {
+        id: "m1".into(),
+        own: false,
+        zone_offset_seconds: Some(0),
+        data: HealthData::BodyMass {
+            at_ms: at("2027-03-02T07:00:00Z"),
+            grams: 80_500,
+        },
+    };
+    let mine = HealthRecord {
+        own: true,
+        id: "m2".into(),
+        ..mass.clone()
+    };
+    let sleep = HealthRecord {
+        id: "s1".into(),
+        own: false,
+        zone_offset_seconds: Some(0),
+        data: HealthData::Sleep {
+            start_ms: at("2027-03-01T23:00:00Z"),
+            end_ms: at("2027-03-02T07:00:00Z"),
+            asleep_ms: Some(7 * 3_600_000),
+        },
+    };
+    let period = HealthRecord {
+        id: "p1".into(),
+        own: false,
+        zone_offset_seconds: Some(0),
+        data: HealthData::MenstrualPeriod {
+            start_ms: at("2027-02-20T00:00:00Z"),
+            end_ms: at("2027-02-24T00:00:00Z"),
+        },
+    };
+    let page = |changes, anchor: u8| {
+        Ok(ChangesPage {
+            changes,
+            anchor: vec![anchor],
+            has_more: false,
+        })
+    };
+    {
+        let mut pages = harness.health.pages.lock().unwrap();
+        pages.insert(
+            HealthKind::BodyMass,
+            vec![page(
+                vec![
+                    HealthChange::Upserted(mass.clone()),
+                    HealthChange::Upserted(mine),
+                ],
+                1,
+            )],
+        );
+        pages.insert(
+            HealthKind::Sleep,
+            vec![page(vec![HealthChange::Upserted(sleep)], 1)],
+        );
+        pages.insert(
+            HealthKind::MenstrualPeriod,
+            vec![page(vec![HealthChange::Upserted(period)], 1)],
+        );
+    }
+    let summary = harness.app.health().import().unwrap();
+    assert_eq!(
+        (summary.measurements, summary.nights, summary.cycle_days),
+        (1, 1, 0)
+    );
+    assert_eq!(summary.skipped, 1, "own record");
+    let check_in = harness
+        .app
+        .wellbeing()
+        .check_in(jiff::civil::date(2027, 3, 2));
+    assert_eq!(
+        check_in.data().unwrap().check_in.as_ref().unwrap().sleep,
+        Some(Duration::from_secs(7 * 3600))
+    );
+
+    // Anchor expired: everything again, nothing doubled.
+    harness.health.pages.lock().unwrap().insert(
+        HealthKind::BodyMass,
+        vec![
+            Err(HealthError::AnchorExpired),
+            page(vec![HealthChange::Upserted(mass)], 2),
+        ],
+    );
+    let again = harness.app.health().import().unwrap();
+    assert_eq!((again.measurements, again.duplicates), (0, 1));
+    let anchors = harness.health.anchors_seen.lock().unwrap().clone();
+    assert!(
+        anchors.contains(&(HealthKind::BodyMass, Some(vec![1]))),
+        "resumed from the stored anchor"
+    );
+    assert!(
+        anchors.contains(&(HealthKind::BodyMass, None)),
+        "read from the start after expiry"
+    );
+}
+
+#[test]
+fn reminders_schedule_two_weeks_and_follow_permission() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let reminders = harness.app.reminders();
+    let id = reminders
+        .add(&Reminder {
+            kind: ReminderKind::WeighIn,
+            schedule: Schedule::Daily(jiff::civil::time(7, 30, 0, 0)),
+            enabled: true,
+        })
+        .unwrap();
+    assert_eq!(harness.notifier.scheduled.lock().unwrap().len(), 14);
+    reminders.delete(id).unwrap();
+    assert!(harness.notifier.scheduled.lock().unwrap().is_empty());
+    *harness.notifier.denied.lock().unwrap() = true;
+    assert!(matches!(reminders.view(), Screen::Empty(Empty::NothingYet)));
+}
+
+#[test]
+fn onboarding_walks_the_steps_and_profiles_are_checked() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let settings = harness.app.settings();
+    assert_eq!(
+        settings.onboarding().unwrap().next,
+        Some(OnboardingStep::Welcome)
+    );
+    for step in OnboardingStep::ALL {
+        settings.pass_step(step).unwrap();
+    }
+    assert_eq!(settings.onboarding().unwrap().next, None);
+    let too_young = Profile {
+        birth_year: Some(2020),
+        sex: Some(Sex::Female),
+        height: None,
+        max_heart_rate: None,
+        resting_heart_rate: None,
+        somatotype: None,
+    };
+    assert!(matches!(
+        settings.set_profile(&too_young),
+        Err(AppError::Invalid { field: "profile" })
+    ));
+    let Screen::Ready(view) = settings.view() else {
+        panic!("settings")
+    };
+    assert_eq!(view.units, crate::quantity::Units::default());
+}
+
+#[test]
+fn server_reads_go_offline_with_the_last_answer() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let slot = Observable::new(Remote::Idle);
+    harness.app.consent().load_links(&slot);
+    assert!(matches!(slot.get(), Remote::Ready { .. }));
+    harness
+        .app
+        .load(&slot, |_| Err(AppError::api("links", offline())));
+    assert!(matches!(
+        slot.get(),
+        Remote::Offline {
+            previous: Some(_),
+            ..
+        }
+    ));
+    let signed_out = parts.start();
+    let action = Observable::new(Action::Idle);
+    signed_out.app.sign_out(false, true, &action);
+    let fresh = Observable::new(Remote::<Vec<myos_api::links::LinkInfo>>::Idle);
+    signed_out.app.consent().load_links(&fresh);
+    assert_eq!(fresh.get(), Remote::SignInRequired);
+}
+
+#[test]
+fn scheduling_deletion_shows_the_date_and_summaries_publish() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let account = harness.app.account();
+    assert_eq!(account.schedule_deletion().unwrap().due_at_ms, 42);
+    assert!(
+        matches!(harness.app.auth_state().get(), AuthState::SignedIn(view) if view.deletion_due_at_ms == Some(42))
+    );
+    account.publish_summary().unwrap();
+    let summary = harness.server.lock().unwrap().summaries[0].clone();
+    assert_eq!(summary.last_session_day, None);
+    let dest = harness.stores.dir.join("export.myos");
+    assert!(matches!(
+        account.export_local(&dest, "short"),
+        Err(AppError::Invalid {
+            field: "passphrase"
+        })
+    ));
+    account
+        .export_local(&dest, "a long enough passphrase")
+        .unwrap();
+    assert!(dest.exists());
+}

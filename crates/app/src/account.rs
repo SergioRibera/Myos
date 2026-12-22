@@ -1,0 +1,249 @@
+//! The account: signed-in devices, ways to sign in, what the server keeps
+//! (export), an encrypted export of the device's data, deletion with its
+//! grace period, and the summary professionals see.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use myos_api::Secret;
+use myos_api::account::{AccountExport, DeletionScheduled};
+use myos_api::auth::{EmailStart, IdentityInfo, LinkEmail, LinkIdToken, SessionInfo};
+use myos_api::summary::{Alert, AlertKind, PublishSummary};
+use myos_core::volume::DaySpan;
+use myos_sync_http::api::apple_nonce;
+use uuid::Uuid;
+
+use crate::Core;
+use crate::auth::AuthState;
+use crate::backend::Backend;
+use crate::error::AppError;
+use crate::observe::Observable;
+use crate::platform::{Credential, CredentialRequest, SignInMethod};
+use crate::state::Remote;
+
+/// Days since 1970-01-01 of a date, as the API counts them.
+fn day_number(day: jiff::civil::Date) -> Option<i32> {
+    day.since(jiff::civil::date(1970, 1, 1))
+        .ok()
+        .map(|span| span.get_days())
+}
+
+/// The wire kind of a device alert.
+const fn wire_alert(kind: myos_core::alerts::AlertKind) -> AlertKind {
+    use myos_core::alerts::AlertKind as Device;
+    match kind {
+        Device::NoTraining => AlertKind::NoTraining,
+        Device::Imbalance => AlertKind::Imbalance,
+        Device::WeightOffTrack => AlertKind::WeightOffTrack,
+        Device::EffortRising => AlertKind::EffortRising,
+        Device::DietOffPlan => AlertKind::DietOffPlan,
+    }
+}
+
+/// Account use cases.
+#[derive(Debug)]
+pub struct Account<B> {
+    core: Arc<Core<B>>,
+}
+
+impl<B: Backend> Account<B> {
+    pub(crate) const fn new(core: Arc<Core<B>>) -> Self {
+        Self { core }
+    }
+
+    /// Fetch the signed-in devices into `slot`.
+    pub fn load_sessions(&self, slot: &Observable<Remote<Vec<SessionInfo>>>) {
+        self.core.fetch(slot, |core| {
+            core.session.call("read sessions", Backend::sessions)
+        });
+    }
+
+    /// Sign another device out.
+    pub fn end_session(&self, session: Uuid) -> Result<(), AppError> {
+        self.core
+            .session
+            .call("end session", |api| api.end_session(session))
+    }
+
+    /// Fetch the ways to sign in into `slot`.
+    pub fn load_identities(&self, slot: &Observable<Remote<Vec<IdentityInfo>>>) {
+        self.core.fetch(slot, |core| {
+            core.session.call("read identities", Backend::identities)
+        });
+    }
+
+    /// Add a provider account as a way to sign in (native methods: the
+    /// browser flows give a code the server only takes for sign-in).
+    pub fn link_provider(&self, method: SignInMethod) -> Result<Vec<IdentityInfo>, AppError> {
+        let session = &self.core.session;
+        let nonce = session.call_public("sign-in nonce", Backend::nonce)?.nonce;
+        let request = CredentialRequest {
+            method,
+            apple_nonce: apple_nonce(&nonce),
+            nonce: nonce.clone(),
+        };
+        let credential = self
+            .core
+            .platform
+            .sign_in
+            .credential(&request)
+            .map_err(AppError::Provider)?;
+        let Credential::IdToken(id_token) = credential else {
+            return Err(AppError::Invalid {
+                field: "sign_in_method",
+            });
+        };
+        let link = LinkIdToken {
+            provider: method.provider(),
+            id_token,
+            nonce,
+        };
+        session.call("link identity", |api| api.link_id_token(&link))
+    }
+
+    /// Mail a code to add `email` as a way to sign in.
+    pub fn start_link_email(&self, email: &str) -> Result<(), AppError> {
+        let request = EmailStart {
+            email: Secret(email.trim().to_owned()),
+            locale: Some(self.core.language()),
+        };
+        self.core
+            .session
+            .call_public("mail code", |api| api.email_start(&request))
+    }
+
+    /// Add `email` with the mailed code.
+    pub fn link_email(&self, email: &str, code: &str) -> Result<Vec<IdentityInfo>, AppError> {
+        let request = LinkEmail {
+            email: Secret(email.trim().to_owned()),
+            code: Secret(code.trim().to_owned()),
+        };
+        self.core
+            .session
+            .call("link address", |api| api.link_email(&request))
+    }
+
+    /// Remove a way to sign in (never the last).
+    pub fn unlink(&self, identity: Uuid) -> Result<(), AppError> {
+        self.core
+            .session
+            .call("unlink identity", |api| api.unlink_identity(identity))
+    }
+
+    /// Fetch what the server keeps about the account into `slot`.
+    pub fn load_server_export(&self, slot: &Observable<Remote<AccountExport>>) {
+        self.core.fetch(slot, |core| {
+            core.session.call("export account", Backend::export)
+        });
+    }
+
+    /// Write an encrypted export of this device's data to `dest`, locked
+    /// with `passphrase` (works without an account).
+    pub fn export_local(&self, dest: &Path, passphrase: &str) -> Result<(), AppError> {
+        if passphrase.chars().count() < myos_store::MIN_PASSPHRASE_CHARS {
+            return Err(AppError::Invalid {
+                field: "passphrase",
+            });
+        }
+        self.core
+            .db
+            .read("export data", |store| store.export_to(dest, passphrase))
+    }
+
+    /// Ask for the account's deletion: purged after the grace period;
+    /// links with professionals end now and changes are frozen.
+    pub fn schedule_deletion(&self) -> Result<DeletionScheduled, AppError> {
+        let scheduled = self
+            .core
+            .session
+            .call("schedule deletion", Backend::schedule_deletion)?;
+        self.core.session.state().update(|state| {
+            if let AuthState::SignedIn(view) = state {
+                view.deletion_due_at_ms = Some(scheduled.due_at_ms);
+            }
+        });
+        Ok(scheduled)
+    }
+
+    /// Keep the account after all.
+    pub fn cancel_deletion(&self) -> Result<(), AppError> {
+        self.core
+            .session
+            .call("cancel deletion", Backend::cancel_deletion)?;
+        self.core.session.state().update(|state| {
+            if let AuthState::SignedIn(view) = state {
+                view.deletion_due_at_ms = None;
+            }
+        });
+        Ok(())
+    }
+
+    /// The summary professionals see, computed on the device: last session
+    /// day, the week's routine adherence and the alerts.
+    pub fn summary(&self) -> Result<PublishSummary, AppError> {
+        let today = self.core.clock().today();
+        let week = DaySpan::iso_week(today);
+        self.core.db.refresh("compute summary", |store| {
+            let catalog = store.catalog()?;
+            store.refresh_derived(&catalog, catalog.version)?;
+            let first = today
+                .checked_sub(jiff::Span::new().days(365))
+                .unwrap_or(today);
+            let span = DaySpan::new(first, today).ok_or(myos_store::Error::OutOfRange("span"))?;
+            let last = store
+                .sessions_in(span)?
+                .sessions
+                .iter()
+                .map(|session| session.day)
+                .max();
+            let mut adherence: Option<u32> = None;
+            for routine in store.routines()? {
+                let version = store.routine(routine.id)?.version;
+                let progress = store.routine_adherence(version, week)?;
+                if progress.days_done > 0 {
+                    let bp = u32::from(progress.sets_bp).min(10_000);
+                    adherence = Some(adherence.map_or(bp, |best| best.max(bp)));
+                }
+            }
+            let mut alerts: Vec<Alert> = Vec::new();
+            for alert in store.client_alerts(today, &catalog)? {
+                let kind = wire_alert(alert.kind);
+                if !alerts.iter().any(|known| known.kind == kind) {
+                    alerts.push(Alert {
+                        kind,
+                        value: alert.value,
+                    });
+                }
+            }
+            alerts.truncate(myos_api::summary::ALERTS_MAX);
+            Ok(PublishSummary {
+                last_session_day: last.and_then(day_number),
+                week_adherence_bp: adherence,
+                alerts,
+            })
+        })
+    }
+
+    /// Publish [`Account::summary`] (after sync, when linked to a
+    /// professional).
+    pub fn publish_summary(&self) -> Result<(), AppError> {
+        let summary = self.summary()?;
+        self.core
+            .session
+            .call("publish summary", |api| api.publish_summary(&summary))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_count_from_the_epoch() {
+        assert_eq!(day_number(jiff::civil::date(1970, 1, 2)), Some(1));
+        assert_eq!(
+            wire_alert(myos_core::alerts::AlertKind::DietOffPlan),
+            AlertKind::DietOffPlan
+        );
+    }
+}

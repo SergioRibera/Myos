@@ -1,0 +1,145 @@
+//! The user's database as the use cases share it.
+//!
+//! One connection serves the UI's reads and writes; the sync thread opens
+//! its own ([`StoreOpener::open_secondary`]). Every local write and every
+//! sync that applied rows bumps [`Database::changes`], so screens re-read.
+
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
+use myos_store::Store;
+
+use crate::error::AppError;
+use crate::observe::Observable;
+use crate::platform::StoreOpener;
+
+type Hook = Box<dyn Fn() + Send + Sync>;
+
+/// The user database, or the reason it is unavailable.
+pub struct Database {
+    store: Mutex<Option<Store>>,
+    opener: Arc<dyn StoreOpener>,
+    changes: Observable<u64>,
+    after_write: OnceLock<Hook>,
+}
+
+impl std::fmt::Debug for Database {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Database")
+            .field("open", &self.is_open())
+            .field("changes", &self.changes.get())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Database {
+    /// Wrap the opened database (`None` when it could not be opened: every
+    /// screen then shows [`crate::ErrorId::DatabaseUnavailable`]).
+    #[must_use]
+    pub fn new(store: Option<Store>, opener: Arc<dyn StoreOpener>) -> Self {
+        Self {
+            store: Mutex::new(store),
+            opener,
+            changes: Observable::new(0),
+            after_write: OnceLock::new(),
+        }
+    }
+
+    /// Whether the database is open.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.lock().is_some()
+    }
+
+    /// Bumped after every change of local data (writes, sync, erase):
+    /// subscribe and re-read.
+    #[must_use]
+    pub fn changes(&self) -> Observable<u64> {
+        self.changes.clone()
+    }
+
+    /// Read through the database.
+    pub fn read<T>(
+        &self,
+        operation: &'static str,
+        read: impl FnOnce(&Store) -> Result<T, myos_store::Error>,
+    ) -> Result<T, AppError> {
+        let guard = self.lock();
+        let store = guard.as_ref().ok_or(AppError::DatabaseUnavailable)?;
+        let result = read(store);
+        drop(guard);
+        result.map_err(|source| AppError::store(operation, source))
+    }
+
+    /// Write through the database; screens re-read and sync is asked to
+    /// run afterwards.
+    pub fn write<T>(
+        &self,
+        operation: &'static str,
+        write: impl FnOnce(&mut Store) -> Result<T, myos_store::Error>,
+    ) -> Result<T, AppError> {
+        let mut guard = self.lock();
+        let store = guard.as_mut().ok_or(AppError::DatabaseUnavailable)?;
+        let result = write(store);
+        drop(guard);
+        let result = result.map_err(|source| AppError::store(operation, source));
+        if result.is_ok() {
+            self.touched();
+            if let Some(hook) = self.after_write.get() {
+                hook();
+            }
+        }
+        result
+    }
+
+    /// Update derived caches (volume, records): not a change of the user's
+    /// data, so screens are not told and sync is not asked to run.
+    pub(crate) fn refresh<T>(
+        &self,
+        operation: &'static str,
+        refresh: impl FnOnce(&mut Store) -> Result<T, myos_store::Error>,
+    ) -> Result<T, AppError> {
+        let mut guard = self.lock();
+        let store = guard.as_mut().ok_or(AppError::DatabaseUnavailable)?;
+        let result = refresh(store);
+        drop(guard);
+        result.map_err(|source| AppError::store(operation, source))
+    }
+
+    /// Local data changed outside [`Database::write`] (sync applied rows).
+    pub fn touched(&self) {
+        self.changes
+            .update(|revision| *revision = revision.wrapping_add(1));
+    }
+
+    /// A second connection for background work.
+    pub(crate) fn open_secondary(&self) -> Result<Store, AppError> {
+        self.opener
+            .open_secondary()
+            .map_err(|source| AppError::store("open sync connection", source))
+    }
+
+    /// Erase every local row and start a fresh database.
+    pub(crate) fn reset(&self) -> Result<(), AppError> {
+        let mut guard = self.lock();
+        let store = guard.take().ok_or(AppError::DatabaseUnavailable)?;
+        let fresh = self
+            .opener
+            .reset(store)
+            .map_err(|source| AppError::store("erase local data", source))?;
+        *guard = Some(fresh);
+        drop(guard);
+        self.touched();
+        Ok(())
+    }
+
+    /// Run `hook` after every successful write (sync scheduling).
+    pub(crate) fn on_write(&self, hook: impl Fn() + Send + Sync + 'static) {
+        if self.after_write.set(Box::new(hook)).is_err() {
+            log::warn!("write hook installed twice");
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Store>> {
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
