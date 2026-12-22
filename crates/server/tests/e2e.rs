@@ -16,11 +16,12 @@ use myos_core::session::{SessionOrigin, SetRecord};
 use myos_core::units::Mass;
 use myos_core::volume::DaySpan;
 use myos_server::auth::DevTokens;
-use myos_server::db::Db;
 use myos_server::db::reject;
+use myos_server::db::{Db, DbError, DbTls};
 use myos_server::http::{AppState, router};
 use myos_store::{DatabaseKey, SessionDraft, Store};
 use myos_sync_http::HttpTransport;
+use myos_sync_wire::category::{Category, CycleAccess};
 use myos_sync_wire::merge;
 use myos_sync_wire::protocol::{PushBatch, PushOp, PushResult};
 use myos_sync_wire::tlv::Tlv;
@@ -74,10 +75,13 @@ impl Cluster {
             .success();
         assert!(ok, "pg_ctl start failed");
         let cluster = Self { dir };
-        // The server runs as an ordinary role: superusers bypass row-level
-        // security, which these tests also check.
-        cluster.psql("CREATE ROLE myos_app LOGIN");
-        cluster.psql("CREATE DATABASE myos OWNER myos_app");
+        // The schema belongs to the migration role; the server runs as an
+        // ordinary member of `myos_runtime`: superusers and table owners
+        // escape row-level security, which these tests also check.
+        cluster.psql("CREATE ROLE myos_owner LOGIN");
+        cluster.psql("CREATE ROLE myos_runtime NOLOGIN");
+        cluster.psql("CREATE ROLE myos_app LOGIN IN ROLE myos_runtime");
+        cluster.psql("CREATE DATABASE myos OWNER myos_owner");
         Some(cluster)
     }
 
@@ -100,10 +104,25 @@ impl Cluster {
         assert!(ok, "psql failed: {sql}");
     }
 
+    /// Connection settings of the runtime role.
     fn config(&self) -> tokio_postgres::Config {
+        self.config_as("myos_app")
+    }
+
+    fn config_as(&self, user: &str) -> tokio_postgres::Config {
         let mut config = tokio_postgres::Config::new();
-        config.host_path(&self.dir).user("myos_app").dbname("myos");
+        config.host_path(&self.dir).user(user).dbname("myos");
         config
+    }
+
+    /// Migrate as the owner, then open the runtime pool (checked).
+    fn db(&self, runtime: &tokio::runtime::Runtime, connections: usize) -> Db {
+        let tls = DbTls::new(None).unwrap();
+        let owner = Db::new(self.config_as("myos_owner"), 1, &tls).unwrap();
+        runtime.block_on(owner.migrate()).unwrap();
+        let db = Db::new(self.config(), connections, &tls).unwrap();
+        runtime.block_on(db.check_runtime()).unwrap();
+        db
     }
 
     fn socket_dir(&self) -> &Path {
@@ -128,11 +147,7 @@ impl Drop for Cluster {
 
 /// Server on a random local port; returns its base URL.
 fn serve(runtime: &tokio::runtime::Runtime, db: Db, tokens: DevTokens) -> String {
-    let state = AppState {
-        db,
-        auth: Arc::new(tokens),
-        min_proto: 1,
-    };
+    let state = AppState::new(db, Arc::new(tokens), 1);
     let listener = runtime
         .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
         .unwrap();
@@ -161,10 +176,17 @@ fn devices_sync_through_postgres() {
         return;
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let db = Db::new(cluster.config(), 4).unwrap();
-    runtime.block_on(db.migrate()).unwrap();
+    let db = cluster.db(&runtime, 4);
     // Migrating twice is a no-op.
-    runtime.block_on(db.migrate()).unwrap();
+    let tls = DbTls::new(None).unwrap();
+    let owner = Db::new(cluster.config_as("myos_owner"), 1, &tls).unwrap();
+    runtime.block_on(owner.migrate()).unwrap();
+    // The runtime role cannot migrate, and the owner is refused as runtime.
+    assert!(runtime.block_on(db.migrate()).is_err());
+    assert!(matches!(
+        runtime.block_on(owner.check_runtime()),
+        Err(DbError::UnsafeRole(_))
+    ));
 
     let alice = Uuid::now_v7();
     let bob = Uuid::now_v7();
@@ -292,8 +314,7 @@ fn server_rules_hold() {
         return;
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let db = Db::new(cluster.config(), 8).unwrap();
-    runtime.block_on(db.migrate()).unwrap();
+    let db = cluster.db(&runtime, 8);
     let alice = Uuid::now_v7();
     let bob = Uuid::now_v7();
     let mut payload = Tlv::default();
@@ -458,102 +479,100 @@ async fn check_row_level_security(cluster: &Cluster, alice: Uuid, bob: Uuid, old
 
 #[test]
 #[expect(clippy::too_many_lines, reason = "one scenario, step by step")]
-fn consent_grants_follow_categories_and_row_security() {
+fn consent_is_written_only_through_the_database_functions() {
     let Some(cluster) = Cluster::start() else {
         return;
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let db = Db::new(cluster.config(), 2).unwrap();
-    runtime.block_on(db.migrate()).unwrap();
+    let db = cluster.db(&runtime, 2);
     let client = Uuid::now_v7();
     let coach = Uuid::now_v7();
     let stranger = Uuid::now_v7();
+
+    // Grants go through the functions: caller from the session, the time
+    // from the database, history logged.
+    let limited = runtime
+        .block_on(db.grant_consent(
+            client,
+            coach,
+            Category::Cycle,
+            Some(CycleAccess::Limited),
+            1,
+        ))
+        .unwrap();
+    let wellbeing = runtime
+        .block_on(db.grant_consent(client, coach, Category::Wellbeing, None, 1))
+        .unwrap();
+    // A cycle grant without a level, or settings, is refused.
+    assert!(matches!(
+        runtime.block_on(db.grant_consent(client, coach, Category::Cycle, None, 1)),
+        Err(DbError::InvalidConsent)
+    ));
+    assert!(matches!(
+        runtime.block_on(db.grant_consent(client, coach, Category::Settings, None, 1)),
+        Err(DbError::InvalidConsent)
+    ));
+    // Nobody revokes a grant that is not theirs.
+    assert!(
+        runtime
+            .block_on(db.revoke_consent(stranger, limited))
+            .is_err()
+    );
+
     runtime.block_on(async {
+        let act = |user: Uuid| format!("SELECT set_config('app.user_id', '{user}', true)");
         let (mut pg, connection) = cluster
             .config()
             .connect(tokio_postgres::NoTls)
             .await
             .unwrap();
         tokio::spawn(connection);
-        let act = |user: Uuid| format!("SELECT set_config('app.user_id', '{user}', true)");
 
-        // The client grants limited cycle access and wellbeing.
+        // The runtime role reads grants but cannot write them or history.
         let tx = pg.transaction().await.unwrap();
         tx.batch_execute(&act(client)).await.unwrap();
-        for (category, access) in [(5_i16, Some(1_i16)), (4, None)] {
-            tx.execute(
-                "INSERT INTO consent_grant
-                   (id, client_id, professional_id, category, access, terms_version)
-                 VALUES ($1, $2, $3, $4, $5, 1)",
-                &[&Uuid::now_v7(), &client, &coach, &category, &access],
-            )
-            .await
-            .unwrap();
-        }
-        // A cycle grant without a level, or settings, is refused.
-        let bad = tx
-            .execute(
-                "INSERT INTO consent_grant
-                   (id, client_id, professional_id, category, terms_version)
-                 VALUES ($1, $2, $3, 5, 1)",
-                &[&Uuid::now_v7(), &client, &coach],
-            )
-            .await;
-        assert!(bad.is_err());
-        tx.rollback().await.unwrap();
-
-        let tx = pg.transaction().await.unwrap();
-        tx.batch_execute(&act(client)).await.unwrap();
-        tx.execute(
-            "INSERT INTO consent_grant
-               (id, client_id, professional_id, category, access, terms_version)
-             VALUES ($1, $2, $3, 5, 1, 1)",
-            &[&Uuid::now_v7(), &client, &coach],
-        )
-        .await
-        .unwrap();
-        // Nobody writes a grant in someone else's name.
-        tx.batch_execute(&act(stranger)).await.unwrap();
-        let forged = tx
+        let direct = tx
             .execute(
                 "INSERT INTO consent_grant
                    (id, client_id, professional_id, category, terms_version)
                  VALUES ($1, $2, $3, 1, 1)",
-                &[&Uuid::now_v7(), &client, &stranger],
+                &[&Uuid::now_v7(), &client, &coach],
             )
             .await;
-        assert!(forged.is_err());
+        assert!(direct.is_err(), "no direct grant writes");
         tx.rollback().await.unwrap();
+        for sql in [
+            "UPDATE consent_grant SET revoked_at = now()",
+            "DELETE FROM consent_event",
+            "INSERT INTO consent_event (grant_id, client_id, kind, actor_id)
+             SELECT id, client_id, 1, client_id FROM consent_grant",
+        ] {
+            let tx = pg.transaction().await.unwrap();
+            tx.batch_execute(&act(client)).await.unwrap();
+            assert!(tx.execute(sql, &[]).await.is_err(), "{sql}");
+            tx.rollback().await.unwrap();
+        }
 
-        let tx = pg.transaction().await.unwrap();
-        tx.batch_execute(&act(client)).await.unwrap();
-        tx.execute(
-            "INSERT INTO consent_grant
-               (id, client_id, professional_id, category, access, terms_version)
-             VALUES ($1, $2, $3, 5, 1, 1)",
-            &[&Uuid::now_v7(), &client, &coach],
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-
-        let count = |user: Uuid| {
+        let count = |user: Uuid, sql: &'static str| {
             let act = act(user);
             let pg = &pg;
             async move {
-                let tx_sql = format!("BEGIN; {act};");
-                pg.batch_execute(&tx_sql).await.unwrap();
-                let rows: i64 = pg
-                    .query_one("SELECT count(*) FROM consent_grant", &[])
-                    .await
-                    .unwrap()
-                    .get(0);
+                pg.batch_execute(&format!("BEGIN; {act};")).await.unwrap();
+                let rows: i64 = pg.query_one(sql, &[]).await.unwrap().get(0);
                 pg.batch_execute("COMMIT").await.unwrap();
                 rows
             }
         };
-        assert_eq!(count(coach).await, 1, "the professional sees the grant");
-        assert_eq!(count(stranger).await, 0);
+        assert_eq!(count(coach, "SELECT count(*) FROM consent_grant").await, 2);
+        assert_eq!(
+            count(stranger, "SELECT count(*) FROM consent_grant").await,
+            0
+        );
+        assert_eq!(
+            count(client, "SELECT count(*) FROM consent_event").await,
+            2,
+            "one event per grant"
+        );
 
         // Limited cycle access reads `cycle_status` (30) only.
         let readable = |entity: i16, category: i16, access: Option<i16>| {
@@ -578,4 +597,235 @@ fn consent_grants_follow_categories_and_row_security() {
         assert!(!readable(5, 6, None).await);
         assert!(!readable(30, 5, None).await);
     });
+
+    // The professional ends one grant; a revoked grant is frozen, even for
+    // the table owner, and history cannot be rewritten by it either.
+    runtime
+        .block_on(db.revoke_consent(coach, wellbeing))
+        .unwrap();
+    assert!(
+        runtime
+            .block_on(db.revoke_consent(client, wellbeing))
+            .is_err()
+    );
+    runtime.block_on(async {
+        let (mut owner, connection) = cluster
+            .config_as("myos_owner")
+            .connect(tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        for sql in [
+            "UPDATE consent_grant SET revoked_at = NULL WHERE revoked_at IS NOT NULL",
+            "UPDATE consent_grant SET category = 1",
+            "DELETE FROM consent_grant",
+            "UPDATE consent_event SET kind = 1",
+            "DELETE FROM consent_event",
+            "TRUNCATE consent_event",
+        ] {
+            let tx = owner.transaction().await.unwrap();
+            tx.execute(
+                "SELECT set_config('app.user_id', $1, true)",
+                &[&client.to_string()],
+            )
+            .await
+            .unwrap();
+            // Refused by a trigger, or no row visible to change.
+            if let Ok(changed) = tx.execute(sql, &[]).await {
+                assert_eq!(changed, 0, "{sql}");
+            }
+            tx.rollback().await.unwrap();
+        }
+    });
+
+    // Account erasure ends the grants the user still had.
+    runtime.block_on(db.erase_account(client)).unwrap();
+    assert!(
+        runtime
+            .block_on(db.revoke_consent(client, limited))
+            .is_err()
+    );
+}
+
+/// A per-field payload: `fields` written at `hlc` by node 1.
+fn per_field(fields: &[(u16, &[u8])], hlc: u64) -> Tlv {
+    let mut payload = Tlv::default();
+    for (tag, value) in fields {
+        payload.put_bytes(*tag, value);
+    }
+    let known: Vec<u16> = fields.iter().map(|(tag, _)| *tag).collect();
+    let clocks = merge::restamp(&payload, &std::collections::BTreeMap::new(), hlc, 1, &known);
+    payload.put_record(merge::TAG_FIELD_CLOCKS, &merge::write_clocks(&clocks));
+    payload
+}
+
+#[test]
+fn tombstones_are_stored_without_data_and_merges_stay_bounded() {
+    let Some(cluster) = Cluster::start() else {
+        return;
+    };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let db = cluster.db(&runtime, 2);
+    let alice = Uuid::now_v7();
+    let now = u64::try_from(myos_server::db::now_ms()).unwrap() << 16;
+
+    // A tombstone pushed with its whole row is stored as `deleted_at` only.
+    let row = Uuid::now_v7();
+    let mut live = Tlv::default();
+    live.put_uint(10, 80_000).put_text(11, "secret note");
+    runtime
+        .block_on(db.push(alice, &batch(vec![op(2, row, live.encode())])))
+        .unwrap();
+    let mut whole = live.clone();
+    whole.put_int(merge::TAG_DELETED_AT, 1_795_000_000_000);
+    let delete = PushOp {
+        op: 2,
+        hlc: now + 1,
+        ..op(2, row, whole.encode())
+    };
+    runtime
+        .block_on(db.push(alice, &batch(vec![delete])))
+        .unwrap();
+    let page = runtime.block_on(db.pull(alice, 0, 1000, 1)).unwrap();
+    let stored = Tlv::decode(&page.rows[0].payload, 1 << 20).unwrap();
+    assert_eq!(stored.tags().collect::<Vec<_>>(), [merge::TAG_DELETED_AT]);
+
+    // Two per-field writes that each fit but together do not: the merge is
+    // refused instead of storing a row no later merge could read.
+    let big = vec![7_u8; 700 * 1024];
+    let row = Uuid::now_v7();
+    let first = op(1, row, per_field(&[(10, &big)], now).encode());
+    let second = PushOp {
+        hlc: now + 2,
+        ..op(1, row, per_field(&[(11, &big)], now + 2).encode())
+    };
+    let answers = runtime
+        .block_on(db.push(alice, &batch(vec![first, second])))
+        .unwrap();
+    assert!(matches!(answers[0].result, PushResult::Applied { .. }));
+    assert_eq!(
+        answers[1].result,
+        PushResult::Rejected {
+            code: reject::TOO_LARGE
+        }
+    );
+}
+
+#[test]
+fn erasure_reaches_every_device_and_the_server() {
+    let Some(cluster) = Cluster::start() else {
+        return;
+    };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let db = cluster.db(&runtime, 4);
+    let alice = Uuid::now_v7();
+    let base = serve(
+        &runtime,
+        db.clone(),
+        DevTokens::default().with("alice", alice),
+    );
+    let mut phone = device(alice);
+    let mut tablet = device(alice);
+    let mut phone_link = HttpTransport::new(&base, "alice").unwrap();
+    let mut tablet_link = HttpTransport::new(&base, "alice").unwrap();
+    let session = phone
+        .start_session(SessionDraft {
+            started_at: Timestamp::from_second(1_795_000_000).unwrap(),
+            day: date(2026, 11, 18),
+            tz_offset_min: 0,
+            origin: SessionOrigin::Manual,
+        })
+        .unwrap();
+    phone
+        .log_set(
+            session,
+            &SetRecord::new(Id::generate()).with_lift(Mass::from_kg(80.0).unwrap(), 8),
+        )
+        .unwrap();
+    phone
+        .set_preferences(&Preferences {
+            theme: Theme::Dark,
+            ..Preferences::default()
+        })
+        .unwrap();
+    phone.sync_once(&mut phone_link).unwrap();
+    tablet.sync_once(&mut tablet_link).unwrap();
+
+    // Training is erased on the server: rows become tombstones without
+    // data, devices drop their copies, settings stay.
+    let agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .new_agent();
+    let status = agent
+        .post(format!("{base}/v1/erase?category=1"))
+        .header("Authorization", "Bearer alice")
+        .send_empty()
+        .unwrap()
+        .status()
+        .as_u16();
+    assert_eq!(status, 204);
+    let page = runtime.block_on(db.pull(alice, 0, 1000, 1)).unwrap();
+    for row in &page.rows {
+        let payload = Tlv::decode(&row.payload, 1 << 20).unwrap();
+        if row.entity == 5 {
+            assert!(!payload.contains(merge::TAG_DELETED_AT));
+        } else {
+            assert!(merge::is_scrubbed(&payload).unwrap());
+            assert!(payload.contains(merge::TAG_DELETED_AT));
+        }
+    }
+    phone.sync_once(&mut phone_link).unwrap();
+    tablet.sync_once(&mut tablet_link).unwrap();
+    assert_eq!(phone.sessions_in(week()).unwrap().sessions, []);
+    assert_eq!(tablet.sessions_in(week()).unwrap().sessions, []);
+    assert_eq!(tablet.preferences().unwrap().theme, Theme::Dark);
+
+    // The account goes: nothing is left to pull.
+    let status = agent
+        .delete(format!("{base}/v1/account"))
+        .header("Authorization", "Bearer alice")
+        .call()
+        .unwrap()
+        .status()
+        .as_u16();
+    assert_eq!(status, 204);
+    assert_eq!(
+        runtime.block_on(db.pull(alice, 0, 1000, 1)).unwrap().rows,
+        []
+    );
+    // An unknown category is refused.
+    let status = agent
+        .post(format!("{base}/v1/erase?category=99"))
+        .header("Authorization", "Bearer alice")
+        .send_empty()
+        .unwrap()
+        .status()
+        .as_u16();
+    assert_eq!(status, 400);
+}
+
+#[test]
+fn unauthenticated_requests_are_refused_before_their_body() {
+    use std::io::{Read as _, Write as _};
+    let Some(cluster) = Cluster::start() else {
+        return;
+    };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let db = cluster.db(&runtime, 2);
+    let base = serve(&runtime, db, DevTokens::default());
+    let address = base.trim_start_matches("http://");
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    // Announces a large body and never sends it.
+    write!(
+        stream,
+        "POST /v1/push HTTP/1.1\r\nHost: {address}\r\nContent-Length: 4000000\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = [0_u8; 12];
+    stream.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 401");
 }

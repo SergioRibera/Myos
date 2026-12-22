@@ -3,18 +3,22 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
+use myos_sync_wire::category::{Category, CycleAccess};
 use myos_sync_wire::merge::{self, Outcome, Version};
 use myos_sync_wire::protocol::{
     PullPage, PushBatch, PushOp, PushOutcome, PushResult, RemoteRow, op,
 };
 use myos_sync_wire::tlv::Tlv;
-use tokio_postgres::{NoTls, Transaction};
+use tokio_postgres::Transaction;
+use tokio_postgres::config::{Host, SslMode};
+use tokio_postgres_rustls::MakeRustlsConnect;
 use uuid::Uuid;
 
 /// Migrations, in order. Never edit a shipped entry: append.
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_sync.sql"),
     include_str!("../migrations/0002_consent.sql"),
+    include_str!("../migrations/0003_roles_consent.sql"),
 ];
 
 /// Largest payload of one row.
@@ -42,6 +46,9 @@ pub mod reject {
     pub const TOO_LARGE: u16 = 3;
     /// The op id was already used for different content.
     pub const REPLAYED: u16 = 4;
+    /// The stored version of the row cannot be read (written by a broken
+    /// build); the op is refused instead of failing the whole batch.
+    pub const STORED_UNREADABLE: u16 = 5;
 }
 
 /// Outcome codes stored in `push_receipt.outcome`.
@@ -73,6 +80,96 @@ pub enum DbError {
         /// Newest version this build knows.
         supported: usize,
     },
+    /// The database is behind this server: run the migrations first (as the
+    /// migration role).
+    #[error("database schema {found} is older than this server ({expected}): migrate first")]
+    NotMigrated {
+        /// Version in the database.
+        found: i32,
+        /// Version this build needs.
+        expected: usize,
+    },
+    /// The runtime connects with a role that row-level security does not
+    /// bind (superuser, BYPASSRLS or table owner).
+    #[error("the runtime role must not be {0}")]
+    UnsafeRole(&'static str),
+    /// The extra certificate authority file cannot be read.
+    #[error("cannot read the database CA file")]
+    CaFile(#[source] rustls::pki_types::pem::Error),
+    /// The TLS configuration cannot be built.
+    #[error("TLS setup failed")]
+    Tls(#[from] rustls::Error),
+    /// A consent call names a category that cannot be granted, or an
+    /// access level on a category without one.
+    #[error("invalid consent")]
+    InvalidConsent,
+}
+
+/// TLS to `PostgreSQL`: the Mozilla roots, plus an optional private
+/// certificate authority (managed databases often use one). Remote hosts
+/// always use TLS ([`Db::new`]).
+#[derive(Clone)]
+pub struct DbTls {
+    connect: MakeRustlsConnect,
+}
+
+impl std::fmt::Debug for DbTls {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DbTls").finish_non_exhaustive()
+    }
+}
+
+impl DbTls {
+    /// The Mozilla roots, and the certificates of `ca_file` (PEM) if given.
+    pub fn new(ca_file: Option<&std::path::Path>) -> Result<Self, DbError> {
+        use rustls::pki_types::CertificateDer;
+        use rustls::pki_types::pem::PemObject as _;
+        let mut roots = rustls::RootCertStore {
+            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+        };
+        if let Some(path) = ca_file {
+            for cert in CertificateDer::pem_file_iter(path).map_err(DbError::CaFile)? {
+                roots.add(cert.map_err(DbError::CaFile)?)?;
+            }
+        }
+        let config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        Ok(Self {
+            connect: MakeRustlsConnect::new(config),
+        })
+    }
+}
+
+/// Raise the TLS mode to `require` unless every host is local.
+fn enforce_tls(config: &mut tokio_postgres::Config) {
+    if !local_only(config) && !matches!(config.get_ssl_mode(), SslMode::Require) {
+        config.ssl_mode(SslMode::Require);
+    }
+}
+
+/// Whether every host of `config` is local (a unix socket or a loopback
+/// address): only then may the connection go without TLS.
+fn local_only(config: &tokio_postgres::Config) -> bool {
+    let tcp_local = |host: &str| {
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|address| address.is_loopback())
+    };
+    let hosts_local = config.get_hosts().iter().all(|host| match host {
+        Host::Tcp(name) => tcp_local(name),
+        #[cfg(unix)]
+        Host::Unix(_) => true,
+    });
+    let addresses_local = config
+        .get_hostaddrs()
+        .iter()
+        .all(std::net::IpAddr::is_loopback);
+    hosts_local && addresses_local
 }
 
 /// Server clock, Unix ms.
@@ -112,12 +209,18 @@ async fn act_as(tx: &Transaction<'_>, user: Uuid) -> Result<(), DbError> {
 }
 
 impl Db {
-    /// Pool over `config` (TLS is terminated in front of the server or the
-    /// database is on a local socket).
-    pub fn new(config: tokio_postgres::Config, max_connections: usize) -> Result<Self, DbError> {
+    /// Pool over `config`. A database on another host is always reached
+    /// over TLS with a verified certificate: `sslmode=disable` or `prefer`
+    /// is raised to `require` unless every host is local.
+    pub fn new(
+        mut config: tokio_postgres::Config,
+        max_connections: usize,
+        tls: &DbTls,
+    ) -> Result<Self, DbError> {
+        enforce_tls(&mut config);
         let manager = Manager::from_config(
             config,
-            NoTls,
+            tls.connect.clone(),
             ManagerConfig {
                 recycling_method: RecyclingMethod::Fast,
             },
@@ -160,20 +263,175 @@ impl Db {
         Ok(())
     }
 
+    /// Check that the database is migrated to this build and that the
+    /// connection's role is bound by row-level security (not a superuser,
+    /// not BYPASSRLS, not the owner of the tables).
+    pub async fn check_runtime(&self) -> Result<(), DbError> {
+        let client = self.pool.get().await?;
+        let found: i32 = client
+            .query_one("SELECT coalesce(max(version), 0) FROM schema_version", &[])
+            .await?
+            .get(0);
+        let expected = MIGRATIONS.len();
+        match usize::try_from(found) {
+            Ok(found_version) if found_version == expected => {}
+            Ok(found_version) if found_version > expected => {
+                return Err(DbError::NewerSchema {
+                    found,
+                    supported: expected,
+                });
+            }
+            _ => return Err(DbError::NotMigrated { found, expected }),
+        }
+        let row = client
+            .query_one(
+                "SELECT r.rolsuper, r.rolbypassrls,
+                        EXISTS (SELECT 1 FROM pg_tables t
+                                WHERE t.tablename = 'sync_row' AND t.tableowner = current_user)
+                 FROM pg_roles r WHERE r.rolname = current_user",
+                &[],
+            )
+            .await?;
+        if row.get::<_, bool>(0) {
+            return Err(DbError::UnsafeRole("a superuser"));
+        }
+        if row.get::<_, bool>(1) {
+            return Err(DbError::UnsafeRole("a BYPASSRLS role"));
+        }
+        if row.get::<_, bool>(2) {
+            return Err(DbError::UnsafeRole("the owner of the tables"));
+        }
+        Ok(())
+    }
+
+    /// Replace every row of `category` with a tombstone that carries no
+    /// data, newer than every version stored (devices pull the deletes and
+    /// erase their copies; a device that has not seen them loses any older
+    /// write). Returns the rows erased.
+    pub async fn erase_category(&self, user: Uuid, category: Category) -> Result<u64, DbError> {
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        lock_user(&tx, user).await?;
+        let code = i16::try_from(category.code()).map_err(|_| DbError::Corrupt)?;
+        let rows = tx
+            .query(
+                "SELECT entity, row_id, hlc, payload FROM sync_row
+                 WHERE user_id = $1
+                   AND entity IN (SELECT entity FROM entity_category WHERE category = $2)
+                 ORDER BY rev",
+                &[&user, &code],
+            )
+            .await?;
+        let now = now_ms();
+        let now_hlc = u64::try_from(now).unwrap_or(0) << 16;
+        let mut erased = 0;
+        for row in &rows {
+            let entity: i16 = row.get(0);
+            let row_id: Uuid = row.get(1);
+            let stored_hlc: i64 = row.get(2);
+            let bytes: Vec<u8> = row.get(3);
+            // An unreadable stored row is replaced all the same.
+            let stored = Tlv::decode(&bytes, PAYLOAD_LIMIT).unwrap_or_default();
+            if stored.contains(merge::TAG_DELETED_AT)
+                && merge::is_scrubbed(&stored).unwrap_or(false)
+            {
+                continue;
+            }
+            let hlc = now_hlc.max(u64::try_from(stored_hlc).unwrap_or(0).saturating_add(1));
+            let tombstone = merge::erase(&stored, now, hlc, SERVER_NODE);
+            let rev = next_rev(&tx, user).await?;
+            tx.execute(
+                "UPDATE sync_row SET op = $4, hlc = $5, node = $6, rev = $7, payload = $8,
+                   received_at = now()
+                 WHERE user_id = $1 AND entity = $2 AND row_id = $3",
+                &[
+                    &user,
+                    &entity,
+                    &row_id,
+                    &i16::try_from(op::DELETE).map_err(|_| DbError::Corrupt)?,
+                    &i64::try_from(hlc).map_err(|_| DbError::Corrupt)?,
+                    &SERVER_NODE,
+                    &rev,
+                    &tombstone.encode(),
+                ],
+            )
+            .await?;
+            erased += 1;
+        }
+        tx.commit().await?;
+        Ok(erased)
+    }
+
+    /// Delete everything stored for `user`: rows, receipts, the revision
+    /// counter; every live consent the user gave or holds is revoked (the
+    /// grants and their history stay as the record of consent, without
+    /// health data).
+    pub async fn erase_account(&self, user: Uuid) -> Result<(), DbError> {
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        lock_user(&tx, user).await?;
+        tx.execute("SELECT consent_revoke_all()", &[]).await?;
+        tx.execute("DELETE FROM sync_row WHERE user_id = $1", &[&user])
+            .await?;
+        tx.execute("DELETE FROM push_receipt WHERE user_id = $1", &[&user])
+            .await?;
+        tx.execute("DELETE FROM user_rev WHERE user_id = $1", &[&user])
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// `user` (a client) grants `professional` access to `category`
+    /// (`access` exactly for the cycle category). Returns the grant id.
+    pub async fn grant_consent(
+        &self,
+        user: Uuid,
+        professional: Uuid,
+        category: Category,
+        access: Option<CycleAccess>,
+        terms_version: i32,
+    ) -> Result<Uuid, DbError> {
+        if !category.shareable() || (category == Category::Cycle) != access.is_some() {
+            return Err(DbError::InvalidConsent);
+        }
+        let code = i16::try_from(category.code()).map_err(|_| DbError::InvalidConsent)?;
+        let access = access
+            .map(|access| i16::try_from(access.code()))
+            .transpose()
+            .map_err(|_| DbError::InvalidConsent)?;
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let id: Uuid = tx
+            .query_one(
+                "SELECT consent_grant_create($1, $2, $3, NULL, NULL, $4)",
+                &[&professional, &code, &access, &terms_version],
+            )
+            .await?
+            .get(0);
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    /// `user` (the client or the professional) revokes a live grant.
+    pub async fn revoke_consent(&self, user: Uuid, grant: Uuid) -> Result<(), DbError> {
+        let mut client = self.pool.get().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        tx.execute("SELECT consent_grant_revoke($1)", &[&grant])
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Apply a push batch for `user` in one transaction.
     pub async fn push(&self, user: Uuid, batch: &PushBatch) -> Result<Vec<PushOutcome>, DbError> {
         let mut client = self.pool.get().await?;
         let tx = client.transaction().await?;
         act_as(&tx, user).await?;
-        // The user's revision row is locked first and held to commit: pushes
-        // of one user run one at a time (no lost update on new rows, no
-        // lock-order deadlock between rows) and revisions commit in order.
-        tx.execute(
-            "INSERT INTO user_rev (user_id) VALUES ($1)
-             ON CONFLICT (user_id) DO UPDATE SET rev = user_rev.rev",
-            &[&user],
-        )
-        .await?;
+        lock_user(&tx, user).await?;
         let mut outcomes = Vec::with_capacity(batch.ops.len());
         for push in batch.ops.iter().take(MAX_OPS) {
             let digest = op_digest(push);
@@ -278,6 +536,33 @@ impl Db {
         tx.commit().await?;
         Ok(purged)
     }
+}
+
+/// Node of writes the server makes itself (erasure).
+const SERVER_NODE: i64 = 0;
+
+/// Lock the user's revision row (created when missing) until commit: writes
+/// of one user run one at a time (no lost update on new rows, no lock-order
+/// deadlock between rows) and revisions commit in order.
+async fn lock_user(tx: &Transaction<'_>, user: Uuid) -> Result<(), DbError> {
+    tx.execute(
+        "INSERT INTO user_rev (user_id) VALUES ($1)
+         ON CONFLICT (user_id) DO UPDATE SET rev = user_rev.rev",
+        &[&user],
+    )
+    .await?;
+    Ok(())
+}
+
+/// The user's next revision (the row is locked by [`lock_user`]).
+async fn next_rev(tx: &Transaction<'_>, user: Uuid) -> Result<i64, DbError> {
+    Ok(tx
+        .query_one(
+            "UPDATE user_rev SET rev = rev + 1 WHERE user_id = $1 RETURNING rev",
+            &[&user],
+        )
+        .await?
+        .get(0))
 }
 
 /// Digest of what an op carries, so a reused op id with other content is
@@ -398,6 +683,88 @@ fn validate(push: &PushOp) -> Result<Valid, u16> {
     })
 }
 
+/// Whether a payload about to be stored can be read back by every later
+/// merge (TLV and field clocks within their limits).
+fn readable(payload: &[u8]) -> Result<(), myos_sync_wire::tlv::TlvError> {
+    let decoded = Tlv::decode(payload, PAYLOAD_LIMIT)?;
+    merge::read_clocks(&decoded)?;
+    Ok(())
+}
+
+/// What to store: `(op, hlc, node, payload, merged)`.
+type Chosen = (u16, i64, i64, Tlv, bool);
+
+/// Decide what an op leaves stored, given the stored version (`row`).
+/// `Ok(Err(answer))`: nothing to store, answer with that.
+fn choose(
+    stored: Option<tokio_postgres::Row>,
+    push: &PushOp,
+    valid: &Valid,
+) -> Result<Result<Chosen, PushResult>, DbError> {
+    let unreadable = PushResult::Rejected {
+        code: reject::STORED_UNREADABLE,
+    };
+    Ok(Ok(match stored {
+        None => (push.op, valid.hlc, push.node, valid.payload.clone(), false),
+        Some(row) => {
+            let stored_op: i16 = row.get(0);
+            let stored_hlc: i64 = row.get(1);
+            let stored_rev: i64 = row.get(3);
+            let stored_bytes: Vec<u8> = row.get(4);
+            let (Ok(stored_payload), Ok(stored_op), Ok(stored_hlc)) = (
+                Tlv::decode(&stored_bytes, PAYLOAD_LIMIT),
+                u16::try_from(stored_op),
+                u64::try_from(stored_hlc),
+            ) else {
+                tracing::error!(entity = valid.entity, row = %push.row_id, "stored row unreadable");
+                return Ok(Err(unreadable));
+            };
+            let stored_version = Version {
+                op: stored_op,
+                hlc: stored_hlc,
+                node: row.get(2),
+                payload: &stored_payload,
+            };
+            let incoming_version = Version {
+                op: push.op,
+                hlc: push.hlc,
+                node: push.node,
+                payload: &valid.payload,
+            };
+            let Ok(outcome) = merge::resolve(&stored_version, &incoming_version) else {
+                return Ok(Err(PushResult::Rejected {
+                    code: reject::INVALID,
+                }));
+            };
+            match outcome {
+                Outcome::KeepStored => {
+                    return Ok(Err(PushResult::Superseded {
+                        server_rev: stored_rev,
+                    }));
+                }
+                Outcome::TakeIncoming => (
+                    merge::op_after(&stored_version, &incoming_version),
+                    valid.hlc,
+                    push.node,
+                    valid.payload.clone(),
+                    false,
+                ),
+                Outcome::Merged {
+                    payload,
+                    hlc: merged_hlc,
+                    node,
+                } => (
+                    op::UPSERT,
+                    i64::try_from(merged_hlc).map_err(|_| DbError::Corrupt)?,
+                    node,
+                    payload,
+                    true,
+                ),
+            }
+        }
+    }))
+}
+
 /// Merge one op into the stored row under the shared rules.
 async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushResult, DbError> {
     let valid = match validate(push) {
@@ -411,66 +778,24 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
             &[&user, &valid.entity, &push.row_id],
         )
         .await?;
-    let (op_code, hlc, node, payload, merged) = match stored {
-        None => (push.op, valid.hlc, push.node, push.payload.clone(), false),
-        Some(row) => {
-            let stored_op: i16 = row.get(0);
-            let stored_hlc: i64 = row.get(1);
-            let stored_rev: i64 = row.get(3);
-            let stored_bytes: Vec<u8> = row.get(4);
-            let stored_payload =
-                Tlv::decode(&stored_bytes, PAYLOAD_LIMIT).map_err(|_| DbError::Corrupt)?;
-            let stored_version = Version {
-                op: u16::try_from(stored_op).map_err(|_| DbError::Corrupt)?,
-                hlc: u64::try_from(stored_hlc).map_err(|_| DbError::Corrupt)?,
-                node: row.get(2),
-                payload: &stored_payload,
-            };
-            let incoming_version = Version {
-                op: push.op,
-                hlc: push.hlc,
-                node: push.node,
-                payload: &valid.payload,
-            };
-            let Ok(outcome) = merge::resolve(&stored_version, &incoming_version) else {
-                return Ok(PushResult::Rejected {
-                    code: reject::INVALID,
-                });
-            };
-            match outcome {
-                Outcome::KeepStored => {
-                    return Ok(PushResult::Superseded {
-                        server_rev: stored_rev,
-                    });
-                }
-                Outcome::TakeIncoming => (
-                    merge::op_after(&stored_version, &incoming_version),
-                    valid.hlc,
-                    push.node,
-                    push.payload.clone(),
-                    false,
-                ),
-                Outcome::Merged {
-                    payload,
-                    hlc: merged_hlc,
-                    node,
-                } => (
-                    op::UPSERT,
-                    i64::try_from(merged_hlc).map_err(|_| DbError::Corrupt)?,
-                    node,
-                    payload.encode(),
-                    true,
-                ),
-            }
-        }
+    let (op_code, hlc, node, payload, merged) = match choose(stored, push, &valid)? {
+        Ok(chosen) => chosen,
+        Err(answer) => return Ok(answer),
     };
-    let rev: i64 = tx
-        .query_one(
-            "UPDATE user_rev SET rev = rev + 1 WHERE user_id = $1 RETURNING rev",
-            &[&user],
-        )
-        .await?
-        .get(0);
+    // A tombstone is stored without data, whatever the sender put in it.
+    let Ok(payload) = merge::scrub(&payload) else {
+        return Ok(PushResult::Rejected {
+            code: reject::INVALID,
+        });
+    };
+    let payload = payload.encode();
+    // A merge can grow a row past what later merges and pulls accept.
+    if payload.len() > PAYLOAD_LIMIT || readable(&payload).is_err() {
+        return Ok(PushResult::Rejected {
+            code: reject::TOO_LARGE,
+        });
+    }
+    let rev = next_rev(tx, user).await?;
     let op_code = i16::try_from(op_code).map_err(|_| DbError::Corrupt)?;
     tx.execute(
         "INSERT INTO sync_row (user_id, entity, row_id, op, hlc, node, rev, payload_ver, payload)
@@ -502,6 +827,31 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
 #[cfg(test)]
 mod tests {
     use myos_sync_wire::category::{Category, ENTITY_CATEGORIES};
+    use tokio_postgres::config::SslMode;
+
+    #[test]
+    fn databases_on_other_hosts_always_use_tls() {
+        for (url, local) in [
+            ("host=/run/postgresql dbname=myos", true),
+            ("host=localhost dbname=myos", true),
+            ("host=127.0.0.1 dbname=myos sslmode=disable", true),
+            ("postgresql://app@[::1]/myos", true),
+            ("host=db.example.com dbname=myos", false),
+            ("host=db.example.com dbname=myos sslmode=disable", false),
+            ("host=localhost,db.example.com dbname=myos", false),
+            ("host=localhost hostaddr=10.0.0.5 dbname=myos", false),
+        ] {
+            let mut config: tokio_postgres::Config =
+                url.parse().expect("invariant: test URLs parse");
+            let before = config.get_ssl_mode();
+            super::enforce_tls(&mut config);
+            if local {
+                assert_eq!(config.get_ssl_mode(), before, "{url}");
+            } else {
+                assert_eq!(config.get_ssl_mode(), SslMode::Require, "{url}");
+            }
+        }
+    }
 
     /// `(a, b)` pairs of the `INSERT INTO {table}` statement of a migration.
     fn pairs(sql: &str, table: &str) -> Vec<(u16, u16)> {

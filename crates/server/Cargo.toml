@@ -15,14 +15,18 @@ dev-auth = []
 axum = "0.8"
 deadpool-postgres = "0.14"
 myos-sync-wire = { path = "../sync-wire" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 thiserror = "2.0"
-tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tokio-postgres = { version = "0.7", features = ["with-uuid-1"] }
+# rustls (ring) with the Mozilla roots: remote databases are reached over TLS.
+tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 tower = { version = "0.5", default-features = false, features = ["limit"] }
 tower-http = { version = "0.6", default-features = false, features = ["timeout"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = "1.29"
+webpki-roots = "1.0"
 
 [lints.rust]
 missing_docs = "warn"
@@ -45,5 +49,6 @@ myos-core = { path = "../core" }
 myos-store = { path = "../store" }
 myos-sync-http = { path = "../sync-http" }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "net"] }
+ureq = { version = "3.5", default-features = false }
 tokio-postgres = { version = "0.7", features = ["with-uuid-1"] }
 uuid = { version = "1.29", features = ["v7"] }
