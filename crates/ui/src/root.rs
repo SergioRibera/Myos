@@ -149,7 +149,7 @@ impl Component for Main {
         let sheet = current.sheet().map(screens::sheet);
         if top.as_ref().is_some_and(Route::immersive) {
             return ui::Screen::new()
-                .child(screen)
+                .child(ui::ToastHost::default().child(screen))
                 .maybe_child(sheet)
                 .into_element();
         }
@@ -168,7 +168,7 @@ impl Component for Main {
         rect()
             .expanded()
             .child(
-                ui::AppShell::new(destinations, screen)
+                ui::AppShell::new(destinations, ui::ToastHost::default().child(screen))
                     .center_action(crate::CATALOG.text("nav-register"), move || {
                         nav.write().open(Sheet::Register);
                     })

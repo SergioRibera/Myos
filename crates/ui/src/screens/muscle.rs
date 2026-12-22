@@ -73,6 +73,7 @@ fn status_tag(detail: &MuscleDetail) -> ui::Tag {
 fn hero(muscle: Muscle, detail: &MuscleDetail, view: ui::BodyView) -> Element {
     let palette = ui::use_theme().palette;
     let load = &detail.load;
+    let stack = ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
     let state = match common::region_state(load, load.volume, detail.week_complete) {
         RegionState::Empty | RegionState::Load(0) => RegionState::Custom(palette.accent),
         other => other,
@@ -119,9 +120,8 @@ fn hero(muscle: Muscle, detail: &MuscleDetail, view: ui::BodyView) -> Element {
         .child(
             rect()
                 .width(Size::fill())
-                .horizontal()
                 .spacing(ui::Space::LG)
-                .content(Content::flex())
+                .maybe(!stack, |row| row.horizontal().content(Content::flex()))
                 .child(
                     rect()
                         .cross_align(Alignment::Center)
@@ -146,7 +146,7 @@ fn hero(muscle: Muscle, detail: &MuscleDetail, view: ui::BodyView) -> Element {
                 )
                 .child(
                     rect()
-                        .width(Size::flex(1.))
+                        .width(if stack { Size::fill() } else { Size::flex(1.) })
                         .spacing(ui::Space::MD)
                         .child(
                             ui::Text::new(crate::format::sets(load.volume))

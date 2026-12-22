@@ -295,6 +295,31 @@ fn back(runtime: &Arc<Runtime>) -> Option<flume::Receiver<()>> {
     spawned.ok().map(|_| feed)
 }
 
+/// Replay the on-screen keyboard's edits (istmo `SoftKeyboard`, published
+/// by the Android activity) as key strokes in the focused field.
+pub fn follow_soft_keyboard(runtime: &Arc<Runtime>, input: myos_uikit::SoftKeyboardInput) {
+    use istmo::plugins::{KeyAction, SoftKeyboard};
+    use myos_uikit::KeyStroke;
+    let Ok(keyboard) = SoftKeyboard::from_runtime(runtime) else {
+        return;
+    };
+    let stream = keyboard.stream();
+    let spawned = std::thread::Builder::new()
+        .name("myos-ui-keyboard".into())
+        .spawn(move || {
+            while let Ok(edit) = stream.recv() {
+                input.send(edit.actions().into_iter().map(|action| match action {
+                    KeyAction::Backspace => KeyStroke::Backspace,
+                    KeyAction::Text(text) => KeyStroke::Text(text),
+                    KeyAction::Enter => KeyStroke::Enter,
+                }));
+            }
+        });
+    if let Err(err) = spawned {
+        log::warn!("the on-screen keyboard does not reach the fields: {err}");
+    }
+}
+
 /// Everything the screens start with.
 pub fn shell_init(
     runtime: &Arc<Runtime>,

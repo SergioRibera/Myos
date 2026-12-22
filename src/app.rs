@@ -576,9 +576,12 @@ impl App {
         use freya::prelude::{LaunchConfig, launch};
         use myos_uikit::LaunchConfigExt as _;
         let shell = myos_ui::Shell::from(self.ui_init());
+        let (keyboard, input) = myos_uikit::SoftKeyboardPlugin::new();
+        crate::ui::follow_soft_keyboard(&self.runtime, input);
         self.poll_in_background();
         let config = LaunchConfig::new()
             .with_myos_fonts()
+            .with_plugin(keyboard)
             .with_window(Self::window(shell));
         #[cfg(target_os = "android")]
         let config = {

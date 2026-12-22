@@ -247,6 +247,7 @@ fn finish(shell: &Shell, mut nav: State<Nav>, live: LiveSessionView) {
         Err(err) => {
             log::warn!("cannot end the session: {err}");
             shell.haptic(Haptic::Warning);
+            common::toast(crate::messages::error_text(&err.user_error()));
         }
     }
 }
@@ -686,6 +687,7 @@ impl Component for ExerciseLog {
         let current = *draft.read();
         let rest = try_consume_context::<RestContext>().map(|rest| rest.0);
 
+        let stack = ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
         // Muscles of the exercise.
         let chips = match &detail {
             Read::Ready(detail) => primary_muscles(detail)
@@ -716,12 +718,15 @@ impl Component for ExerciseLog {
             .child(
                 rect()
                     .width(Size::fill())
-                    .horizontal()
-                    .cross_align(Alignment::Center)
-                    .content(Content::flex())
+                    .spacing(ui::Space::SM)
+                    .maybe(!stack, |row| {
+                        row.horizontal()
+                            .cross_align(Alignment::Center)
+                            .content(Content::flex())
+                    })
                     .child(
                         rect()
-                            .width(Size::flex(1.))
+                            .width(if stack { Size::fill() } else { Size::flex(1.) })
                             .child(ui::Text::new(name).role(ui::TextRole::Title1)),
                     )
                     .child(
@@ -1069,6 +1074,7 @@ impl Component for ExerciseLog {
                 Err(err) => {
                     log::warn!("cannot log the set: {err}");
                     log_shell.haptic(Haptic::Warning);
+                    common::toast(crate::messages::error_text(&err.user_error()));
                 }
             }
         };

@@ -17,6 +17,9 @@ use crate::messages::MessageId as _;
 use crate::nav::{Route, Sheet, Tab};
 use crate::platform::Haptic;
 
+/// Text scale above which side-by-side card content stacks.
+pub const LARGE_TEXT: f32 = 1.3;
+
 /// The Hoy tab root.
 #[derive(Clone, PartialEq)]
 pub struct Today;
@@ -131,6 +134,8 @@ fn week_card(home: &HomeView) -> Element {
     let mut nav = use_nav();
     let class = ui::use_width_class();
     let state = map_state(&home.muscles, home.week_complete);
+    // Large text: the legend goes under the figures.
+    let stack = ui::use_environment().clamped_text_scale() > LARGE_TEXT;
     let (figure_w, figure_h) = match class {
         ui::WidthClass::Compact => (78., 150.),
         ui::WidthClass::Medium => (110., 210.),
@@ -194,9 +199,8 @@ fn week_card(home: &HomeView) -> Element {
         .child(
             rect()
                 .width(Size::fill())
-                .horizontal()
                 .spacing(ui::Space::LG)
-                .content(Content::flex())
+                .maybe(!stack, |row| row.horizontal().content(Content::flex()))
                 .child(
                     rect()
                         .horizontal()
@@ -206,7 +210,7 @@ fn week_card(home: &HomeView) -> Element {
                 )
                 .child(
                     rect()
-                        .width(Size::flex(1.))
+                        .width(if stack { Size::fill() } else { Size::flex(1.) })
                         .spacing(ui::Space::SM)
                         .maybe_child(ring)
                         .children(

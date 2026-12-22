@@ -170,7 +170,7 @@ pub fn page_of(max: f32, children: Vec<Element>) -> Element {
     } else {
         (ui::Space::XL, max)
     };
-    ScrollView::new()
+    ui::ScrollArea::new()
         .child(
             ui::SafeArea::new(ui::Edges::TOP).child(
                 rect()
@@ -198,6 +198,14 @@ pub fn failed(error: &UserError, retry: Option<ui::Action>) -> Element {
         _ => state,
     };
     ui::Card::new().child(state).into_element()
+}
+
+/// Show `text` in the nearest toast host (a failure the user should know
+/// about without leaving the screen).
+pub fn toast(text: impl Into<String>) {
+    if let Some(toaster) = ui::use_toaster() {
+        toaster.show(ui::Toast::new(text.into()).icon(IconName::Alert));
+    }
 }
 
 /// A back bar for a secondary screen.

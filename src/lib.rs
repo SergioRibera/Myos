@@ -31,8 +31,8 @@ pub mod desktop;
 )))]
 use istmo::plugins::Documents;
 use istmo::plugins::{
-    AppLifecycle, DeepLinks, DeviceInfoClient, NetworkStateClient, SafeArea, SystemInfoClient,
-    ThemePreferenceClient,
+    AppLifecycle, DeepLinks, DeviceInfoClient, NetworkStateClient, SafeArea, SoftKeyboard,
+    SystemInfoClient, ThemePreferenceClient,
 };
 
 // Plugin crates (`istmo-data-store`, `istmo-notifications`, …) are wired
@@ -62,6 +62,7 @@ istmo::runtime!(
         SystemInfoClient,
         ThemePreferenceClient,
         SafeArea,
+        SoftKeyboard,
     ],
 );
 
@@ -81,6 +82,7 @@ istmo::runtime!(
         SystemInfoClient,
         ThemePreferenceClient,
         SafeArea,
+        SoftKeyboard,
     ],
 );
 

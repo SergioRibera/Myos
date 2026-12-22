@@ -423,7 +423,10 @@ impl Component for SessionDetail {
                         delete_shell.haptic(Haptic::Success);
                         nav.write().back();
                     }
-                    Err(err) => log::warn!("cannot delete the session: {err}"),
+                    Err(err) => {
+                        log::warn!("cannot delete the session: {err}");
+                        common::toast(crate::messages::error_text(&err.user_error()));
+                    }
                 }
             })
             .cancel(common::t("action-cancel"), move || {
