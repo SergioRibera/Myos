@@ -702,8 +702,9 @@ table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
   Cycle is never included in a "share everything" grant: it is asked on its
   own screen.
   Professional client data is read server-side only, never synced to the
-  professional's device. Implemented in migration `0002_consent.sql`
-  (§10).
+  professional's device. Implemented in migrations `0002_consent.sql`,
+  `0003_roles_consent.sql` and `0005_professional.sql`: grants ride on a
+  client ↔ professional link the client accepts (§10, `docs/api.md`).
 - `client_summary(user_id PK, last_session_at, week_adherence_bp,
   alert_flags, updated_rev)` maintained by an ingest worker for dashboards.
 - Field encryption: per-user DEK wrapped by a KMS KEK for free text
@@ -736,12 +737,19 @@ table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
    tags strictly increasing (`crates/store/src/tlv.rs`); tags
    append-only; unknown tags kept in `extra` and sent back unchanged.
    Below `min_proto` a client is read-only until it updates.
-6. Bootstrap / cursor below `horizon` / lost key: read `user_rev.rev = H`,
-   page each table by keyset (topological order, no tombstones), set cursors
-   to `H`, pull, then push local pre-login data.
+6. Bootstrap: on first sign-in the server returns the account key
+   (`GET /v1/account`); natural-key ids are rewritten once
+   (`attach_account`), then the device pushes its pre-login data and pulls
+   from revision 0. Tombstones older than the retention are purged and
+   `user_rev.horizon` rises to the newest purged revision; a pull with
+   `0 < after < horizon` answers an empty page carrying the horizon and the
+   device starts over from 0, erasing its synced rows at or below the
+   horizon that did not come back (§10).
 7. `failed` outbox rows are permanent and shown to the user; the rest of the
    queue keeps flowing; transient errors back off with jitter.
-8. Account deleted → push answers 410 → device wipes.
+8. Account deleted → every authenticated request (sync included) and the
+   token refresh answer 410 → device wipes. While a deletion is pending
+   (30 days) writes answer 423.
 
 ## 9. Product rules that shape the data
 
@@ -1341,19 +1349,94 @@ Where `crates/store` refines or departs from the sections above.
   /v1/erase?category=<code>` replaces every row of the category with a
   tombstone without data (server node 0, clock past every stored one, new
   revision), so devices pull the deletes and older writes lose;
-  `DELETE /v1/account` deletes the user's rows, receipts and revision
-  counter and revokes every live grant the user gave or holds (grants and
-  their history stay as the consent record; they hold ids and times, no
-  health data). Open: a migration checksum.
+  Account deletion is scheduled with a grace period and purged by a job
+  (next bullet); grants and their history stay as the consent record (ids
+  and times, no health data). Each applied migration keeps the SHA-256 of
+  its text; a changed one stops the server.
   Messages are TLV (`sync-wire::message`) over `POST /v1/push` and
-  `GET /v1/pull`; auth is a pluggable `Authenticator` (static
-  `MYOS_DEV_TOKENS` behind the `dev-auth` feature only). Client transport:
+  `GET /v1/pull`; auth is an `Authenticator` over sessions (static
+  `MYOS_DEV_TOKENS` also accepted behind the `dev-auth` feature only). Client transport:
   `crates/sync-http` (ureq + rustls with webpki roots; plain `http://` only
   to loopback, so the token never travels in clear; the URL is parsed,
   and user info, a query or a fragment is refused). Typed projections
   for the professional panel and analytics read from `sync_row` later.
   `tests/e2e.rs` runs two devices against a throwaway cluster from the
   devshell (`initdb` / `pg_ctl`).
+- **Server services (migrations 0004, 0005; `docs/api.md`,
+  `docs/server.md`).** JSON types in `crates/api` (`myos-api`, serde),
+  client `myos_sync_http::api::ApiClient`.
+  - *Identity.* `account(user_id, account_key, id_epoch, deletion_*,
+    deleted_at)`, `identity(kind, subject)` unique per kind and subject:
+    the provider `sub` (Apple, Google) or the hex HMAC-SHA256 of the
+    normalised address under `MYOS_AUTH_SECRET` (no address stored).
+    ID tokens: RS256 only, JWKS cached 6 h and refetched (at most once a
+    minute) for an unknown `kid`, exact `iss`, `aud` among the configured
+    client ids, `exp` / `iat` with 60 s of skew, and a server nonce
+    (`auth_nonce`, SHA-256, 10 min, single use) carried as is or as its
+    SHA-256 hex (Apple). Browser codes are exchanged server-side (Google
+    client secret; Apple ES256 client secret signed with the `.p8` key).
+    Mailed codes: 6 uniform digits, stored as HMAC(address hash ‖ code),
+    compared in constant time, 10 min, 5 tries, 5 per address an hour.
+    Sessions (`auth_session`) per device: access token 15 min and refresh
+    token 60 days, both 32 random bytes stored as SHA-256; every refresh
+    rotates both and keeps the old refresh hash (`auth_refresh_used`); a
+    used one presented again ends the session (reuse detection). Sign-out,
+    sign-out everywhere, removing another device, linking and unlinking
+    identities (never the last; an identity of another account is
+    `identity_in_use`). Rows are reached by their owner or under
+    `app.scope = 'auth'` (sign-in before a caller is known).
+  - *Account lifecycle.* A deletion request revokes every link, grant,
+    membership and invitation at once and freezes writes (`423`) for 30
+    days; cancel unfreezes (ended consents stay ended). The purge job
+    deletes the account's synced rows category by category, receipts,
+    revision counter, summary, deliveries, shares, invitations,
+    professional profile and identities; sessions stay revoked with reason
+    "account deleted" (device name cleared) so every device gets `410`;
+    the account row stays as a marker without its key. `GET
+    /v1/account/export` returns what the server keeps besides synced rows.
+  - *Row dating.* `sync_row.day`, `parent_id` and `deleted` are computed
+    on every write from the payload (`myos_sync_wire::dating`, pinned
+    against the store spec; `deleted` = `deleted_at` present, since a
+    per-field merge stores a tombstone with op 1). `entity_dating` mirrors
+    the dated entities for SQL.
+  - *Professionals and organizations.* `professional`, `organization`
+    (seat and client limits as data), `org_site`, `org_member` (owner /
+    admin / trainer), `org_invite` (token hash, uses, expiry; only owners
+    invite admins; an invitation works only while its maker may still give
+    its role; demotion or removal revokes it; a removed member rejoins only
+    through an invitation made after the removal), `client_invite`
+    (single use), `client_link` (one live link per client and
+    professional; ending it revokes its grants; removing a member ends
+    their links through the organization). Grants now carry `link_id` and
+    are created only on a live link of the caller.
+  - *Professional reads.* `pro_client_rows` (`SECURITY DEFINER`): rows of
+    entities readable under a live grant on a live link, no tombstones,
+    dated rows (or members of dated rows) only from the grant's
+    `data_from` (unknown day = hidden), keyset by revision, byte-capped;
+    one `access_audit` row per call (actor, client, categories, rows).
+    Owner-only `sync_row` policies repeat the grant check. Summaries
+    (`client_summary`, published by the device) are cut per category and
+    audited per client. Aggregates per organization count clients of
+    live links whose training summary a member may see.
+  - *Deliveries.* `delivery`: a professional with a live grant of the
+    kind's category sends a routine, nutrition plan, periodization or
+    comment; the client accepts or dismisses, the professional withdraws;
+    answered once (trigger).
+  - *Shares.* `share_index(token_hash → owner, share, routine)` kept by the
+    push from `routine_share` rows; `share_resolve` reads the owner's share,
+    routine and versions through an owner-only policy; the server strips
+    loads (`myos_sync_wire::share::strip_loads`, pinned against
+    `RoutineContent::without_loads`); `share_use` / `share_redemption`
+    count one use per account under the owner's limit.
+  - *Operations.* `/health`, `/ready`, request ids, per-address and
+    per-account token buckets, per-account requests in flight, body limits,
+    jobs under advisory locks (`docs/server.md`). Tombstone purge raises
+    `user_rev.horizon`; `myos_store` resyncs below it (`RESYNC_STREAM`
+    1001 marks a resync in `sync_cursor`, seen rows in a temp table, rows
+    at or below the horizon that did not come back are erased as a pulled
+    tombstone would).
+  Tests: `crates/server/tests/{e2e,identity,account,professional,shares}.rs`
+  against a throwaway cluster, with an attacker case per rule.
 - **Windows build.** `openssl-src` builds MSVC targets with `nmake`, so
   Windows uses `bundled-sqlcipher` against a static libcrypto from
   `nix/openssl-msvc.nix`: OpenSSL's Unix makefile with a `mingw64`-derived

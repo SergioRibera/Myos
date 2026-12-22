@@ -1,0 +1,75 @@
+# Running the Myos server
+
+`crates/server` (`myos-server`): sync, sign-in, accounts, consent and the
+professional API ([`api.md`](api.md)). One binary; several instances may
+run against one database.
+
+## Database roles
+
+- **Migration role** (`MYOS_MIGRATE_URL`): owns the schema, runs the
+  migrations at start (serialised by an advisory lock), owns the
+  `SECURITY DEFINER` functions. Nothing else connects with it.
+- **Runtime role** (`MYOS_DATABASE_URL`): a login role that is a member of
+  the group role `myos_runtime` (created by the deployment). The server
+  refuses to start as a superuser, a `BYPASSRLS` role or the tables' owner,
+  or on a schema older or newer than the build.
+
+Every table has row-level security forced (a test checks it). The runtime
+reaches its own rows through `app.user_id`, sign-in material through
+`app.scope = 'auth'`, anonymous share previews through
+`app.scope = 'public'` (no table policy names it), jobs through
+`app.maintenance = 'on'`. Anything that crosses accounts runs in a
+`SECURITY DEFINER` function that checks the caller itself.
+
+Each applied migration keeps the SHA-256 of its text in `schema_version`;
+a migration whose text changed after it was applied stops both the
+migration run and the runtime check.
+
+## Settings
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `MYOS_DATABASE_URL` | yes | runtime connection (libpq style or URL) |
+| `MYOS_MIGRATE_URL` | no | migration connection; migrations run at start when set |
+| `MYOS_DATABASE_CA` | no | PEM file of a private certificate authority for the database |
+| `MYOS_LISTEN` | no | listen address, default `127.0.0.1:8080` |
+| `MYOS_MIN_PROTO` | no | oldest sync protocol allowed to write, default 1 |
+| `MYOS_AUTH_SECRET` | yes | base64 of at least 32 random bytes; keys the hashes of addresses and codes. Keep it across restarts: changing it makes every mailed-code identity unreachable |
+| `MYOS_GOOGLE_CLIENT_IDS` | no | comma-separated Google client ids accepted as `aud` (Android, iOS, web) |
+| `MYOS_APPLE_CLIENT_IDS` | no | comma-separated Apple ids accepted as `aud` (bundle id, services id) |
+| `MYOS_GOOGLE_WEB_CLIENT_ID`, `MYOS_GOOGLE_CLIENT_SECRET` | no (both or none) | code exchange for Google browser flows |
+| `MYOS_APPLE_SERVICES_ID`, `MYOS_APPLE_TEAM_ID`, `MYOS_APPLE_KEY_ID`, `MYOS_APPLE_KEY_FILE` | no (all when the key file is set) | code exchange for Sign in with Apple browser flows (the `.p8` key signs the client secret) |
+| `MYOS_SMTP_URL`, `MYOS_MAIL_FROM` | no (both or none) | mail for sign-in codes: `smtps://user:password@host:465` or `smtp://user:password@host:587?tls=required`, sender `Myos <no-reply@example.com>`; without them sign-in by mail answers `provider_unavailable` |
+| `MYOS_TRUSTED_PROXIES` | no | comma-separated proxy addresses whose `X-Forwarded-For` is believed for rate limits |
+| `MYOS_ORG_SEATS`, `MYOS_ORG_CLIENTS` | no | members and client links of new organizations, default 10 and 200 |
+| `MYOS_TOMBSTONE_DAYS` | no | days tombstones are kept before they are purged, default 400 |
+| `MYOS_JOB_INTERVAL_S` | no | seconds between job runs, default 600 (at least 60) |
+| `RUST_LOG` | no | log filter (`tracing`), e.g. `info` |
+
+A database on another host is always reached over verified TLS (rustls with
+the Mozilla roots plus `MYOS_DATABASE_CA`). With the `dev-auth` feature,
+`MYOS_DEV_TOKENS` (`token=uuid,…`) adds static development tokens; release
+builds never have it.
+
+## Jobs
+
+Every `MYOS_JOB_INTERVAL_S` seconds, each in its own transaction under a
+transaction-scoped advisory lock (instances never do the same work twice;
+every job is idempotent):
+
+1. Grants past their expiry are closed with an `expired` history entry.
+2. Expired nonces, mailed codes older than a day, used refresh tokens and
+   sessions ended or expired more than 90 days ago are deleted (the markers
+   of deleted accounts stay).
+3. Accounts whose deletion grace period ended are purged.
+4. Tombstones older than `MYOS_TOMBSTONE_DAYS` are deleted and each
+   account's horizon rises to the newest purged revision.
+5. Push receipts older than 30 days are deleted.
+
+## Logs
+
+One span per request with the request id (`x-request-id`, generated when
+absent and echoed back), method and route template; the response logs
+status and latency. Tokens, codes, addresses, bodies and query strings are
+never logged; database failures are logged by SQLSTATE only, since their
+messages may quote values.
