@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use freya::prelude::*;
 
 use super::Action;
+use super::layout::strut;
 use super::press::use_press;
 use super::states::Spinner;
 use crate::icon::{Icon, IconName};
@@ -236,41 +237,62 @@ impl Component for Button {
         });
 
         // Width, margin and position come from the caller; height and
-        // padding belong to the size variant.
+        // padding belong to the size variant. A text-only button given a
+        // width (as `.expanded()`) wraps a long label to two centered lines
+        // and grows instead of overflowing; others keep one line.
+        let start = if self.loading {
+            Some(
+                Spinner::new()
+                    .size(icon_size)
+                    .color(colors.ink)
+                    .into_element(),
+            )
+        } else {
+            self.icon.map(|icon| {
+                Icon::new(icon)
+                    .size(icon_size)
+                    .color(colors.ink)
+                    .into_element()
+            })
+        };
+        let wraps =
+            start.is_none() && !matches!(self.layout.layout.width, Size::Inner | Size::FillMinimum);
+        let text = label()
+            .text(self.label.clone())
+            .text_role(role)
+            .color(colors.ink);
+        let text = if wraps {
+            text.width(Size::fill())
+                .text_align(TextAlign::Center)
+                .max_lines(2)
+                .text_overflow(TextOverflow::Ellipsis)
+        } else {
+            text.max_lines(1)
+        };
+        let content = rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(Space::SM)
+            .maybe(wraps, |el| el.width(Size::flex(1.)))
+            .maybe_child(start)
+            .child(text);
         let body = rect()
             .layout(self.layout.clone())
-            .height(Size::px(height))
-            .padding((0., padding))
+            // The size variant decides the height (`.expanded()` fills the
+            // width only); the strut below sets the minimum.
+            .height(Size::auto())
+            .padding((Space::XS, padding))
             .horizontal()
-            .center()
-            .spacing(Space::SM)
+            .content(Content::flex())
+            .main_align(Alignment::Center)
+            .cross_align(Alignment::Center)
             .corner_radius(height / 2.)
             .background(use_press_fill(
                 fill.unwrap_or_else(|| colors.pressed.with_a(0)),
             ))
             .border(border)
-            .maybe_child(if self.loading {
-                Some(
-                    Spinner::new()
-                        .size(icon_size)
-                        .color(colors.ink)
-                        .into_element(),
-                )
-            } else {
-                self.icon.map(|icon| {
-                    Icon::new(icon)
-                        .size(icon_size)
-                        .color(colors.ink)
-                        .into_element()
-                })
-            })
-            .child(
-                label()
-                    .text(self.label.clone())
-                    .text_role(role)
-                    .color(colors.ink)
-                    .max_lines(1),
-            );
+            .child(strut(Space::XS.mul_add(-2., height)))
+            .child(content);
         let body = body.a11y_builder({
             let loading = self.loading;
             move |node| {
