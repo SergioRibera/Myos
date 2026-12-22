@@ -458,7 +458,8 @@ pub enum SegmentedStyle {
 }
 
 /// Two to five mutually exclusive views of the same content ("Semana · Mes
-/// · 3 meses").
+/// · 3 meses"). Above 150 % text, three or more options stack one a row so
+/// no label is cut.
 #[derive(Clone, PartialEq)]
 pub struct SegmentedControl {
     options: Vec<Cow<'static, str>>,
@@ -508,10 +509,13 @@ impl ContainerExt for SegmentedControl {}
 impl Component for SegmentedControl {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
+        let stacked = self.options.len() > 2 && use_environment().clamped_text_scale() > 1.5;
+        let height = TextRole::Detail.control_height(Dimen::SEGMENTED);
         let segments = self.options.iter().enumerate().map(|(index, text)| {
             Segment {
                 label: text.clone(),
                 selected: index == self.selected,
+                stacked: stacked.then_some(Space::XS.mul_add(-2., height)),
                 style: self.style,
                 on_press: self
                     .on_select
@@ -520,7 +524,16 @@ impl Component for SegmentedControl {
             }
             .into_element()
         });
-        let height = TextRole::Detail.control_height(Dimen::SEGMENTED);
+        if stacked {
+            return rect()
+                .layout(self.layout.clone())
+                .padding(Space::XS)
+                .spacing(Space::XS)
+                .corner_radius(height / 2.)
+                .background(palette.surface)
+                .a11y_role(AccessibilityRole::RadioGroup)
+                .children(segments);
+        }
         rect()
             .layout(self.layout.clone())
             .height(Size::px(height))
@@ -538,6 +551,8 @@ impl Component for SegmentedControl {
 struct Segment {
     label: Cow<'static, str>,
     selected: bool,
+    /// Height of the segment when the options stack one a row.
+    stacked: Option<f32>,
     style: SegmentedStyle,
     on_press: Option<Action>,
 }
@@ -552,9 +567,14 @@ impl Component for Segment {
             (false, _) if press.active() => (palette.surface_raised, palette.ink_muted),
             (false, _) => (palette.surface_raised.with_a(0), palette.ink_subtle),
         };
+        let (width, height) = self
+            .stacked
+            .map_or((Size::flex(1.), Size::fill()), |height| {
+                (Size::fill(), Size::px(height))
+            });
         let body = rect()
-            .width(Size::flex(1.))
-            .height(Size::fill())
+            .width(width)
+            .height(height)
             .center()
             .corner_radius(16.)
             .background(use_color_transition(fill, Motion::FAST))
