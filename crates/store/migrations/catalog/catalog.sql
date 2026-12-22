@@ -88,3 +88,18 @@ CREATE TABLE food_portion (
   grams_mg INTEGER NOT NULL CHECK (grams_mg > 0),
   PRIMARY KEY (food_id, lang, position)
 ) STRICT, WITHOUT ROWID;
+
+-- Schema 4: how to do each exercise, one row per step. English rows are
+-- the source's own text (`origin` 'source'); other languages are
+-- translations of it, 'human' (written or corrected by hand) or 'machine'
+-- (offline machine translation). A language is present for an exercise
+-- with every step or not at all. Catalogs of schema 3 lack the table.
+CREATE TABLE exercise_step (
+  exercise_id BLOB NOT NULL REFERENCES exercise (id),
+  lang        TEXT NOT NULL,
+  position    INTEGER NOT NULL CHECK (position BETWEEN 1 AND 255),
+  text        TEXT NOT NULL CHECK (length(text) > 0),
+  origin      TEXT NOT NULL CHECK (origin IN ('source', 'human', 'machine')),
+  source      INTEGER NOT NULL REFERENCES source (id),
+  PRIMARY KEY (exercise_id, lang, position)
+) STRICT, WITHOUT ROWID;

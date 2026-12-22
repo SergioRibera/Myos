@@ -243,7 +243,7 @@ const fn readable(entry: &Entry) -> bool {
         Kind::Catalog => Reference::Catalog,
         Kind::FoodFacts(_) => Reference::FoodFacts,
     };
-    entry.schema == reference.schema_version()
+    reference.reads(entry.schema)
 }
 
 fn newer(entry: Option<&Entry>, installed: Option<u32>) -> Option<&Entry> {

@@ -13,7 +13,8 @@ use myos_core::movement::{MovementPattern, MovementSet};
 use myos_core::muscle::{Muscle, MuscleRole};
 use myos_core::profile::Level;
 use myos_store::catalog::{
-    CATALOG_SCHEMA, CATALOG_SCHEMA_VERSION, FOOD_FACTS_SCHEMA, FOOD_FACTS_SCHEMA_VERSION, Reference,
+    CATALOG_SCHEMA, CATALOG_SCHEMA_VERSION, FOOD_FACTS_SCHEMA, FOOD_FACTS_SCHEMA_VERSION,
+    Reference, Step, StepOrigin,
 };
 use myos_store::{DatabaseKey, Error, Store};
 use rusqlite::{Connection, params};
@@ -66,6 +67,32 @@ fn tag_bench(conn: &Connection) {
         ],
     )
     .unwrap();
+}
+
+/// Steps of the bench press: English, and Spanish by hand and by machine.
+fn insert_steps(conn: &Connection) {
+    conn.execute(
+        "INSERT INTO source (id, name, license, attribution) VALUES (1, 'test', 'Unlicense', 'test')",
+        [],
+    )
+    .unwrap();
+    // The unknown origin comes from a newer catalog: written past the check.
+    conn.execute_batch("PRAGMA ignore_check_constraints = ON")
+        .unwrap();
+    for (lang, position, text, origin) in [
+        ("en", 1, "Lie on the bench.", "source"),
+        ("en", 2, "Lower the bar to your chest.", "source"),
+        ("es", 1, "Acuéstate en el banco.", "human"),
+        ("es", 2, "Baja la barra al pecho.", "machine"),
+        ("es", 3, "Repite.", "curated"),
+    ] {
+        conn.execute(
+            "INSERT INTO exercise_step (exercise_id, lang, position, text, origin, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+            params![BENCH.as_bytes().as_slice(), lang, position, text, origin],
+        )
+        .unwrap();
+    }
 }
 
 fn build_catalog(path: &Path, version: u32) {
@@ -156,6 +183,7 @@ fn build_catalog(path: &Path, version: u32) {
         [OATS.as_bytes().as_slice()],
     )
     .unwrap();
+    insert_steps(&conn);
     conn.execute_batch(
         "INSERT INTO exercise_search (exercise_search) VALUES ('rebuild');
          INSERT INTO food_search (food_search) VALUES ('rebuild');",
@@ -282,11 +310,74 @@ fn catalog_files_are_never_written_and_can_be_replaced() {
 }
 
 #[test]
+fn steps_come_in_the_asked_language_or_english() {
+    let dir = Dir::new();
+    let path = dir.path("catalog.db");
+    build_catalog(&path, 1);
+    let mut store = store();
+    let bench = Id::from(BENCH);
+    assert_eq!(
+        store.exercise_steps(bench, "es").unwrap(),
+        None,
+        "no catalog"
+    );
+    store.attach_reference(Reference::Catalog, &path).unwrap();
+
+    let spanish = store.exercise_steps(bench, "es").unwrap().unwrap();
+    assert_eq!(spanish.lang, "es");
+    assert_eq!(
+        spanish.steps,
+        [
+            Step {
+                text: "Acuéstate en el banco.".into(),
+                origin: StepOrigin::Human,
+            },
+            Step {
+                text: "Baja la barra al pecho.".into(),
+                origin: StepOrigin::Machine,
+            },
+        ]
+    );
+    let french = store.exercise_steps(bench, "fr").unwrap().unwrap();
+    assert_eq!(french.lang, "en");
+    assert_eq!(french.steps.len(), 2);
+    assert_eq!(french.steps[0].origin, StepOrigin::Source);
+
+    let none = store.exercise_steps(Id::from(RUN), "es").unwrap().unwrap();
+    assert_eq!(none.steps, []);
+    let unknown = store
+        .exercise_steps(Id::from(Uuid::from_u128(9)), "es")
+        .unwrap()
+        .unwrap();
+    assert_eq!(unknown.steps, []);
+}
+
+#[test]
+fn catalogs_from_before_steps_still_attach() {
+    let dir = Dir::new();
+    let path = dir.path("catalog-3.db");
+    build_catalog(&path, 5);
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "DROP TABLE exercise_step;
+         UPDATE catalog_meta SET value = '3' WHERE key = 'schema_version';",
+    )
+    .unwrap();
+    drop(conn);
+    assert!(Reference::Catalog.reads(3));
+    let mut store = store();
+    let info = store.attach_reference(Reference::Catalog, &path).unwrap();
+    assert_eq!(info.version, 5);
+    assert!(store.catalog().unwrap().exercise(Id::from(BENCH)).is_some());
+    assert_eq!(store.exercise_steps(Id::from(BENCH), "es").unwrap(), None);
+}
+
+#[test]
 fn files_of_another_schema_are_refused() {
     let dir = Dir::new();
     // 1, 2: catalogs from before exercises carried a cardio activity and
     // movement patterns, equipment and level.
-    for schema in ["99", "1", "2"] {
+    for schema in ["99", "5", "1", "2"] {
         let path = dir.path(&format!("other-{schema}.db"));
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch(CATALOG_SCHEMA).unwrap();

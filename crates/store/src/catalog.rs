@@ -31,10 +31,13 @@ const STATUS_ACTIVE: i64 = 1;
 pub const CATALOG_SCHEMA: &str = include_str!("../migrations/catalog/catalog.sql");
 /// Schema of `off-<cc>.db`.
 pub const FOOD_FACTS_SCHEMA: &str = include_str!("../migrations/catalog/food_facts.sql");
-/// `schema_version` of `catalog.db` this build reads (2 added
+/// `schema_version` of `catalog.db` this build writes and reads (2 added
 /// `exercise.cardio_activity`; 3 added `movement_mask`, `equipment_mask`
-/// and `level`).
-pub const CATALOG_SCHEMA_VERSION: u32 = 3;
+/// and `level`; 4 added `exercise_step`).
+pub const CATALOG_SCHEMA_VERSION: u32 = 4;
+/// Oldest `catalog.db` schema this build still reads: schema 4 only added a
+/// table, so a schema 3 file reads with no exercise steps.
+pub const CATALOG_MIN_SCHEMA_VERSION: u32 = 3;
 /// `schema_version` of `off-<cc>.db` this build reads.
 pub const FOOD_FACTS_SCHEMA_VERSION: u32 = 1;
 
@@ -62,13 +65,24 @@ impl Reference {
         }
     }
 
-    /// `schema_version` this build reads for the file.
+    /// Newest `schema_version` this build reads for the file (the one the
+    /// pipeline writes).
     #[must_use]
     pub const fn schema_version(self) -> u32 {
         match self {
             Self::Catalog => CATALOG_SCHEMA_VERSION,
             Self::FoodFacts => FOOD_FACTS_SCHEMA_VERSION,
         }
+    }
+
+    /// Whether this build reads a file of `schema`.
+    #[must_use]
+    pub const fn reads(self, schema: u32) -> bool {
+        let oldest = match self {
+            Self::Catalog => CATALOG_MIN_SCHEMA_VERSION,
+            Self::FoodFacts => FOOD_FACTS_SCHEMA_VERSION,
+        };
+        schema >= oldest && schema <= self.schema_version()
     }
 
     const fn meta_table(self) -> &'static str {
@@ -154,6 +168,47 @@ pub struct CatalogFood {
     pub portions: Vec<Portion>,
     /// Replacement when the food was retired.
     pub replaced_by: Option<FoodId>,
+}
+
+/// Who wrote a step in its language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepOrigin {
+    /// The source catalog's own text.
+    Source,
+    /// Written or corrected by hand.
+    Human,
+    /// Offline machine translation of the source text.
+    Machine,
+}
+
+impl StepOrigin {
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "source" => Some(Self::Source),
+            "human" => Some(Self::Human),
+            "machine" => Some(Self::Machine),
+            _ => None,
+        }
+    }
+}
+
+/// One step of how an exercise is done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    /// What to do.
+    pub text: String,
+    /// Who wrote it in this language.
+    pub origin: StepOrigin,
+}
+
+/// How an exercise is done, in one language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instructions {
+    /// Language of the steps: the one asked for, or English when it has
+    /// none for this exercise.
+    pub lang: String,
+    /// Steps in order; empty when the catalog has none for the exercise.
+    pub steps: Vec<Step>,
 }
 
 /// An Open Food Facts product.
@@ -307,7 +362,7 @@ impl Store {
             let schema = meta_number(conn, reference, "schema_version")?;
             let version = meta_number(conn, reference, "version")?;
             match (schema, version) {
-                (Some(schema), Some(version)) if schema == reference.schema_version() => {
+                (Some(schema), Some(version)) if reference.reads(schema) => {
                     Ok(ReferenceInfo { version })
                 }
                 _ => Err(Error::ReferenceUnreadable),
@@ -451,6 +506,65 @@ impl Store {
             exercises,
             retired,
         })
+    }
+
+    /// The steps of a catalog exercise in `lang`, English when it has none
+    /// in `lang`. `None` when no catalog is attached or the attached one
+    /// predates steps (schema 3); empty steps when the catalog has none for
+    /// the exercise (unknown ids included). Steps of an origin this build
+    /// does not know are left out.
+    pub fn exercise_steps(
+        &self,
+        id: ExerciseId,
+        lang: &str,
+    ) -> Result<Option<Instructions>, Error> {
+        let conn = self.conn();
+        if !attached(conn, Reference::Catalog)? {
+            return Ok(None);
+        }
+        let has_steps = conn
+            .prepare_cached(
+                "SELECT 1 FROM catalog.sqlite_master
+                 WHERE type = 'table' AND name = 'exercise_step'",
+            )?
+            .query_row([], |_| Ok(()))
+            .optional()?
+            .is_some();
+        if !has_steps {
+            return Ok(None);
+        }
+        let key = id.uuid();
+        let key = key.as_bytes().as_slice();
+        let found: Option<String> = conn
+            .prepare_cached(
+                "SELECT lang FROM catalog.exercise_step
+                 WHERE exercise_id = ?1 AND lang IN (?2, ?3)
+                 ORDER BY lang = ?2 DESC LIMIT 1",
+            )?
+            .query_row(params![key, lang, FALLBACK_LANG], |row| row.get(0))
+            .optional()?;
+        let Some(found) = found else {
+            return Ok(Some(Instructions {
+                lang: FALLBACK_LANG.to_owned(),
+                steps: Vec::new(),
+            }));
+        };
+        let steps = conn
+            .prepare_cached(
+                "SELECT text, origin FROM catalog.exercise_step
+                 WHERE exercise_id = ?1 AND lang = ?2 ORDER BY position",
+            )?
+            .query_map(params![key, found], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .filter_map(|row| match row {
+                Ok((text, origin)) => {
+                    StepOrigin::parse(&origin).map(|origin| Ok(Step { text, origin }))
+                }
+                Err(err) => Some(Err(err)),
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Some(Instructions { lang: found, steps }))
     }
 
     /// Active catalog exercises whose name or aliases in `lang` match every
