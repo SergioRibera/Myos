@@ -20,6 +20,7 @@
 //! - [`projection`]: body-weight trend and projection.
 //! - [`reminder`]: local reminders and notification preferences.
 //! - [`import`]: workout history from CSV exports and wearable activities.
+//! - [`alerts`]: alerts on a client's card for professionals.
 //! - [`code`]: stable storage codes for the enums above.
 //! - [`load`]: weighted load (versioned), the per-set metric behind the map.
 //! - [`strength`]: estimated one-rep max.
@@ -28,6 +29,7 @@
 //! - [`analysis`]: weekly findings (deficits, excess, imbalances, hints).
 //! - [`suggest`]: exercises for a deficit or an imbalance.
 
+pub mod alerts;
 pub mod analysis;
 pub mod body;
 pub mod cardio;

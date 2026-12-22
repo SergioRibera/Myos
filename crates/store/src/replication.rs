@@ -197,6 +197,7 @@ fn rewrite_natural_ids(
 }
 
 /// Rewrite every natural-key row to the ids `account_key` mints.
+#[expect(clippy::too_many_lines, reason = "one block per natural key")]
 fn rewrite_all_natural_ids(
     tx: &rusqlite::Transaction<'_>,
     account_key: &[u8; 32],
@@ -249,6 +250,26 @@ fn rewrite_all_natural_ids(
             .collect::<Result<_, _>>()?;
         rewrite_natural_ids(tx, account_key, table, entity, rows)?;
     }
+    let week_ranges: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
+        .prepare("SELECT id, week_day, muscle FROM week_range")?
+        .query_map([], |row| {
+            let muscle = u16::try_from(row.get::<_, i64>(2)?).unwrap_or(0);
+            Ok((
+                row.get(0)?,
+                vec![
+                    row.get::<_, i64>(1)?.to_be_bytes().to_vec(),
+                    muscle.to_be_bytes().to_vec(),
+                ],
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    rewrite_natural_ids(
+        tx,
+        account_key,
+        "week_range",
+        Entity::WeekRange,
+        week_ranges,
+    )?;
     let body_goals: Vec<([u8; 16], Vec<Vec<u8>>)> = tx
         .prepare("SELECT id, kind, from_day FROM body_goal")?
         .query_map([], |row| {

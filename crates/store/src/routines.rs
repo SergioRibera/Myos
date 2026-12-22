@@ -402,6 +402,20 @@ impl std::fmt::Debug for ShareToken {
 }
 
 impl Store {
+    /// How much of routine `version` was done in `span` (sets logged with
+    /// `log_routine_set`).
+    pub fn routine_adherence(
+        &self,
+        version: RoutineVersionId,
+        span: myos_core::volume::DaySpan,
+    ) -> Result<myos_core::routine::RoutineAdherence, Error> {
+        let content = self.routine_version(version)?;
+        let done = self.routine_sets_done(version, span)?;
+        Ok(myos_core::routine::RoutineAdherence::compute(
+            &content, &done,
+        ))
+    }
+
     /// Create a share link for a live routine; the token is returned once.
     pub fn share_routine(
         &mut self,

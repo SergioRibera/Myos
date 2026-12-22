@@ -123,6 +123,12 @@ pub enum Reason {
     FitsEquipment,
     /// The user has not said what equipment they have.
     EquipmentUnknown,
+    /// Share of the replaced exercise's set that it reproduces on the same
+    /// muscles (substitutes).
+    Similar {
+        /// Share.
+        share: Share,
+    },
     /// Also loads a muscle that should not get more.
     AlsoLoads {
         /// Muscle.
@@ -255,4 +261,98 @@ fn score(
             familiar,
         )
     })
+}
+
+/// Least share of the replaced exercise's muscle work a substitute must
+/// reproduce.
+pub const MIN_SIMILARITY: Share = Share::HALF;
+/// Bonus for a substitute with a movement pattern in common (basis points).
+const PATTERN_BONUS: i32 = 1_000;
+
+/// Exercises that can replace `original`, best first.
+///
+/// For an exercise the equipment at hand does not allow: same kind of
+/// exercise, at least
+/// [`MIN_SIMILARITY`] of its muscle work on the same muscles (Σ min of
+/// the two shares over Σ of the original's), doable with the equipment and
+/// at the level, best first. Ranked by similarity, plus a bonus for a
+/// shared movement pattern and for exercises the user already does.
+#[must_use]
+pub fn substitutes<'a>(
+    original: &Exercise,
+    exercises: impl IntoIterator<Item = &'a Exercise>,
+    situation: &Situation,
+    limit: usize,
+) -> Vec<Candidate> {
+    let strength = |modality| matches!(modality, Modality::Strength | Modality::Calisthenics);
+    let total: i32 = original
+        .targets
+        .iter()
+        .map(|target| points(target.share()))
+        .sum();
+    if total == 0 {
+        return Vec::new();
+    }
+    let mut ranked: Vec<(Candidate, i32)> = exercises
+        .into_iter()
+        .filter(|exercise| exercise.id != original.id)
+        .filter(|exercise| {
+            exercise.modality == original.modality
+                || (strength(exercise.modality) && strength(original.modality))
+        })
+        .filter(|exercise| exercise.level.is_none_or(|level| level <= situation.level))
+        .filter_map(|exercise| {
+            let mut reasons = Vec::new();
+            match situation.equipment {
+                Some(available) if !exercise.equipment.is_subset(available) => return None,
+                Some(_) => reasons.push(Reason::FitsEquipment),
+                None => reasons.push(Reason::EquipmentUnknown),
+            }
+            let common: i32 = original
+                .targets
+                .iter()
+                .map(|target| points(target.share()).min(points(share_on(exercise, target.muscle))))
+                .sum();
+            let similarity = u16::try_from(common * 10_000 / total).unwrap_or(0);
+            let share = Share::from_basis_points(similarity)?;
+            if share < MIN_SIMILARITY {
+                return None;
+            }
+            reasons.insert(0, Reason::Similar { share });
+            let mut score = points(share);
+            if let Some(pattern) = original
+                .movement
+                .iter()
+                .find(|pattern| exercise.movement.contains(*pattern))
+            {
+                reasons.push(Reason::Pattern(pattern));
+                score += PATTERN_BONUS;
+            }
+            let familiar = situation.familiar.get(&exercise.id).copied().unwrap_or(0);
+            if familiar > 0 {
+                reasons.push(Reason::AlreadyInTraining { sessions: familiar });
+                score += FAMILIAR_BONUS;
+            }
+            Some((
+                Candidate {
+                    exercise: exercise.id,
+                    score,
+                    reasons,
+                },
+                points(share),
+            ))
+        })
+        .collect();
+    ranked.sort_by_key(|(candidate, similarity)| {
+        (
+            Reverse(candidate.score),
+            Reverse(*similarity),
+            candidate.exercise,
+        )
+    });
+    ranked
+        .into_iter()
+        .take(limit)
+        .map(|(candidate, _)| candidate)
+        .collect()
 }

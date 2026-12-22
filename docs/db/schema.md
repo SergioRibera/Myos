@@ -1051,6 +1051,24 @@ Where `crates/store` refines or departs from the sections above.
   (`import::SAME_ACTIVITY_OVERLAP`, a convention) is linked to that session
   instead of creating another; otherwise a session (origin wearable, with
   its end) and its sets are created.
+- **Routine sessions and adherence.** `start_routine_session(draft,
+  version)` (origin routine, `routine_version_id`), `log_routine_set(session,
+  set, item)` (`routine_item_id`), `routine_adherence(version, span)` =
+  `RoutineAdherence::compute`: working sets per item against the planned
+  sets (capped per item), days of the routine with any item logged.
+  `routine_day_id` stays empty: an item already says which day it is in.
+- **Migration 0006 (`0006_week_range.sql`).** `week_range` (entity 33,
+  training category, natural id `HMAC(user_key, week_day ‖ muscle)`): per
+  complete analysed week and muscle, the range in force (range and load
+  model, goal, level, phase, source and the professional behind an
+  override, min / target / upper) and the volume reached (and its
+  estimated part). Written by `record_week_ranges(analysis)` (unchanged
+  rows untouched): the outcome next to the range that applied, kept as
+  data so personal ranges can be learned even after overrides change.
+- **Alerts and substitutes.** `client_alerts(today, catalog)`
+  (`AlertModel::V1`: no training, imbalance, weight off track, effort
+  rising, diet off plan) and `substitutes_for(exercise, equipment, catalog,
+  today, limit)`; rules in `docs/science/alerts.md`.
 - **Reads.** Multi-statement reads (`sessions_in`, `meals_in`) run in one
   read transaction. Rows with unknown codes, out-of-range values or invalid
   instants are counted as undecodable, never fatal; body measurements are

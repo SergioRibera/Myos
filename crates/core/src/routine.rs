@@ -212,3 +212,51 @@ impl RoutineShare {
         self.revoked_at.is_none() && self.expires_at.is_none_or(|expires| now < expires)
     }
 }
+
+/// How much of a routine version was done over a period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoutineAdherence {
+    /// Per item, in routine order: `(item, planned sets, done sets)`.
+    pub items: Vec<(RoutineItemId, u16, u16)>,
+    /// Days of the routine with at least one item logged.
+    pub days_done: u16,
+    /// Days in the routine.
+    pub days: u16,
+    /// Done sets over planned sets, basis points (capped at 10 000 per
+    /// item so extra sets on one item do not hide a skipped one).
+    pub sets_bp: u16,
+}
+
+impl RoutineAdherence {
+    /// Compare `content` with the working sets logged against its items
+    /// (`done`: sets per item; warm-ups excluded by the caller).
+    #[must_use]
+    pub fn compute(
+        content: &RoutineContent,
+        done: &std::collections::BTreeMap<RoutineItemId, u16>,
+    ) -> Self {
+        let mut items = Vec::new();
+        let mut days_done = 0_u16;
+        let (mut planned_total, mut done_total) = (0_u32, 0_u32);
+        for day in &content.days {
+            let mut any = false;
+            for item in day.blocks.iter().flat_map(|block| &block.items) {
+                let logged = done.get(&item.id).copied().unwrap_or(0);
+                any |= logged > 0;
+                planned_total += u32::from(item.sets);
+                done_total += u32::from(logged.min(item.sets));
+                items.push((item.id, item.sets, logged));
+            }
+            days_done += u16::from(any);
+        }
+        let sets_bp = (done_total * 10_000)
+            .checked_div(planned_total)
+            .map_or(0, |bp| u16::try_from(bp).unwrap_or(10_000));
+        Self {
+            items,
+            days_done,
+            days: u16::try_from(content.days.len()).unwrap_or(u16::MAX),
+            sets_bp,
+        }
+    }
+}

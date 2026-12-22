@@ -54,7 +54,8 @@ INSERT INTO entity_category (entity, category) VALUES
   (29, 5),
   (30, 5),
   (31, 2),
-  (32, 1);
+  (32, 1),
+  (33, 1);
 
 -- One live grant per client, professional and category. `access` exists
 -- only on cycle grants: 1 limited (`cycle_status` only), 2 full.

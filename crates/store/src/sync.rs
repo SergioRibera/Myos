@@ -73,6 +73,8 @@ pub enum Entity {
     BodyGoal,
     /// `routine_share`.
     RoutineShare,
+    /// `week_range`.
+    WeekRange,
 }
 
 myos_core::codes!(Entity {
@@ -108,6 +110,7 @@ myos_core::codes!(Entity {
     CycleStatus = 30,
     BodyGoal = 31,
     RoutineShare = 32,
+    WeekRange = 33,
 });
 
 impl Entity {

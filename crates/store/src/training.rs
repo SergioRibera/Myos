@@ -405,6 +405,87 @@ impl Store {
         Ok(Id::from(id))
     }
 
+    /// Start a session from a routine version: sets logged with
+    /// [`Store::log_routine_set`] then count toward its adherence.
+    pub fn start_routine_session(
+        &mut self,
+        draft: SessionDraft,
+        version: myos_core::routine::RoutineVersionId,
+    ) -> Result<SessionId, Error> {
+        let id = self.write(|tx, stamp| {
+            let id = insert_session(
+                tx,
+                SessionDraft {
+                    origin: SessionOrigin::Routine,
+                    ..draft
+                },
+                None,
+                None,
+                stamp,
+            )?;
+            tx.execute(
+                "UPDATE workout_session SET routine_version_id = ?2 WHERE id = ?1",
+                params![blob(id), blob(version.uuid())],
+            )?;
+            // Queued again so the payload carries the routine.
+            sync::enqueue(tx, Entity::WorkoutSession, id, Op::Upsert, stamp)?;
+            Ok(id)
+        })?;
+        Ok(Id::from(id))
+    }
+
+    /// Append a set that fulfils `item` of the session's routine.
+    pub fn log_routine_set(
+        &mut self,
+        session: SessionId,
+        set: &SetRecord,
+        item: myos_core::routine::RoutineItemId,
+    ) -> Result<SetId, Error> {
+        let columns = SetColumns::new(set)?;
+        let id = self.write(|tx, stamp| {
+            let id = insert_set(tx, session.uuid(), &columns, stamp)?;
+            tx.execute(
+                "UPDATE set_entry SET routine_item_id = ?2 WHERE id = ?1",
+                params![blob(id), blob(item.uuid())],
+            )?;
+            sync::enqueue(tx, Entity::SetEntry, id, Op::Upsert, stamp)?;
+            Ok(id)
+        })?;
+        Ok(Id::from(id))
+    }
+
+    /// Working sets logged against the items of `version` in sessions of
+    /// `span`, per item.
+    pub fn routine_sets_done(
+        &self,
+        version: myos_core::routine::RoutineVersionId,
+        span: DaySpan,
+    ) -> Result<std::collections::BTreeMap<myos_core::routine::RoutineItemId, u16>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT s.routine_item_id, count(*) FROM set_entry s
+             JOIN workout_session w ON w.id = s.session_id
+             WHERE s.deleted_at IS NULL AND w.deleted_at IS NULL
+               AND w.routine_version_id = ?1 AND w.day BETWEEN ?2 AND ?3
+               AND s.routine_item_id IS NOT NULL AND s.kind <> ?4
+             GROUP BY s.routine_item_id",
+        )?;
+        let rows = statement.query_map(
+            params![
+                blob(version.uuid()),
+                day_number(span.first())?,
+                day_number(span.last())?,
+                SetKind::Warmup.code(),
+            ],
+            |row| Ok((row.get::<_, [u8; 16]>(0)?, row.get::<_, i64>(1)?)),
+        )?;
+        let mut out = std::collections::BTreeMap::new();
+        for row in rows {
+            let (item, count) = row?;
+            out.insert(id_from(item), u16::try_from(count).unwrap_or(u16::MAX));
+        }
+        Ok(out)
+    }
+
     /// Set (or correct) the end of a live session. Sets can still be added
     /// after it: users often finish logging once they leave the gym.
     pub fn end_session(&mut self, session: SessionId, ended_at: Timestamp) -> Result<(), Error> {

@@ -33,7 +33,8 @@ use myos_core::muscle::Muscle;
 use myos_core::plan::{Answer, Response, Suggestion, SuggestionId};
 use myos_core::profile::{Goal, Level};
 use myos_core::ranges::{
-    ActivePhase, Basis, Confidence, OverrideAuthor, RangeModel, RangeOverride, VolumeRange,
+    ActivePhase, Basis, Confidence, OverrideAuthor, RangeModel, RangeOverride, RangeSource,
+    VolumeRange,
 };
 use myos_core::suggest::{self, Candidate, Request, Situation};
 use myos_core::volume::{DaySpan, MuscleVolume, VolumeReport};
@@ -440,6 +441,116 @@ impl Store {
         }))
     }
 
+    /// Keep the range of every muscle in force during a complete analysed
+    /// week, with the volume reached (from the cache): the outcome next to
+    /// the range that applied. Unchanged rows are left alone; nothing is
+    /// written for a running week or without a goal. Returns the rows
+    /// written.
+    #[expect(clippy::too_many_lines, reason = "one upsert with every column")]
+    pub fn record_week_ranges(&mut self, analysis: &Analysis) -> Result<u32, Error> {
+        let Some((goal, level)) = analysis.goal else {
+            return Ok(0);
+        };
+        if !analysis.complete || analysis.ranges.is_empty() {
+            return Ok(0);
+        }
+        let week_day = day_number(analysis.week.first())?;
+        let report = self.cached_week(analysis.week.first())?;
+        let rows: Vec<_> = analysis
+            .ranges
+            .iter()
+            .map(|range| {
+                let (min, target, upper) = range.range.milli();
+                let (volume, estimated) = report.as_ref().map_or((0, 0), |report| {
+                    (
+                        report.volume.get(range.muscle).total().to_milli(),
+                        report.estimated.get(range.muscle).total().to_milli(),
+                    )
+                });
+                let (source, author) = match range.source {
+                    RangeSource::Reference(_) => (0_i64, None),
+                    RangeSource::Override(OverrideAuthor::User) => (1, None),
+                    RangeSource::Override(OverrideAuthor::Professional(id)) => (2, Some(id)),
+                };
+                (
+                    range.muscle,
+                    source,
+                    author,
+                    min,
+                    target,
+                    upper,
+                    volume,
+                    estimated,
+                )
+            })
+            .collect();
+        self.write(|tx, stamp| {
+            let key = crate::profile::user_key(tx)?;
+            let mut written = 0;
+            for (muscle, source, author, min, target, upper, volume, estimated) in &rows {
+                let id = crate::ids::natural(
+                    &key,
+                    Entity::WeekRange,
+                    &[&week_day.to_be_bytes(), &muscle.code().to_be_bytes()],
+                );
+                let op = crate::profile::upsert_op(tx, "week_range", id)?;
+                let changed = tx.execute(
+                    "INSERT INTO week_range
+                       (id, week_day, muscle, range_model, load_model, goal, level, phase, source,
+                        set_by_user_id, min_milli, target_milli, upper_milli, volume_milli,
+                        est_milli, hlc, node, local_seq)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                             ?16, ?17, ?18)
+                     ON CONFLICT (id) DO UPDATE SET
+                       range_model = excluded.range_model, load_model = excluded.load_model,
+                       goal = excluded.goal, level = excluded.level, phase = excluded.phase,
+                       source = excluded.source, set_by_user_id = excluded.set_by_user_id,
+                       min_milli = excluded.min_milli, target_milli = excluded.target_milli,
+                       upper_milli = excluded.upper_milli, volume_milli = excluded.volume_milli,
+                       est_milli = excluded.est_milli, hlc = excluded.hlc, node = excluded.node,
+                       local_seq = excluded.local_seq, deleted_at = NULL
+                     WHERE week_range.deleted_at IS NOT NULL
+                       OR (week_range.range_model, week_range.load_model, week_range.goal,
+                           week_range.level, week_range.phase, week_range.source,
+                           week_range.min_milli, week_range.target_milli,
+                           week_range.upper_milli, week_range.volume_milli,
+                           week_range.est_milli)
+                          IS NOT (excluded.range_model, excluded.load_model, excluded.goal,
+                           excluded.level, excluded.phase, excluded.source,
+                           excluded.min_milli, excluded.target_milli, excluded.upper_milli,
+                           excluded.volume_milli, excluded.est_milli)
+                       OR week_range.set_by_user_id IS NOT excluded.set_by_user_id",
+                    params![
+                        id.as_bytes().as_slice(),
+                        week_day,
+                        muscle.code(),
+                        analysis.ranges_model.code(),
+                        analysis.model.code(),
+                        goal.code(),
+                        level.code(),
+                        analysis.phase.kind.code(),
+                        source,
+                        author.map(|author| *author.as_bytes()),
+                        min,
+                        target,
+                        upper,
+                        volume.max(&0),
+                        estimated.max(&0),
+                        sync::sql_hlc(stamp.hlc)?,
+                        stamp.node,
+                        stamp.local_seq,
+                    ],
+                )?;
+                if changed == 0 {
+                    continue;
+                }
+                sync::enqueue(tx, Entity::WeekRange, id, op, stamp)?;
+                written += 1;
+            }
+            Ok(written)
+        })
+    }
+
     /// Turn the findings of `analysis` into suggestions, skipping those an
     /// earlier suggestion still covers (module docs). Nothing is recorded
     /// unless the analysis ran.
@@ -646,6 +757,89 @@ impl Store {
         let mut pool: Vec<&Exercise> = catalog.into_iter().collect();
         pool.extend(custom.iter());
         Ok(suggest::rank(pool, &request, &situation, limit))
+    }
+
+    /// Exercises that can replace `original` with the equipment of
+    /// `profile` (the default profile when `None`), at the level in force
+    /// on `today`, from `catalog` and the user's live exercises, favouring
+    /// those done in the last four weeks.
+    pub fn substitutes_for<'a>(
+        &self,
+        original: &Exercise,
+        profile: Option<myos_core::equipment::EquipmentSet>,
+        catalog: impl IntoIterator<Item = &'a Exercise>,
+        today: jiff::civil::Date,
+        limit: usize,
+    ) -> Result<Vec<Candidate>, Error> {
+        let first = today
+            .checked_sub(27.days())
+            .map_err(|_| Error::OutOfRange("day"))?;
+        let window = DaySpan::new(first, today).ok_or(Error::OutOfRange("day"))?;
+        let mut familiar: BTreeMap<_, u32> = BTreeMap::new();
+        for session in self.sessions_in(window)?.sessions {
+            let exercises: BTreeSet<_> = session.sets.iter().map(|set| set.exercise).collect();
+            for exercise in exercises {
+                *familiar.entry(exercise).or_default() += 1;
+            }
+        }
+        let situation = Situation {
+            equipment: match profile {
+                Some(set) => Some(set),
+                None => self.default_equipment()?,
+            },
+            level: self
+                .goal_on(today)?
+                .map_or(Level::Beginner, |period| period.level),
+            familiar,
+        };
+        let custom: Vec<Exercise> = self
+            .custom_exercises(false)?
+            .into_iter()
+            .map(|custom| custom.exercise)
+            .collect();
+        let mut pool: Vec<&Exercise> = catalog.into_iter().collect();
+        pool.extend(custom.iter());
+        Ok(suggest::substitutes(original, pool, &situation, limit))
+    }
+
+    /// Alerts for a professional's view of this client on `today`: days
+    /// since the last session, the analysis of the last complete week, the
+    /// weight outlook and the plan adherence of the seven days before today.
+    /// Call [`Store::refresh_derived`] first (the analysis reads the cache).
+    pub fn client_alerts(
+        &self,
+        today: jiff::civil::Date,
+        catalog: &(impl ExerciseLookup + ?Sized),
+    ) -> Result<Vec<myos_core::alerts::Alert>, Error> {
+        let last: Option<i64> = self.conn().query_row(
+            "SELECT max(day) FROM workout_session WHERE deleted_at IS NULL AND day <= ?1",
+            [day_number(today)?],
+            |row| row.get(0),
+        )?;
+        let last_session = last.map(crate::convert::day_from_number).transpose()?;
+        let previous_week = today
+            .checked_sub(7.days())
+            .map_err(|_| Error::OutOfRange("day"))?;
+        let analysis = self.analyze_week(previous_week, today, catalog)?;
+        let weight = self.weight_outlook(today)?;
+        let mut diet = Vec::new();
+        for back in 1..=7 {
+            let day = today
+                .checked_sub(back.days())
+                .map_err(|_| Error::OutOfRange("day"))?;
+            if let Some(adherence) = self.diet_adherence(day)? {
+                diet.push(adherence);
+            }
+        }
+        Ok(
+            myos_core::alerts::AlertModel::default().alerts(&myos_core::alerts::AlertInput {
+                today,
+                last_session,
+                analysis: Some(&analysis),
+                weight: Some(&weight),
+                diet: &diet,
+            }),
+        )
     }
 
     /// What was true when a suggestion is answered at `at`: week, goal,
