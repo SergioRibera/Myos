@@ -145,3 +145,33 @@ fn goal_in_spanish() {
         "the recomposition guidance"
     );
 }
+
+#[test]
+fn starter_in_spanish() {
+    support::interface_language("es");
+    let harness = start_in(
+        "starter-es",
+        Seed::FirstDay,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let shown = draw(&harness, "today-first-day", &Nav::default());
+    for text in [
+        "PARA EMPEZAR",
+        "Cuerpo completo · intermedio",
+        "Armada con tu objetivo y tu equipo.",
+        "Empezar primera sesión",
+    ] {
+        assert!(shown.iter().any(|shown| shown == text), "{text} on E1");
+    }
+    let mut sheet = Nav::default();
+    sheet.open(Sheet::Starter);
+    let shown = draw(&harness, "starter-sheet-offer", &sheet);
+    for text in ["Rutina para empezar", "Crear rutina"] {
+        assert!(
+            shown.iter().any(|shown| shown == text),
+            "{text} on the preview"
+        );
+    }
+}

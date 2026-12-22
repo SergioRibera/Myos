@@ -6,7 +6,7 @@ use istmo_i18n::t;
 use jiff::civil::Date;
 use myos_app::Screen as Read;
 use myos_app::insights::{Reply, SuggestionCard};
-use myos_app::training::{HomeNotice, HomeView, MuscleLoad, RangeStatus, SessionCard};
+use myos_app::training::{HomeNotice, HomeView, MuscleLoad, RangeStatus, SessionCard, StarterView};
 use myos_core::volume::DaySpan;
 use myos_uikit::{self as ui, IconName};
 
@@ -355,6 +355,7 @@ impl Component for Today {
         let home = use_data(|core| core.training().home());
         let suggestions = use_data(|core| core.insights().suggestions());
         let live = use_data(|core| core.training().live_session().ok().flatten());
+        let starter = use_data(|core| core.training().starter());
         let week = use_data(|core| {
             let today = core.today();
             core.training().history(DaySpan::iso_week(today))
@@ -396,6 +397,19 @@ impl Component for Today {
                 } else {
                     week_card(home)
                 };
+                let starter_card = if first_day {
+                    super::starter::starter_card(&starter.read())
+                } else {
+                    None
+                };
+                // Once saved, the first session follows the starter
+                // routine's first day.
+                let first_routine = match (&*starter.read(), first_day && live().is_none()) {
+                    (Read::Ready(StarterView::Created(created)), true) => {
+                        Some((created.version, created.content.clone()))
+                    }
+                    _ => None,
+                };
                 let suggestion = match &*suggestions.read() {
                     Read::Ready(cards) => cards.first().map(suggestion_card),
                     Read::Empty(_) | Read::Failed(_) => None,
@@ -415,7 +429,12 @@ impl Component for Today {
                         ui::ButtonSize::Large
                     })
                     .icon(IconName::Play)
-                    .on_press(move || start_session(&start, nav));
+                    .on_press(move || match &first_routine {
+                        Some((version, content)) => {
+                            super::starter::start_first_day(&start, nav, *version, content);
+                        }
+                        None => start_session(&start, nav),
+                    });
                 let log_past = rect()
                     .width(Size::fill())
                     .center()
@@ -446,7 +465,13 @@ impl Component for Today {
                             .horizontal()
                             .content(Content::flex())
                             .spacing(ui::Space::XXL)
-                            .child(rect().width(Size::flex(1.)).child(map_card))
+                            .child(
+                                rect()
+                                    .width(Size::flex(1.))
+                                    .spacing(ui::Space::LG)
+                                    .child(map_card)
+                                    .maybe_child(starter_card),
+                            )
                             .child(
                                 rect()
                                     .width(Size::flex(1.))
@@ -471,6 +496,7 @@ impl Component for Today {
                 children.push(strip.into_element());
                 children.extend(notices);
                 children.push(map_card);
+                children.extend(starter_card);
                 children.extend(suggestion);
                 children.push(cta.expanded().into_element());
                 children.push(log_past);

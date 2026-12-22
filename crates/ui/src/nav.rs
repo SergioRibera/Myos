@@ -165,6 +165,8 @@ pub enum Sheet {
     Appearance,
     /// R7: how the exercise being logged is done.
     Technique(ExerciseId),
+    /// E1: the starter routine's preview.
+    Starter,
 }
 
 /// Where the user is.

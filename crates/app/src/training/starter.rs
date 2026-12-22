@@ -8,7 +8,7 @@ use myos_core::equipment::EquipmentSet;
 use myos_core::exercise::ExerciseId;
 use myos_core::profile::{Goal, Level};
 use myos_core::ranges::age_on;
-use myos_core::routine::{RoutineId, RoutineVersionId};
+use myos_core::routine::{RoutineContent, RoutineId, RoutineVersionId};
 use myos_core::starter::{
     StarterDay, StarterError, StarterInputs, StarterModel, StarterPlan, routine_minutes,
 };
@@ -56,8 +56,8 @@ pub struct StarterCreated {
     pub name: String,
     /// Its current version (what a session follows).
     pub version: RoutineVersionId,
-    /// Days: name and exercises, in order.
-    pub days: Vec<(String, Vec<ExerciseId>)>,
+    /// Its current content (days, exercises, targets).
+    pub content: RoutineContent,
     /// Names of its exercises in the interface language.
     pub names: HashMap<ExerciseId, String>,
     /// Average session length, minutes [estimate].
@@ -68,9 +68,10 @@ impl StarterCreated {
     /// Exercises of the longest day.
     #[must_use]
     pub fn exercises_per_session(&self) -> usize {
-        self.days
+        self.content
+            .days
             .iter()
-            .map(|(_, exercises)| exercises.len())
+            .map(|day| day.blocks.iter().map(|block| block.items.len()).sum())
             .max()
             .unwrap_or(0)
     }
@@ -98,21 +99,7 @@ impl<B: Backend> Training<B> {
                         name: stored.name.clone(),
                         version: stored.version,
                         minutes: routine_minutes(&stored.content),
-                        days: stored
-                            .content
-                            .days
-                            .iter()
-                            .map(|day| {
-                                (
-                                    day.name.clone(),
-                                    day.blocks
-                                        .iter()
-                                        .flat_map(|block| &block.items)
-                                        .map(|item| item.exercise)
-                                        .collect(),
-                                )
-                            })
-                            .collect(),
+                        content: stored.content.clone(),
                         names,
                     })));
                 }

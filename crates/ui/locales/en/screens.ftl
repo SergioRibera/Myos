@@ -590,3 +590,59 @@ connect-allow = Allow
 connect-done = Done
 connect-privacy = We only ask to read workouts, distance and heart rate, and to write the weight you log. We never post anything.
 onboarding-see-map = See my map
+
+## Starter routine (E1)
+starter-overline = TO START
+starter-title = { $split } · { $level }
+starter-body = Built from your goal and your equipment.
+starter-minutes = ≈ { $minutes } min
+starter-exercises = { $count ->
+    [one] { $count } exercise
+   *[other] { $count } exercises
+}
+starter-equipment-more = { $first } +{ $count }
+starter-split-full-body = Full body
+starter-split-upper-lower = Upper and lower
+starter-split-five = Five-day split
+starter-focus-full-body = Full body
+starter-focus-upper = Upper body
+starter-focus-lower = Lower body
+starter-focus-push = Push
+starter-focus-pull = Pull
+starter-focus-legs = Legs
+starter-routine-name = Starter · { $split }
+starter-day = Day { $number } · { $name }
+starter-sets-reps = { $sets } × { $min }–{ $max }
+starter-sets-reps-fixed = { $sets } × { $reps }
+starter-rest = Rest { $rest }
+starter-sheet-title = Starter routine
+starter-sheet-subtitle = { $title } · ≈ { $minutes } min a session
+starter-sheet-created = { $name } · ≈ { $minutes } min a session · in your routines
+starter-missing = Nothing fits your equipment for: { $slots }. Add equipment to fill them in.
+starter-assumed-days = You didn't say how many days you train, so it's built for 3.
+starter-estimate = Sets, reps, rest and length are an estimated starting point. Adjust them to how you feel.
+starter-create = Create routine
+starter-create-failed = The routine couldn't be saved. Try again.
+starter-start = Start day 1
+starter-created-overline = YOUR ROUTINE
+starter-created-body = { $days ->
+    [one] { $days } day a week, saved in your routines.
+   *[other] { $days } days a week, saved in your routines.
+}
+starter-nothing-fits = No exercise in the catalog fits your equipment for a starter routine. You can still log what you do.
+starter-gone = There's no starter routine to show.
+starter-slot-squat = squat
+starter-slot-hinge = hinge
+starter-slot-horizontal-push = press
+starter-slot-horizontal-pull = row
+starter-slot-vertical-push = overhead press
+starter-slot-vertical-pull = pull-down
+starter-slot-lunge = lunge
+starter-slot-hip-thrust = hip thrust
+starter-slot-leg-curl = leg curl
+starter-slot-calves = calves
+starter-slot-lateral-raise = lateral raise
+starter-slot-rear-delts = rear delts
+starter-slot-biceps = biceps
+starter-slot-triceps = triceps
+starter-slot-core = core

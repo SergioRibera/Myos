@@ -74,7 +74,7 @@ controls grow with the text size (`TextRole::control_height`).
 | `ListGroup` | rows on one surface with inset separators |
 | `ListRow` | leading Icon / Tile / Avatar / Element · subtitle · value · trailing Chevron / Switch / Check / Element · selected · destructive · disabled · pressed, focus · compact density |
 | `StatCard` | Regular (KPI) and Small (session summary); delta with `Signal`; outlined |
-| `Card` | filled or outlined |
+| `Card` | filled or outlined; `on_press` makes the whole card a button (pressed fill, focus ring, button role): a card that opens what it summarizes |
 | `SetTable`, `SetColumns`, `SetRow` (tabla-series, Fila de serie) | Hecha, Activa, Pendiente · with reps, or one result column spanning load and reps. See below |
 | `AlertCard` (Tarjeta de alerta) | Déficit, Exceso, Desequilibrio, Resuelta |
 | `SuggestionCard` (Tarjeta de sugerencia) | Normal, Explicada, Descartada |

@@ -590,3 +590,59 @@ connect-allow = Permitir
 connect-done = Listo
 connect-privacy = Pedimos permiso solo para leer entrenamientos, distancia y frecuencia cardíaca, y para escribir el peso que registres. Nunca publicamos nada.
 onboarding-see-map = Ver mi mapa
+
+## Rutina para empezar (E1)
+starter-overline = PARA EMPEZAR
+starter-title = { $split } · { $level }
+starter-body = Armada con tu objetivo y tu equipo.
+starter-minutes = ≈ { $minutes } min
+starter-exercises = { $count ->
+    [one] { $count } ejercicio
+   *[other] { $count } ejercicios
+}
+starter-equipment-more = { $first } +{ $count }
+starter-split-full-body = Cuerpo completo
+starter-split-upper-lower = Torso y pierna
+starter-split-five = Cinco días divididos
+starter-focus-full-body = Cuerpo completo
+starter-focus-upper = Torso
+starter-focus-lower = Pierna
+starter-focus-push = Empuje
+starter-focus-pull = Tirón
+starter-focus-legs = Piernas
+starter-routine-name = Para empezar · { $split }
+starter-day = Día { $number } · { $name }
+starter-sets-reps = { $sets } × { $min }–{ $max }
+starter-sets-reps-fixed = { $sets } × { $reps }
+starter-rest = Descanso { $rest }
+starter-sheet-title = Rutina para empezar
+starter-sheet-subtitle = { $title } · ≈ { $minutes } min por sesión
+starter-sheet-created = { $name } · ≈ { $minutes } min por sesión · en tus rutinas
+starter-missing = Con tu equipo no hay ejercicio para: { $slots }. Agrega equipo para completarla.
+starter-assumed-days = No nos dijiste cuántos días entrenas, así que la armamos para 3.
+starter-estimate = Las series, repeticiones, descansos y la duración son un punto de partida estimado. Ajústalos a cómo te sientas.
+starter-create = Crear rutina
+starter-create-failed = No pudimos guardar la rutina. Intenta de nuevo.
+starter-start = Empezar día 1
+starter-created-overline = TU RUTINA
+starter-created-body = { $days ->
+    [one] { $days } día por semana, guardada en tus rutinas.
+   *[other] { $days } días por semana, guardada en tus rutinas.
+}
+starter-nothing-fits = Ningún ejercicio del catálogo sirve con tu equipo para una rutina inicial. Igual puedes registrar lo que hagas.
+starter-gone = No hay una rutina para empezar que mostrar.
+starter-slot-squat = sentadilla
+starter-slot-hinge = bisagra de cadera
+starter-slot-horizontal-push = press
+starter-slot-vertical-push = press sobre la cabeza
+starter-slot-horizontal-pull = remo
+starter-slot-vertical-pull = jalón
+starter-slot-lunge = zancada
+starter-slot-hip-thrust = empuje de cadera
+starter-slot-leg-curl = curl femoral
+starter-slot-calves = pantorrillas
+starter-slot-lateral-raise = elevación lateral
+starter-slot-rear-delts = deltoides posterior
+starter-slot-biceps = bíceps
+starter-slot-triceps = tríceps
+starter-slot-core = abdomen

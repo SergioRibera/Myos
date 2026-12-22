@@ -12,6 +12,7 @@ pub mod onboarding;
 pub mod progress;
 pub mod register;
 pub mod sign_in;
+pub mod starter;
 pub mod suggestion;
 pub mod summary;
 pub mod technique;
@@ -59,5 +60,6 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::WeighIn => me::WeighIn.into_element(),
         Sheet::Appearance => me::Appearance.into_element(),
         Sheet::Technique(id) => technique::TechniqueSheet(*id).into_element(),
+        Sheet::Starter => starter::StarterSheet.into_element(),
     }
 }

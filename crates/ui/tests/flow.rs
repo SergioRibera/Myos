@@ -217,3 +217,49 @@ fn the_technique_sheet_opens_over_the_session_and_logging_goes_on() {
         "the variant joined the session"
     );
 }
+
+#[test]
+fn the_starter_routine_is_created_from_the_first_day_and_followed() {
+    use myos_app::training::StarterView;
+
+    let harness = start("flow-starter", Seed::FirstDay, Theme::Dark);
+    let mut test = support::window(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    assert!(
+        shows(&test, "TO START"),
+        "the starter card on the first day"
+    );
+    press(&mut test, "Full body · intermediate");
+    assert!(shows(&test, "Starter routine"), "the preview opened");
+    press(&mut test, "Create routine");
+    let training = harness.core.training();
+    let Some(StarterView::Created(created)) = training.starter().data().cloned() else {
+        panic!("the starter routine was saved");
+    };
+    let routines = training.routines().data().cloned().expect("routines");
+    assert_eq!(routines.len(), 1, "it is one of the user's routines");
+    assert_eq!(routines[0].id, created.routine);
+    assert_eq!(routines[0].name, "Starter · Full body");
+    assert!(shows(&test, "Start day 1"), "the preview now starts it");
+    // Asking again returns the same routine.
+    assert_eq!(
+        training
+            .create_starter("Again", &|_| "A".into())
+            .expect("idempotent"),
+        created.routine
+    );
+    assert_eq!(training.routines().data().map(Vec::len), Some(1));
+
+    press(&mut test, "Start day 1");
+    let live = training
+        .live_session()
+        .expect("read")
+        .expect("a session started");
+    assert_eq!(
+        live.routine_version,
+        Some(created.version),
+        "the session follows the starter routine"
+    );
+    let first = created.content.days[0].blocks[0].items[0].exercise;
+    let name = created.names.get(&first).expect("named").clone();
+    assert!(shows(&test, &name), "the first day's exercises are planned");
+}

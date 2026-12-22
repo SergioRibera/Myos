@@ -141,6 +141,47 @@ fn onboarding_goal_recomposition() {
 }
 
 #[test]
+fn starter_routine() {
+    let offered = start("starter", Seed::FirstDay, Theme::Dark);
+    draw_settled(
+        &offered,
+        "starter-sheet-offer",
+        &with_sheet(Tab::Today, Sheet::Starter),
+    );
+    let starter = offered.core.training().starter();
+    let Some(myos_app::training::StarterView::Offer(offer)) = starter.data() else {
+        panic!("a starter routine is offered: {starter:?}");
+    };
+    let plan = offer.plan.clone();
+    offered
+        .core
+        .training()
+        .create_starter("Starter", &|day| {
+            myos_ui::screens::starter::day_name(&plan, day)
+        })
+        .expect("saved");
+    draw(&offered, "today-first-day-starter-created", &Nav::default());
+    draw_settled(
+        &offered,
+        "starter-sheet-created",
+        &with_sheet(Tab::Today, Sheet::Starter),
+    );
+
+    // Nothing in the catalog fits an empty equipment profile.
+    let empty = start("starter-nothing", Seed::FirstDay, Theme::Dark);
+    empty
+        .core
+        .settings()
+        .add_equipment(&myos_core::equipment::EquipmentProfile {
+            name: "None".into(),
+            is_default: true,
+            items: Vec::new(),
+        })
+        .expect("profile");
+    draw(&empty, "today-first-day-nothing-fits", &Nav::default());
+}
+
+#[test]
 fn today_tab() {
     let first = start("today-first", Seed::FirstDay, Theme::Dark);
     draw(&first, "today-first-day", &Nav::default());

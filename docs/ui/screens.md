@@ -39,7 +39,8 @@ phone at 200 % text (`tests/screens.rs`).
 | Equipo | `Equipment` | O4 | pieces chosen or "sin equipo"; saved as the default equipment profile |
 | Tu cuerpo | `Body` | O5 | optional (skip); year refused under 16 with the field's error |
 | Conectar | `Connect` | O6 | health available / unavailable (its availability message), allowed; notifications asked, granted; each explained before the system asks; failures as banners |
-| Hoy | tab root | M1, DB1 | ready (week strip, muscle week with goal ring and legend, suggestion, start or resume session); first day (E1: empty map, import when the health store is available); notices (no catalog, no goal); failed |
+| Hoy | tab root | M1, DB1 | ready (week strip, muscle week with goal ring and legend, suggestion, start or resume session); first day (E1: empty map, import when the health store is available; the "Para empezar" card with the starter routine's split, level, ≈ minutes, exercises per session and equipment, opening its preview; once saved, "Tu rutina" and the main button starts its day 1 with the day's exercises planned; a banner when nothing in the catalog fits the equipment; no card without a goal or a catalog, or after the user deleted it); notices (no catalog, no goal); failed |
+| Rutina para empezar | `Sheet::Starter` | E1 (follows "Para empezar") | offer: days with their exercises, sets × reps and rest, slots nothing fits for (named), assumed three days, estimate note, Crear rutina (a failed save as a banner); created: the saved days and Empezar día 1; nothing to show (`docs/science/starter-routine.md`) |
 | Registrar | `Sheet::Register` | M2 | kinds (kit `KindTile`, 102 px at 100 %, two a row; one a row above 130 % text; each opens the live session and the library for that kind), recent sessions with repeat, import from the health store when available |
 | ¿Por qué? | `Sheet::Why` | S1 | explanation, logged volume (estimated part), range, the goal's energy and protein guidance when it has one (Recomposición), basis, confidence, dismiss reasons; answered elsewhere |
 | Mapa | tab root | M5 | week / month / three months; single view with "Girar"; deficits chip; legend; ranges; empty period (E2); failed |
@@ -72,6 +73,7 @@ phone at 200 % text (`tests/screens.rs`).
 - `tests/screens_es.rs`: the interface in Spanish (process-wide, so a
   binary of its own, `support::interface_language`): R4 with Spanish
   steps, R4 with English-only steps, R7, O2 with Recomposición chosen,
+  E1 with the starter card and its preview,
   phone width in both themes and 200 % text, as
   `<screen>-es-<theme>-compact[-200].png`.
 - `tests/flow.rs`: start a session from Hoy, add an exercise from the
@@ -80,6 +82,10 @@ phone at 200 % text (`tests/screens.rs`).
   same answer); back closes the sheet, pops the stack, then hands back to
   the system; the technique sheet opens from the live session, closes,
   logging goes on, and a swap from it adds the variant to the session.
+- `tests/flow.rs` (starter routine): on the first day the "Para empezar"
+  card opens the preview, Crear rutina saves it as one of the user's
+  routines (asking again returns the same one), and Empezar día 1 starts a
+  session that follows it with the first day's exercises planned.
 - `tests/links.rs`: a link delivered while another link's screen is open
   (shared routine, professional invitation, organization invitation)
   replaces the whole body; a loopback HTTP server answers the previews per
