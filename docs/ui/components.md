@@ -1,0 +1,103 @@
+# UI kit components
+
+`crates/uikit` (`myos-uikit`, Freya 0.6.0-alpha.5). Import it as `ui` and
+qualify (`ui::Button`), since names overlap with `freya::prelude`. Every
+component reads its colors from `use_theme` and its device state from
+`use_environment`, so it renders in Claro and Oscuro without per-call
+styling. Run `cargo run -p myos-uikit --example gallery` to see every
+variant; `MYOS_UIKIT_SNAPSHOT=<dir> cargo test -p myos-uikit` writes one
+PNG per gallery section (dark left, light right), the same sections at 200 %
+text with insets, and the hover / keyboard-focus states.
+
+Penpot set names are in parentheses. States listed are the ones the
+component draws itself; "pressed" is the hover / touch-down fill, "focus"
+the keyboard ring.
+
+## Actions
+
+| Component | Variants and states |
+| --- | --- |
+| `Button` (Botón) | kind: Primary, Secondary, Ghost, Destructive, Plain · size: Large 60, Regular 56, Medium 40, Small 28 · icon · pressed, focus, disabled, loading (spinner, busy, input blocked) |
+| `IconButton` | kind: Filled, Raised, Plain, Outlined · selected · dot (`Signal`) · disabled · any diameter, hit area ≥ platform minimum |
+| `Chip` (Chip) | Neutral, Selected, Status(Deficit / Excess / InRange) · icon (accent when pressable, muted as metadata) · count · outlined · disabled |
+
+## Navigation
+
+| Component | Notes |
+| --- | --- |
+| `TabBar`, `TabItem` (Ítem de tab) | floating rounded bar with the register action in the middle; active / inactive / pressed / focus |
+| `NavBar` | back + title on one row, trailing elements; secondary screens |
+| `LargeTitle` | overline (date), title, subtitle, trailing; tab roots and desktop pages |
+| `Sidebar`, `NavRail`, `Destination` | desktop and medium navigation; badge counts, destructive item |
+| `UnderlineTabs`, `UnderlineTab` | client view sections; active, locked |
+| `SplitView`, `PaneFocus` | list / detail / aside by width class |
+| `AppShell` | picks tab bar, rail or sidebar by width class |
+| `Logo` | lockup or symbol in the appearance's colors |
+
+## Inputs
+
+| Component | Variants and states |
+| --- | --- |
+| `TextField` | label, placeholder, helper, error, leading icon, secret with show / hide, focused (accent outline), disabled |
+| `SearchField` | placeholder, shortcut hint while empty, clear button once typed, outlined, focused |
+| `SegmentedControl` | Soft (mobile) and Strong (B2B site filter) |
+| `NumberStepper` | set logging (PESO / REPS): value, unit, at min / at max |
+| `Stepper` (Stepper) | compact − value +, at min / max |
+| `ScaleSelector` | how a session felt, RIR; none or one selected |
+| `Slider` | continuous or stepped; drag, click, arrow keys, Home / End; disabled |
+| `Switch` (Switch) | on, off, disabled |
+| `SelectOption` (Opción de selección) | selected, not selected, disabled |
+| `ThemeCard` (Tarjeta de tema) | Sistema, Claro, Oscuro; selected |
+| `PickerField` | value, placeholder, hint, disabled |
+| `DatePicker` | month grid, locale first weekday, today, selected, min / max, marks |
+| `TimePicker` | hours / minutes steps, 12 h with AM / PM where the language uses it |
+
+## Lists and summaries
+
+| Component | Variants and states |
+| --- | --- |
+| `SectionHeader` | overline with optional action |
+| `ListGroup` | rows on one surface with inset separators |
+| `ListRow` | leading Icon / Tile / Avatar / Element · subtitle · value · trailing Chevron / Switch / Check / Element · selected · destructive · disabled · pressed, focus · compact density |
+| `StatCard` | Regular (KPI) and Small (session summary); delta with `Signal`; outlined |
+| `Card` | filled or outlined |
+| `SetRow` (Fila de serie) | Hecha, Activa, Pendiente |
+| `AlertCard` (Tarjeta de alerta) | Déficit, Exceso, Desequilibrio, Resuelta |
+| `SuggestionCard` (Tarjeta de sugerencia) | Normal, Explicada, Descartada |
+| `Badge`, `Tag`, `Avatar` | `Signal`: Neutral, Positive, Deficit, Excess; avatar sizes and strong fill |
+
+## Feedback and overlays
+
+| Component | Notes |
+| --- | --- |
+| `Sheet` | bottom sheet on phones, centered panel wider up; title, subtitle, footer; Escape and scrim dismiss; `Presentation::Inline` for previews |
+| `WhySheet` | the "¿por qué?" sheet: evidence blocks, disclaimer, dismiss reasons, confirm |
+| `Dialog` | Neutral and Destructive; icon, extra content (confirm field), cancel |
+| `Toast` | message, icon, one action |
+| `SyncBanner` (Banner de sincronización) | Al día, Sincronizando (progress), Sin conexión, Error with retry |
+| `Banner` | Card and Pill styles, any `Signal`, optional action |
+| `EmptyState` | icon or element art, vertical or horizontal, action, secondary, note |
+| `ErrorState` | message and retry |
+| `Skeleton`, `Spinner` | loading; still under reduced motion |
+
+## Data
+
+| Component | Notes |
+| --- | --- |
+| `ProgressRing` | any size, `Meter` color, center value and caption, eases to new values |
+| `ProgressBar` | label row, `Meter`, height |
+| `StepProgress` | done / current / pending segments |
+| `WeekStrip` | Done, Partial, Planned, Empty, Rest; today, selected |
+| `LineChart` | trend with records, tooltip, shaded spans; projection with a band and dashed estimate |
+| `BarChart` | per-period bars with a dashed target band |
+| `RangeBars` | volume per muscle against its range with status |
+| `Heatmap` | cohort grid with values, or compact calendar |
+| `MuscleMap` (Mapa muscular) | Front, Back, empty; per-side `RegionState` Load 0–3, Deficit (dashed), Excess, Custom; 22 regions including `LateralDeltoids`; press reports region and side |
+| `QrCode` | share links: carbón on chalk in both themes, symbol in the middle |
+
+## Body map regions
+
+`BodyRegion` covers every `myos_core::Muscle` plus the head and knees
+(silhouette). `LateralDeltoids` is cut out of the outer third of each
+deltoid polygon in both views (see `muscle_map/outlines.rs`), so the front
+and rear heads keep the inner part.
