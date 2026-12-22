@@ -39,7 +39,7 @@ the keyboard ring.
 | Component | Variants and states |
 | --- | --- |
 | `TextField` | label, placeholder, helper, error, leading icon, secret with show / hide, focused (accent outline), disabled |
-| `SearchField` | placeholder, shortcut hint while empty, clear button once typed, outlined, focused |
+| `SearchField` | placeholder, shortcut hint while empty (inset like the magnifier), clear button once typed, outlined, focused |
 | `SegmentedControl` | Soft (mobile) and Strong (B2B site filter) |
 | `NumberStepper` | set logging (PESO / REPS): value, unit, at min / at max |
 | `Stepper` (Stepper) | compact − value +, at min / max |
@@ -51,6 +51,19 @@ the keyboard ring.
 | `PickerField` | value, placeholder, hint, disabled |
 | `DatePicker` | month grid, locale first weekday, today, selected, min / max, marks |
 | `TimePicker` | hours / minutes steps, 12 h with AM / PM where the language uses it |
+
+## Layout and keyboard
+
+| Component | Notes |
+| --- | --- |
+| `SafeArea` | pads by the safe area on the chosen edges; the bottom edge clears the keyboard; skips what `AppShell` already covers |
+| `ScrollArea` | vertical scroll that keeps the focused text field 16 px clear of the keyboard and the edges |
+| `SoftKeyboardPlugin`, `SoftKeyboardInput`, `KeyStroke` | replays on-screen keyboard edits (istmo `SoftKeyboard`) as key presses on the focused field |
+
+Row-like components center their content against a minimum height with a
+zero-width strut, never `min_height` alone (Freya centers an auto-height
+row against its tallest child and applies the minimum afterwards). Text
+controls grow with the text size (`TextRole::control_height`).
 
 ## Lists and summaries
 
@@ -70,10 +83,11 @@ the keyboard ring.
 
 | Component | Notes |
 | --- | --- |
-| `Sheet` | bottom sheet on phones, centered panel wider up; title, subtitle, footer; Escape and scrim dismiss; `Presentation::Inline` for previews |
+| `Sheet` | bottom sheet on phones, centered 560 px panel wider up; title, subtitle, pinned footer. Phones: `Detent`s Fit / Collapsed(px) / Half / Expanded, handle, header and body drag it with touch or mouse, fling to the next detent, drag below the lowest to dismiss, rubber-band past the ends, body scrolls only once expanded (dragging down from its top moves the sheet again), sits on the keyboard. Escape and scrim dismiss after the exit slide; reduced motion settles in place; `Presentation::Inline` previews start settled |
 | `WhySheet` | the "¿por qué?" sheet: evidence blocks, disclaimer, dismiss reasons, confirm |
-| `Dialog` | Neutral and Destructive; icon, extra content (confirm field), cancel |
-| `Toast` | message, icon, one action |
+| `Dialog` | Neutral and Destructive; icon, extra content (confirm field), cancel. Centered from measured sizes in the room the safe area and the keyboard leave; a body taller than the room scrolls and the actions stay pinned |
+| `Toast` | message, icon, one action; stays 4 s (8 s with an action) or `duration` |
+| `ToastHost`, `Toaster` | hosts toasts over the app content: `use_toaster().show(toast)`, bottom center above the tab bar, safe area and keyboard, rises and fades in and out (fade only with reduced motion), replaces the one on screen, action press dismisses |
 | `SyncBanner` (Banner de sincronización) | Al día, Sincronizando (progress), Sin conexión, Error with retry |
 | `Banner` | Card and Pill styles, any `Signal`, optional action |
 | `EmptyState` | icon or element art, vertical or horizontal, action, secondary, note |
