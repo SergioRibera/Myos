@@ -91,10 +91,13 @@ pub fn caption(text: &'static str) -> ui::Text {
         .tone(Tone::Subtle)
 }
 
-/// Horizontal group with the kit's gap.
+/// Horizontal group with the kit's gap; wraps when large text makes its
+/// items wider than the column.
 pub fn row() -> Rect {
     rect()
+        .width(Size::fill())
         .horizontal()
+        .content(Content::wrap_spacing(ui::Space::SM))
         .spacing(ui::Space::SM)
         .cross_align(Alignment::Center)
 }

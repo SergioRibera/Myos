@@ -167,13 +167,14 @@ impl Component for Chip {
             ChipKind::Status(status) => Some(status.color(palette)),
             ChipKind::Neutral | ChipKind::Selected => None,
         };
+        let height = TextRole::Tag.control_height(Dimen::CHIP);
         let body = rect()
-            .height(Size::px(Dimen::CHIP))
+            .height(Size::px(height))
             .padding((0., Space::MD))
             .horizontal()
             .cross_align(Alignment::Center)
             .spacing(6.)
-            .corner_radius(Radius::CHIP)
+            .corner_radius(Radius::CHIP.max(height / 2.))
             .background(use_press_fill(fill))
             .border(press.focus_border(palette.accent, false).or(outline))
             .maybe_child(

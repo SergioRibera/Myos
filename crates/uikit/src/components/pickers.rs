@@ -86,7 +86,7 @@ impl Component for PickerField {
         };
         let body = rect()
             .width(Size::fill())
-            .height(Size::px(Dimen::FIELD))
+            .height(Size::px(TextRole::BodyStrong.control_height(Dimen::FIELD)))
             .padding((0., Space::LG))
             .horizontal()
             .content(Content::flex())

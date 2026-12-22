@@ -86,15 +86,16 @@ impl Component for SyncBanner {
                     .small()
                     .on_press(on_retry.clone())
             });
+        let height = TextRole::Tag.control_height(44.);
         rect()
             .width(Size::fill())
-            .height(Size::px(44.))
+            .height(Size::px(height))
             .padding((0., 14.))
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
             .spacing(10.)
-            .corner_radius(22.)
+            .corner_radius(height / 2.)
             .background(palette.surface)
             .maybe(self.status == SyncStatus::Error, |el| {
                 el.border(

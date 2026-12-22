@@ -484,14 +484,15 @@ impl Component for Banner {
             Signal::Neutral => palette.ink_muted,
             Signal::Positive | Signal::Deficit | Signal::Excess => self.signal.ink(palette),
         };
+        let pill_height = TextRole::Caption.control_height(28.);
         match self.style {
             BannerStyle::Pill => rect()
-                .height(Size::px(28.))
+                .height(Size::px(pill_height))
                 .padding((0., Space::MD, 0., 10.))
                 .horizontal()
                 .cross_align(Alignment::Center)
                 .spacing(6.)
-                .corner_radius(14.)
+                .corner_radius(pill_height / 2.)
                 .border(
                     Border::new()
                         .fill(palette.line)

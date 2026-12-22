@@ -119,3 +119,19 @@ pub trait TextRoleExt: TextStyleExt {
 }
 
 impl<T: TextStyleExt> TextRoleExt for T {}
+
+impl TextRole {
+    /// Height of a one-line control drawn `base` px tall for this role's
+    /// text at the default size, grown by the extra line height the user's
+    /// text size adds ([`crate::Environment::text_scale`]). The label keeps
+    /// its padding and stays in the middle at every text size instead of
+    /// filling or overflowing a fixed box. Call it while rendering.
+    #[must_use]
+    pub fn control_height(self, base: f32) -> f32 {
+        let style = self.style();
+        let scale = crate::environment::use_environment().clamped_text_scale();
+        style
+            .size
+            .mul_add((scale - 1.).max(0.) * style.line_height, base)
+    }
+}

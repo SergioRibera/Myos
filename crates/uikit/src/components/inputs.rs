@@ -233,7 +233,7 @@ impl Component for TextField {
             .child(
                 rect()
                     .width(Size::fill())
-                    .height(Size::px(Dimen::FIELD))
+                    .height(Size::px(TextRole::BodyStrong.control_height(Dimen::FIELD)))
                     .padding((0., Space::LG))
                     .horizontal()
                     .content(Content::flex())
@@ -379,7 +379,7 @@ impl Component for SearchField {
         let trailing = if empty {
             self.shortcut.clone().map(|keys| {
                 rect()
-                    .height(Size::px(22.))
+                    .height(Size::px(TextRole::Label.control_height(22.)))
                     .padding((0., 6.))
                     .center()
                     .corner_radius(6.)
@@ -413,15 +413,16 @@ impl Component for SearchField {
         // from the end. The clear button is 32 px wide around an 18 px glyph,
         // so 6 px of padding puts its glyph's ink about as far from the end.
         let end_padding = if empty { SEARCH_INSET + 2. } else { 6. };
+        let height = TextRole::Body.control_height(Dimen::SEARCH);
         rect()
             .layout(self.layout.clone())
-            .height(Size::px(Dimen::SEARCH))
+            .height(Size::px(height))
             .padding((0., end_padding, 0., SEARCH_INSET))
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
             .spacing(Space::SM)
-            .corner_radius(Dimen::SEARCH / 2.)
+            .corner_radius(height / 2.)
             .background(palette.surface)
             .border(border.map(|(fill, width)| {
                 Border::new()
@@ -514,13 +515,14 @@ impl Component for SegmentedControl {
             }
             .into_element()
         });
+        let height = TextRole::Detail.control_height(Dimen::SEGMENTED);
         rect()
             .layout(self.layout.clone())
-            .height(Size::px(Dimen::SEGMENTED))
+            .height(Size::px(height))
             .padding(Space::XS)
             .horizontal()
             .content(Content::flex())
-            .corner_radius(Dimen::SEGMENTED / 2.)
+            .corner_radius(height / 2.)
             .background(palette.surface)
             .a11y_role(AccessibilityRole::RadioGroup)
             .children(segments)
@@ -849,11 +851,12 @@ impl Component for ScaleOption {
                 .width(Stroke::REGULAR)
                 .alignment(BorderAlignment::Inner)
         });
+        let height = TextRole::Detail.control_height(Dimen::SEGMENTED);
         let body = rect()
             .width(Size::flex(1.))
-            .height(Size::px(Dimen::SEGMENTED))
+            .height(Size::px(height))
             .center()
-            .corner_radius(Dimen::SEGMENTED / 2.)
+            .corner_radius(height / 2.)
             .background(use_press_fill(fill))
             .border(border)
             .child(

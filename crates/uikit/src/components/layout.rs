@@ -180,3 +180,17 @@ impl Component for ThemeScope {
             .children(self.children.clone())
     }
 }
+
+/// Zero-width spacer `height` px tall, the first child of a row that must
+/// be at least that tall with its content centered.
+///
+/// Freya's layout centers the children of an auto-height row against its
+/// tallest child and applies `min_height` afterwards, so content of a row
+/// taller than its content sits at the top. A strut makes the tallest child
+/// at least the minimum, so the cross-axis centering holds; text taller
+/// than the strut (large text sizes) grows the row as usual. The row that
+/// holds it must have no `spacing` (the strut would add a gap): nest the
+/// spaced content in a second row next to it.
+pub(super) fn strut(height: f32) -> Rect {
+    rect().width(Size::px(0.)).height(Size::px(height.max(0.)))
+}

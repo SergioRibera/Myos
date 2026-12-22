@@ -87,12 +87,13 @@ impl Component for Badge {
         } else {
             self.count.to_string()
         };
+        let height = TextRole::Label.control_height(20.);
         rect()
             .min_width(Size::px(28.))
-            .height(Size::px(20.))
+            .height(Size::px(height))
             .padding((0., 7.))
             .center()
-            .corner_radius(10.)
+            .corner_radius(height / 2.)
             .background(self.signal.surface(palette))
             .child(
                 label()
@@ -136,13 +137,14 @@ impl Tag {
 impl Component for Tag {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
+        let height = TextRole::Caption.control_height(28.);
         rect()
-            .height(Size::px(28.))
+            .height(Size::px(height))
             .padding((0., Space::MD, 0., if self.dot { 10. } else { Space::MD }))
             .horizontal()
             .cross_align(Alignment::Center)
             .spacing(6.)
-            .corner_radius(14.)
+            .corner_radius(height / 2.)
             .background(self.signal.surface(palette))
             .maybe_child(self.dot.then(|| {
                 rect()

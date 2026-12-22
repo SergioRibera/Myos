@@ -7,6 +7,7 @@ use freya::prelude::*;
 
 use super::Action;
 use super::badge::{Avatar, Signal};
+use super::layout::strut;
 use super::press::use_press;
 use super::switch::Switch;
 use crate::environment::{Density, use_environment};
@@ -51,10 +52,10 @@ impl Component for SectionHeader {
         let palette = use_theme().palette;
         rect()
             .width(Size::fill())
-            .min_height(Size::px(24.))
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
+            .child(strut(24.))
             .child(
                 label()
                     .width(Size::flex(1.))
@@ -349,21 +350,27 @@ impl Component for ListRow {
                 .width(Stroke::REGULAR)
                 .alignment(BorderAlignment::Inner)
         });
-        let body = rect()
-            .width(Size::fill())
-            .min_height(Size::px(min_height))
-            .padding((Space::SM, Space::LG, Space::SM, 14.))
+        let content = rect()
+            .width(Size::flex(1.))
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
             .spacing(Space::MD)
-            .corner_radius(Radius::ROW)
-            .background(use_press_fill(fill))
-            .border(press.focus_border(palette.accent, true).or(outline))
             .maybe_child(leading)
             .child(text)
             .maybe_child(value)
             .maybe_child(trailing);
+        let body = rect()
+            .width(Size::fill())
+            .padding((Space::SM, Space::LG, Space::SM, 14.))
+            .horizontal()
+            .content(Content::flex())
+            .cross_align(Alignment::Center)
+            .corner_radius(Radius::ROW)
+            .background(use_press_fill(fill))
+            .border(press.focus_border(palette.accent, true).or(outline))
+            .child(strut(Space::SM.mul_add(-2., min_height)))
+            .child(content);
         let (role, toggled) = self.semantics(pressable);
         let body = body.a11y_builder(move |node| {
             if let Some(on) = toggled {

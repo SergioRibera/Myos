@@ -180,7 +180,9 @@ impl Component for SidebarItem {
         };
         let body = rect()
             .width(Size::fill())
-            .height(Size::px(Dimen::NAV_ITEM))
+            .height(Size::px(
+                TextRole::BodyStrong.control_height(Dimen::NAV_ITEM),
+            ))
             .padding((0., Space::MD))
             .horizontal()
             .content(Content::flex())

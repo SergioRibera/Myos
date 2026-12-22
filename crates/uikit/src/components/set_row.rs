@@ -137,7 +137,7 @@ impl Component for SetRow {
         };
         rect()
             .width(Size::fill())
-            .height(Size::px(44.))
+            .height(Size::px(TextRole::BodyStrong.control_height(44.)))
             .padding((0., Space::MD))
             .horizontal()
             .content(Content::flex())

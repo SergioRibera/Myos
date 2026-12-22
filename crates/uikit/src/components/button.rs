@@ -219,6 +219,7 @@ impl Component for Button {
             ButtonSize::Medium => (Dimen::BUTTON_MEDIUM, Space::XL, TextRole::BodyStrong, 18.),
             ButtonSize::Small => (Dimen::BUTTON_SMALL, 14., TextRole::ActionSmall, 14.),
         };
+        let height = role.control_height(height);
         let interactive = self.enabled && !self.loading;
         let fill = if interactive && press.active() {
             Some(colors.pressed)
