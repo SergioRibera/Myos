@@ -543,7 +543,8 @@ fn read_parts<B: Backend>(
     let (week, sessions) = if has(GrantCategory::Training) {
         let analysis = mirror.analyze_week(today, today, &catalog).map_err(read)?;
         let report = mirror.cached_week(today).map_err(read)?;
-        let mut sessions = mirror.sessions_in(span).map_err(read)?.sessions;
+        let sessions_read = mirror.sessions_in(span).map_err(read)?;
+        let mut sessions = sessions_read.sessions;
         sessions.sort_by_key(|session| std::cmp::Reverse(session.started_at));
         let ids: Vec<ExerciseId> = sessions
             .iter()
@@ -557,7 +558,7 @@ fn read_parts<B: Backend>(
             Some(
                 sessions
                     .iter()
-                    .map(|session| card(session, &names))
+                    .map(|session| card(session, &names, &sessions_read.feelings))
                     .collect(),
             ),
         )

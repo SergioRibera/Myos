@@ -197,6 +197,18 @@ pub fn muscle(muscle: Muscle) -> String {
     crate::CATALOG.text(muscle_id(muscle))
 }
 
+/// How a session felt ("Duro").
+#[must_use]
+pub fn feeling(feeling: myos_core::session::Feeling) -> String {
+    use myos_core::session::Feeling as F;
+    crate::CATALOG.text(match feeling {
+        F::Light => "feeling-light",
+        F::Good => "feeling-good",
+        F::Hard => "feeling-hard",
+        F::AtLimit => "feeling-at-limit",
+    })
+}
+
 /// The name of a piece of equipment.
 #[must_use]
 pub fn equipment(equipment: myos_core::equipment::Equipment) -> String {

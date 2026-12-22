@@ -9,8 +9,8 @@ use myos_core::code::Code;
 use myos_core::exercise::ExerciseId;
 use myos_core::id::Id;
 use myos_core::session::{
-    Effort, HeartRateZones, Rir, Rpe, Session, SessionId, SessionOrigin, SetId, SetKind, SetRecord,
-    Side, Stroke,
+    Effort, Feeling, HeartRateZones, Rir, Rpe, Session, SessionId, SessionOrigin, SetId, SetKind,
+    SetRecord, Side, Stroke,
 };
 use myos_core::units::{Distance, HeartRate, Mass};
 use myos_core::volume::DaySpan;
@@ -63,6 +63,9 @@ pub struct SessionsRead {
     pub undecodable_sets: u32,
     /// Sessions with values this build cannot read; left out with their sets.
     pub undecodable_sessions: u32,
+    /// How each session felt, for those answered with a code this build
+    /// knows.
+    pub feelings: HashMap<SessionId, Feeling>,
 }
 
 /// A session still being logged: started, not ended, not imported.
@@ -531,6 +534,33 @@ impl Store {
         })
     }
 
+    /// Record how a session felt; `None` clears the answer. Synced per
+    /// field (`workout_session.feel`).
+    pub fn set_session_feeling(
+        &mut self,
+        session: SessionId,
+        feeling: Option<Feeling>,
+    ) -> Result<(), Error> {
+        let id = session.uuid();
+        self.write(|tx, stamp| {
+            let changed = tx.execute(
+                "UPDATE workout_session SET feel = ?2, hlc = ?3, node = ?4, local_seq = ?5
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                params![
+                    blob(id),
+                    feeling.map(Code::code),
+                    sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            if changed == 0 {
+                return Err(Error::NotFound("session"));
+            }
+            sync::enqueue(tx, Entity::WorkoutSession, id, Op::Upsert, stamp)
+        })
+    }
+
     /// Tombstone a session; its sets stop counting with it.
     pub fn delete_session(&mut self, session: SessionId) -> Result<(), Error> {
         let id = session.uuid();
@@ -715,7 +745,7 @@ impl Store {
         let tx = self.conn().unchecked_transaction()?;
 
         let mut statement = tx.prepare_cached(
-            "SELECT id, started_at, day FROM workout_session
+            "SELECT id, started_at, day, feel FROM workout_session
              WHERE deleted_at IS NULL AND day BETWEEN ?1 AND ?2
              ORDER BY started_at, id",
         )?;
@@ -723,6 +753,7 @@ impl Store {
         let mut sessions = Vec::new();
         let mut index = HashMap::new();
         let mut undecodable_sessions = 0;
+        let mut feelings = HashMap::new();
         while let Some(row) = rows.next()? {
             let id: [u8; 16] = row.get(0)?;
             let (Ok(started_at), Ok(day)) = (
@@ -733,6 +764,10 @@ impl Store {
                 continue;
             };
             index.insert(id, sessions.len());
+            // A code from a newer build stays stored and reads as unanswered.
+            if let Some(feeling) = row.get::<_, Option<u16>>(3)?.and_then(Feeling::from_code) {
+                feelings.insert(id_from(id), feeling);
+            }
             sessions.push(Session {
                 id: id_from(id),
                 started_at,
@@ -763,6 +798,7 @@ impl Store {
             sessions,
             undecodable_sets,
             undecodable_sessions,
+            feelings,
         })
     }
 }
@@ -788,6 +824,25 @@ mod tests {
             &SetRecord::new(Id::generate()).with_kind(SetKind::Working),
         )?;
         Ok((store, session))
+    }
+
+    #[test]
+    fn a_feeling_a_newer_version_wrote_reads_as_unanswered() -> Result<(), Error> {
+        let (mut store, session) = store_with_set()?;
+        let span =
+            DaySpan::new(date(2026, 11, 18), date(2026, 11, 18)).ok_or(Error::OutOfRange("day"))?;
+        store.set_session_feeling(session, Some(Feeling::Good))?;
+        assert_eq!(
+            store.sessions_in(span)?.feelings.get(&session),
+            Some(&Feeling::Good)
+        );
+        store
+            .conn
+            .execute("UPDATE workout_session SET feel = 5", [])?;
+        let read = store.sessions_in(span)?;
+        assert!(read.feelings.is_empty());
+        assert_eq!(read.sessions.len(), 1, "the session itself still reads");
+        Ok(())
     }
 
     #[test]

@@ -452,6 +452,51 @@ fn logging_a_session_shows_in_history_and_the_session_screen() {
 }
 
 #[test]
+fn how_a_session_felt_shows_in_history_the_session_and_its_summary() {
+    use myos_core::session::Feeling;
+    let parts = Parts::new();
+    let harness = parts.start();
+    let training = harness.app.training();
+    let session = training.start_session(None).unwrap();
+    let set = SetRecord::new(Id::generate()).with_lift(Mass::from_kg(60.0).unwrap(), 8);
+    training.log_set(session, &set, None).unwrap();
+    training.end_session(session).unwrap();
+    let today = harness.app.core.clock().today();
+    let week = DaySpan::iso_week(today);
+    let Screen::Ready(history) = training.history(week) else {
+        panic!("history")
+    };
+    assert_eq!(history[0].feeling, None, "unanswered at first");
+
+    let changes = harness.app.changes();
+    let before = changes.version();
+    training.set_feeling(session, Some(Feeling::Hard)).unwrap();
+    assert!(
+        changes.version() > before,
+        "the answer tells screens to re-read"
+    );
+    let Screen::Ready(history) = training.history(week) else {
+        panic!("history")
+    };
+    assert_eq!(history[0].feeling, Some(Feeling::Hard));
+    let Screen::Ready(view) = training.session(session, today, None) else {
+        panic!("session")
+    };
+    assert_eq!(view.card.feeling, Some(Feeling::Hard));
+    if let Screen::Ready(summary) = training.summary(session, today) {
+        assert_eq!(summary.session.card.feeling, Some(Feeling::Hard));
+    }
+
+    training.set_feeling(session, None).unwrap();
+    let Screen::Ready(view) = training.session(session, today, None) else {
+        panic!("session")
+    };
+    assert_eq!(view.card.feeling, None, "cleared");
+    training.delete_session(session).unwrap();
+    assert!(training.set_feeling(session, Some(Feeling::Good)).is_err());
+}
+
+#[test]
 fn a_routine_day_reports_its_progress() {
     let parts = Parts::new();
     let harness = parts.start();

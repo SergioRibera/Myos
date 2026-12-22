@@ -327,6 +327,43 @@ fn two_devices_converge() {
 }
 
 #[test]
+fn session_feeling_syncs_and_merges_with_other_fields() {
+    use myos_core::session::Feeling;
+    let (mut phone, mut tablet, mut link) = pair();
+    let id = session(&mut phone);
+    phone.set_session_feeling(id, Some(Feeling::Hard)).unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    assert_eq!(
+        tablet.sessions_in(week()).unwrap().feelings.get(&id),
+        Some(&Feeling::Hard)
+    );
+    // One device ends the session while the other changes the answer: per
+    // field merge keeps both.
+    tablet
+        .set_session_feeling(id, Some(Feeling::AtLimit))
+        .unwrap();
+    let end = Timestamp::from_second(1_795_003_600).unwrap();
+    phone.end_session(id, end).unwrap();
+    for _ in 0..2 {
+        phone.sync_once(&mut link).unwrap();
+        tablet.sync_once(&mut link).unwrap();
+    }
+    for store in [&phone, &tablet] {
+        assert_eq!(
+            store.sessions_in(week()).unwrap().feelings.get(&id),
+            Some(&Feeling::AtLimit)
+        );
+        assert_eq!(store.session_times(id).unwrap().ended_at, Some(end));
+    }
+    // Clearing the answer travels too.
+    phone.set_session_feeling(id, None).unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    assert!(tablet.sessions_in(week()).unwrap().feelings.is_empty());
+}
+
+#[test]
 fn equipment_and_exercise_tags_reach_other_devices() {
     let (mut phone, mut tablet, mut link) = pair();
     let profile = EquipmentProfile {

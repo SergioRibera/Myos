@@ -13,7 +13,7 @@ use myos_core::records::Record;
 use myos_core::routine::{
     FollowMode, RoutineContent, RoutineId, RoutineItem, RoutineItemId, RoutineVersionId,
 };
-use myos_core::session::{SessionId, SessionOrigin, SetId, SetRecord};
+use myos_core::session::{Feeling, SessionId, SessionOrigin, SetId, SetRecord};
 use myos_core::strength::OneRepMax;
 use myos_core::volume::{DaySpan, VolumeReport};
 use myos_store::{RoutineSummary, SessionDraft, Store, StoredRoutine};
@@ -80,6 +80,8 @@ pub struct SessionCard {
     pub sets: u32,
     /// Exercises, in the order first logged.
     pub exercises: Vec<NamedExercise>,
+    /// How the session felt, once answered.
+    pub feeling: Option<Feeling>,
 }
 
 /// The home screen.
@@ -207,6 +209,7 @@ fn named(names: &HashMap<ExerciseId, String>, id: ExerciseId) -> NamedExercise {
 pub(crate) fn card(
     session: &myos_core::session::Session,
     names: &HashMap<ExerciseId, String>,
+    feelings: &HashMap<SessionId, Feeling>,
 ) -> SessionCard {
     let mut seen = Vec::new();
     for set in &session.sets {
@@ -220,6 +223,7 @@ pub(crate) fn card(
         started_at: session.started_at,
         sets: u32::try_from(session.sets.len()).unwrap_or(u32::MAX),
         exercises: seen.into_iter().map(|id| named(names, id)).collect(),
+        feeling: feelings.get(&session.id).copied(),
     }
 }
 
@@ -300,7 +304,8 @@ impl<B: Backend> Training<B> {
                 .checked_sub(jiff::Span::new().days(RECENT_DAYS))
                 .unwrap_or(today);
             let recent = DaySpan::new(recent_first, today).unwrap_or(week);
-            let sessions = store.sessions_in(recent)?.sessions;
+            let read = store.sessions_in(recent)?;
+            let sessions = read.sessions;
             let this_week = sessions
                 .iter()
                 .filter(|session| session.day >= week.first())
@@ -318,7 +323,7 @@ impl<B: Backend> Training<B> {
                 counted_sets: report.as_ref().map_or(0, |report| report.counted_sets),
                 estimated_sets: report.as_ref().map_or(0, |report| report.estimated_sets),
                 sessions_this_week: u32::try_from(this_week).unwrap_or(u32::MAX),
-                last_session: last.map(|session| card(session, &names)),
+                last_session: last.map(|session| card(session, &names, &read.feelings)),
                 open_suggestions: u32::try_from(open).unwrap_or(u32::MAX),
                 notices: [
                     (catalog.is_empty(), HomeNotice::NoCatalog),
@@ -336,7 +341,8 @@ impl<B: Backend> Training<B> {
     #[must_use]
     pub fn history(&self, span: DaySpan) -> Screen<Vec<SessionCard>> {
         let result = self.core.db.read("read history", |store| {
-            let mut sessions = store.sessions_in(span)?.sessions;
+            let read = store.sessions_in(span)?;
+            let mut sessions = read.sessions;
             sessions.sort_by_key(|session| std::cmp::Reverse(session.started_at));
             let ids: Vec<ExerciseId> = sessions
                 .iter()
@@ -345,7 +351,7 @@ impl<B: Backend> Training<B> {
             let names = self.names(store, &ids)?;
             Ok(sessions
                 .iter()
-                .map(|session| card(session, &names))
+                .map(|session| card(session, &names, &read.feelings))
                 .collect())
         });
         Screen::from_result_or_empty(result, |sessions: &Vec<SessionCard>| {
@@ -407,6 +413,18 @@ impl<B: Backend> Training<B> {
             .write("end session", |store| store.end_session(session, now))
     }
 
+    /// Record how a session felt (the summary's "¿Cómo te sentiste?");
+    /// `None` clears the answer. Synced; kept as history, no model reads it.
+    pub fn set_feeling(
+        &self,
+        session: SessionId,
+        feeling: Option<Feeling>,
+    ) -> Result<(), AppError> {
+        self.core.db.write("save how the session felt", |store| {
+            store.set_session_feeling(session, feeling)
+        })
+    }
+
     /// Delete a session and its sets.
     pub fn delete_session(&self, session: SessionId) -> Result<(), AppError> {
         self.core
@@ -429,10 +447,10 @@ impl<B: Backend> Training<B> {
         Screen::from_result(self.core.db.read("read session", |store| {
             let span = DaySpan::new(day, day).ok_or(myos_store::Error::OutOfRange("day"))?;
             let stored = store.sets_of(session)?.sets;
-            let found = store
-                .sessions_in(span)?
+            let read = store.sessions_in(span)?;
+            let found = read
                 .sessions
-                .into_iter()
+                .iter()
                 .find(|candidate| candidate.id == session)
                 .ok_or(myos_store::Error::NotFound("session"))?;
             let mut ids: Vec<ExerciseId> = stored.iter().map(|set| set.record.exercise).collect();
@@ -467,7 +485,7 @@ impl<B: Backend> Training<B> {
                 _ => None,
             };
             Ok(SessionView {
-                card: card(&found, &names),
+                card: card(found, &names, &read.feelings),
                 groups,
                 records: store.records_of_session(session)?,
                 plan: planned,

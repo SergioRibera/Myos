@@ -72,8 +72,17 @@ fn session_row(card: &SessionCard, today: Date) -> Element {
                 .unwrap_or_else(|| common::t("exercise-unnamed"))
         })
         .collect();
+    let mut subtitle = names.join(" \u{00b7} ");
+    if let Some(feeling) = card.feeling {
+        let feeling = t!("session-feeling", feeling = crate::format::feeling(feeling));
+        subtitle = if subtitle.is_empty() {
+            feeling
+        } else {
+            format!("{subtitle} \u{00b7} {feeling}")
+        };
+    }
     ui::ListRow::new(crate::format::relative_day(card.day, today))
-        .subtitle(names.join(" \u{00b7} "))
+        .subtitle(subtitle)
         .value(t!("sets-count", count = i64::from(card.sets)))
         .leading(ui::Leading::Tile(IconName::Dumbbell, ui::Signal::Neutral))
         .trailing(ui::Trailing::Chevron)
@@ -383,6 +392,7 @@ impl Component for SessionDetail {
                     .tone(ui::Tone::Muted)
                     .into_element(),
                 );
+                children.push(super::summary::feeling(&shell, &view.card));
                 for group in &view.groups {
                     children.push(group_card(group, units, move |set_id, set| {
                         let mut editing = editing;

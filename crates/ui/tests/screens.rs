@@ -199,6 +199,16 @@ fn logging() {
         "summary",
         &at(Tab::Today, &[Route::Summary(card.id, monday)]),
     );
+    trained
+        .core
+        .training()
+        .set_feeling(card.id, Some(myos_core::session::Feeling::Hard))
+        .expect("feeling saved");
+    draw(
+        &trained,
+        "summary-answered",
+        &at(Tab::Today, &[Route::Summary(card.id, monday)]),
+    );
     let none = start("live-none", Seed::FirstDay, Theme::Dark);
     draw(&none, "live-none", &at(Tab::Today, &[Route::Live]));
 }
@@ -214,11 +224,6 @@ fn progress_and_history() {
     );
     let trained = start("progress", Seed::Trained, Theme::Dark);
     draw(&trained, "progress-ready", &at(Tab::Progress, &[]));
-    draw(
-        &trained,
-        "history-ready",
-        &at(Tab::Progress, &[Route::History]),
-    );
     let monday = jiff::civil::date(2026, 11, 16);
     let card = trained
         .core
@@ -227,6 +232,17 @@ fn progress_and_history() {
         .data()
         .and_then(|cards| cards.iter().find(|card| card.day == monday).cloned())
         .expect("monday's session");
+    // One answered session next to unanswered ones.
+    trained
+        .core
+        .training()
+        .set_feeling(card.id, Some(myos_core::session::Feeling::Good))
+        .expect("feeling saved");
+    draw(
+        &trained,
+        "history-ready",
+        &at(Tab::Progress, &[Route::History]),
+    );
     draw(
         &trained,
         "session-detail",

@@ -110,6 +110,23 @@ fn a_session_is_logged_from_start_to_summary() {
         "the session ended"
     );
     assert!(shows(&test, "Session saved") || shows(&test, "SESSION SAVED"));
+
+    // How it felt: saved on press, cleared by pressing the same answer.
+    let feeling = || {
+        harness
+            .core
+            .training()
+            .session(live.id, live.day, None)
+            .data()
+            .and_then(|view| view.card.feeling)
+    };
+    assert!(shows(&test, "How did it feel?"));
+    press(&mut test, "Hard");
+    assert_eq!(feeling(), Some(myos_core::session::Feeling::Hard));
+    press(&mut test, "At the limit");
+    assert_eq!(feeling(), Some(myos_core::session::Feeling::AtLimit));
+    press(&mut test, "At the limit");
+    assert_eq!(feeling(), None, "the same answer again clears it");
     assert!(
         harness
             .recorder

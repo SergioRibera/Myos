@@ -331,6 +331,33 @@ crate::codes!(SessionOrigin {
     Wearable = 4,
 });
 
+/// How a session felt overall, answered once it ends ("¿Cómo te
+/// sentiste?": Liviano, Bien, Duro, Al límite). Kept as history: no model
+/// reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Feeling {
+    /// Easier than usual.
+    Light,
+    /// As expected.
+    Good,
+    /// Hard.
+    Hard,
+    /// At the limit.
+    AtLimit,
+}
+
+impl Feeling {
+    /// Every answer, from the lightest.
+    pub const ALL: [Self; 4] = [Self::Light, Self::Good, Self::Hard, Self::AtLimit];
+}
+
+crate::codes!(Feeling {
+    Light = 1,
+    Good = 2,
+    Hard = 3,
+    AtLimit = 4,
+});
+
 /// Swimming stroke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Stroke {

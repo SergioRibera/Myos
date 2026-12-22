@@ -6,15 +6,16 @@ use istmo_i18n::t;
 use jiff::civil::Date;
 use myos_app::Screen as Read;
 use myos_app::quantity::Units;
-use myos_app::training::{MuscleLoad, RangeStatus, SessionSummary};
+use myos_app::training::{MuscleLoad, RangeStatus, SessionCard, SessionSummary};
 use myos_core::records::{Record, RecordKind};
-use myos_core::session::SessionId;
+use myos_core::session::{Feeling, SessionId};
 use myos_core::units::{Distance, Mass};
 use myos_uikit::{self as ui, IconName, MuscleMapState};
 
 use super::common::{self, failed, region};
-use crate::context::{use_data, use_nav, use_revision, use_shell};
+use crate::context::{Shell, use_data, use_nav, use_revision, use_shell};
 use crate::nav::Route;
+use crate::platform::Haptic;
 
 /// The summary of one session.
 #[derive(Clone, PartialEq)]
@@ -105,6 +106,38 @@ fn muscle_line(load: &MuscleLoad, added: f64) -> Element {
         .into_element()
 }
 
+/// "¿Cómo te sentiste?" (Penpot `sensacion / …`): the four answers; the
+/// chosen one again clears it. Also on the session detail, to answer or
+/// change it later.
+#[must_use]
+pub fn feeling(shell: &Shell, card: &SessionCard) -> Element {
+    let selected = card
+        .feeling
+        .and_then(|answer| Feeling::ALL.iter().position(|option| *option == answer));
+    let options = Feeling::ALL
+        .map(|option| crate::format::feeling(option).into())
+        .to_vec();
+    let (shell, session, current) = (shell.clone(), card.id, card.feeling);
+    rect()
+        .width(Size::fill())
+        .spacing(ui::Space::MD)
+        .child(ui::Text::new(common::t("summary-feeling")).role(ui::TextRole::BodyStrong))
+        .child(
+            ui::ScaleSelector::new(common::t("summary-feeling"), options)
+                .selected(selected)
+                .on_select(move |index: usize| {
+                    let chosen = Feeling::ALL.get(index).copied();
+                    let answer = if chosen == current { None } else { chosen };
+                    if let Err(err) = shell.core().training().set_feeling(session, answer) {
+                        log::warn!("cannot save how the session felt: {err}");
+                        shell.haptic(Haptic::Warning);
+                        common::toast(crate::messages::error_text(&err.user_error()));
+                    }
+                }),
+        )
+        .into_element()
+}
+
 /// The headline: which muscle the session brought back, or how many sets.
 fn headline(summary: &SessionSummary) -> String {
     summary
@@ -130,6 +163,7 @@ fn headline(summary: &SessionSummary) -> String {
 impl Component for Summary {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
+        let write_shell = shell.clone();
         let mut nav = use_nav();
         let revision = use_revision();
         let key = use_reactive(&(self.0, self.1));
@@ -252,6 +286,7 @@ impl Component for Summary {
                             .into_element(),
                     );
                 }
+                children.push(feeling(&write_shell, &summary.session.card));
             }
             Read::Empty(_) => children.push(
                 ui::EmptyState::new(

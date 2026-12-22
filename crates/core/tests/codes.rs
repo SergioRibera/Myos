@@ -93,6 +93,18 @@ fn session_origin_codes() {
 }
 
 #[test]
+fn feeling_codes() {
+    use myos_core::session::Feeling;
+    pinned(&[
+        (Feeling::Light, 1),
+        (Feeling::Good, 2),
+        (Feeling::Hard, 3),
+        (Feeling::AtLimit, 4),
+    ]);
+    assert_eq!(Feeling::ALL.len(), 4);
+}
+
+#[test]
 fn profile_codes() {
     use myos_core::profile::{
         DietMode, DistanceUnit, EffortScale, EnergyUnit, Goal, Level, MassUnit, Sex, Theme,

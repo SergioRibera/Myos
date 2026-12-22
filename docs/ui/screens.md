@@ -48,10 +48,10 @@ phone at 200 % text (`tests/screens.rs`).
 | Sesión en vivo | `Route::Live` | M3, R7 | strength (steppers, sides, RIR / RPE, superset), cardio and swimming (time, distance, stroke), set rows (previous session, edit, delete), rest timer with its notification, offline pill, finish dialog; no exercise yet; no session (finished elsewhere) |
 | Biblioteca | `Route::Library` | R3, E6 | browse, for a muscle, pick for the session (multi-select, add N); filters (muscle, my equipment, kind); no match (E6); no catalog |
 | Ficha de ejercicio | `Route::Exercise` | R4, DB3 | muscles on the body map, kind / equipment / level, your history (1RM, chart, records), variants for your equipment; never done; unknown to this device; gone |
-| Resumen | `Route::Summary` | M4 | muscles it added with status, duration / sets / tonnage, records |
+| Resumen | `Route::Summary` | M4 | muscles it added with status, duration / sets / tonnage, records, "¿Cómo te sentiste?" (Liviano / Bien / Duro / Al límite: saved on press, the same answer again clears it; unanswered, answered; a failed save as a toast) |
 | Progreso | tab root | M7, DB5 | exercise chips, estimated 1RM and chart, records, latest sessions; no history (E4) |
-| Historial | `Route::History` | (follows M7) | by week; empty |
-| Sesión | `Route::Session` | (follows M3) | sets by exercise, edit sheet (steppers, effort, delete), delete session dialog; gone |
+| Historial | `Route::History` | (follows M7) | by week, each session with how it felt once answered; empty |
+| Sesión | `Route::Session` | (follows M3) | how it felt (answer or change it later, same scale as M4), sets by exercise, edit sheet (steppers, effort, delete), delete session dialog; gone |
 | Yo | tab root | M8, E5 | weight (weigh-in sheet, trend after three weigh-ins), account (sign in / sync status), shared with (E5) |
 | Cuenta | `Sheet::SignIn` | — | providers offered by the device, mailed code (send, verify), progress, failure, another account's data (erase and continue), signed in |
 | Pesaje | `Sheet::WeighIn` | — | stepper in the user's unit; save failure |
@@ -67,6 +67,7 @@ phone at 200 % text (`tests/screens.rs`).
   `<screen>-<theme>-<width>.png` (and `-compact-200` at 200 % text).
 - `tests/flow.rs`: start a session from Hoy, add an exercise from the
   library, log a set (haptic, rest alarm, rest timer), edit it, finish into
-  the summary; back closes the sheet, pops the stack, then hands back to
+  the summary, answer how it felt (saved, changed, cleared by pressing the
+  same answer); back closes the sheet, pops the stack, then hands back to
   the system.
 - `tests/catalog.rs`: language parity and every id used exists.

@@ -244,7 +244,7 @@ CREATE TABLE workout_session (        -- sync root, per-field LWW
   routine_day_id    BLOB,
   equipment_profile_id BLOB,
   pool_length_m     INTEGER CHECK (pool_length_m BETWEEN 10 AND 100),
-  feel              INTEGER CHECK (feel BETWEEN 1 AND 5),
+  feel              INTEGER CHECK (feel BETWEEN 1 AND 5),   -- Feeling code: how it felt, NULL = unanswered
   import_batch_id   BLOB,
   note              TEXT CHECK (length(note) <= 2000)
   -- sync columns + field_hlc
@@ -1530,3 +1530,21 @@ Where `crates/store` refines or departs from the sections above.
   for `derived.db` in `local_secret`, so opening runs the KDF once;
   `Store::rekey` moves between passphrase and device key. Logout drops the
   stored key first, then deletes `user.db*` and `user.derived.db*`.
+- **Session feeling.** `workout_session.feel` (in `0001_training.sql` from
+  the start, payload tag 19 of entity 1, pinned in
+  `tests/golden/payload_tags.txt`) holds a `myos_core::session::Feeling`
+  code: 1 Liviano (`Light`), 2 Bien (`Good`), 3 Duro (`Hard`), 4 Al límite
+  (`AtLimit`), pinned in `crates/core/tests/codes.rs`; NULL = unanswered.
+  The column already existed, so no new migration; its `CHECK (1..5)`
+  leaves room for one more code before a migration would have to widen it.
+  `Store::set_session_feeling` writes it (`NULL` clears) and the per-field
+  merge keeps it apart from `ended_at` or `note` edited on another device.
+  `sessions_in` returns `SessionsRead::feelings`; a code a newer build
+  wrote stays stored and reads as unanswered. The server stores the row as
+  an opaque payload (`sync_row`), so nothing to mirror there; a
+  professional with the training grant sees it with the session.
+  **History only, on purpose:** no model reads it. `docs/science/wellbeing.md`
+  bases capacity on the daily check-in's self-reported wellness (Saw et al.
+  2016; Hooper and Mackinnon 1995) and `docs/science/volume-ranges.md` reads
+  effort per set (RIR / RPE); neither documents a whole-session rating as
+  an input, so it does not change capacity, ranges or suggestions.
