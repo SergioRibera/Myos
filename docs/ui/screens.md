@@ -70,4 +70,10 @@ phone at 200 % text (`tests/screens.rs`).
   the summary, answer how it felt (saved, changed, cleared by pressing the
   same answer); back closes the sheet, pops the stack, then hands back to
   the system.
+- `tests/links.rs`: a link delivered while another link's screen is open
+  (shared routine, professional invitation, organization invitation)
+  replaces the whole body; a loopback HTTP server answers the previews per
+  token and records that saving, accepting and joining send the link on
+  screen. The link body is keyed by kind and token, and each preview is
+  stored with the token it was read for.
 - `tests/catalog.rs`: language parity and every id used exists.

@@ -510,6 +510,11 @@ fn seed(store: &mut Store, seed: Seed, theme: Theme) {
 
 /// Start an app over a fresh temporary database seeded with `seed`.
 pub fn start(name: &str, seed_with: Seed, theme: Theme) -> Harness {
+    start_with_server(name, seed_with, theme, "http://127.0.0.1:9")
+}
+
+/// [`start`] against the server at `base`.
+pub fn start_with_server(name: &str, seed_with: Seed, theme: Theme, base: &str) -> Harness {
     let dir = std::env::temp_dir().join(format!(
         "myos-ui-{name}-{}-{}",
         std::process::id(),
@@ -551,7 +556,7 @@ pub fn start(name: &str, seed_with: Seed, theme: Theme) -> Harness {
             platform: Os::Linux,
         },
     };
-    let backend = HttpBackend::new("http://127.0.0.1:9").expect("backend");
+    let backend = HttpBackend::new(base).expect("backend");
     let core = myos_app::App::start(backend, store, platform, "es");
     core.set_online(false);
     Harness {
@@ -582,12 +587,23 @@ pub fn window(
     environment: Environment,
     size: (f32, f32),
 ) -> TestingRunner {
+    window_with(harness, nav, environment, size, myos_ui::Feeds::default())
+}
+
+/// [`window`] fed by `feeds` (links delivered while it is open).
+pub fn window_with(
+    harness: &Harness,
+    nav: Nav,
+    environment: Environment,
+    size: (f32, f32),
+    feeds: myos_ui::Feeds,
+) -> TestingRunner {
     let shell = Shell::from(ShellInit {
         core: harness.core.clone(),
         platform: Rc::new(harness.recorder.clone()),
         links: myos_app::links::PublicLinks::new("https://myos.example").expect("base"),
         environment,
-        feeds: myos_ui::Feeds::default(),
+        feeds,
         start: Some(nav),
     });
     let (mut test, ()) = TestingRunner::new(

@@ -142,11 +142,19 @@ impl Component for LinkScreen {
             LinkKind::ClientInvitation => "link-invitation-title",
             LinkKind::MemberInvitation => "link-org-title",
         });
-        let body = match self.0 {
-            LinkKind::RoutineShare => RoutineLink(link).into_element(),
-            LinkKind::ClientInvitation => InvitationLink(link).into_element(),
-            LinkKind::MemberInvitation => OrgLink(link).into_element(),
+        let (kind, body) = match self.0 {
+            LinkKind::RoutineShare => (0_u8, RoutineLink(link).into_element()),
+            LinkKind::ClientInvitation => (1, InvitationLink(link).into_element()),
+            LinkKind::MemberInvitation => (2, OrgLink(link).into_element()),
         };
+        // Keyed by the link: another link opened over this one mounts a new
+        // body (its own preview, switches and progress) instead of showing
+        // the first link's preview while acting on the second.
+        let body = rect()
+            .width(Size::fill())
+            .key((kind, self.1.as_str()))
+            .child(body)
+            .into_element();
         page(vec![nav_bar(title).into_element(), body])
     }
 }
@@ -170,19 +178,23 @@ impl Component for RoutineLink {
         let link = self.0.clone();
         let (slot, preview) = use_observable(|| Observable::new(Remote::Idle));
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
+        // The preview travels with the link it was read for: saving uses
+        // that link, never a newer one.
+        let read = |core: &Core, link: String| {
+            core.sharing().preview(&link).map(|preview| (link, preview))
+        };
         use_hook({
             let core = shell.core().clone();
             let slot = slot.clone();
             let link = link.clone();
-            move || load(&core, &slot, move |core| core.sharing().preview(&link))
+            move || load(&core, &slot, move |core| read(core, link))
         });
         let retry = {
             let core = shell.core().clone();
             let slot = slot;
-            let link = link.clone();
             move || {
                 let link = link.clone();
-                load(&core, &slot, move |core| core.sharing().preview(&link));
+                load(&core, &slot, move |core| read(core, link));
             }
         };
         let remote = preview.read().clone();
@@ -192,12 +204,13 @@ impl Component for RoutineLink {
         if matches!(*progress.read(), Action::Done) {
             return done_card("link-routine-saved", common::t("link-routine-saved-body"));
         }
-        let Some(data) = remote.data() else {
+        let Some((shown, data)) = remote.data() else {
             return rect().into_element();
         };
         let busy = matches!(*progress.read(), Action::Running);
         let redeem = {
             let core = shell.core().clone();
+            let link = shown.clone();
             move || {
                 let link = link.clone();
                 core.perform(&action, move |app| app.sharing().redeem(&link).map(|_| ()));
@@ -264,19 +277,23 @@ impl Component for InvitationLink {
         // shared); cycle data is its own switch, off until turned on.
         let mut declined = use_state(Vec::<GrantCategory>::new);
         let mut cycle_on = use_state(|| false);
+        // The preview travels with the invitation it was read for:
+        // accepting sends that invitation with the choices made over it.
+        let read = |core: &Core, link: String| {
+            core.consent().preview(&link).map(|preview| (link, preview))
+        };
         use_hook({
             let core = shell.core().clone();
             let slot = slot.clone();
             let link = link.clone();
-            move || load(&core, &slot, move |core| core.consent().preview(&link))
+            move || load(&core, &slot, move |core| read(core, link))
         });
         let retry = {
             let core = shell.core().clone();
             let slot = slot;
-            let link = link.clone();
             move || {
                 let link = link.clone();
-                load(&core, &slot, move |core| core.consent().preview(&link));
+                load(&core, &slot, move |core| read(core, link));
             }
         };
         let remote = preview.read().clone();
@@ -289,7 +306,7 @@ impl Component for InvitationLink {
                 common::t("link-invitation-accepted-body"),
             );
         }
-        let Some(data) = remote.data() else {
+        let Some((shown, data)) = remote.data() else {
             return rect().into_element();
         };
         let offered: Vec<GrantCategory> = data
@@ -334,6 +351,7 @@ impl Component for InvitationLink {
         let busy = matches!(*progress.read(), Action::Running);
         let accept = {
             let core = shell.core().clone();
+            let link = shown.clone();
             let preview = data.clone();
             let choices = choices.clone();
             move || {
@@ -495,7 +513,9 @@ struct OrgLink(String);
 impl Component for OrgLink {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
-        let link = self.0.clone();
+        // The invitation this screen was opened with; a newer link mounts
+        // its own screen.
+        let link = use_hook(|| self.0.clone());
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
         if matches!(*progress.read(), Action::Done) {
             return done_card("link-org-joined", common::t("link-org-joined-body"));
