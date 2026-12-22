@@ -806,26 +806,83 @@ impl ContainerExt for ScaleSelector {}
 
 impl Component for ScaleSelector {
     fn render(&self) -> impl IntoElement {
-        let options = self.options.iter().enumerate().map(|(index, text)| {
-            ScaleOption {
-                label: text.clone(),
-                selected: self.selected == Some(index),
-                on_press: self
-                    .on_select
-                    .clone()
-                    .map(|handler| Action::new(move || handler.call(index))),
-            }
-            .into_element()
+        // Measured: the row's width and the widest label at its natural
+        // width (an invisible probe). The pills share one row while every
+        // label fits a pill; otherwise they flow into balanced rows, so no
+        // label is ever cut.
+        let mut width = use_state(|| None::<f32>);
+        let mut widest = use_state(|| None::<f32>);
+        let count = self.options.len().max(1);
+        let columns = match (width(), widest()) {
+            (Some(width), Some(widest)) => scale_columns(count, width, widest),
+            _ => count,
+        };
+        let options: Vec<Element> = self
+            .options
+            .iter()
+            .enumerate()
+            .map(|(index, text)| {
+                ScaleOption {
+                    label: text.clone(),
+                    selected: self.selected == Some(index),
+                    on_press: self
+                        .on_select
+                        .clone()
+                        .map(|handler| Action::new(move || handler.call(index))),
+                }
+                .into_element()
+            })
+            .collect();
+        let rows = options.chunks(columns).map(|row| {
+            let blanks = columns - row.len();
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::flex())
+                .spacing(Space::SM)
+                .children(row.iter().cloned())
+                .children((0..blanks).map(|_| rect().width(Size::flex(1.)).into_element()))
+                .into_element()
         });
+        let probe = rect()
+            .position(Position::new_absolute())
+            .opacity(0.)
+            .on_sized(move |e: Event<SizedEventData>| {
+                widest.set_if_modified(Some(e.area.width()));
+            })
+            .children(self.options.iter().map(|text| {
+                label()
+                    .text(text.clone())
+                    .text_role(TextRole::Detail)
+                    .font_weight(700)
+                    .max_lines(1)
+                    .into_element()
+            }));
         rect()
             .layout(self.layout.clone())
-            .horizontal()
-            .content(Content::flex())
             .spacing(Space::SM)
             .a11y_role(AccessibilityRole::RadioGroup)
             .a11y_alt(self.name.to_string())
-            .children(options)
+            .on_sized(move |e: Event<SizedEventData>| {
+                width.set_if_modified(Some(e.area.width()));
+            })
+            .children(rows)
+            .child(probe)
     }
+}
+
+/// Pills per row for `count` options in a row `width` px wide whose widest
+/// label is `widest` px: all in one row when they fit, else the fewest rows
+/// that fit, balanced (four options that fit three per row go two and two).
+fn scale_columns(count: usize, width: f32, widest: f32) -> usize {
+    let pill = 2f32.mul_add(ScaleOption::INSET, widest);
+    let (mut fit, mut used) = (0, -Space::SM);
+    while fit < count && used + Space::SM + pill <= width {
+        used += Space::SM + pill;
+        fit += 1;
+    }
+    let rows = count.div_ceil(fit.max(1));
+    count.div_ceil(rows)
 }
 
 #[derive(Clone, PartialEq)]
@@ -833,6 +890,11 @@ struct ScaleOption {
     label: Cow<'static, str>,
     selected: bool,
     on_press: Option<Action>,
+}
+
+impl ScaleOption {
+    /// Minimum space between the label and the pill's ends.
+    const INSET: f32 = 8.;
 }
 
 impl Component for ScaleOption {
@@ -863,6 +925,7 @@ impl Component for ScaleOption {
             .center()
             .corner_radius(height / 2.)
             .background(use_press_fill(fill))
+            .padding((0., Self::INSET))
             .border(border)
             .child(
                 label()
@@ -870,8 +933,7 @@ impl Component for ScaleOption {
                     .text_role(TextRole::Detail)
                     .font_weight(700)
                     .color(ink)
-                    .max_lines(1)
-                    .text_overflow(TextOverflow::Ellipsis),
+                    .max_lines(1),
             )
             .a11y_builder({
                 let selected = self.selected;

@@ -43,7 +43,7 @@ the keyboard ring.
 | `SegmentedControl` | Soft (mobile) and Strong (B2B site filter) |
 | `NumberStepper` | set logging (PESO / REPS): value, unit, at min / at max |
 | `Stepper` (Stepper) | compact − value +, at min / max |
-| `ScaleSelector` | how a session felt, RIR; none or one selected |
+| `ScaleSelector` | how a session felt, RIR; none or one selected. One row of equal pills (Penpot `sensacion / …`, 82 px at 390 px); it measures its width and its widest label (an invisible probe) and flows into the fewest balanced rows where every label fits its pill, never an ellipsis (`tests/scale_selector.rs`) |
 | `Slider` | continuous or stepped; drag, click, arrow keys, Home / End; disabled |
 | `Switch` (Switch) | on, off, disabled |
 | `SelectOption` (Opción de selección) | selected, not selected, disabled |
