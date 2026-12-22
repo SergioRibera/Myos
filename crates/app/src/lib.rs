@@ -416,6 +416,24 @@ impl<B: Backend> App<B> {
         self.core.with_syncer(Syncer::sync_now);
     }
 
+    /// Today on the user's clock.
+    #[must_use]
+    pub fn today(&self) -> jiff::civil::Date {
+        self.core.clock().today()
+    }
+
+    /// Now.
+    #[must_use]
+    pub fn now(&self) -> jiff::Timestamp {
+        self.core.clock().now()
+    }
+
+    /// Minutes from UTC of the user's clock.
+    #[must_use]
+    pub fn offset_min(&self) -> i16 {
+        self.core.clock().offset_min()
+    }
+
     /// Sign-in methods this device offers.
     #[must_use]
     pub fn sign_in_methods(&self) -> Vec<SignInMethod> {

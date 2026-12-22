@@ -502,24 +502,75 @@ fn snoozing_into_the_past_is_refused() {
 }
 
 #[test]
+fn an_invitation_is_accepted_for_no_more_than_it_asked() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let consent = harness.app.consent();
+    let asked = myos_api::links::LinkPreview {
+        professional_id: Uuid::from_u128(77),
+        professional_name: "Coach".into(),
+        professional_kind: myos_api::orgs::ProfessionalKind::Trainer,
+        org_name: None,
+        categories: myos_api::GrantCategory::ALL.to_vec(),
+        cycle_level: Some(CycleLevel::Limited),
+        expires_at_ms: 0,
+    };
+    let training_only = myos_api::links::LinkPreview {
+        categories: vec![myos_api::GrantCategory::Training],
+        cycle_level: None,
+        ..asked.clone()
+    };
+    assert!(
+        matches!(
+            consent.accept(
+                "https://myos.example/i/invite-ok",
+                &training_only,
+                &[GrantChoice::of(myos_api::GrantCategory::Body)],
+            ),
+            Err(AppError::Invalid { field: "grants" })
+        ),
+        "nothing the invitation did not ask for"
+    );
+    assert!(
+        consent
+            .accept(
+                "https://myos.example/i/invite-ok",
+                &asked,
+                &[GrantChoice::cycle(CycleLevel::Full)],
+            )
+            .is_err(),
+        "no wider cycle access than asked"
+    );
+}
+
+#[test]
 fn accepting_an_invitation_and_deliveries_adds_them_here() {
     let parts = Parts::new();
     let harness = signed_in(&parts);
     let consent = harness.app.consent();
+    let asked = myos_api::links::LinkPreview {
+        professional_id: Uuid::from_u128(77),
+        professional_name: "Coach".into(),
+        professional_kind: myos_api::orgs::ProfessionalKind::Trainer,
+        org_name: None,
+        categories: myos_api::GrantCategory::ALL.to_vec(),
+        cycle_level: Some(CycleLevel::Limited),
+        expires_at_ms: 0,
+    };
     assert!(
         consent
-            .accept("https://myos.example/i/invite-ok", &[])
+            .accept("https://myos.example/i/invite-ok", &asked, &[])
             .is_err(),
         "something must be shared"
     );
     let mut choices = GrantChoice::everything();
     choices.push(GrantChoice::cycle(CycleLevel::Limited));
     let link = consent
-        .accept("https://myos.example/i/invite-ok", &choices)
+        .accept("https://myos.example/i/invite-ok", &asked, &choices)
         .unwrap();
     assert_eq!(link.grants.len(), 5);
     let wrong = consent
-        .accept("https://myos.example/i/expired", &choices)
+        .accept("https://myos.example/i/expired", &asked, &choices)
         .unwrap_err();
     assert_eq!(wrong.user_error().id, ErrorId::InvalidLink);
 

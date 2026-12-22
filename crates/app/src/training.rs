@@ -7,6 +7,7 @@ use std::sync::Arc;
 use jiff::civil::Date;
 use myos_core::analysis::Analysis;
 use myos_core::exercise::{Exercise, ExerciseId, ExerciseLookup};
+use myos_core::load::SetEquivalents;
 use myos_core::muscle::Muscle;
 use myos_core::records::Record;
 use myos_core::routine::{
@@ -597,4 +598,410 @@ fn planned_day(
             })
             .collect(),
     })
+}
+
+/// How long a session without an end still counts as being logged.
+const LIVE_WINDOW_HOURS: i64 = 12;
+/// Weeks shown in a muscle's history.
+const MUSCLE_WEEKS: i64 = 8;
+/// Sessions searched back for an exercise's previous sets.
+const PREVIOUS_DAYS: i64 = 180;
+
+/// A session being logged now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiveSessionView {
+    /// The session.
+    pub id: SessionId,
+    /// Its training day.
+    pub day: Date,
+    /// Start.
+    pub started_at: jiff::Timestamp,
+    /// The routine version it follows.
+    pub routine_version: Option<RoutineVersionId>,
+}
+
+/// One exercise's part in a muscle's week.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MuscleSource {
+    /// The exercise.
+    pub exercise: NamedExercise,
+    /// Set equivalents it credited to the muscle (mean of both sides).
+    pub volume: f64,
+    /// Part of `volume` that is an estimate.
+    pub estimated: f64,
+}
+
+/// A muscle's detail screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MuscleDetail {
+    /// This week.
+    pub load: MuscleLoad,
+    /// The week has ended (a deficit is final).
+    pub week_complete: bool,
+    /// Volume of the last weeks, oldest first, this week last.
+    pub weeks: Vec<(DaySpan, f64)>,
+    /// Exercises that loaded it this week, largest first.
+    pub sources: Vec<MuscleSource>,
+}
+
+/// An exercise in the library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryEntry {
+    /// Id and name.
+    pub exercise: NamedExercise,
+    /// Prime movers.
+    pub primary: Vec<Muscle>,
+    /// Assisting muscles.
+    pub secondary: Vec<Muscle>,
+    /// What it needs.
+    pub equipment: myos_core::equipment::EquipmentSet,
+    /// How it is measured.
+    pub modality: myos_core::exercise::Modality,
+    /// Level it suits.
+    pub level: Option<myos_core::profile::Level>,
+    /// Doable with the default equipment profile (always true without one).
+    pub available: bool,
+}
+
+/// What the library lists.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LibraryFilter {
+    /// Text typed in the search field; empty lists everything.
+    pub query: String,
+    /// Exercises that train this muscle (primary or secondary).
+    pub muscle: Option<Muscle>,
+    /// Only exercises the default equipment profile allows.
+    pub my_equipment: bool,
+    /// Only exercises measured this way.
+    pub modality: Option<myos_core::exercise::Modality>,
+}
+
+/// What a finished (or reviewed) session did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionSummary {
+    /// The session with its sets.
+    pub session: SessionView,
+    /// Start and end (`None` while open).
+    pub ended_at: Option<jiff::Timestamp>,
+    /// Set equivalents it added per muscle, largest first, with the status
+    /// the muscle's week is in now.
+    pub muscles: Vec<(MuscleLoad, f64)>,
+    /// Kilograms moved (load × reps of strength sets).
+    pub tonnage_kg: f64,
+}
+
+impl<B: Backend> Training<B> {
+    /// The session being logged, if one started in the last hours and has
+    /// no end.
+    pub fn live_session(&self) -> Result<Option<LiveSessionView>, AppError> {
+        let since = self
+            .core
+            .clock()
+            .now()
+            .checked_sub(jiff::SignedDuration::from_hours(LIVE_WINDOW_HOURS))
+            .unwrap_or_else(|_| self.core.clock().now());
+        self.core.db.read("read live session", |store| {
+            Ok(store.live_session(since)?.map(|live| LiveSessionView {
+                id: live.id,
+                day: live.day,
+                started_at: live.started_at,
+                routine_version: live.routine_version,
+            }))
+        })
+    }
+
+    /// One muscle: this week against its range, the last weeks and the
+    /// exercises behind it.
+    #[must_use]
+    pub fn muscle(&self, muscle: Muscle) -> Screen<MuscleDetail> {
+        let catalog = match self.refresh_derived() {
+            Ok(catalog) => catalog,
+            Err(error) => return Screen::Failed(error.user_error()),
+        };
+        let today = self.core.clock().today();
+        Screen::from_result(self.core.db.read("read muscle", |store| {
+            let analysis = store.analyze_week(today, today, &catalog)?;
+            let report = store.cached_week(today)?;
+            let load = muscle_loads(report.as_ref(), &analysis)
+                .into_iter()
+                .find(|load| load.muscle == muscle)
+                .ok_or(myos_store::Error::NotFound("muscle"))?;
+            let mut weeks = Vec::new();
+            for back in (0..MUSCLE_WEEKS).rev() {
+                let day = today
+                    .checked_sub(jiff::Span::new().weeks(back))
+                    .map_err(|_| myos_store::Error::OutOfRange("week"))?;
+                let volume = store
+                    .cached_week(day)?
+                    .map_or(0.0, |week| week.volume.get(muscle).total().get());
+                weeks.push((DaySpan::iso_week(day), volume));
+            }
+            let parts = store.week_by_exercise(today, &catalog)?;
+            let ids: Vec<ExerciseId> = parts.iter().map(|(id, _)| *id).collect();
+            let names = self.names(store, &ids)?;
+            let mut sources: Vec<MuscleSource> = parts
+                .into_iter()
+                .filter_map(|(id, part)| {
+                    let volume = part.volume.get(muscle).total().get();
+                    (volume > 0.0).then(|| MuscleSource {
+                        exercise: named(&names, id),
+                        volume,
+                        estimated: part.estimated.get(muscle).total().get(),
+                    })
+                })
+                .collect();
+            sources.sort_by(|a, b| b.volume.total_cmp(&a.volume));
+            Ok(MuscleDetail {
+                load,
+                week_complete: analysis.complete,
+                weeks,
+                sources,
+            })
+        }))
+    }
+
+    /// The exercise library: catalog and custom exercises matching
+    /// `filter`, by name.
+    #[must_use]
+    pub fn library(&self, filter: &LibraryFilter) -> Screen<Vec<LibraryEntry>> {
+        let catalog = match self.refresh_derived() {
+            Ok(catalog) => catalog,
+            Err(error) => return Screen::Failed(error.user_error()),
+        };
+        if catalog.is_empty() {
+            return Screen::Empty(Empty::NoCatalog);
+        }
+        let language = self.core.language();
+        let result = self.core.db.read("read library", |store| {
+            let equipment = store.default_equipment()?;
+            let query = filter.query.trim();
+            let mut definitions: Vec<&myos_core::exercise::Exercise> = if query.is_empty() {
+                catalog.active().collect()
+            } else {
+                store
+                    .search_exercises(query, &language, LIBRARY_SEARCH_LIMIT)?
+                    .into_iter()
+                    .filter_map(|hit| catalog.exercise(hit.id))
+                    .collect()
+            };
+            definitions.retain(|exercise| {
+                let trains = filter.muscle.is_none_or(|muscle| {
+                    exercise.targets.iter().any(|target| {
+                        target.muscle == muscle
+                            && target.role != myos_core::muscle::MuscleRole::Stabilizer
+                    })
+                });
+                let fits = !filter.my_equipment
+                    || equipment.is_none_or(|set| exercise.equipment.is_subset(set));
+                let measured = filter
+                    .modality
+                    .is_none_or(|modality| exercise.modality == modality);
+                trains && fits && measured
+            });
+            let ids: Vec<ExerciseId> = definitions.iter().map(|exercise| exercise.id).collect();
+            let names = self.names(store, &ids)?;
+            let mut entries: Vec<LibraryEntry> = definitions
+                .into_iter()
+                .map(|exercise| {
+                    let role = |wanted| {
+                        exercise
+                            .targets
+                            .iter()
+                            .filter(|target| target.role == wanted)
+                            .map(|target| target.muscle)
+                            .collect()
+                    };
+                    LibraryEntry {
+                        exercise: named(&names, exercise.id),
+                        primary: role(myos_core::muscle::MuscleRole::Primary),
+                        secondary: role(myos_core::muscle::MuscleRole::Secondary),
+                        equipment: exercise.equipment,
+                        modality: exercise.modality,
+                        level: exercise.level,
+                        available: equipment.is_none_or(|set| exercise.equipment.is_subset(set)),
+                    }
+                })
+                .collect();
+            if query.is_empty() {
+                entries.sort_by(|a, b| a.exercise.name.cmp(&b.exercise.name));
+            }
+            Ok(entries)
+        });
+        Screen::from_result_or_empty(result, |entries: &Vec<LibraryEntry>| {
+            entries.is_empty().then_some(Empty::NothingInPeriod)
+        })
+    }
+
+    /// The sets of `exercise` in the latest session before `session`, for
+    /// the "previous" column while logging.
+    pub fn previous_sets(
+        &self,
+        exercise: ExerciseId,
+        session: SessionId,
+    ) -> Result<Vec<SetRecord>, AppError> {
+        let today = self.core.clock().today();
+        let first = today
+            .checked_sub(jiff::Span::new().days(PREVIOUS_DAYS))
+            .unwrap_or(today);
+        let span = DaySpan::new(first, today).unwrap_or_else(|| DaySpan::iso_week(today));
+        self.core.db.read("read previous sets", |store| {
+            let sessions = store.sessions_in(span)?.sessions;
+            Ok(sessions
+                .iter()
+                .rev()
+                .filter(|candidate| candidate.id != session)
+                .find(|candidate| candidate.sets.iter().any(|set| set.exercise == exercise))
+                .map(|candidate| {
+                    candidate
+                        .sets
+                        .iter()
+                        .filter(|set| set.exercise == exercise)
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default())
+        })
+    }
+
+    /// A session's summary: what it added per muscle, its tonnage and
+    /// records.
+    #[must_use]
+    pub fn summary(&self, session: SessionId, day: Date) -> Screen<SessionSummary> {
+        let view = match self.session(session, day, None) {
+            Screen::Ready(view) => view,
+            Screen::Empty(empty) => return Screen::Empty(empty),
+            Screen::Failed(error) => return Screen::Failed(error),
+        };
+        let catalog = match self.refresh_derived() {
+            Ok(catalog) => catalog,
+            Err(error) => return Screen::Failed(error.user_error()),
+        };
+        let today = self.core.clock().today();
+        Screen::from_result(self.core.db.read("read summary", |store| {
+            let times = store.session_times(session)?;
+            let part = store.session_volume(session, day, &catalog)?;
+            let analysis = store.analyze_week(day, today, &catalog)?;
+            let report = store.cached_week(day)?;
+            let mut muscles: Vec<(MuscleLoad, f64)> = muscle_loads(report.as_ref(), &analysis)
+                .into_iter()
+                .filter_map(|load| {
+                    let added = part.volume.get(load.muscle).total().get();
+                    (added > 0.0).then_some((load, added))
+                })
+                .collect();
+            muscles.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let tonnage_kg = view
+                .groups
+                .iter()
+                .flat_map(|group| &group.sets)
+                .filter_map(|(_, set)| Some(set.load?.kg() * f64::from(set.reps?)))
+                .sum();
+            Ok(SessionSummary {
+                session: view,
+                ended_at: times.ended_at,
+                muscles,
+                tonnage_kg,
+            })
+        }))
+    }
+}
+
+/// Exercises read per library search.
+const LIBRARY_SEARCH_LIMIT: u32 = 200;
+
+/// The body map over a period.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapView {
+    /// The days covered (whole ISO weeks, this one last).
+    pub span: DaySpan,
+    /// Weeks averaged.
+    pub weeks: u8,
+    /// Muscles in [`Muscle::ALL`] order: mean weekly volume against the
+    /// weekly range.
+    pub muscles: Vec<MuscleLoad>,
+    /// The current week has ended.
+    pub week_complete: bool,
+    /// Sets counted over the period.
+    pub counted_sets: u32,
+}
+
+impl<B: Backend> Training<B> {
+    /// The body map of the last `weeks` ISO weeks (1 = this week): mean
+    /// weekly volume per muscle against the weekly ranges in force.
+    #[must_use]
+    pub fn map(&self, weeks: u8) -> Screen<MapView> {
+        let weeks = weeks.max(1);
+        let catalog = match self.refresh_derived() {
+            Ok(catalog) => catalog,
+            Err(error) => return Screen::Failed(error.user_error()),
+        };
+        let today = self.core.clock().today();
+        let result = self.core.db.read("read map", |store| {
+            let analysis = store.analyze_week(today, today, &catalog)?;
+            // Thousandths per muscle and side, summed over the weeks.
+            let mut sums: HashMap<Muscle, [i64; 4]> = HashMap::new();
+            let mut counted = 0_u32;
+            let mut first = today;
+            for back in 0..i64::from(weeks) {
+                let day = today
+                    .checked_sub(jiff::Span::new().weeks(back))
+                    .map_err(|_| myos_store::Error::OutOfRange("week"))?;
+                first = DaySpan::iso_week(day).first();
+                if let Some(week) = store.cached_week(day)? {
+                    counted += week.counted_sets;
+                    for muscle in Muscle::ALL {
+                        let all = week.volume.get(muscle);
+                        let guess = week.estimated.get(muscle);
+                        let entry = sums.entry(muscle).or_default();
+                        entry[0] += all.left.to_milli();
+                        entry[1] += all.right.to_milli();
+                        entry[2] += guess.left.to_milli();
+                        entry[3] += guess.right.to_milli();
+                    }
+                }
+            }
+            let mean = |sum: i64| SetEquivalents::from_milli(sum / i64::from(weeks));
+            let mut volume = myos_core::volume::MuscleVolume::default();
+            let mut estimate = myos_core::volume::MuscleVolume::default();
+            for (muscle, [left, right, guess_left, guess_right]) in sums {
+                volume.set(
+                    muscle,
+                    myos_core::volume::SideVolume {
+                        left: mean(left),
+                        right: mean(right),
+                    },
+                );
+                estimate.set(
+                    muscle,
+                    myos_core::volume::SideVolume {
+                        left: mean(guess_left),
+                        right: mean(guess_right),
+                    },
+                );
+            }
+            let report = VolumeReport {
+                volume,
+                estimated: estimate,
+                ..VolumeReport::compute(
+                    DaySpan::iso_week(today),
+                    myos_core::load::LoadModel::default(),
+                    std::iter::empty(),
+                    &catalog,
+                    &myos_core::volume::NoReferences,
+                )
+            };
+            let span = DaySpan::new(first, DaySpan::iso_week(today).last())
+                .ok_or(myos_store::Error::OutOfRange("span"))?;
+            Ok(MapView {
+                span,
+                weeks,
+                muscles: muscle_loads(Some(&report), &analysis),
+                week_complete: analysis.complete,
+                counted_sets: counted,
+            })
+        });
+        Screen::from_result_or_empty(result, |view: &MapView| {
+            (view.counted_sets == 0).then_some(Empty::NothingInPeriod)
+        })
+    }
 }
