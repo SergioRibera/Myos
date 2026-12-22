@@ -165,6 +165,8 @@ CREATE TABLE profile (
   birth_year  INTEGER CHECK (birth_year BETWEEN 1900 AND 2100),
   sex         INTEGER CHECK (sex BETWEEN 0 AND 255),
   height_mm   INTEGER CHECK (height_mm BETWEEN 500 AND 2800),
+  hr_max_bpm  INTEGER CHECK (hr_max_bpm BETWEEN 100 AND 250),   -- entered maximum heart rate
+  hr_rest_bpm INTEGER CHECK (hr_rest_bpm BETWEEN 25 AND 120),   -- entered resting heart rate
   -- sync columns + field_hlc
 ) STRICT;
 
@@ -205,7 +207,10 @@ CREATE TABLE custom_exercise (        -- aggregate root, per-row LWW
   modality        INTEGER NOT NULL CHECK (modality BETWEEN 0 AND 255),
   cardio_activity INTEGER CHECK (cardio_activity BETWEEN 0 AND 65535),
   name            TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
-  based_on        BLOB CHECK (based_on IS NULL OR length(based_on) = 16)
+  based_on        BLOB CHECK (based_on IS NULL OR length(based_on) = 16),
+  movement_mask   INTEGER NOT NULL DEFAULT 0,   -- MovementPattern codes, bit code - 1
+  equipment_mask  INTEGER NOT NULL DEFAULT 0,   -- Equipment codes needed (all); 0 = body weight
+  level           INTEGER CHECK (level BETWEEN 0 AND 255)
   -- sync columns
 ) STRICT;
 
@@ -219,8 +224,10 @@ CREATE TABLE custom_exercise_target ( -- aggregate member
 ```
 
 Equipment profiles follow the same root + member shape
-(`equipment_profile`, `equipment_profile_item(profile_id, equipment, max_load_g)`,
-one default enforced by a partial unique index).
+(`equipment_profile(name, is_default)`, `equipment_profile_item(profile_id,
+equipment, max_load_g)`, `equipment` an `Equipment` code). Setting a
+profile as default clears the flag on the others; with two defaults from
+two devices the newest by clock wins on read.
 
 ### 4.4 Training log
 
@@ -372,11 +379,12 @@ CREATE TABLE calibration_result (     -- what was declared / measured, never a c
   -- sync columns
 ) STRICT;
 
-CREATE TABLE volume_range_override (  -- id = HMAC(user_key, muscle ‖ goal ‖ level)
+CREATE TABLE volume_range_override (  -- id = HMAC(user_key, muscle ‖ goal ‖ level), codes as u16 BE
   id BLOB PRIMARY KEY CHECK (length(id) = 16),
   muscle INTEGER NOT NULL, goal INTEGER NOT NULL, level INTEGER NOT NULL,
-  min_milli INTEGER NOT NULL, max_milli INTEGER NOT NULL,
-  set_by_user_id BLOB, set_at INTEGER NOT NULL,
+  min_milli INTEGER NOT NULL, max_milli INTEGER NOT NULL,   -- max = the range's upper bound
+  target_milli INTEGER,                                     -- NULL: midpoint of min and max
+  set_by_user_id BLOB, set_at INTEGER NOT NULL,             -- NULL author: the user
   UNIQUE (muscle, goal, level),
   CHECK (max_milli >= min_milli)
   -- sync columns
@@ -437,17 +445,29 @@ CREATE TABLE suggestion (             -- immutable after creation
   rule INTEGER NOT NULL, rule_version INTEGER NOT NULL, model INTEGER NOT NULL,
   muscle INTEGER, kind INTEGER NOT NULL,
   confidence_bp INTEGER NOT NULL CHECK (confidence_bp BETWEEN 0 AND 10000),
-  inputs BLOB NOT NULL                -- TLV of the numbers used
+  inputs BLOB NOT NULL,               -- TLV: template, basis, confidence, numbers (§10)
+  -- analysis context, NULL for suggestions not made by the weekly analysis:
+  subject BLOB,                       -- kind byte + muscle / pair code (u16 BE) | exercise id | nothing
+  week_day INTEGER,                   -- Monday of the evaluated week
+  goal INTEGER, level INTEGER, phase INTEGER, band INTEGER, range_model INTEGER,
+  notify INTEGER NOT NULL DEFAULT 0, estimated INTEGER NOT NULL DEFAULT 0
   -- sync columns
 ) STRICT;
+CREATE INDEX suggestion_rule_subject ON suggestion (rule, subject, created_at) WHERE deleted_at IS NULL;
 
 CREATE TABLE suggestion_response (    -- append-only; latest wins for display
   id BLOB PRIMARY KEY CHECK (length(id) = 16),
   suggestion_id BLOB NOT NULL,
-  response INTEGER NOT NULL, reason INTEGER, at INTEGER NOT NULL
+  response INTEGER NOT NULL, reason INTEGER, at INTEGER NOT NULL,
+  snooze_until INTEGER,               -- set exactly when response = snoozed
+  context BLOB                        -- TLV of the state when answered (§10)
   -- sync columns
 ) STRICT;
 ```
+
+`rule` is an `analysis::Rule` code, `kind` a `SuggestionKind` (deficit,
+excess, imbalance, deload, exercise, spike, frequency, intensity),
+`response` accepted, ignored, not applicable or snoozed.
 
 ### 4.10 Attachments, reminders
 
@@ -566,6 +586,11 @@ CREATE TABLE e1rm (exercise_id BLOB, day INTEGER, formula INTEGER, value_g INTEG
 CREATE TABLE week_volume (week_day INTEGER, model INTEGER, muscle INTEGER, left_milli INTEGER, right_milli INTEGER,
   est_left_milli INTEGER, est_right_milli INTEGER,           -- part estimated from cardio / swimming
   PRIMARY KEY (week_day, model, muscle)) STRICT, WITHOUT ROWID;
+CREATE TABLE week_summary (week_day INTEGER, model INTEGER, counted INTEGER, estimated INTEGER, effort_assumed INTEGER,
+  intensity_unknown INTEGER, pace_assumed INTEGER, stroke_assumed INTEGER,
+  hr_max_assumed INTEGER,                                    -- intensity from an age-predicted HRmax
+  skipped_warmup INTEGER, skipped_cardio INTEGER, skipped_swimming INTEGER, skipped_no_volume INTEGER,
+  unknown_exercise INTEGER, PRIMARY KEY (week_day, model)) STRICT, WITHOUT ROWID;
 CREATE TABLE personal_record (exercise_id BLOB, kind INTEGER, formula INTEGER, value INTEGER, set_id BLOB, achieved_at INTEGER,
   PRIMARY KEY (exercise_id, kind, formula)) STRICT, WITHOUT ROWID;
 CREATE TABLE routine_item_index (version_id BLOB, item_id BLOB, exercise_id BLOB, PRIMARY KEY (version_id, item_id)) STRICT, WITHOUT ROWID;
@@ -587,18 +612,23 @@ table here; `derived.db` is rebuilt from `user.db`, so it needs no migration.
 - `muscle(code PK, parent_code, region, lateral)` — wire codes, independent of
   the Rust array index; subzones are children.
 - `exercise(id PK = UUIDv5(slug), slug UNIQUE, modality, cardio_activity,
-  level, mechanic, force, unilateral, status, replaced_by)`; never deleted,
-  retired rows point to `replaced_by` (acyclic). `cardio_activity` is a
-  `CardioActivity` code, set on cardio rows only.
+  movement_mask, equipment_mask, level, status, replaced_by)`; never
+  deleted, retired rows point to `replaced_by` (acyclic). `cardio_activity`
+  is a `CardioActivity` code, set on cardio rows only; `movement_mask` and
+  `equipment_mask` hold `MovementPattern` / `Equipment` codes as bits
+  (bit `code − 1`; equipment = everything needed, 0 = body weight);
+  `level` a `Level` code.
 - `exercise_name(rid INTEGER PRIMARY KEY, exercise_id, lang, name, aliases,
   UNIQUE(exercise_id, lang))` + `exercise_search` FTS5
   (`content_rowid='rid'`, `unicode61 remove_diacritics 2`, `prefix='2 3'`,
   `lang UNINDEXED`), optimized in CI.
-- `exercise_target`, `exercise_equipment`, `exercise_alternative`,
+- `exercise_target`, `exercise_alternative`,
   `exercise_text(lang, kind, position)`, `exercise_media`,
   `exercise_provenance(exercise_id, source_id, external_id)`.
-- `volume_range(goal, level, muscle, min_milli, max_milli, version)`,
-  `measurement_kind(code, unit, lateral, min, max, scale)`.
+- `measurement_kind(code, unit, lateral, min, max, scale)`. Reference
+  volume ranges are not a catalog table: they are versioned in code
+  (`RangeModel`, `docs/science/volume-ranges.md`) so a catalog update never
+  changes why an earlier suggestion fired.
 - `food(id, kind, status, replaced_by)` + `food_nutrient(food_id, nutrient,
   amount_100g)` as the only nutrient source; `nutrient(code, unit, name)`;
   `food_name` + `food_search` (same FTS shape), `food_portion`,
@@ -748,18 +778,20 @@ Where `crates/store` refines or departs from the sections above.
   `followed_version_id`; only `Follow` tracks the upstream version.
 - **Calibration.** `calibration_result` stores `protocol`, `value` and
   `unit` (grams, reps, ms, meters); there is no separate `kind`.
-- **`derived.db` (schema 2).** `derived_meta` (schema, watermark on
-  `local_seq`, load model, catalog version), `e1rm(exercise_id, day,
+- **`derived.db` (schema 3).** `derived_meta` (schema, watermark on
+  `local_seq`, load model, catalog version, heart-rate fingerprint of
+  birth year + entered maximum + resting rate), `e1rm(exercise_id, day,
   formula, value_g, session_id, flags)`, `week_volume(week_day, model,
   muscle, left_milli, right_milli, est_left_milli, est_right_milli)` (the
   `est_*` part comes from cardio and swimming, which the UI labels
   "≈ estimado") and `week_summary` (counted and estimated sets; sets with
-  assumed effort, unknown 1RM, distance-only timing or no stroke; sets
+  assumed effort, unknown 1RM, distance-only timing, no stroke or an
+  age-predicted maximum heart rate; sets
   skipped as warm-up, cardio, swimming, no volume or unknown exercise). Refresh recomputes the days touched since the
   watermark (sets, sessions, and every day using a changed user exercise)
   and every week from the earliest of them on, since a new estimate moves
-  later intensity references. A different load model or catalog version, or
-  an unreadable file, rebuilds everything.
+  later intensity references. A different load model, catalog version or
+  heart-rate fingerprint, or an unreadable file, rebuilds everything.
 - **Weighted load v2 (`LoadModel::WeightedV2`, code 2, the default).**
   Sets of reps and holds are counted exactly as v1 (code 1). Cardio and
   swimming, skipped by v1, get an estimated load:
@@ -778,6 +810,16 @@ Where `crates/store` refines or departs from the sections above.
   (`myos_core::cardio`), versioned with the model, not in a catalog
   `cardio_factor` table: a catalog update must never change history. `SetLoad::is_estimate` and
   `VolumeReport::estimated` carry the "estimate" flag to the UI.
+- **Weighted load v3 (`LoadModel::WeightedV3`, code 3, the default).** v2
+  plus the average heart rate (`hr_avg_bpm`) of a cardio or swimming set
+  without zones, read as a zone against the maximum heart rate: the
+  entered `profile.hr_max_bpm`, else Tanaka's `208 − 0.7 × age` from the
+  birth year (flagged `heart_rate_max`). With `profile.hr_rest_bpm` the
+  average is read on the heart-rate reserve. Precedence: zones, average
+  heart rate, effort rating, default. Only sets with an average and no
+  zones change from v2, which is why it is a new version. Derivation and
+  sources in `docs/science/cardio-load.md` §3.1; references reach the
+  engine through `ReferenceLookup::heart_rate_max` (`WithHeartRate`).
 - **Catalog schema 2.** `catalog.db` `schema_version` 2 adds
   `exercise.cardio_activity`; the food-facts files stay at 1 (each file has
   its own `Reference::schema_version`). The pipeline maps the
@@ -786,8 +828,79 @@ Where `crates/store` refines or departs from the sections above.
   `myos-walking`, `myos-hiking`, `myos-swimming` (Spanish names as
   `human` rows in `es.tsv`).
 - **User exercises.** `create_custom_exercise` / `update_custom_exercise`
-  take the cardio activity (refused on non-cardio modalities) and write
-  `cardio_activity`; an unknown code reads as none.
+  take an `ExerciseDraft` (name, modality, cardio activity, targets,
+  movement patterns, equipment, level); the activity is refused on
+  non-cardio modalities; an unknown activity or level code reads as none,
+  unknown mask bits are kept as they are.
+- **Catalog schema 3.** `exercise.movement_mask`, `equipment_mask` and
+  `level` (`CATALOG_SCHEMA_VERSION` 3; older files are refused). The
+  pipeline (`tools/catalog-build/src/tags.rs`) classifies free-exercise-db
+  entries: patterns from the name first (lift names say what the lift is:
+  "row", "pulldown", "overhead press", "lunge"…), then from `force`,
+  `mechanic` and the primary muscles, and a curated table by source id for
+  the 24 entries neither rule classifies; cardio entries are locomotion.
+  Equipment from the source field (`body only` = none, `other` = Other),
+  plus a pull-up bar when the name says pull-up / chin-up / hanging /
+  muscle-up, and a bench for free-weight entries named bench, incline,
+  decline, lying, preacher or prone. Level: beginner, intermediate,
+  expert → advanced. Myos rows: locomotion, beginner, swimming needs a
+  pool. `Catalog::active()` lists the non-retired rows.
+- **Equipment profiles.** `create_equipment_profile`,
+  `update_equipment_profile`, `delete_equipment_profile`,
+  `equipment_profiles` (default first), `default_equipment` (`None` until
+  the user says what they have: suggestions then do not filter). Synced as
+  entity 24 with its items as members.
+- **Migration 0003 (`0003_analysis.sql`).** Adds the columns of this
+  section to `custom_exercise`, `profile`, `volume_range_override`,
+  `suggestion` and `suggestion_response`, and the
+  `suggestion_rule_subject` index; payload tags appended
+  (`tests/golden/payload_tags.txt`).
+- **Reference ranges and analysis.** `myos_core::ranges` (versioned
+  `RangeModel::ReferenceV1`: goal × level table, tiers A–D, age ≥ 65,
+  overrides, phases incl. the maintenance floor and implicit tapers before
+  high / medium priority events) and `myos_core::analysis` (19 rules with
+  codes and versions, evidence basis, confidence, estimate flag,
+  notification policy, severity band, explanation templates with typed
+  parameters, cold start). Every number and threshold is derived in
+  `docs/science/volume-ranges.md`. `PhaseKind::Maintenance` (code 6) was
+  added for the maintenance floor. `Store::analyze_week(day, today,
+  catalog)` reads the cached weeks (call `refresh_derived` first; a week
+  missing from the cache counts as untrained), the sessions of the week and
+  the four before, `goal_on` the week's last day, the profile, phases and
+  events up to two weeks past the week, and the overrides.
+- **Range overrides.** `set_range_override` / `delete_range_override` /
+  `range_overrides`: one row per muscle, goal and level (natural key, so
+  every device and the account rewrite on `attach_account` agree; the
+  rewrite now also covers `volume_range_override`). `set_by_user_id` NULL
+  = the user, else the professional's account id.
+- **Suggestion lifecycle.** `record_findings(analysis, now)` writes one
+  suggestion per finding unless the latest live suggestion of the same
+  rule and subject still covers it: another goal, level, phase, rule
+  version or range model always suggests again; unanswered covers 14 days
+  of weeks; accepted waits 14 days; ignored waits 28 days unless the band
+  rose; not applicable waits for a new context; snoozed waits for
+  `snooze_until`. Only synced rows are read, so devices agree.
+  `open_suggestions(now, today)` lists the newest per rule and subject
+  that are unanswered or whose snooze ended, for weeks at most 14 days
+  back, with the explanation rebuilt from what was stored.
+  `answer_suggestion` refuses a snooze without an end (or an end on
+  another answer) and stores `context`. `suggestion_answers` reads them
+  back.
+- **`suggestion.inputs` TLV.** Tag 1 template (`analysis::Template`), 2
+  basis, 3 confidence, `100 + InputKey` code for each number (zigzag
+  varint: volumes in thousandths, ratios in basis points, loads in grams,
+  codes as codes). `Explanation::from_parts(template, subject, inputs)`
+  rebuilds the explanation; `store::insights::{encode_inputs,
+  decode_inputs}`.
+- **`suggestion_response.context` TLV.** Tag 1 Monday of the week of the
+  answer (days, UTC day of `at`), 2 goal, 3 level, 4 phase kind, 5 the
+  suggestion's muscle volume that week from the cache (thousandths).
+- **Exercise candidates.** `exercise_candidates(analysis, finding,
+  catalog.active(), limit)`: the request the finding calls for
+  (`suggest::Request::for_finding`), muscles with excess findings added to
+  the ones to spare, the default equipment profile, the goal's level, and
+  the sessions of the four weeks as familiarity; scoring in
+  `myos_core::suggest`.
 - **Reads.** Multi-statement reads (`sessions_in`, `meals_in`) run in one
   read transaction. Rows with unknown codes, out-of-range values or invalid
   instants are counted as undecodable, never fatal; body measurements are
