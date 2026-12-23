@@ -237,3 +237,5 @@ calibration-finish = Finish
 calibration-skip-exercise = Skip this exercise
 calibration-skip = Skip calibration
 calibration-close = Close
+plan-volume-planned = planned volume
+plan-today-chip = today

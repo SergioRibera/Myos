@@ -588,6 +588,7 @@ pub struct SplitView {
     aside: Option<Element>,
     focus: PaneFocus,
     list_width: f32,
+    aside_width: Option<f32>,
 }
 
 impl SplitView {
@@ -600,7 +601,16 @@ impl SplitView {
             aside: None,
             focus: PaneFocus::List,
             list_width: 260.,
+            aside_width: None,
         }
+    }
+
+    /// Width of the third pane (default: it shares the room with the
+    /// detail).
+    #[must_use]
+    pub const fn aside_width(mut self, width: f32) -> Self {
+        self.aside_width = Some(width);
+        self
     }
 
     /// Third pane, shown only at [`WidthClass::Expanded`] (the client's
@@ -651,10 +661,21 @@ impl Component for SplitView {
                 PaneFocus::Detail => self.detail.clone(),
             }),
             WidthClass::Medium => row.child(list).child(pane(&self.detail)),
-            WidthClass::Expanded => row
-                .child(list)
-                .child(pane(&self.detail))
-                .maybe_child(self.aside.as_ref().map(pane)),
+            WidthClass::Expanded => {
+                row.child(list)
+                    .child(pane(&self.detail))
+                    .maybe_child(self.aside.as_ref().map(|aside| {
+                        self.aside_width.map_or_else(
+                            || pane(aside),
+                            |width| {
+                                rect()
+                                    .width(Size::px(width))
+                                    .height(Size::fill())
+                                    .child(aside.clone())
+                            },
+                        )
+                    }))
+            }
         }
     }
 }

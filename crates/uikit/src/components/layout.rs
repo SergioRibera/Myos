@@ -120,6 +120,13 @@ impl ContainerWithContentExt for Card {}
 impl Component for Card {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
+        // Inside a card's [`OnSurface`] a card is a darker well, not the
+        // same surface again.
+        let fill = if use_try_consume::<Nested>().is_some() {
+            palette.ground
+        } else {
+            palette.surface
+        };
         if let Some(on_press) = &self.on_press {
             // Its own component: the press hooks exist only on pressable
             // cards.
@@ -134,10 +141,7 @@ impl Component for Card {
         rect()
             .layout(self.layout.clone())
             .corner_radius(Radius::CARD)
-            .map(
-                (!self.outlined).then_some(palette.surface),
-                BackgroundExt::background,
-            )
+            .map((!self.outlined).then_some(fill), BackgroundExt::background)
             .maybe(self.outlined, |el| {
                 el.border(
                     Border::new()
@@ -164,8 +168,11 @@ impl Component for PressCard {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
         let press = super::press::use_press();
+        let nested = use_try_consume::<Nested>().is_some();
         let fill = if press.active() {
             palette.surface_raised
+        } else if nested {
+            palette.ground
         } else {
             palette.surface
         };
@@ -255,4 +262,57 @@ impl Component for ThemeScope {
 /// spaced content in a second row next to it.
 pub(super) fn strut(height: f32) -> Rect {
     rect().width(Size::px(0.)).height(Size::px(height.max(0.)))
+}
+
+/// Marks cards drawn on a card's surface ([`OnSurface`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Nested;
+
+/// Content laid on a card: the cards inside it take the ground color, so a
+/// card of cards (DB4's day) keeps them apart.
+#[derive(Clone, PartialEq)]
+pub struct OnSurface {
+    children: Vec<Element>,
+    layout: LayoutData,
+}
+
+impl OnSurface {
+    /// Empty content.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            children: Vec::new(),
+            layout: LayoutData::default(),
+        }
+    }
+}
+
+impl Default for OnSurface {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ChildrenExt for OnSurface {
+    fn children_mut(&mut self) -> &mut Vec<Element> {
+        &mut self.children
+    }
+}
+
+impl LayoutExt for OnSurface {
+    fn layout_mut(&mut self) -> &mut LayoutData {
+        &mut self.layout
+    }
+}
+
+impl ContainerExt for OnSurface {}
+impl ContainerWithContentExt for OnSurface {}
+
+impl Component for OnSurface {
+    fn render(&self) -> impl IntoElement {
+        use_provide_context(|| Nested);
+        rect()
+            .layout(self.layout.clone())
+            .children(self.children.clone())
+    }
 }

@@ -705,15 +705,17 @@ fn gantt(view: &PlanOverview) -> Element {
             .corner_radius(14.)
             .padding((0., ui::Space::MD))
             .main_align(Alignment::Center)
-            .background(if filled {
-                color.with_a(60)
-            } else {
-                palette.surface_raised
-            })
+            // DB6: every phase tinted with its color, the current one
+            // stronger.
+            .background(color.with_a(if filled { 72 } else { 40 }))
             .border(
                 Border::new()
                     .fill(color)
-                    .width(ui::Stroke::REGULAR)
+                    .width(if filled {
+                        ui::Stroke::STRONG
+                    } else {
+                        ui::Stroke::REGULAR
+                    })
                     .alignment(BorderAlignment::Inner),
             )
             .maybe_child(inside.then(|| {
@@ -809,33 +811,50 @@ fn gantt(view: &PlanOverview) -> Element {
         ));
     }
     // Planned volume: one dash per week at the height of its share.
-    let line_height = 44.0_f32;
+    let line_height = 60.0_f32;
     let volume_line = rect()
         .width(Size::fill())
         .height(Size::px(line_height))
-        .horizontal()
-        .children(weeks.iter().map(|monday| {
-            let phase = view
-                .phases
-                .iter()
-                .filter(|row| row.phase.starts_on <= *monday && *monday <= row.phase.ends_on)
-                .max_by_key(|row| row.phase.starts_on);
-            let share = phase
-                .and_then(|row| row.volume)
-                .map_or(1.0, |volume| f32::from(volume.basis_points()) / 10_000.0)
-                .clamp(0.0, 1.2);
+        .child(
             rect()
-                .width(Size::percent(100.0 / weeks.len().max(1) as f32))
-                .height(Size::fill())
-                .padding(((1.0 - share / 1.2) * (line_height - 4.0), 2., 0., 2.))
+                .position(Position::new_absolute().top(0.).left(0.))
                 .child(
+                    ui::Text::new(common::t("plan-volume-planned"))
+                        .role(ui::TextRole::Caption)
+                        .tone(ui::Tone::Muted),
+                ),
+        )
+        .child(
+            rect()
+                .width(Size::fill())
+                .height(Size::fill())
+                .padding((16., 0., 0., 0.))
+                .horizontal()
+                .children(weeks.iter().map(|monday| {
+                    let phase = view
+                        .phases
+                        .iter()
+                        .filter(|row| {
+                            row.phase.starts_on <= *monday && *monday <= row.phase.ends_on
+                        })
+                        .max_by_key(|row| row.phase.starts_on);
+                    let share = phase
+                        .and_then(|row| row.volume)
+                        .map_or(1.0, |volume| f32::from(volume.basis_points()) / 10_000.0)
+                        .clamp(0.0, 1.2);
                     rect()
-                        .width(Size::fill())
-                        .height(Size::px(2.))
-                        .background(palette.ink_muted),
-                )
-                .into_element()
-        }));
+                        .width(Size::percent(100.0 / weeks.len().max(1) as f32))
+                        .height(Size::fill())
+                        .padding(((1.0 - share / 1.2) * (line_height - 20.0), 2., 0., 2.))
+                        .child(
+                            rect()
+                                .width(Size::fill())
+                                .height(Size::px(2.))
+                                .background(palette.ink_muted),
+                        )
+                        .into_element()
+                })),
+        );
     let today_at = at(view.today);
     // The rows and the volume line have a known height, so today's mark
     // (absolute over them) spans exactly them.
@@ -865,12 +884,25 @@ fn gantt(view: &PlanOverview) -> Element {
                 .child(volume_line),
         )
         .child(
-            ui::Text::new(t!(
-                "plan-today-mark",
-                day = crate::format::day_month(view.today)
-            ))
-            .role(ui::TextRole::Caption)
-            .tone(ui::Tone::Muted),
+            // DB6's "hoy" chip at the foot of today's line.
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .child(rect().width(Size::percent(today_at)))
+                .child(
+                    rect()
+                        .padding((3., ui::Space::MD))
+                        .corner_radius(11.)
+                        .background(palette.ink)
+                        .a11y_role(AccessibilityRole::Label)
+                        .child(
+                            label()
+                                .text(common::t("plan-today-chip"))
+                                .font_size(11.)
+                                .font_weight(FontWeight::SEMI_BOLD)
+                                .color(palette.ground),
+                        ),
+                ),
         )
         .into_element()
 }

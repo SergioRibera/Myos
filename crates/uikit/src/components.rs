@@ -45,7 +45,7 @@ pub use inputs::{
     Slider, TextField,
 };
 pub use kind_tile::KindTile;
-pub use layout::{Card, Screen, ThemeScope};
+pub use layout::{Card, OnSurface, Screen, ThemeScope};
 pub use list::{Leading, ListGroup, ListRow, SectionHeader, StatCard, StatSize, Trailing};
 pub use muscle_map::{
     BodyRegion, BodyView, MuscleHit, MuscleMap, MuscleMapState, RegionState, Side,

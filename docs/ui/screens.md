@@ -115,7 +115,8 @@ phone at 200 % text (`tests/screens.rs`).
 
 ## Tests
 
-- `tests/screens.rs` (settings): the index (and failed), A1, language,
+- `tests/screens.rs` (settings): the index (and failed), A1, language, the
+  add-an-email sheet,
   A2 (metric, imperial, failed), A3 in each permission with reminders and
   the reminder sheet new and saved, A4 (and Recomposición), body, A5 with
   two profiles and the new-profile sheet, A6 by goal, custom, its muscle
@@ -361,6 +362,27 @@ phone at 200 % text (`tests/screens.rs`).
   reached with the keyboard (Tab) keeps Enter and Space for itself; one
   focused by a click does not take them (kit `keys_free_for_screen`), so
   Enter after choosing an option continues instead of pressing it again.
+
+## Desktop boards: decisions
+
+- DB2: beside the list and the exercises pane the editor shows each day
+  as a table (Ejercicio, Series, Reps, Esfuerzo, Desc.); the effort column
+  shows RPE or RIR as the item was set, so its title is "Esfuerzo" rather
+  than the board's "RPE". The drop zone is dashed; "Agregar" is outlined
+  rows (Importar CSV, Desde enlace o QR, Para empezar while offered) and
+  "Desde cero" is the "Nueva" button. The editor keeps its name field
+  (the board has none: renaming needs a place).
+- DB4: the day is one card holding the totals and the meals (kit
+  `OnSurface` makes the cards inside it wells). The meal card on the right
+  keeps the user's foods, recent foods and saving in N2's order, so
+  "Guardar" sits under them rather than right after the total.
+- DB6: phases are tinted pills (the current one with a stronger outline),
+  the planned volume line carries its label, and a "hoy" chip marks
+  today's line.
+- DB7: the index is plain rows with the chosen one filled; the section
+  sits on a filled panel. "Densidad del panel" and "Atajos de teclado" are
+  not offered: the app has no density setting, and the sidebar's shortcuts
+  are not wired.
 
 ## Settings: decisions
 

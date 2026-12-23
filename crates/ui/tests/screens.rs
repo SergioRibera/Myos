@@ -1406,6 +1406,11 @@ fn settings_connections_and_data_signed_out() {
         let name = format!("settings-{section:?}-signed-out").to_lowercase();
         draw(&trained, &name, &settings_at(Some(section)));
     }
+    draw_settled(
+        &trained,
+        "settings-link-email-sheet",
+        &settings_sheet(Section::Account, Sheet::LinkEmail),
+    );
     for (availability, name) in [
         (myos_app::health::HealthAvailability::Available, "available"),
         (

@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use freya::engine::prelude::{Paint, PaintStyle, PathEffect, RRect, Rect as SkRect};
 use freya::prelude::*;
 use istmo_i18n::t;
 use myos_app::training::{ExerciseHead, LibraryFilter};
@@ -110,7 +111,8 @@ impl Component for RoutinesDesk {
                     } else {
                         ui::PaneFocus::List
                     })
-                    .aside(panel(ExerciseAside.into_element())),
+                    .aside(panel(ExerciseAside.into_element()))
+                    .aside_width(328.),
                 ),
             )
             .into_element()
@@ -586,6 +588,12 @@ fn day_section(
     }
     let palette = ui::use_theme().palette;
     let dragging = *drag.read();
+    // DB2: beside the list and the exercises pane the targets read as a
+    // table, one column each.
+    let table = embedded && ui::use_width_class() == ui::WidthClass::Expanded;
+    if table && !day.blocks.is_empty() {
+        out.push(table_header());
+    }
     for (block_index, block) in day.blocks.iter().enumerate() {
         let joined = block.items.len() > 1 || block.kind != BlockKind::Single;
         let rows: Vec<Element> = block
@@ -609,7 +617,11 @@ fn day_section(
                 rows.push(item_row(
                     item.id,
                     &head_name(heads, item.exercise),
-                    &targets(item, block.rest),
+                    &if table {
+                        Targets::Cells(cells(item, block.rest))
+                    } else {
+                        Targets::Text(targets(item, block.rest))
+                    },
                     &primary(heads, item.exercise),
                     block_index,
                     flagged,
@@ -645,12 +657,25 @@ fn day_section(
     }
     // Beside the exercises pane, they are added from there.
     if embedded && ui::use_width_class() == ui::WidthClass::Expanded {
+        // DB2's drop zone: a dashed accent outline.
+        let accent = palette.accent;
+        let dashed = RenderCallback::new(move |ctx: &mut FillRenderContext| {
+            if let RenderTarget::Background { canvas, .. } = &ctx.target {
+                let mut paint = Paint::default();
+                paint.set_anti_alias(true);
+                paint.set_style(PaintStyle::Stroke);
+                paint.set_stroke_width(1.5);
+                paint.set_color(accent);
+                paint.set_path_effect(PathEffect::dash(&[10., 8.], 0.));
+                let bounds = SkRect::new(0.75, 0.75, ctx.size.width - 0.75, ctx.size.height - 0.75);
+                canvas.draw_rrect(RRect::new_rect_xy(bounds, 14., 14.), &paint);
+            }
+        });
         out.push(
             rect()
                 .width(Size::fill())
                 .padding(ui::Space::LG)
-                .corner_radius(20.)
-                .border(Border::new().width(1.5).fill(palette.accent))
+                .background(dashed)
                 .center()
                 .child(
                     ui::Text::new(common::t("routine-add-from-pane"))
@@ -694,12 +719,83 @@ impl Component for SupersetBlock {
     }
 }
 
+/// An item's targets: one line (phones, tablets), or the cells of DB2's
+/// table (sets, reps, effort, rest).
+enum Targets {
+    Text(String),
+    Cells([String; 4]),
+}
+
+/// Widths of DB2's target columns: sets, reps, effort, rest.
+const CELL_WIDTHS: [f32; 4] = [40., 56., 52., 52.];
+
+/// The cells of `item` for DB2's table (a dash for a target not set).
+fn cells(item: &myos_core::routine::RoutineItem, rest: Option<std::time::Duration>) -> [String; 4] {
+    use myos_core::routine::EffortTarget;
+    let none = || "\u{2014}".to_owned();
+    [
+        item.sets.to_string(),
+        match item.reps {
+            Some((min, max)) if min == max => min.to_string(),
+            Some((min, max)) => format!("{min}\u{2013}{max}"),
+            None => none(),
+        },
+        match item.effort {
+            Some(EffortTarget::Rpe(rpe)) => {
+                crate::format::formatter().number(rpe.get(), istmo_i18n::Fraction::up_to(1))
+            }
+            Some(EffortTarget::Rir(rir)) => t!("routine-rir", value = i64::from(rir.get())),
+            None => none(),
+        },
+        item.rest
+            .or(rest)
+            .map_or_else(none, |rest| crate::format::clock(rest.as_secs())),
+    ]
+}
+
+/// DB2's column titles over the table.
+fn table_header() -> Element {
+    let titles = [
+        "routine-col-sets",
+        "routine-col-reps",
+        "routine-col-effort",
+        "routine-col-rest",
+    ];
+    rect()
+        .width(Size::fill())
+        .horizontal()
+        .content(Content::flex())
+        .cross_align(Alignment::Center)
+        .padding((0., 16., 0., 68.))
+        .spacing(ui::Space::SM)
+        .child(
+            rect().width(Size::flex(1.)).child(
+                ui::Text::new(common::t("routine-col-exercise").to_uppercase())
+                    .role(ui::TextRole::Tag)
+                    .tone(ui::Tone::Muted),
+            ),
+        )
+        .children(titles.iter().zip(CELL_WIDTHS).map(|(id, width)| {
+            rect()
+                .width(Size::px(width))
+                .center()
+                .child(
+                    ui::Text::new(common::t(id).to_uppercase())
+                        .role(ui::TextRole::Tag)
+                        .tone(ui::Tone::Muted)
+                        .max_lines(1),
+                )
+                .into_element()
+        }))
+        .into_element()
+}
+
 /// One exercise: drag handle, body map, name, targets; opens its sheet.
 #[expect(clippy::too_many_arguments, reason = "one row's pieces")]
 fn item_row(
     item: RoutineItemId,
     name: &str,
-    targets_text: &str,
+    targets: &Targets,
     muscles: &[myos_core::muscle::Muscle],
     block: usize,
     flagged: bool,
@@ -725,8 +821,31 @@ fn item_row(
                 .size(18.)
                 .color(palette.ink_muted),
         );
-    let row = ui::ListRow::new(name.to_owned())
-        .subtitle(targets_text.to_owned())
+    let row = ui::ListRow::new(name.to_owned());
+    let row = match targets {
+        Targets::Text(text) => row.subtitle(text.clone()).trailing(ui::Trailing::Chevron),
+        Targets::Cells(values) => row.trailing(ui::Trailing::Element(
+            rect()
+                .horizontal()
+                .spacing(ui::Space::SM)
+                .children(values.iter().zip(CELL_WIDTHS).map(|(value, width)| {
+                    rect()
+                        .width(Size::px(width))
+                        .height(Size::px(34.))
+                        .center()
+                        .corner_radius(10.)
+                        .background(palette.ground)
+                        .child(
+                            ui::Text::new(value.clone())
+                                .role(ui::TextRole::BodyStrong)
+                                .max_lines(1),
+                        )
+                        .into_element()
+                }))
+                .into_element(),
+        )),
+    };
+    let row = row
         .leading(ui::Leading::Element(
             rect()
                 .horizontal()
@@ -736,7 +855,6 @@ fn item_row(
                 .child(thumbnail(muscles))
                 .into_element(),
         ))
-        .trailing(ui::Trailing::Chevron)
         .selected(flagged)
         .on_press(move || nav.write().open(Sheet::RoutineItem(item)));
     rect()

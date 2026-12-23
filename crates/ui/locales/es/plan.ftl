@@ -237,3 +237,5 @@ calibration-finish = Terminar
 calibration-skip-exercise = Saltar este ejercicio
 calibration-skip = Saltar calibración
 calibration-close = Cerrar
+plan-volume-planned = volumen planificado
+plan-today-chip = hoy

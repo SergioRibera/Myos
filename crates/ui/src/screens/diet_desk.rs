@@ -248,10 +248,16 @@ impl Component for Desk {
                 .content(Content::flex())
                 .spacing(ui::Space::LG)
                 .child(
-                    rect()
-                        .width(Size::flex(1.))
-                        .spacing(ui::Space::MD)
-                        .children(left),
+                    // DB4: the day is one card holding the totals and the
+                    // meals.
+                    rect().width(Size::flex(1.)).child(
+                        ui::Card::new().width(Size::fill()).child(
+                            ui::OnSurface::new()
+                                .width(Size::fill())
+                                .spacing(ui::Space::MD)
+                                .children(left),
+                        ),
+                    ),
                 )
                 .child(
                     rect()

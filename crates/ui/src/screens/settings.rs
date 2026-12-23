@@ -297,12 +297,7 @@ impl Component for SettingsScreen {
                                         .width(Size::fill())
                                         .height(Size::fill())
                                         .corner_radius(20.)
-                                        .border(
-                                            Border::new()
-                                                .fill(ui::use_theme().palette.line)
-                                                .width(1.)
-                                                .alignment(BorderAlignment::Inner),
-                                        )
+                                        .background(ui::use_theme().palette.surface)
                                         .child(
                                             rect()
                                                 .width(Size::fill())
@@ -404,6 +399,13 @@ impl Component for Index {
                 .filter(|section| *section != Section::Cycle || summary.female)
                 .collect();
             children.push(ui::SectionHeader::new(common::t(header).to_uppercase()).into_element());
+            if wide {
+                // DB7's index: plain rows, the chosen one filled.
+                children.extend(rows.into_iter().map(|section| {
+                    index_row(section, self.chosen == Some(section), nav).into_element()
+                }));
+                continue;
+            }
             let mut group = ui::ListGroup::new();
             for section in rows {
                 let destructive = section == Section::DeleteAccount;
@@ -454,6 +456,71 @@ impl Component for Index {
         } else {
             page(children)
         }
+    }
+}
+
+/// One section of DB7's index: its name, filled when chosen, in the
+/// destructive tone for deleting the account.
+#[derive(Clone, PartialEq)]
+struct IndexRow {
+    section: Section,
+    chosen: bool,
+    nav: State<crate::nav::Nav>,
+}
+
+const fn index_row(section: Section, chosen: bool, nav: State<crate::nav::Nav>) -> IndexRow {
+    IndexRow {
+        section,
+        chosen,
+        nav,
+    }
+}
+
+impl Component for IndexRow {
+    fn render(&self) -> impl IntoElement {
+        let palette = ui::use_theme().palette;
+        let mut hovering = use_state(|| false);
+        let section = self.section;
+        let mut nav = self.nav;
+        let color = if section == Section::DeleteAccount {
+            palette.excess
+        } else if self.chosen {
+            palette.ink
+        } else {
+            palette.ink_muted
+        };
+        let fill = if self.chosen {
+            Some(palette.nav_selected)
+        } else if hovering() {
+            Some(palette.surface_raised)
+        } else {
+            None
+        };
+        rect()
+            .width(Size::fill())
+            .padding((11., 12.))
+            .corner_radius(12.)
+            .map(fill, BackgroundExt::background)
+            .cursor(CursorIcon::Pointer)
+            .a11y_role(AccessibilityRole::Button)
+            .a11y_focusable(true)
+            .on_pointer_over(move |_| hovering.set_if_modified(true))
+            .on_pointer_out(move |_| hovering.set_if_modified(false))
+            .on_press(move |_| {
+                nav.write().replace(Route::Settings(Some(section)));
+            })
+            .child(
+                label()
+                    .text(title(section))
+                    .font_size(14.)
+                    .font_weight(if self.chosen {
+                        FontWeight::BOLD
+                    } else {
+                        FontWeight::SEMI_BOLD
+                    })
+                    .color(color)
+                    .max_lines(1),
+            )
     }
 }
 

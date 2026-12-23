@@ -467,7 +467,55 @@ fn add_section(
             .into_element(),
         );
     }
-    let stack = wide || ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
+    if wide {
+        // DB2: one outlined row each, under the list.
+        let palette = ui::use_theme().palette;
+        let mut entries: Vec<(IconName, &str, ui::Action)> = vec![
+            (
+                IconName::Upload,
+                "routines-add-import-desk",
+                ui::Action::new(move || nav.write().open_import()),
+            ),
+            (
+                IconName::Qr,
+                "routines-add-link",
+                ui::Action::new(move || nav.write().open(Sheet::RoutineLink)),
+            ),
+        ];
+        if offer {
+            entries.push((
+                IconName::Bolt,
+                "routines-add-starter",
+                ui::Action::new(move || nav.write().open(Sheet::Starter)),
+            ));
+        }
+        drop(tiles);
+        return rect()
+            .width(Size::fill())
+            .spacing(ui::Space::SM)
+            .child(ui::SectionHeader::new(
+                common::t("routines-add").to_uppercase(),
+            ))
+            .children(entries.into_iter().map(|(icon, id, action)| {
+                rect()
+                    .width(Size::fill())
+                    .corner_radius(ui::Radius::ROW)
+                    .border(
+                        Border::new()
+                            .fill(palette.line)
+                            .width(1.)
+                            .alignment(BorderAlignment::Inner),
+                    )
+                    .child(
+                        ui::ListRow::new(common::t(id))
+                            .leading(ui::Leading::Icon(icon))
+                            .on_press(action),
+                    )
+                    .into_element()
+            }))
+            .into_element();
+    }
+    let stack = ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
     let row = if stack {
         rect()
             .width(Size::fill())
