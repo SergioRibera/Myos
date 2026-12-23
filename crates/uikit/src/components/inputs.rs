@@ -14,7 +14,7 @@ use crate::keyboard::use_field_tracker;
 use crate::motion::{use_color_transition, use_number_transition, use_press_fill};
 use crate::theme::use_theme;
 use crate::tokens::{
-    DISABLED_OPACITY, Dimen, Motion, Radius, Space, Stroke, TextRole, TextRoleExt,
+    DISABLED_OPACITY, Dimen, Motion, Palette, Radius, Space, Stroke, TextRole, TextRoleExt,
 };
 
 /// The editable text box shared by [`TextField`] and [`SearchField`]:
@@ -50,6 +50,69 @@ fn editable(
     match placeholder {
         Some(placeholder) => input.placeholder(placeholder),
         None => input,
+    }
+}
+
+/// A press anywhere in a field's box focuses its input.
+///
+/// Freya's input keeps the focus only for a press on its own text: the
+/// box's padding, the room right of a placeholder and, once focused, any
+/// press beside the text line left the field unfocused. The box records a
+/// press that starts inside it and, once the press ends, focuses the input
+/// again after the input's own handlers have run.
+#[derive(Clone, Copy)]
+struct BoxFocus {
+    id: AccessibilityId,
+    enabled: bool,
+    area: State<Option<Area>>,
+    pressed: State<bool>,
+}
+
+fn use_box_focus(id: AccessibilityId, enabled: bool) -> BoxFocus {
+    BoxFocus {
+        id,
+        enabled,
+        area: use_state(|| None),
+        pressed: use_state(|| false),
+    }
+}
+
+impl BoxFocus {
+    /// Records the box's window area from its `on_sized`.
+    fn sized(mut self, area: &Area) {
+        self.area.set_if_modified(Some(*area));
+    }
+
+    /// The box's press handlers.
+    fn wire(self, element: Rect) -> Rect {
+        let Self {
+            id,
+            enabled,
+            area,
+            mut pressed,
+        } = self;
+        element
+            .on_global_pointer_down(move |e: Event<PointerEventData>| {
+                let at = e.global_location().to_f32();
+                let inside = area.peek().is_some_and(|area| area.contains(at));
+                pressed.set_if_modified(enabled && inside);
+            })
+            .on_global_pointer_up(move |_: Event<PointerEventData>| {
+                if !*pressed.peek() {
+                    return;
+                }
+                pressed.set(false);
+                // After the input's own release handling, which may have
+                // asked to drop the focus: sent unconditionally so it
+                // follows that request.
+                spawn(async move {
+                    Platform::get()
+                        .current_window()
+                        .send(WindowCommand::FocusAccessibilityNode(
+                            AccessibilityFocusStrategy::Node(id),
+                        ));
+                });
+            })
     }
 }
 
@@ -152,6 +215,34 @@ impl TextField {
     }
 }
 
+impl TextField {
+    /// The error under the box, else the helper text.
+    fn message(&self, palette: &Palette) -> Option<Rect> {
+        self.error
+            .clone()
+            .map(|text| (text, palette.excess, Some(IconName::Alert)))
+            .or_else(|| {
+                self.helper
+                    .clone()
+                    .map(|text| (text, palette.ink_subtle, None))
+            })
+            .map(|(text, color, icon)| {
+                rect()
+                    .horizontal()
+                    .spacing(6.)
+                    .cross_align(Alignment::Center)
+                    .maybe_child(icon.map(|icon| Icon::new(icon).size(14.).color(color)))
+                    .child(
+                        label()
+                            .text(text)
+                            .text_role(TextRole::Caption)
+                            .line_height(TextRole::Caption.style().line_height)
+                            .color(color),
+                    )
+            })
+    }
+}
+
 impl LayoutExt for TextField {
     fn layout_mut(&mut self) -> &mut LayoutData {
         &mut self.layout
@@ -167,6 +258,7 @@ impl Component for TextField {
         let a11y_id = use_a11y();
         let focused = use_focus(a11y_id)().is_focused();
         let tracker = use_field_tracker(a11y_id);
+        let box_focus = use_box_focus(a11y_id, self.enabled);
         let mut revealed = use_state(|| false);
         let error = self.error.is_some();
         let outline = match (error, focused) {
@@ -200,29 +292,7 @@ impl Component for TextField {
                 on_press: Action::new(move || revealed.toggle()),
             }
         });
-        let message = self
-            .error
-            .clone()
-            .map(|text| (text, palette.excess, Some(IconName::Alert)))
-            .or_else(|| {
-                self.helper
-                    .clone()
-                    .map(|text| (text, palette.ink_subtle, None))
-            })
-            .map(|(text, color, icon)| {
-                rect()
-                    .horizontal()
-                    .spacing(6.)
-                    .cross_align(Alignment::Center)
-                    .maybe_child(icon.map(|icon| Icon::new(icon).size(14.).color(color)))
-                    .child(
-                        label()
-                            .text(text)
-                            .text_role(TextRole::Caption)
-                            .line_height(TextRole::Caption.style().line_height)
-                            .color(color),
-                    )
-            });
+        let message = self.message(palette);
         rect()
             .layout(self.layout.clone())
             .spacing(Space::SM)
@@ -234,7 +304,8 @@ impl Component for TextField {
                     .color(palette.ink_muted)
             }))
             .child(
-                rect()
+                box_focus
+                    .wire(rect())
                     .width(Size::fill())
                     .height(Size::px(TextRole::BodyStrong.control_height(Dimen::FIELD)))
                     .padding((0., Space::LG))
@@ -244,7 +315,15 @@ impl Component for TextField {
                     .spacing(Space::MD)
                     .corner_radius(Radius::FIELD)
                     .background(fill)
-                    .on_sized(move |e: Event<SizedEventData>| tracker.sized(&e.area))
+                    .cursor(if self.enabled {
+                        CursorIcon::Text
+                    } else {
+                        CursorIcon::NotAllowed
+                    })
+                    .on_sized(move |e: Event<SizedEventData>| {
+                        tracker.sized(&e.area);
+                        box_focus.sized(&e.area);
+                    })
                     .border(
                         Border::new()
                             .fill(outline_color)
@@ -326,6 +405,7 @@ impl Component for TitleField {
         let a11y_id = use_a11y();
         let focused = use_focus(a11y_id)().is_focused();
         let tracker = use_field_tracker(a11y_id);
+        let box_focus = use_box_focus(a11y_id, true);
         let mut hovering = use_state(|| false);
         let error = self.error.is_some();
         let outline = if error {
@@ -353,7 +433,8 @@ impl Component for TitleField {
             .layout(self.layout.clone())
             .spacing(Space::XS)
             .child(
-                rect()
+                box_focus
+                    .wire(rect())
                     .width(Size::fill())
                     .padding((Space::XS, Space::SM))
                     .corner_radius(Radius::FIELD)
@@ -361,7 +442,10 @@ impl Component for TitleField {
                     .cursor(CursorIcon::Text)
                     .on_pointer_over(move |_| hovering.set_if_modified(true))
                     .on_pointer_out(move |_| hovering.set_if_modified(false))
-                    .on_sized(move |e: Event<SizedEventData>| tracker.sized(&e.area))
+                    .on_sized(move |e: Event<SizedEventData>| {
+                        tracker.sized(&e.area);
+                        box_focus.sized(&e.area);
+                    })
                     .border(outline.map(|fill| {
                         Border::new()
                             .fill(fill)
@@ -498,6 +582,7 @@ impl Component for SearchField {
         let a11y_id = use_a11y();
         let focused = use_focus(a11y_id)().is_focused();
         let tracker = use_field_tracker(a11y_id);
+        let box_focus = use_box_focus(a11y_id, true);
         let mut value = self.value;
         let empty = value.read().is_empty();
         let input = editable(
@@ -540,7 +625,8 @@ impl Component for SearchField {
         // so 6 px of padding puts its glyph's ink about as far from the end.
         let end_padding = if empty { SEARCH_INSET + 2. } else { 6. };
         let height = TextRole::Body.control_height(Dimen::SEARCH);
-        rect()
+        box_focus
+            .wire(rect())
             .layout(self.layout.clone())
             .height(Size::px(height))
             .padding((0., end_padding, 0., SEARCH_INSET))
@@ -550,7 +636,11 @@ impl Component for SearchField {
             .spacing(Space::SM)
             .corner_radius(height / 2.)
             .background(fill)
-            .on_sized(move |e: Event<SizedEventData>| tracker.sized(&e.area))
+            .cursor(CursorIcon::Text)
+            .on_sized(move |e: Event<SizedEventData>| {
+                tracker.sized(&e.area);
+                box_focus.sized(&e.area);
+            })
             .border(border.map(|(fill, width)| {
                 Border::new()
                     .fill(fill)

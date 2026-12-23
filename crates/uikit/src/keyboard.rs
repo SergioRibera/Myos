@@ -300,3 +300,78 @@ mod tests {
         assert!((delta + 96.).abs() < f32::EPSILON);
     }
 }
+
+/// Tab and Shift+Tab move between controls, never onto a scroll
+/// container.
+///
+/// Freya makes every scroll view a focus stop, including the one inside
+/// each text input: without this, every field took two Tab presses, the
+/// first one landing on an invisible node. Render one at the window root;
+/// when a Tab or Shift+Tab press lands the focus on a scroll view, it moves
+/// the focus on in the same direction.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct TabStops;
+
+/// How a Tab press moved the focus, kept until the focus settles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TabMove {
+    forward: bool,
+    at: std::time::Instant,
+    skipped: u8,
+}
+
+/// Scroll views passed over for one press at most: a screen made of
+/// nothing else stops on one instead of cycling forever.
+const MAX_SKIPPED: u8 = 8;
+/// How long after the press a focus change still belongs to it.
+const TAB_WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
+
+impl Component for TabStops {
+    fn render(&self) -> impl IntoElement {
+        let window = Platform::get().current_window();
+        let mut pending = use_state(|| None::<TabMove>);
+        use_side_effect(move || {
+            let role = window.focused_accessibility_node.read().role();
+            let Some(step) = *pending.peek() else {
+                return;
+            };
+            let fresh = step.at.elapsed() <= TAB_WINDOW;
+            if role != AccessibilityRole::ScrollView || !fresh || step.skipped >= MAX_SKIPPED {
+                pending.set(None);
+                return;
+            }
+            pending.set(Some(TabMove {
+                skipped: step.skipped + 1,
+                ..step
+            }));
+            let movement = AccessibilityFocusMovement::OutsideGroup;
+            window.send(WindowCommand::FocusAccessibilityNode(if step.forward {
+                AccessibilityFocusStrategy::Forward(movement)
+            } else {
+                AccessibilityFocusStrategy::Backward(movement)
+            }));
+        });
+        rect()
+            .position(Position::new_absolute())
+            .width(Size::px(0.))
+            .height(Size::px(0.))
+            .on_global_key_down(move |event: Event<KeyboardEventData>| {
+                let forward = match event.key {
+                    Key::Named(NamedKey::Tab) if event.modifiers.is_empty() => true,
+                    Key::Named(NamedKey::Tab) if event.modifiers == Modifiers::SHIFT => false,
+                    _ => {
+                        pending.set_if_modified(None);
+                        return;
+                    }
+                };
+                pending.set(Some(TabMove {
+                    forward,
+                    at: std::time::Instant::now(),
+                    skipped: 0,
+                }));
+            })
+            .on_global_pointer_down(move |_: Event<PointerEventData>| {
+                pending.set_if_modified(None);
+            })
+    }
+}

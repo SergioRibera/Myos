@@ -46,7 +46,7 @@ pub use environment::{
 pub use fonts::LaunchConfigExt;
 pub use icon::{Icon, IconName};
 pub use keyboard::{
-    FieldArea, ScrollArea, TextEntry, field_correction, use_active_field, use_text_entry,
+    FieldArea, ScrollArea, TabStops, TextEntry, field_correction, use_active_field, use_text_entry,
 };
 pub use motion::use_reduced_motion;
 pub use responsive::{WidthClass, WidthScope, use_width_class};

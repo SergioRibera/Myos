@@ -275,6 +275,7 @@ impl Component for Root {
                 };
                 go_back(&key_shell, nav, &overlays, &handlers, from);
             })
+            .child(ui::TabStops)
             .child(body)
     }
 }
