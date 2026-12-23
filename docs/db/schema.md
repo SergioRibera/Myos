@@ -1041,6 +1041,17 @@ Where `crates/store` refines or departs from the sections above.
   and frequency rules (version 2) soften from 2 low-capacity
   day-equivalents and are dropped from 4. New rule `EffortRising` (20,
   template 18, input keys 35–37); capacity input keys 33–34.
+- **Answered suggestions.** `Store::answered_suggestions(now, since)`
+  reads the same rows as `open_suggestions` (the newest suggestion of each
+  rule and subject since `since`, its latest live answer) and keeps the
+  answered ones, a snooze only while it runs, with the explanation rebuilt
+  from the stored inputs. No schema change: answers stay in
+  `suggestion_response`, appended, one row per answer.
+- **Check-in and cycle reads for the screens.** The check-in history and
+  the cycle calendar read existing tables (`daily_checkin`,
+  `cycle_period`, `cycle_day`, `cycle_context`); moving a period's first
+  day tombstones the old natural-key row and writes the new one in one
+  transaction (`delete_period` + `record_period`). No schema change.
 - **Data categories (`myos_sync_wire::category`).** Every entity belongs to
   one consent / export / deletion group: training, body, diet, wellbeing
   (`daily_checkin`), cycle (`cycle_*`), settings (`preferences`, never
