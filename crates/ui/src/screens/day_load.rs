@@ -43,7 +43,11 @@ pub fn day_load_card() -> Option<Element> {
                     .content(Content::flex())
                     .cross_align(Alignment::Center)
                     .spacing(ui::Space::SM)
-                    .child(ui::Icon::new(IconName::Heart).size(20.))
+                    .child(
+                        ui::Icon::new(IconName::Heart)
+                            .size(20.)
+                            .color(ui::use_theme().palette.ink),
+                    )
                     .child(
                         rect()
                             .width(Size::flex(1.))

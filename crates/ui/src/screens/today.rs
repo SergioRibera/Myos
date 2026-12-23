@@ -494,6 +494,7 @@ impl Component for Today {
                 .overline(crate::format::day_overline(today).to_uppercase())
         };
         let title_element = title.into_element();
+        let day_load = super::day_load::day_load_card();
         let mut children = vec![title_element.clone()];
         match &*home.read() {
             Read::Ready(home) => {
@@ -501,7 +502,7 @@ impl Component for Today {
                     Read::Ready(sessions) => sessions.clone(),
                     Read::Empty(_) | Read::Failed(_) => Vec::new(),
                 };
-                let notices: Vec<Element> = home
+                let mut notices: Vec<Element> = home
                     .notices
                     .iter()
                     .filter(|notice| **notice != HomeNotice::NothingRecent)
@@ -534,6 +535,12 @@ impl Component for Today {
                 } else {
                     None
                 };
+                // What today asks for, then a new version of the starter
+                // routine once nobody is training.
+                notices.extend(day_load);
+                if live().is_none() && !matches!(focus, TodayFocus::Professional(_)) {
+                    notices.extend(super::starter::update_card(&starter.read()));
+                }
                 // Once saved, the first session follows the starter
                 // routine's first day.
                 let first_routine = match (&*starter.read(), first_day && live().is_none()) {

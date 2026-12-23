@@ -369,9 +369,9 @@ impl Component for CalibrationScreen {
                 .into_element(),
         );
         children.push(
-            ui::Text::new(effort_meaning(
-                EffortScale::Rir,
-                current.rir.map(usize::from),
+            ui::Text::new(current.rir.map_or_else(
+                || common::t("calibration-answer-first"),
+                |left| effort_meaning(EffortScale::Rir, Some(usize::from(left))),
             ))
             .role(ui::TextRole::Detail)
             .tone(ui::Tone::Muted)

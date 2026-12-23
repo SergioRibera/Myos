@@ -244,3 +244,4 @@ calibration-step-reps = Do { $reps } slow reps. If something hurts or your form 
 calibration-step-answer = Log how many more you could have done. If it was { $easy } or more, rest 2 minutes, go a little heavier and repeat.
 calibration-step-own = Do slow reps and stop when you feel you could do only { $left } more.
 calibration-step-own-answer = Log how many you did and how many more you could have done.
+calibration-answer-first = Pick an answer to save it.

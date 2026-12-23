@@ -244,3 +244,4 @@ calibration-step-reps = Haz { $reps } repeticiones despacio. Si te duele algo o 
 calibration-step-answer = Anota cuántas más te habrían salido. Si eran { $easy } o más, descansa 2 minutos, sube un poco el peso y repite.
 calibration-step-own = Haz repeticiones despacio y para cuando sientas que te saldrían solo { $left } más.
 calibration-step-own-answer = Anota cuántas hiciste y cuántas más te habrían salido.
+calibration-answer-first = Elige una respuesta para guardar.

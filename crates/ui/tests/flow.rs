@@ -82,6 +82,10 @@ fn a_session_is_logged_from_start_to_summary() {
         "the rest timer set its alarm"
     );
     assert!(shows(&test, "1:30"), "the rest timer counts down from 1:30");
+    if let Some(dir) = support::snapshot_dir() {
+        std::fs::create_dir_all(&dir).expect("snapshot dir");
+        std::fs::write(dir.join("live-resting.png"), test.render().as_bytes()).expect("snapshot");
+    }
 
     // The logged set opens for editing.
     // The sets are under the entry: scroll to them.
@@ -317,9 +321,9 @@ fn the_starter_routine_grows_after_the_first_sessions() {
     let update = grown.update.expect("one step up");
     let longer = update.plan.exercises_per_session();
     assert!(longer > short);
-    training
-        .update_starter("Starter", &|_| "Day".into())
-        .expect("updated");
+    let mut test = support::window(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    press(&mut test, "Your routine, one step up");
+    press(&mut test, "Use this version");
     let after = created();
     assert_eq!(after.routine, first.routine, "the same routine");
     assert_ne!(after.version, first.version, "its next version");

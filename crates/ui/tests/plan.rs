@@ -186,11 +186,13 @@ fn a_calibration_test_runs_from_hoy() {
     let answer = test
         .query(&find::text("2"))
         .all()
-        .last()
+        .iter()
         .map(freya_testing::TestingNode::center)
+        .find(|at| at.x > 100.)
         .expect("the answer 2");
     test.click_at(answer);
     settle(&mut test);
+    snap(&mut test, "plan-flow-calibration-answered");
     press(&mut test, "Save attempt");
     let results = harness.core.plan().calibrations(exercise(support::BENCH));
     let results = results.data().expect("one result");

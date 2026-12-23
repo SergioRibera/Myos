@@ -180,6 +180,37 @@ fn onboarding_goal_recomposition() {
 }
 
 #[test]
+fn today_on_a_harder_day() {
+    use myos_core::wellbeing::{DailyCheckIn, Score};
+
+    let harness = start("today-day-load", Seed::Routines, Theme::Dark);
+    let mut low = DailyCheckIn::new(support::today());
+    low.energy = Score::new(1);
+    harness
+        .core
+        .wellbeing()
+        .save_check_in(&low)
+        .expect("the check-in");
+    let lighter = || {
+        harness
+            .core
+            .plan()
+            .day_load()
+            .expect("read")
+            .map(|day| day.lighter)
+    };
+    assert_eq!(lighter(), Some(true));
+    draw(&harness, "today-day-load", &Nav::default());
+    harness
+        .core
+        .plan()
+        .choose_day_load(false)
+        .expect("the whole one");
+    assert_eq!(lighter(), Some(false));
+    draw(&harness, "today-day-load-whole", &Nav::default());
+}
+
+#[test]
 fn starter_routine() {
     let offered = start("starter", Seed::FirstDay, Theme::Dark);
     draw_settled(

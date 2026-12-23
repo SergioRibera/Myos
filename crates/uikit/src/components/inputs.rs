@@ -1186,17 +1186,27 @@ impl NumberStepper {
         scale: f32,
         mut typing: State<Option<String>>,
     ) -> Rect {
+        // "92.5" and longer would touch the buttons at the full size.
+        let digits = match self.value.chars().count() {
+            0..=3 => 34.,
+            4 => 27.,
+            _ => 22.,
+        };
         let shown = rect()
             .width(Size::flex(1.))
             .cross_align(Alignment::Center)
             .child(
-                label()
-                    .text(self.value.clone())
-                    .text_role(TextRole::BigNumber)
-                    .font_size(34. * scale)
-                    .letter_spacing(-1.)
-                    .color(palette.ink)
-                    .max_lines(1),
+                // As tall for every value, so nothing moves when a longer
+                // one gets smaller digits.
+                rect().height(Size::px(42. * scale)).center().child(
+                    label()
+                        .text(self.value.clone())
+                        .text_role(TextRole::BigNumber)
+                        .font_size(digits * scale)
+                        .letter_spacing(-1.)
+                        .color(palette.ink)
+                        .max_lines(1),
+                ),
             )
             .child(
                 label()
