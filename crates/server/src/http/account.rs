@@ -61,7 +61,12 @@ async fn schedule_deletion(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
 ) -> ApiResult<DeletionScheduled> {
-    json(state.db.schedule_deletion(principal.user).await?)
+    let scheduled = state.db.schedule_deletion(principal.user).await?;
+    // The Strava worker ends the account's link (its tokens revoked).
+    if let Some(strava) = &state.strava {
+        strava.wake.notify_one();
+    }
+    json(scheduled)
 }
 
 async fn cancel_deletion(

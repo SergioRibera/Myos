@@ -786,6 +786,43 @@ impl ApiClient {
             true,
         )
     }
+
+    /// Whether Strava can be linked and the account's link.
+    pub fn strava_status(&self) -> Result<myos_api::strava::StravaStatus, ApiError> {
+        self.json(&Method::Get, "/v1/integrations/strava", None::<&()>, true)
+    }
+
+    /// Link Strava with the code the browser returned.
+    pub fn link_strava(
+        &self,
+        link: &myos_api::strava::StravaLink,
+    ) -> Result<myos_api::strava::StravaStatus, ApiError> {
+        self.json(&Method::Post, "/v1/integrations/strava", Some(link), true)
+    }
+
+    /// End the Strava link (the server revokes its tokens).
+    pub fn unlink_strava(&self) -> Result<(), ApiError> {
+        self.empty(
+            &Method::Delete,
+            "/v1/integrations/strava",
+            None::<&()>,
+            true,
+        )
+    }
+
+    /// Activities read from Strava after `after`.
+    pub fn strava_activities(
+        &self,
+        after: i64,
+        limit: u32,
+    ) -> Result<myos_api::strava::StravaActivities, ApiError> {
+        self.json(
+            &Method::Get,
+            &format!("/v1/integrations/strava/activities?after={after}&limit={limit}"),
+            None::<&()>,
+            true,
+        )
+    }
 }
 
 fn encode(body: &impl Serialize) -> Result<Vec<u8>, ApiError> {

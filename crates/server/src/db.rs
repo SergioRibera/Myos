@@ -22,6 +22,7 @@ mod jobs;
 mod links;
 mod orgs;
 mod shares;
+mod strava;
 
 pub use account::AccountState;
 pub(crate) use identity::EndReason;
@@ -32,6 +33,7 @@ pub use identity::{
 pub use jobs::JobReport;
 pub use orgs::OrgDefaults;
 pub use shares::ResolvedShare;
+pub use strava::{EventKind, StoredLink, StravaEvent};
 
 /// Migrations, in order. Never edit a shipped entry: append.
 const MIGRATIONS: &[&str] = &[
@@ -40,6 +42,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_roles_consent.sql"),
     include_str!("../migrations/0004_identity.sql"),
     include_str!("../migrations/0005_professional.sql"),
+    include_str!("../migrations/0006_strava.sql"),
 ];
 
 /// Largest payload of one row.

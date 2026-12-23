@@ -71,6 +71,13 @@ pub struct Config {
     /// Who opens the public host's links (`MYOS_APP_ID`,
     /// `MYOS_APPLE_TEAM_ID`, `MYOS_ANDROID_CERT_SHA256`).
     pub site: SiteAssociation,
+    /// The public base `https://<host>` (`MYOS_PUBLIC_URL`): the Strava
+    /// webhook's callback is `<base>/strava/webhook`.
+    pub public_url: Option<String>,
+    /// The Strava client (`MYOS_STRAVA_CLIENT_ID`,
+    /// `MYOS_STRAVA_CLIENT_SECRET`, `MYOS_STRAVA_VERIFY_TOKEN`,
+    /// `MYOS_STRAVA_TOKEN_KEY`, `MYOS_STRAVA_BASE`); all or none.
+    pub strava: Option<crate::strava::StravaConfig>,
 }
 
 impl std::fmt::Debug for Config {
@@ -203,6 +210,8 @@ impl Config {
             crate::http::SiteError::AppId(_) => ConfigError::Invalid("MYOS_APP_ID"),
         })?;
         Ok(Self {
+            public_url: public_url(source)?,
+            strava: strava(source)?,
             database_url: source
                 .get("MYOS_DATABASE_URL")
                 .ok_or(ConfigError::Missing("MYOS_DATABASE_URL"))?,
@@ -228,6 +237,65 @@ impl Config {
             site,
         })
     }
+}
+
+/// The public base, `https` only.
+fn public_url(source: &impl Source) -> Result<Option<String>, ConfigError> {
+    let url = source
+        .get("MYOS_PUBLIC_URL")
+        .map(|url| url.trim_end_matches('/').to_owned());
+    if url
+        .as_deref()
+        .is_some_and(|url| !url.starts_with("https://"))
+    {
+        return Err(ConfigError::Invalid("MYOS_PUBLIC_URL"));
+    }
+    Ok(url)
+}
+
+/// The Strava settings: none, or every required one.
+fn strava(source: &impl Source) -> Result<Option<crate::strava::StravaConfig>, ConfigError> {
+    let (Some(client_id), Some(client_secret), Some(verify_token), Some(key)) = (
+        source.get("MYOS_STRAVA_CLIENT_ID"),
+        source.get("MYOS_STRAVA_CLIENT_SECRET"),
+        source.get("MYOS_STRAVA_VERIFY_TOKEN"),
+        source.get("MYOS_STRAVA_TOKEN_KEY"),
+    ) else {
+        let any = [
+            "MYOS_STRAVA_CLIENT_ID",
+            "MYOS_STRAVA_CLIENT_SECRET",
+            "MYOS_STRAVA_VERIFY_TOKEN",
+            "MYOS_STRAVA_TOKEN_KEY",
+        ]
+        .into_iter()
+        .find(|name| source.get(name).is_some());
+        return match any {
+            Some(_) => Err(ConfigError::Missing("MYOS_STRAVA_* (all four)")),
+            None => Ok(None),
+        };
+    };
+    let token_key: [u8; 32] = STANDARD
+        .decode(key.trim())
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or(ConfigError::Invalid("MYOS_STRAVA_TOKEN_KEY"))?;
+    if verify_token.len() < 16 {
+        return Err(ConfigError::Invalid("MYOS_STRAVA_VERIFY_TOKEN"));
+    }
+    let base = source
+        .get("MYOS_STRAVA_BASE")
+        .unwrap_or_else(|| "https://www.strava.com".to_owned());
+    let loopback = base.starts_with("http://127.0.0.1") || base.starts_with("http://[::1]");
+    if !(base.starts_with("https://") || loopback) {
+        return Err(ConfigError::Invalid("MYOS_STRAVA_BASE"));
+    }
+    Ok(Some(crate::strava::StravaConfig {
+        client_id,
+        client_secret,
+        verify_token,
+        token_key,
+        base,
+    }))
 }
 
 /// The DER bytes of a PEM file's single block.

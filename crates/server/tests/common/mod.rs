@@ -296,6 +296,24 @@ impl Server {
 
     /// Server with development `tokens` and `rates`.
     pub(crate) fn start_with(tokens: DevTokens, rates: Rates) -> Option<Self> {
+        Self::start_full(tokens, rates, None).map(|(server, _)| server)
+    }
+
+    /// Server with development `tokens`, generous rates and Strava at
+    /// `strava` (its worker running).
+    pub(crate) fn start_strava(
+        tokens: DevTokens,
+        strava: myos_server::strava::StravaConfig,
+    ) -> Option<(Self, Arc<myos_server::strava::Strava>)> {
+        Self::start_full(tokens, generous(), Some(strava))
+            .map(|(server, strava)| (server, strava.expect("configured")))
+    }
+
+    fn start_full(
+        tokens: DevTokens,
+        rates: Rates,
+        strava: Option<myos_server::strava::StravaConfig>,
+    ) -> Option<(Self, Option<Arc<myos_server::strava::Strava>>)> {
         let cluster = Cluster::start()?;
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let db = cluster.db(&runtime, 8);
@@ -328,6 +346,15 @@ impl Server {
                 ..HttpConfig::default()
             },
         );
+        let strava = strava
+            .map(|config| Arc::new(myos_server::strava::Strava::new(config).expect("strava")));
+        let state = match &strava {
+            Some(strava) => {
+                let _worker = runtime.spawn(Arc::clone(strava).run(db.clone()));
+                state.with_strava(Arc::clone(strava))
+            }
+            None => state,
+        };
         let listener = runtime
             .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
             .unwrap();
@@ -340,14 +367,17 @@ impl Server {
             .await
             .unwrap();
         });
-        Some(Self {
-            runtime,
-            db,
-            base: format!("http://{address}"),
-            mailer,
-            exchange,
-            cluster,
-        })
+        Some((
+            Self {
+                runtime,
+                db,
+                base: format!("http://{address}"),
+                mailer,
+                exchange,
+                cluster,
+            },
+            strava,
+        ))
     }
 
     /// A client without a token.

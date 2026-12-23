@@ -12,8 +12,14 @@ use axum::routing::get;
 use super::AppState;
 
 /// Path prefixes the app opens: routine shares, client and organization
-/// invitations, the Sign in with Apple return URL.
-pub const APP_PATHS: [&str; 4] = ["/r/", "/i/", "/o/", "/auth/apple/callback"];
+/// invitations, the Sign in with Apple and Strava return URLs.
+pub const APP_PATHS: [&str; 5] = [
+    "/r/",
+    "/i/",
+    "/o/",
+    "/auth/apple/callback",
+    "/strava/callback",
+];
 
 /// Who may open the public host's links.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

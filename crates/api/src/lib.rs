@@ -14,6 +14,7 @@ pub mod deliveries;
 pub mod links;
 pub mod orgs;
 pub mod shares;
+pub mod strava;
 pub mod summary;
 
 pub use common::{Bytes, CycleLevel, ErrorBody, ErrorCode, GrantCategory, Secret};

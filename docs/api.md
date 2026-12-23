@@ -224,3 +224,48 @@ A redemption counts once per account; follow-mode receivers redeem again to
 get newer versions. Revoked (on the device, synced), expired or deleted
 shares answer `share_unavailable`; past the owner's limit, new accounts get
 `share_exhausted`.
+
+## Strava (`/v1/integrations/strava`, `/strava/*`)
+
+The device runs the browser part of the OAuth flow and the server the
+rest: Strava documents no PKCE, so the code is exchanged with the client
+secret on the server; the device's flow checks `state`. Mobile devices
+return through the App Link `https://<public host>/strava/callback`,
+desktops through a loopback address (Strava accepts `localhost` and
+`127.0.0.1` redirects). The authorization URL is
+`https://www.strava.com/oauth/mobile/authorize?client_id=…&redirect_uri=…&response_type=code&approval_prompt=auto&scope=activity:read_all&state=…`
+(`myos_api::strava::SCOPE`: every activity of the athlete, private ones
+included, nothing else). Tokens are kept sealed (ChaCha20-Poly1305 under
+`MYOS_STRAVA_TOKEN_KEY`, the account id as associated data); access tokens
+are refreshed two minutes before they expire and the newest refresh token
+is always kept.
+
+| Route | Auth | Body | Answer |
+|---|---|---|---|
+| `GET /v1/integrations/strava` | bearer | — | `StravaStatus`: whether the server can link Strava, the client id, the link (linked at, activities readable, first 90 days read, activities held, last read) |
+| `POST /v1/integrations/strava` | bearer | `StravaLink` (code, redirect URI, granted scope) | `StravaStatus`; `invalid_token` for a used or bad code, `identity_in_use` when the athlete is linked to another account (its tokens are revoked), `provider_not_configured` without a Strava client |
+| `DELETE /v1/integrations/strava` | bearer | — | `204`: tokens revoked at Strava (`POST /oauth/revoke`), the link and the activities read for it removed |
+| `GET /v1/integrations/strava/activities?after=<rev>&limit=<n>` | bearer | — | `StravaActivities`: activities after the cursor, oldest first (at most 200), and the next cursor |
+| `GET /strava/webhook?hub.mode=subscribe&hub.challenge=…&hub.verify_token=…` | none | — | `{"hub.challenge": …}` when the verify token is `MYOS_STRAVA_VERIFY_TOKEN`, else `403` |
+| `POST /strava/webhook` | none | a Strava event | `200` at once; the event is kept once (`owner_id`, object, aspect, `event_time`) and handled by the worker |
+| `GET /strava/callback` | none | — | a short page asking to finish in the app (the browser lands here when the app did not take the return link); the code is never read |
+
+- **First read.** Once linked, the worker reads the athlete's activities of
+  the last 90 days (`GET /api/v3/athlete/activities`, 100 a page).
+- **Events.** `create` / `update` read the activity (`GET
+  /api/v3/activities/{id}`) with the account's token and keep it at the end
+  of the feed; `delete` marks it deleted (devices keep what they imported,
+  as with the health stores); an athlete `update` with `authorized:
+  "false"` ends the link only when Strava refuses its refresh token, so a
+  forged event changes nothing. Unknown athletes and objects are dropped.
+  Failures are retried with a doubling wait (one minute first, eight tries).
+- **Rate limits.** Reads stop once `X-ReadRateLimit-Usage` comes within 5
+  requests of the 15-minute limit or 20 of the daily one, and after a `429`,
+  until the window resets (0/15/30/45 past the hour, midnight UTC); held
+  events wait for it.
+- **Deletion.** Scheduling the account's deletion ends its Strava link
+  (tokens revoked); the purge removes the activities read for it.
+- **Activities.** `StravaActivity`: Strava's id, the feed position, the
+  `sport_type`, start, the athlete's UTC offset, elapsed seconds, distance in
+  meters, average and highest heart rate, deleted. Nothing else of the
+  athlete is read or kept (no names, routes, photos).

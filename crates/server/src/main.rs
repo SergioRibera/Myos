@@ -1,6 +1,11 @@
 //! Server binary. Settings come from the environment (`docs/server.md`);
 //! with the `dev-auth` feature, `MYOS_DEV_TOKENS` (`token=uuid,…`) adds
 //! static development tokens.
+//!
+//! `myos-server strava-subscription create|show|delete <id>` manages the
+//! Strava webhook subscription (one per application) and exits; `create`
+//! needs the server running at `MYOS_PUBLIC_URL`, since Strava calls its
+//! handshake while the subscription is made.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -30,6 +35,41 @@ enum StartError {
     Mail(#[from] myos_server::mail::MailError),
     #[error("cannot listen")]
     Listen(#[source] std::io::Error),
+    #[error("Strava setup failed")]
+    Strava(#[from] myos_server::strava::StravaError),
+    #[error("usage: myos-server strava-subscription create|show|delete <id>")]
+    Usage,
+    #[error("{0} is required for this command")]
+    Needs(&'static str),
+}
+
+/// `strava-subscription create|show|delete <id>`.
+async fn strava_subscription(
+    config: &Config,
+    mut args: impl Iterator<Item = String>,
+) -> Result<(), StartError> {
+    use myos_server::strava::{Strava, Subscription};
+    let strava = Strava::new(
+        config
+            .strava
+            .clone()
+            .ok_or(StartError::Needs("MYOS_STRAVA_*"))?,
+    )?;
+    let action = match args.next().as_deref() {
+        Some("create") => Subscription::Create(format!(
+            "{}/strava/webhook",
+            config
+                .public_url
+                .as_deref()
+                .ok_or(StartError::Needs("MYOS_PUBLIC_URL"))?
+        )),
+        Some("show") => Subscription::Show,
+        Some("delete") => Subscription::Delete(args.next().ok_or(StartError::Usage)?),
+        _ => return Err(StartError::Usage),
+    };
+    let answer = strava.subscription(action).await?;
+    tracing::info!(answer = %answer, "Strava subscription");
+    Ok(())
 }
 
 fn mailer(config: &Config) -> Result<Arc<dyn Mailer>, StartError> {
@@ -46,6 +86,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
     let mut config = Config::from_source(&Env).map_err(StartError::Config)?;
+    let mut args = std::env::args().skip(1);
+    if let Some(command) = args.next() {
+        if command != "strava-subscription" {
+            return Err(StartError::Usage.into());
+        }
+        strava_subscription(&config, args).await?;
+        return Ok(());
+    }
     let tls = DbTls::new(config.database_ca.as_deref()).map_err(StartError::Database)?;
     if let Some(url) = &config.migrate_url {
         let owner = Db::new(url.parse().map_err(StartError::MigrateUrl)?, 1, &tls)
@@ -101,6 +149,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             site: config.site.clone(),
         },
     );
+
+    let state = match config.strava.clone() {
+        Some(strava) => {
+            let strava = Arc::new(myos_server::strava::Strava::new(strava)?);
+            tokio::spawn(Arc::clone(&strava).run(db.clone()));
+            state.with_strava(strava)
+        }
+        None => state,
+    };
 
     let interval = Duration::from_secs(config.job_interval_s.max(60));
     let tombstone_days = config.tombstone_days;

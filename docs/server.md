@@ -47,12 +47,35 @@ migration run and the runtime check.
 | `MYOS_APP_ID` | no | bundle id and Android package named by the `.well-known` files, default `rs.sergioribera.myos` |
 | `MYOS_APPLE_TEAM_ID` | no | also enables `/.well-known/apple-app-site-association` (universal links for `/r/`, `/i/`, `/o/`, `/auth/apple/callback`) |
 | `MYOS_ANDROID_CERT_SHA256` | no | comma-separated SHA-256 fingerprints of the Android signing certificates (`:` optional); enables `/.well-known/assetlinks.json` (App Links) |
+| `MYOS_PUBLIC_URL` | no | public base `https://<host>`; the Strava webhook's callback is `<base>/strava/webhook` |
+| `MYOS_STRAVA_CLIENT_ID`, `MYOS_STRAVA_CLIENT_SECRET`, `MYOS_STRAVA_VERIFY_TOKEN`, `MYOS_STRAVA_TOKEN_KEY` | no (all or none) | the Strava application (`developers.strava.com`): its client id and secret, the token echoed by the webhook handshake (16 characters or more), and base64 of 32 random bytes that seals stored tokens (keep it: without it stored links are unusable and must be made again) |
+| `MYOS_STRAVA_BASE` | no | Strava's address, default `https://www.strava.com` (`http` only to a loopback address, for tests) |
 | `RUST_LOG` | no | log filter (`tracing`), e.g. `info` |
 
 A database on another host is always reached over verified TLS (rustls with
 the Mozilla roots plus `MYOS_DATABASE_CA`). With the `dev-auth` feature,
 `MYOS_DEV_TOKENS` (`token=uuid,…`) adds static development tokens; release
 builds never have it.
+
+## Strava
+
+With the Strava settings the server links accounts and reads their
+activities (`docs/api.md`, Strava). A worker task runs at start, whenever a
+webhook event or a link arrives, and every minute: it ends links of
+accounts whose deletion is pending or done (revoking their tokens),
+handles due events and reads first histories, holding reads while
+Strava's read limits are spent. The Strava application's callback domain
+is the public host. The webhook subscription (one per application) is
+managed with the same environment:
+
+```sh
+myos-server strava-subscription create   # Strava calls <MYOS_PUBLIC_URL>/strava/webhook now
+myos-server strava-subscription show
+myos-server strava-subscription delete <id>
+```
+
+`create` needs a server already answering at `MYOS_PUBLIC_URL` (Strava
+checks the handshake within two seconds).
 
 ## Jobs
 

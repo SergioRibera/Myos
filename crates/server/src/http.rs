@@ -13,6 +13,7 @@ mod auth;
 mod pro;
 mod shares;
 mod site;
+mod strava;
 mod sync;
 
 pub use site::{APP_PATHS, SiteAssociation, SiteError};
@@ -85,6 +86,8 @@ pub struct AppState {
     pub identity: Arc<Identity>,
     /// Settings.
     pub config: Arc<HttpConfig>,
+    /// Strava, when configured.
+    pub strava: Option<Arc<crate::strava::Strava>>,
     users: Arc<UserSlots>,
     limits: Arc<Limits>,
 }
@@ -104,8 +107,16 @@ impl AppState {
             identity,
             limits: Arc::new(Limits::from(config.rates)),
             config: Arc::new(config),
+            strava: None,
             users: Arc::default(),
         }
+    }
+
+    /// The same state with Strava.
+    #[must_use]
+    pub fn with_strava(mut self, strava: Arc<crate::strava::Strava>) -> Self {
+        self.strava = Some(strava);
+        self
     }
 }
 
@@ -407,6 +418,7 @@ pub fn router(state: AppState) -> Router {
                 .merge(account::routes())
                 .merge(pro::routes())
                 .merge(shares::routes())
+                .merge(strava::routes())
                 .layer(DefaultBodyLimit::max(myos_api::common::BODY_LIMIT)),
         )
         .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))
@@ -422,10 +434,16 @@ pub fn router(state: AppState) -> Router {
             state.clone(),
             limit_sensitive,
         ));
+    // Strava's webhook: no token, the per-address limit only (one sender
+    // with many events).
+    let webhook = strava::public_routes()
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT));
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/ready", get(ready))
         .merge(site::routes())
+        .merge(webhook)
         .merge(public)
         .merge(authenticated)
         .layer(middleware::from_fn_with_state(state.clone(), limit_address))

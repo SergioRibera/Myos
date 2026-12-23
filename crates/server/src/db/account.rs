@@ -184,6 +184,9 @@ impl Db {
             "DELETE FROM client_invite WHERE professional_id = $1",
             "DELETE FROM professional WHERE user_id = $1",
             "DELETE FROM identity WHERE user_id = $1",
+            // The Strava link itself goes once its tokens are revoked at
+            // Strava (the Strava worker ends links of deleted accounts).
+            "DELETE FROM strava_activity WHERE user_id = $1",
         ] {
             tx.execute(sql, &[&user]).await?;
         }
