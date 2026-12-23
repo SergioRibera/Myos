@@ -100,6 +100,7 @@ fn a_nutrient_one_food_lacks_is_unknown_not_zero() {
     };
     let content = PlanContent {
         days: vec![plan.clone()],
+        schedule: None,
         swaps: Vec::new(),
     };
     let day = DayAdherence::compare(&content, &plan, &[(None, &meal)]);
@@ -116,4 +117,47 @@ fn a_nutrient_one_food_lacks_is_unknown_not_zero() {
     assert_eq!(recipe.density().get(Nutrient::Energy), None);
     assert!(recipe.density().get(Nutrient::Protein).is_some());
     assert_eq!(Nutrients::sum_known(&[]), Nutrients::default());
+}
+
+#[test]
+fn a_week_schedule_picks_the_day_type_by_weekday() {
+    use myos_core::nutrition::{
+        DayKind, DayPlan, DayTargets, PlanContent, PlanError, PlannedDay, WeekSchedule,
+    };
+    let day = |kind| DayPlan {
+        kind,
+        targets: DayTargets::default(),
+        meals: Vec::new(),
+    };
+    let mut content = PlanContent {
+        days: vec![day(DayKind::Training), day(DayKind::Rest)],
+        schedule: None,
+        swaps: Vec::new(),
+    };
+    // 2026-12-21 is a Monday, 2026-12-26 a Saturday.
+    let monday = jiff::civil::date(2026, 12, 21);
+    let saturday = jiff::civil::date(2026, 12, 26);
+    assert_eq!(
+        content.day_on(monday, false).plan().map(|plan| plan.kind),
+        Some(DayKind::Rest),
+        "without a schedule the day follows whether a session was logged"
+    );
+    content.schedule = Some(WeekSchedule([
+        Some(DayKind::Training),
+        Some(DayKind::Rest),
+        Some(DayKind::Training),
+        Some(DayKind::Rest),
+        Some(DayKind::Training),
+        None,
+        Some(DayKind::Rest),
+    ]));
+    assert!(content.validate().is_ok());
+    assert_eq!(
+        content.day_on(monday, false).plan().map(|plan| plan.kind),
+        Some(DayKind::Training),
+        "the weekday decides"
+    );
+    assert_eq!(content.day_on(saturday, true), PlannedDay::Free);
+    content.days.truncate(1);
+    assert_eq!(content.validate(), Err(PlanError::Schedule));
 }

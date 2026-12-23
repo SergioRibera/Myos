@@ -307,16 +307,17 @@ impl Store {
         }))
     }
 
-    /// The day's meals against the plan in force: the training-day plan
-    /// when a session was logged that day, the rest-day plan otherwise.
-    /// `None` without a plan or a matching day plan.
+    /// The day's meals against the plan in force: the day type its week
+    /// schedule gives the weekday, else the training-day plan when a
+    /// session was logged that day, the rest-day plan otherwise. `None`
+    /// without a plan, on a free day or without a matching day plan.
     pub fn diet_adherence(&self, day: Date) -> Result<Option<DayAdherence>, Error> {
         let Some(plan) = self.nutrition_plan_on(day)? else {
             return Ok(None);
         };
         let span = DaySpan::new(day, day).ok_or(Error::OutOfRange("day"))?;
         let trained = !self.sessions_in(span)?.sessions.is_empty();
-        let Some(day_plan) = plan.content.day(trained) else {
+        let Some(day_plan) = plan.content.day_on(day, trained).plan() else {
             return Ok(None);
         };
         let meals = self.meals_in(span)?.meals;

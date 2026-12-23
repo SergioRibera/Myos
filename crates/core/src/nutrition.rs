@@ -112,6 +112,20 @@ pub struct SwapGroup {
     pub foods: Vec<FoodRef>,
 }
 
+/// Which day type each weekday follows, Monday first; `None` is a free
+/// day (no plan that day: "libre").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WeekSchedule(pub [Option<DayKind>; 7]);
+
+impl WeekSchedule {
+    /// The day type of `weekday` (`None`: free).
+    #[must_use]
+    pub fn kind_on(&self, weekday: jiff::civil::Weekday) -> Option<DayKind> {
+        let index = usize::try_from(weekday.to_monday_zero_offset()).unwrap_or(0);
+        self.0.get(index).copied().flatten()
+    }
+}
+
 /// Content of one plan version.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlanContent {
@@ -119,6 +133,31 @@ pub struct PlanContent {
     pub days: Vec<DayPlan>,
     /// Allowed swaps.
     pub swaps: Vec<SwapGroup>,
+    /// The weekday each day type falls on; `None` when a day's type
+    /// follows whether a session was logged that day.
+    pub schedule: Option<WeekSchedule>,
+}
+
+/// What a plan asks for on a given day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlannedDay<'a> {
+    /// This day type's targets and meals.
+    Plan(&'a DayPlan),
+    /// The schedule leaves the weekday free.
+    Free,
+    /// The plan has no day type for it.
+    Missing,
+}
+
+impl<'a> PlannedDay<'a> {
+    /// The day plan, if one applies.
+    #[must_use]
+    pub const fn plan(self) -> Option<&'a DayPlan> {
+        match self {
+            Self::Plan(plan) => Some(plan),
+            Self::Free | Self::Missing => None,
+        }
+    }
 }
 
 /// Why plan content is refused.
@@ -135,6 +174,8 @@ pub enum PlanError {
     Amount,
     /// A planned time past the end of the day.
     Time,
+    /// The week schedule names a day type the plan does not have.
+    Schedule,
 }
 
 impl std::fmt::Display for PlanError {
@@ -145,6 +186,7 @@ impl std::fmt::Display for PlanError {
             Self::Name => "plan name is empty or too long",
             Self::Amount => "planned amount is not plausible",
             Self::Time => "planned time is past the end of the day",
+            Self::Schedule => "the week schedule names a day type the plan does not have",
         })
     }
 }
@@ -190,7 +232,31 @@ impl PlanContent {
         if self.swaps.iter().any(|group| !name_ok(&group.name)) {
             return Err(PlanError::Name);
         }
+        if let Some(schedule) = self.schedule
+            && schedule
+                .0
+                .iter()
+                .flatten()
+                .any(|kind| !kinds.contains(&kind.code()))
+        {
+            return Err(PlanError::Schedule);
+        }
         Ok(())
+    }
+
+    /// What the plan asks for on `day`: with a week schedule, the day type
+    /// of its weekday (or a free day); without one, the training-day plan
+    /// when `trained`, else the rest-day plan, else `Any`.
+    #[must_use]
+    pub fn day_on(&self, day: jiff::civil::Date, trained: bool) -> PlannedDay<'_> {
+        let found = match self.schedule {
+            Some(schedule) => match schedule.kind_on(day.weekday()) {
+                Some(kind) => self.days.iter().find(|plan| plan.kind == kind),
+                None => return PlannedDay::Free,
+            },
+            None => self.day(trained),
+        };
+        found.map_or(PlannedDay::Missing, PlannedDay::Plan)
     }
 
     /// The day plan for a day with or without training: the matching kind,

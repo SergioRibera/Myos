@@ -207,10 +207,8 @@ pub fn short_weekday(weekday: jiff::civil::Weekday) -> String {
         .to_owned()
 }
 
-/// The narrow name of a weekday of the week strip (`L`, `M`).
-#[must_use]
-pub fn weekday_initial(day: Date) -> String {
-    let weekday = match day.weekday() {
+const fn cldr_weekday(weekday: jiff::civil::Weekday) -> istmo_i18n::Weekday {
+    match weekday {
         jiff::civil::Weekday::Monday => istmo_i18n::Weekday::Monday,
         jiff::civil::Weekday::Tuesday => istmo_i18n::Weekday::Tuesday,
         jiff::civil::Weekday::Wednesday => istmo_i18n::Weekday::Wednesday,
@@ -218,9 +216,28 @@ pub fn weekday_initial(day: Date) -> String {
         jiff::civil::Weekday::Friday => istmo_i18n::Weekday::Friday,
         jiff::civil::Weekday::Saturday => istmo_i18n::Weekday::Saturday,
         jiff::civil::Weekday::Sunday => istmo_i18n::Weekday::Sunday,
-    };
+    }
+}
+
+/// The narrow name of a weekday of the week strip (`L`, `M`).
+#[must_use]
+pub fn weekday_initial(day: Date) -> String {
+    weekday_initial_of(day.weekday())
+}
+
+/// The narrow name of `weekday` (`L`, `M`).
+#[must_use]
+pub fn weekday_initial_of(weekday: jiff::civil::Weekday) -> String {
     formatter()
-        .weekday_name(weekday, WeekdayWidth::Narrow)
+        .weekday_name(cldr_weekday(weekday), WeekdayWidth::Narrow)
+        .to_owned()
+}
+
+/// The full name of `weekday` (`martes`, `Tuesday`).
+#[must_use]
+pub fn weekday_long(weekday: jiff::civil::Weekday) -> String {
+    formatter()
+        .weekday_name(cldr_weekday(weekday), WeekdayWidth::Wide)
         .to_owned()
 }
 

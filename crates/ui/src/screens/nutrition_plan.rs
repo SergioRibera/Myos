@@ -10,7 +10,7 @@ use myos_app::quantity::Units;
 use myos_core::diet::MealSlot;
 use myos_core::id::Id;
 use myos_core::nutrition::{
-    DayKind, DayPlan, DayTargets, PlanContent, PlanHeader, PlannedFood, PlannedMeal,
+    DayKind, DayPlan, DayTargets, PlanContent, PlanHeader, PlannedFood, PlannedMeal, WeekSchedule,
 };
 use myos_uikit::{self as ui, IconName};
 
@@ -362,6 +362,50 @@ impl Component for NutritionPlanScreen {
             .into_element();
         let mut children = vec![bar];
         match &read {
+            Read::Ready(view) if view.schedule.is_some() => {
+                let schedule = view.schedule.unwrap_or_default();
+                let pills: Vec<WeekPill> = WEEKDAYS
+                    .iter()
+                    .map(|weekday| WeekPill {
+                        weekday: *weekday,
+                        day: schedule
+                            .kind_on(*weekday)
+                            .and_then(|kind| view.days.iter().position(|day| day.kind == kind)),
+                    })
+                    .collect();
+                let today = WEEKDAYS
+                    .iter()
+                    .position(|weekday| *weekday == view.today_day.weekday())
+                    .unwrap_or(0);
+                let selected = if *chosen.read() < pills.len() {
+                    *chosen.read()
+                } else {
+                    today
+                };
+                children.push(author_card(view, units));
+                children.push(week_pills(view, &pills, units, selected, chosen));
+                if let Some(pill) = pills.get(selected) {
+                    match pill.day.and_then(|day| view.days.get(day)) {
+                        Some(day) => children.push(weekday_section(
+                            pill.weekday,
+                            day,
+                            selected == today,
+                            units,
+                        )),
+                        None => children.push(free_section(pill.weekday, selected == today)),
+                    }
+                }
+                children.extend(swaps_card(view));
+                children.extend(guidance_card(view));
+                if !own {
+                    children.push(
+                        ui::Text::new(common::t("diet-plan-from-professional-note"))
+                            .role(ui::TextRole::Detail)
+                            .tone(ui::Tone::Subtle)
+                            .into_element(),
+                    );
+                }
+            }
             Read::Ready(view) => {
                 let today = view
                     .today
@@ -397,12 +441,206 @@ impl Component for NutritionPlanScreen {
     }
 }
 
+/// The weekday of each schedule slot, Monday first.
+const WEEKDAYS: [jiff::civil::Weekday; 7] = [
+    jiff::civil::Weekday::Monday,
+    jiff::civil::Weekday::Tuesday,
+    jiff::civil::Weekday::Wednesday,
+    jiff::civil::Weekday::Thursday,
+    jiff::civil::Weekday::Friday,
+    jiff::civil::Weekday::Saturday,
+    jiff::civil::Weekday::Sunday,
+];
+
+/// The editor's "Por día de la semana": off, the day type follows whether
+/// a session was logged; on, each weekday is a day type or free.
+fn week_form(current: &PlanForm, mut form: State<PlanForm>) -> Element {
+    let group = ui::ListGroup::new().row(
+        ui::ListRow::new(common::t("diet-plan-by-weekday"))
+            .subtitle(common::t(if current.split() {
+                "diet-plan-by-weekday-split"
+            } else {
+                "diet-plan-by-weekday-every-day"
+            }))
+            .trailing(ui::Trailing::Switch(current.schedule.is_some()))
+            .on_press(move || {
+                let on = form.peek().schedule.is_none();
+                form.write().set_by_weekday(on);
+            }),
+    );
+    let mut rows: Vec<Element> = Vec::new();
+    if let Some(schedule) = current.schedule {
+        let mut options: Vec<Option<DayKind>> =
+            current.days.iter().map(|day| Some(day.kind)).collect();
+        options.push(None);
+        for (index, (weekday, slot)) in WEEKDAYS.iter().zip(schedule.0).enumerate() {
+            let chips = options.iter().map(|option| {
+                let choice = *option;
+                let name = match choice {
+                    Some(DayKind::Any) => common::t("diet-plan-day-planned"),
+                    Some(kind) => day_kind_name(kind),
+                    None => common::t("diet-free-day"),
+                };
+                ui::Chip::new(name)
+                    .kind(if slot == choice {
+                        ui::ChipKind::Selected
+                    } else {
+                        ui::ChipKind::Neutral
+                    })
+                    .on_press(move || form.write().set_weekday(index, choice))
+                    .into_element()
+            });
+            rows.push(
+                rect()
+                    .width(Size::fill())
+                    .spacing(ui::Space::XS)
+                    .child(
+                        ui::Text::new(crate::format::weekday_long(*weekday))
+                            .role(ui::TextRole::Body),
+                    )
+                    .child(
+                        rect()
+                            .width(Size::fill())
+                            .horizontal()
+                            .content(Content::wrap_spacing(ui::Space::SM))
+                            .spacing(ui::Space::SM)
+                            .children(chips),
+                    )
+                    .into_element(),
+            );
+        }
+    }
+    rect()
+        .width(Size::fill())
+        .spacing(ui::Space::SM)
+        .child(ui::SectionHeader::new(common::t("diet-plan-week")))
+        .child(group)
+        .children(rows)
+        .into_element()
+}
+
+/// N4's weekday pill: the day's energy, or "libre".
+struct WeekPill {
+    weekday: jiff::civil::Weekday,
+    day: Option<usize>,
+}
+
+fn week_pills(
+    view: &PlanView,
+    pills: &[WeekPill],
+    units: Units,
+    selected: usize,
+    mut chosen: State<usize>,
+) -> Element {
+    let palette = ui::use_theme().palette;
+    let items = pills.iter().enumerate().map(|(at, pill)| {
+        let on = at == selected;
+        let energy = pill.day.and_then(|day| view.days.get(day)).map_or_else(
+            || common::t("diet-free"),
+            |day| {
+                day.targets
+                    .energy_kcal
+                    .map_or_else(|| common::t("diet-free"), |kcal| short_energy(units, kcal))
+            },
+        );
+        let initial = crate::format::weekday_initial_of(pill.weekday);
+        rect()
+            .width(Size::flex(1.))
+            .padding((ui::Space::MD, 0., ui::Space::MD, 0.))
+            .spacing(ui::Space::XS)
+            .cross_align(Alignment::Center)
+            .corner_radius(22.)
+            .background(if on { palette.ink } else { palette.surface })
+            .a11y_role(AccessibilityRole::Tab)
+            .a11y_focusable(true)
+            .a11y_builder(move |node| node.set_selected(on))
+            .on_press(move |_| chosen.set(at))
+            .child(
+                label()
+                    .width(Size::fill())
+                    .text_align(TextAlign::Center)
+                    .text(initial)
+                    .font_weight(800)
+                    .color(if on {
+                        palette.ground
+                    } else {
+                        palette.ink_muted
+                    }),
+            )
+            .child(
+                label()
+                    .width(Size::fill())
+                    .text_align(TextAlign::Center)
+                    .text(energy)
+                    .font_weight(700)
+                    .color(if on {
+                        palette.ground
+                    } else {
+                        palette.ink_subtle
+                    }),
+            )
+            .into_element()
+    });
+    rect()
+        .width(Size::fill())
+        .horizontal()
+        .content(Content::flex())
+        .spacing(ui::Space::XS)
+        .children(items)
+        .into_element()
+}
+
+/// A free weekday of the schedule.
+fn free_section(weekday: jiff::civil::Weekday, today: bool) -> Element {
+    let name = crate::format::weekday_long(weekday);
+    let overline = if today {
+        t!("diet-plan-today", kind = common::t("diet-free-day"))
+    } else {
+        t!(
+            "diet-plan-weekday",
+            weekday = name,
+            kind = common::t("diet-free-day")
+        )
+    };
+    rect()
+        .width(Size::fill())
+        .spacing(ui::Space::SM)
+        .child(ui::SectionHeader::new(overline.to_uppercase()))
+        .child(
+            ui::Text::new(common::t("diet-plan-free-body"))
+                .role(ui::TextRole::Body)
+                .tone(ui::Tone::Muted),
+        )
+        .into_element()
+}
+
+/// A weekday of the schedule: "MARTES · DÍA DE ENTRENO" and its meals.
+fn weekday_section(
+    weekday: jiff::civil::Weekday,
+    day: &WeekDayPlan,
+    today: bool,
+    units: Units,
+) -> Element {
+    let name = crate::format::weekday_long(weekday);
+    let kind = day_kind_name(day.kind);
+    let overline = if today {
+        t!("diet-plan-today-weekday", weekday = name, kind = kind)
+    } else {
+        t!("diet-plan-weekday", weekday = name, kind = kind)
+    };
+    day_body(overline, day, units)
+}
+
 fn day_section(day: &WeekDayPlan, today: bool, units: Units) -> Element {
     let overline = if today {
         t!("diet-plan-today", kind = day_kind_name(day.kind))
     } else {
         day_kind_name(day.kind)
     };
+    day_body(overline, day, units)
+}
+
+fn day_body(overline: String, day: &WeekDayPlan, units: Units) -> Element {
     let mut children = vec![
         ui::SectionHeader::new(overline).into_element(),
         ui::Text::new(targets_line(units, day.targets))
@@ -500,6 +738,11 @@ struct PlanForm {
     name: String,
     saved_name: String,
     days: Vec<DayForm>,
+    /// The weekday each day type falls on (`None`: by whether a session
+    /// was logged).
+    schedule: Option<WeekSchedule>,
+    /// Kept as saved: the own editor does not change swap groups.
+    swaps: Vec<myos_core::nutrition::SwapGroup>,
     day: usize,
     adding: Option<usize>,
     tried: bool,
@@ -519,6 +762,8 @@ impl PlanForm {
                 fat: String::new(),
                 meals: starting_meals(),
             }],
+            schedule: None,
+            swaps: Vec::new(),
             day: 0,
             adding: None,
             tried: false,
@@ -531,6 +776,8 @@ impl PlanForm {
             name: view.plan.name.clone(),
             saved_name: view.plan.name.clone(),
             days: view.stored.content.days.iter().map(DayForm::of).collect(),
+            schedule: view.stored.content.schedule,
+            swaps: view.stored.content.swaps.clone(),
             day: 0,
             adding: None,
             tried: false,
@@ -566,7 +813,35 @@ impl PlanForm {
                 day.kind = DayKind::Any;
             }
         }
+        // Weekdays keep being planned or free; planned ones take the
+        // first day type there is now.
+        let first = self.days.first().map_or(DayKind::Any, |day| day.kind);
+        if let Some(schedule) = &mut self.schedule {
+            for slot in schedule.0.iter_mut().flatten() {
+                *slot = first;
+            }
+        }
         self.day = 0;
+    }
+
+    /// Plan by weekday (with every weekday on the first day type) or by
+    /// whether a session was logged.
+    fn set_by_weekday(&mut self, on: bool) {
+        self.schedule = on.then(|| {
+            let first = self.days.first().map_or(DayKind::Any, |day| day.kind);
+            WeekSchedule([Some(first); 7])
+        });
+    }
+
+    /// Weekday `index` (Monday 0) takes `choice` (`None`: free).
+    fn set_weekday(&mut self, index: usize, choice: Option<DayKind>) {
+        if let Some(slot) = self
+            .schedule
+            .as_mut()
+            .and_then(|schedule| schedule.0.get_mut(index))
+        {
+            *slot = choice;
+        }
     }
 
     fn content(&self) -> Result<PlanContent, ()> {
@@ -576,7 +851,8 @@ impl PlanForm {
                 .iter()
                 .map(DayForm::day)
                 .collect::<Result<_, _>>()?,
-            swaps: Vec::new(),
+            schedule: self.schedule,
+            swaps: self.swaps.clone(),
         })
     }
 }
@@ -701,6 +977,7 @@ impl Component for PlanEditor {
             split.into_element(),
         ];
         children.extend(day_switch.map(IntoElement::into_element));
+        children.push(week_form(&current, form));
         if let Some(day) = current.days.get(day_index) {
             children.push(targets_form(day, day_index, current.tried, form));
             children.push(ui::SectionHeader::new(common::t("diet-plan-meals")).into_element());

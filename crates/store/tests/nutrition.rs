@@ -118,6 +118,7 @@ fn plans_version_and_measure_the_day() {
                 meals: Vec::new(),
             },
         ],
+        schedule: None,
         swaps: vec![SwapGroup {
             name: "Cereales".to_owned(),
             foods: vec![rice, quinoa.clone()],
@@ -243,6 +244,7 @@ fn plans_keep_planned_times_and_the_professionals_name() {
                 foods: Vec::new(),
             }],
         }],
+        schedule: None,
         swaps: Vec::new(),
     };
     let header = PlanHeader {

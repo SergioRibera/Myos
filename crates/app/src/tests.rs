@@ -1920,6 +1920,7 @@ mod diet {
                 },
                 meals: vec![breakfast.clone(), dinner],
             }],
+            schedule: None,
             swaps: Vec::new(),
         };
         diet.create_plan(

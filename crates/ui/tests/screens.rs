@@ -1048,6 +1048,43 @@ fn nutrition_plan_states() {
         "nutrition-plan-professional",
         &diet_at(&[Route::NutritionPlan]),
     );
+    // The same plan by weekday: today a training day, then today free.
+    let weekdays = start("plan-nutrition-weekdays", Seed::Diet, Theme::Dark);
+    let view = weekdays
+        .core
+        .diet()
+        .plan_view()
+        .data()
+        .cloned()
+        .expect("plan");
+    let today = usize::try_from(support::today().weekday().to_monday_zero_offset()).expect("day");
+    for (name, today_kind) in [
+        (
+            "nutrition-plan-weekdays",
+            Some(myos_core::nutrition::DayKind::Training),
+        ),
+        ("nutrition-plan-weekdays-free", None),
+    ] {
+        use myos_core::nutrition::DayKind::{Rest, Training};
+        let mut week = [
+            Some(Training),
+            Some(Training),
+            Some(Rest),
+            Some(Training),
+            Some(Training),
+            None,
+            Some(Rest),
+        ];
+        week[today] = today_kind;
+        let mut content = view.stored.content.clone();
+        content.schedule = Some(myos_core::nutrition::WeekSchedule(week));
+        weekdays
+            .core
+            .diet()
+            .save_plan(view.plan.id, &content)
+            .expect("schedule saved");
+        draw(&weekdays, name, &diet_at(&[Route::NutritionPlan]));
+    }
     let own = start("plan-nutrition-own", Seed::DietOwn, Theme::Dark);
     draw(
         &own,
@@ -1089,6 +1126,7 @@ fn nutrition_plan_states() {
                         }],
                     }],
                 }],
+                schedule: None,
                 swaps: Vec::new(),
             },
         )
@@ -1101,6 +1139,29 @@ fn nutrition_plan_states() {
     draw(
         &own,
         "nutrition-plan-editor",
+        &diet_at(&[Route::NutritionPlan, Route::NutritionPlanEditor]),
+    );
+    let mine = own
+        .core
+        .diet()
+        .plan_view()
+        .data()
+        .cloned()
+        .expect("own plan");
+    let mut content = mine.stored.content.clone();
+    content.schedule = Some(myos_core::nutrition::WeekSchedule(
+        [Some(myos_core::nutrition::DayKind::Any); 7],
+    ));
+    if let Some(saturday) = content.schedule.as_mut().and_then(|week| week.0.get_mut(5)) {
+        *saturday = None;
+    }
+    own.core
+        .diet()
+        .save_plan(mine.plan.id, &content)
+        .expect("schedule saved");
+    draw(
+        &own,
+        "nutrition-plan-editor-weekdays",
         &diet_at(&[Route::NutritionPlan, Route::NutritionPlanEditor]),
     );
     let broken = start("plan-nutrition-broken", Seed::Broken, Theme::Dark);

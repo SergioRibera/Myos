@@ -1127,14 +1127,21 @@ Where `crates/store` refines or departs from the sections above.
   `None` = the user), `save_nutrition_plan_version`,
   `update_nutrition_plan`, `delete_nutrition_plan`, `nutrition_plans`,
   `nutrition_plan_on(day)` (live plan whose dates contain the day, latest
-  start first). Content TLV (`content.rs`): `1 days[], 2 swaps[]`; day
+  start first). Content TLV (`content.rs`): `1 days[], 2 swaps[], 3 week
+  schedule` (seven bytes, Monday first: the day type's `DayKind` code, `0`
+  a free day; absent = the day type follows whether a session was logged;
+  a schedule naming a day type the plan lacks is refused,
+  `PlanError::Schedule`; added after the first plans, so older apps
+  refuse such a version whole like any unknown tag); day
   `1 kind (DayKind: training, rest, any), 2 energy_kcal, 3 protein_g,
   4 carbohydrate_g, 5 fat_g, 6 meals[]`; meal `1 id, 2 slot, 3 name,
   4 foods[]`; food `1 source, 2 id, 3 barcode, 4 grams_mg, 5 name`; swap
   group `1 name, 2 foods[]`; unknown tags fail the decode. Planned meal ids
   stay stable across versions; `meal.plan_meal_id` (`Meal::plan_meal`)
-  links a logged meal. `diet_adherence(day)`: training-day or rest-day plan
-  by whether a session was logged, targets ±10 % and per-meal outcome
+  links a logged meal. `diet_adherence(day)`: `PlanContent::day_on(day,
+  trained)` — the schedule's day type for the weekday (none on a free
+  day), else the training-day or rest-day plan by whether a session was
+  logged — targets ±10 % and per-meal outcome
   (`docs/science/nutrition-adherence.md`). Recipes: `create_recipe`,
   `update_recipe`, `recipe`, `delete_recipe`; `RecipeContent::density` =
   ingredient totals over the cooked yield.

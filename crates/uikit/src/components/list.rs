@@ -62,7 +62,6 @@ impl Component for SectionHeader {
                     .text(self.title.to_uppercase())
                     .text_role(TextRole::Label)
                     .color(palette.ink_subtle)
-                    .max_lines(1)
                     .a11y_role(AccessibilityRole::Heading),
             )
             .maybe_child(self.action.clone().map(|(text, on_press)| HeaderAction {

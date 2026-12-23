@@ -193,8 +193,14 @@ pub struct PlanView {
     pub stored: StoredPlan,
     /// Day types, training first.
     pub days: Vec<WeekDayPlan>,
-    /// The day type of today.
+    /// The day type of today (`None` on a free day of the schedule or
+    /// when the plan has no day type for today).
     pub today: Option<DayKind>,
+    /// The weekday each day type falls on, when the plan sets one (N4's
+    /// weekday pills; else the pills are the day types).
+    pub schedule: Option<myos_core::nutrition::WeekSchedule>,
+    /// Today, for the schedule's pill of today.
+    pub today_day: Date,
     /// Swap groups by name with their foods' names.
     pub swaps: Vec<(String, Vec<String>)>,
     /// The current goal.
@@ -411,7 +417,7 @@ pub(crate) fn day(store: &Store, language: &str, input: DayInput<'_>) -> DietDay
     let day_plan = input
         .plan
         .as_ref()
-        .and_then(|plan| plan.content.day(input.trained));
+        .and_then(|plan| plan.content.day_on(input.day, input.trained).plan());
     let mut totals = DayTotals::default();
     let mut rows: Vec<(u16, usize, MealRow)> = Vec::new();
     for (index, (id, meal)) in input.meals.iter().enumerate() {
@@ -531,7 +537,13 @@ pub(crate) fn plan(
         },
         stored: plan.clone(),
         days,
-        today: plan.content.day(trained).map(|day| day.kind),
+        today: plan
+            .content
+            .day_on(today, trained)
+            .plan()
+            .map(|day| day.kind),
+        schedule: plan.content.schedule,
+        today_day: today,
         swaps,
         goal,
         guidance,

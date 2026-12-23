@@ -983,6 +983,7 @@ fn seed_diet(store: &mut Store, with_plan: bool) {
                 meals: meals(0x100).into_iter().take(4).collect(),
             },
         ],
+        schedule: None,
         swaps: vec![SwapGroup {
             name: "Cereales".to_owned(),
             foods: vec![food(OATS), food(RICE), food(POTATO)],

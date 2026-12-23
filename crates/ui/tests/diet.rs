@@ -394,3 +394,35 @@ fn the_desktop_meal_card_saves_right_after_its_total() {
     press(&mut test, &save);
     assert_eq!(logged(&harness).len(), 1, "the meal is saved");
 }
+
+#[test]
+fn the_own_plan_is_planned_by_weekday_with_a_free_saturday() {
+    use myos_core::nutrition::{DayKind, WeekSchedule};
+    let harness = start("diet-weekdays", Seed::DietOwn, Theme::Dark);
+    let mut nav = diet_nav();
+    nav.push(myos_ui::nav::Route::NutritionPlan);
+    nav.push(myos_ui::nav::Route::NutritionPlanEditor);
+    let mut test = phone(&harness, nav);
+    press(&mut test, "By weekday");
+    // Saturday's "Free day" is the sixth.
+    let saturday = test
+        .query(&find::text("Free day"))
+        .all()
+        .get(5)
+        .map(freya_testing::TestingNode::center)
+        .expect("seven weekdays");
+    test.click_at(saturday);
+    settle(&mut test);
+    snap(&mut test, "flow-plan-weekdays");
+    press(&mut test, "Save");
+    let view = harness
+        .core
+        .diet()
+        .plan_view()
+        .data()
+        .cloned()
+        .expect("the plan was saved");
+    let mut week = [Some(DayKind::Any); 7];
+    week[5] = None;
+    assert_eq!(view.stored.content.schedule, Some(WeekSchedule(week)));
+}

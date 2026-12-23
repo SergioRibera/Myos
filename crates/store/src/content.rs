@@ -14,7 +14,7 @@ use myos_core::code::Code;
 use myos_core::diet::{FoodRef, MealSlot, Nutrient, Nutrients};
 use myos_core::id::Id;
 use myos_core::nutrition::{
-    DayKind, DayPlan, DayTargets, PlanContent, PlannedFood, PlannedMeal, SwapGroup,
+    DayKind, DayPlan, DayTargets, PlanContent, PlannedFood, PlannedMeal, SwapGroup, WeekSchedule,
 };
 use myos_core::routine::{
     BlockKind, EffortTarget, RoutineBlock, RoutineContent, RoutineDay, RoutineItem, Weekdays,
@@ -508,6 +508,15 @@ pub(crate) fn encode_plan(content: &PlanContent) -> Result<Vec<u8>, Error> {
     let mut record = Tlv::default();
     put_list(&mut record, 1, days)?;
     put_list(&mut record, 2, swaps)?;
+    if let Some(schedule) = content.schedule {
+        // One byte per weekday, Monday first: the day type's code, 0 free.
+        let codes: Vec<u8> = schedule
+            .0
+            .iter()
+            .map(|kind| kind.map_or(0, |kind| u8::try_from(kind.code()).unwrap_or(0)))
+            .collect();
+        record.put_bytes(3, &codes);
+    }
     Ok(record.encode())
 }
 
@@ -515,8 +524,23 @@ pub(crate) fn encode_plan(content: &PlanContent) -> Result<Vec<u8>, Error> {
 /// (shown whole or not at all, like routines).
 pub(crate) fn decode_plan(bytes: &[u8]) -> Result<PlanContent, TlvError> {
     let record = Tlv::decode(bytes, PLAN_LIMIT)?;
-    known_tags(&record, &[1, 2])?;
+    known_tags(&record, &[1, 2, 3])?;
     let mut content = PlanContent::default();
+    if let Some(codes) = record.bytes(3) {
+        let mut schedule = WeekSchedule::default();
+        if codes.len() != schedule.0.len() {
+            return Err(TlvError::Malformed { tag: 3 });
+        }
+        for (slot, code) in schedule.0.iter_mut().zip(codes) {
+            *slot = match code {
+                0 => None,
+                code => Some(
+                    DayKind::from_code(u16::from(*code)).ok_or(TlvError::Malformed { tag: 3 })?,
+                ),
+            };
+        }
+        content.schedule = Some(schedule);
+    }
     for day in list(&record, 1)? {
         known_tags(&day, &[1, 2, 3, 4, 5, 6])?;
         let kind = code_at::<DayKind>(&day, 1)?.ok_or(TlvError::Malformed { tag: 1 })?;
@@ -606,6 +630,15 @@ mod plan_tests {
                     }],
                 }],
             }],
+            schedule: Some(WeekSchedule([
+                Some(DayKind::Training),
+                None,
+                Some(DayKind::Training),
+                None,
+                Some(DayKind::Training),
+                None,
+                None,
+            ])),
             swaps: vec![SwapGroup {
                 name: "Cereales".to_owned(),
                 foods: vec![
@@ -619,6 +652,13 @@ mod plan_tests {
         let mut record = Tlv::decode(&bytes, PLAN_LIMIT)?;
         record.put_uint(9, 1);
         assert!(decode_plan(&record.encode()).is_err());
+        let plain = encode_plan(&PlanContent {
+            schedule: None,
+            ..content
+        })?;
+        let mut short = Tlv::decode(&plain, PLAN_LIMIT)?;
+        short.put_bytes(3, &[1, 0, 1]);
+        assert!(decode_plan(&short.encode()).is_err(), "seven weekdays");
         Ok(())
     }
 }

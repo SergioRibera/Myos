@@ -82,8 +82,8 @@ phone at 200 % text (`tests/screens.rs`).
 | Hora de la comida | `Sheet::MealTime` | (follows N2 / N3) | kit `TimePicker`, which meal (slot chips) |
 | Código de barras | `Sheet::Barcode` | (follows N2) | "Escanear código" (phones) or the no-scanner note (desktop), the code field (8 to 14 digits, inline error), "Buscar"; found (product with brand and energy per 100 g, "Agregar a la comida", ODbL attribution), one of the user's foods, not found (create it), no products for the region (create it), camera refused, no scanner, scanner failed; opens tall |
 | Crear alimento | `Sheet::CustomFood(barcode)` | (follows N2) | name and energy per 100 g required (inline), brand, barcode (prefilled from a scan, checked), protein / carbs / fat per 100 g, one household portion; saved as the user's food and added to the meal |
-| Plan nutricional | `Route::NutritionPlan` | N4 | who wrote it (avatar, "Plan de … · nutricionista" or "Tu plan", goal · energy · protein), day type pills (Día de entreno / Día de descanso with "2,4k"; today's first), "HOY · DÍA DE DESCANSO", the day type's targets, planned meals with time, foods and energy, the swap note naming the professional and the swap groups, the goal's cited guidance with protein for the last weigh-in (Recomposición, `myos_core::guidance`), the note that only the professional changes it; own plan: edit; no plan (create mine, a professional's plan shows here); failed |
-| Mi plan nutricional | `Route::NutritionPlanEditor` | (follows N4) | name (inline error), one plan every day or training and rest, each day type's targets (whole numbers, inline error), meals with time (15-minute steps), slot and foods (search inline, grams in 10 g steps), add / remove meals and foods, delete the plan (confirm) |
+| Plan nutricional | `Route::NutritionPlan` | N4 | who wrote it (avatar, "Plan de … · nutricionista" or "Tu plan", goal · energy · protein), weekday pills with a week schedule ("MARTES · DÍA DE ENTRENO", a free day), else day type pills (Día de entreno / Día de descanso with "2,4k"; today's first), "HOY · DÍA DE DESCANSO", the day type's targets, planned meals with time, foods and energy, the swap note naming the professional and the swap groups, the goal's cited guidance with protein for the last weigh-in (Recomposición, `myos_core::guidance`), the note that only the professional changes it; own plan: edit; no plan (create mine, a professional's plan shows here); failed |
+| Mi plan nutricional | `Route::NutritionPlanEditor` | (follows N4) | name (inline error), one plan every day or training and rest, "Por día de la semana" (each weekday a day type or "Día libre"), each day type's targets (whole numbers, inline error), meals with time (15-minute steps), slot and foods (search inline, grams in 10 g steps), add / remove meals and foods, delete the plan (confirm) |
 | Proyección | `Route::Projection` | N5 | "SI SIGUES ASÍ": the band 8 weeks ahead and its date, the chart (12 weeks of trend by week and the dashed band ahead, "hoy"), the energy balance behind it, the goal card (target and date, when it is reached with its earliest and latest days, reached, stalled, wrong direction, out of reach, after the chosen day; set / change), "Lo que vemos en tus datos" (intake and expenditure from fully logged days or how to get them, the pace against the goal's guidance, confidence), the disclaimer; not enough weigh-ins (how many and over how many days, progress, Pesar), stale, no weigh-ins, failed |
 | Peso objetivo | `Sheet::WeightGoal` | (follows N5) | target in the user's unit, by a date (calendar), remove |
 | Ajustes | `Route::Settings(None)` (Yo's gear, the sidebar's "Ajustes") | M9, DB7 | groups Cuenta / General / Entrenamiento / Conexiones y datos / Acerca de, each row with its value (theme, language, "kg · km", reminders on, goal, profiles, by goal or custom, cycle on / off for a female profile only, health availability, deletion date when scheduled), destructive "Borrar cuenta y datos", the footer "Myos 0.1.0 · Sincronizado hace 2 min" (or local only, or the sync phase); failed read. Medium and expanded (DB7): the title, the index beside the chosen section (Apariencia when none), a row replaces the section in place |
@@ -241,6 +241,9 @@ phone at 200 % text (`tests/screens.rs`).
 - `tests/diet.rs`: a quick meal (protein asked for, plate and protein saved, the day's total an estimate); a detailed meal found by search ("huevo"), one egg as its portion stepped to two, saved with the portion; a scanned product (fake scanner) found in the products file and added (Open Food Facts item with its brand); an unknown barcode created as the user's food with its barcode (a name required); the camera refused, no products file for the region, no scanner on desktop; a weigh-in with a waist measurement (tape); a scanned QR code opening the shared routine's screen. On desktop (DB4) the meal card's "Save breakfast" sits between the meal's total and "Save as a frequent meal" and saves the meal.
 - `tests/screens.rs` (diet): N1 / DB4 with a professional's plan (logged, changed and planned meals), another day, the day sheet, without a plan, empty, failed; N2 with foods and the portion card, with recent foods, nothing added, editing (time and barcode sheets, the create food sheet), N3 with and without an estimate; N4 from a professional, empty, own, the editor new and editing, failed; N5 projected, the goal sheet, not enough weigh-ins, no weigh-ins, stale, failed; Yo with the body and diet cards, the weigh-in sheet, M2 with its chips. The test catalog carries ten foods with portions (`support::FOODS`) and `Harness::attach_food_facts` a products file; `Seed::Diet` adds Ana López's plan, today's meals, six weeks of weigh-ins, body fat, waist and a weight goal.
 - `tests/screens_es.rs` (diet): N1, N3, N2, the barcode sheet, N4, N5, Yo and E5, the weigh-in sheet and M2 in Spanish.
+- `tests/diet.rs`: the own plan set by weekday with Saturday free in the
+  editor is saved with that schedule; `tests/screens.rs` draws N4 by
+  weekday (today a training day, today free) and the editor by weekday.
 - `tests/diet.rs`: back from a meal with a scanned product asks, "Seguir
   registrando" stays, "Descartar" leaves with nothing saved.
 - `tests/routines.rs`: weekdays toggled in the editor are saved with the
@@ -328,10 +331,14 @@ phone at 200 % text (`tests/screens.rs`).
 
 ## Diet screens: decisions
 
-- N4's week pills are the plan's day types (Día de entreno / Día de
-  descanso), not weekdays: a plan sets targets per day type and a day uses
-  the training-day plan when a session was logged. Which weekdays will be
-  training days is not known ahead.
+- N4's pills are the weekdays (L … D, the day type's energy or "libre",
+  today first selected) when the plan has a week schedule
+  (`PlanContent::schedule`: each weekday a day type or free, synced in the
+  plan's version, edited under "Semana · Por día de la semana" with a chip
+  per day type and "Día libre"); a free day says the plan asks for nothing
+  that day. Without a schedule the pills are the plan's day types (Día de
+  entreno / Día de descanso) and a day uses the training-day plan when a
+  session was logged.
 - N2 and N3 have no "Foto · pronto" segment: photo logging is not built,
   and the screen offers only what works.
 - "Guardar como comida frecuente" saves a recipe whose yield is the sum of
