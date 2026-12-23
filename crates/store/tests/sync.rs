@@ -1208,3 +1208,44 @@ fn passing_refusals_are_retried_and_lasting_ones_counted() {
     assert_eq!(report.rejected, 1);
     assert_eq!(laptop.failed_outbox(10).unwrap(), 1);
 }
+
+#[test]
+fn a_new_device_signing_in_takes_the_accounts_settings_over_its_defaults() {
+    use myos_core::profile::MassUnit;
+    let (_, mut tablet, mut link) = pair();
+    let account = tablet.attached_account().unwrap().unwrap();
+    tablet
+        .set_preferences(&Preferences {
+            theme: Theme::Dark,
+            mass_unit: MassUnit::Pound,
+            ..Preferences::default()
+        })
+        .unwrap();
+    tablet.sync_once(&mut link).unwrap();
+
+    // Later, a new phone goes through onboarding offline (defaults written)
+    // and only then signs in to the same account.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let mut phone = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
+    phone.set_preferences(&Preferences::default()).unwrap();
+    phone.attach_account(account, &ACCOUNT_KEY).unwrap();
+    for _ in 0..2 {
+        phone.sync_once(&mut link).unwrap();
+        tablet.sync_once(&mut link).unwrap();
+    }
+    for store in [&phone, &tablet] {
+        let preferences = store.preferences().unwrap();
+        assert_eq!(preferences.theme, Theme::Dark);
+        assert_eq!(preferences.mass_unit, MassUnit::Pound);
+    }
+
+    // What the phone changes after signing in is a real choice: it wins.
+    let mut changed = phone.preferences().unwrap();
+    changed.theme = Theme::Light;
+    phone.set_preferences(&changed).unwrap();
+    for _ in 0..2 {
+        phone.sync_once(&mut link).unwrap();
+        tablet.sync_once(&mut link).unwrap();
+    }
+    assert_eq!(tablet.preferences().unwrap().theme, Theme::Light);
+}

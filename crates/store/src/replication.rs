@@ -201,6 +201,48 @@ fn rewrite_natural_ids(
     Ok(())
 }
 
+/// The profile and preferences written before the first account is
+/// attached (onboarding on a new device, defaults) yield to the account's:
+/// their field clocks go to zero, so every field the account already holds
+/// wins the per-field merge on the server and here, and only fields the
+/// account never had keep this device's values. A new account takes them
+/// all (nothing competes).
+fn yield_settings_to_account(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
+    for (entity, id) in [
+        (Entity::Profile, ids::PROFILE),
+        (Entity::Preferences, ids::PREFERENCES),
+    ] {
+        let Some(spec) = spec::of(entity) else {
+            continue;
+        };
+        let Some(record) = payload::build_record(tx, spec, id)? else {
+            continue;
+        };
+        let clocks: std::collections::BTreeMap<u16, merge::FieldClock> =
+            merge::read_clocks(&record)?
+                .into_iter()
+                .map(|(tag, clock)| {
+                    (
+                        tag,
+                        merge::FieldClock {
+                            hlc: 0,
+                            node: 0,
+                            hash: clock.hash,
+                        },
+                    )
+                })
+                .collect();
+        tx.execute(
+            &format!("UPDATE {} SET field_hlc = ?2 WHERE id = ?1", spec.table),
+            params![
+                id.as_bytes().as_slice(),
+                merge::write_clocks(&clocks).encode()
+            ],
+        )?;
+    }
+    Ok(())
+}
+
 /// Rewrite every natural-key row to the ids `account_key` mints.
 #[expect(clippy::too_many_lines, reason = "one block per natural key")]
 fn rewrite_all_natural_ids(
@@ -392,6 +434,7 @@ impl Store {
             .conn_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         rewrite_all_natural_ids(&tx, account_key)?;
+        yield_settings_to_account(&tx)?;
         tx.execute(
             "UPDATE sync_state SET user_id = ?1, user_key = ?2, id_epoch = id_epoch + 1
              WHERE k = 1",

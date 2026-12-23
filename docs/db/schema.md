@@ -1292,7 +1292,13 @@ Where `crates/store` refines or departs from the sections above.
     unknown member tags kept in the member's `extra`), > 1000 reserved. An
     absent tag on a `NOT NULL DEFAULT` column means the default.
   - Nothing is pushed before `attach_account`, which rewrites natural-key ids
-    with the account key and bumps `id_epoch`.
+    with the account key and bumps `id_epoch`. On that first attach the
+    profile and preferences written before it (onboarding on a new device,
+    defaults) get zero field clocks: every field the account already holds
+    wins the per-field merge, fields it never had keep this device's value,
+    and a new account takes them all. Day logs (`daily_checkin`,
+    `cycle_day`) and goals keep ordinary last-writer-wins: an entry logged
+    on the new device before signing in is a real, later edit.
   - The first write of a natural-key or singleton row is a `restore` (it may
     exist tombstoned on the server).
   - Pull: the server is the authority. A row without an unpushed local change
