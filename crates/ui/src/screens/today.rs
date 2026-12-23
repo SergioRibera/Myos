@@ -377,6 +377,11 @@ impl Component for Today {
         let starter = use_data(|core| core.training().starter());
         let routines = use_data(|core| core.training().routine_list());
         let focus = use_data(|core| core.plan().today_focus());
+        let diet = use_data(|core| {
+            let today = core.today();
+            core.diet().day_view(today)
+        });
+        let units = use_data(|core| core.settings().units().unwrap_or_default());
         let week = use_data(|core| {
             let today = core.today();
             core.training().history(DaySpan::iso_week(today))
@@ -514,6 +519,7 @@ impl Component for Today {
                     common::t("today-start-session")
                 };
                 let start = shell.clone();
+                let skip_shell_diet = shell.clone();
                 let skip = shell;
                 let cta = ui::Button::primary(label)
                     .size(if wide {
@@ -648,7 +654,13 @@ impl Component for Today {
                                     .width(Size::flex(1.))
                                     .spacing(ui::Space::LG)
                                     .child(map_card)
-                                    .maybe_child(starter_card),
+                                    .maybe_child(starter_card)
+                                    // DB1: today's eating under the map.
+                                    .child(super::me::diet_card(
+                                        &skip_shell_diet,
+                                        &diet.read(),
+                                        units(),
+                                    )),
                             )
                             .child(
                                 rect()

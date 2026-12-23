@@ -184,7 +184,7 @@ pub(super) fn body_card(
 /// The diet card (M8, E5): today's energy against the target and the three
 /// macros as rings; without anything logged and without a plan, the two
 /// ways to log (E5).
-fn diet_card(
+pub(super) fn diet_card(
     shell: &crate::context::Shell,
     view: &myos_app::Screen<myos_app::diet::DietDayView>,
     units: myos_app::quantity::Units,
