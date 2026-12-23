@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jiff::Timestamp;
@@ -286,6 +286,8 @@ pub(crate) struct TempStores {
     key: DatabaseKey,
     /// Connections that had their reference files attached.
     pub(crate) attached: AtomicU32,
+    /// The reference files no longer attach (damaged or newer).
+    pub(crate) unreadable: AtomicBool,
 }
 
 impl TempStores {
@@ -296,6 +298,7 @@ impl TempStores {
             dir,
             key: DatabaseKey::generate().unwrap(),
             attached: AtomicU32::new(0),
+            unreadable: AtomicBool::new(false),
         }
     }
 
@@ -320,6 +323,9 @@ impl StoreOpener for TempStores {
     }
     fn attach_references(&self, _store: &mut Store) -> Result<(), myos_store::Error> {
         self.attached.fetch_add(1, Ordering::SeqCst);
+        if self.unreadable.load(Ordering::SeqCst) {
+            return Err(myos_store::Error::ReferenceUnreadable);
+        }
         Ok(())
     }
     fn open_primary(&self) -> Result<Store, myos_store::Error> {

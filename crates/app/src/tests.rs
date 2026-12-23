@@ -338,6 +338,73 @@ fn the_sync_thread_syncs_on_start_and_after_writes() {
 }
 
 #[test]
+fn a_catalog_that_no_longer_attaches_never_stops_sync() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let core = &harness.app.core;
+    parts
+        .stores
+        .unreadable
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut store = core.db.open_secondary().unwrap();
+    let mut api = core.session.fork().unwrap();
+    harness
+        .app
+        .body()
+        .record(&weigh_in(80_000, core.clock().today()))
+        .unwrap();
+    assert!(matches!(
+        run_round(
+            &core.session,
+            &mut api,
+            &mut store,
+            core.session.user().unwrap()
+        ),
+        Round::Synced { .. }
+    ));
+    assert_eq!(harness.server.lock().unwrap().rows.len(), 1);
+}
+
+#[test]
+fn screens_built_with_a_catalog_that_is_gone_show_no_catalog() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let path = parts.stores.dir.join("catalog.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(myos_store::catalog::CATALOG_SCHEMA)
+        .unwrap();
+    conn.execute(
+        "INSERT INTO catalog_meta (key, value) VALUES ('schema_version', ?1), ('version', '3')",
+        [myos_store::catalog::CATALOG_SCHEMA_VERSION.to_string()],
+    )
+    .unwrap();
+    drop(conn);
+    harness
+        .app
+        .catalog()
+        .update(|store| store.attach_reference(myos_store::catalog::Reference::Catalog, &path))
+        .unwrap()
+        .unwrap();
+    assert!(harness.app.training().home().data().is_some());
+    // The file stops attaching (damaged): the derived data was built with
+    // it, so a refresh without it is refused; the screen still shows.
+    harness
+        .app
+        .catalog()
+        .update(|store| store.detach_reference(myos_store::catalog::Reference::Catalog))
+        .unwrap()
+        .unwrap();
+    let home = harness.app.training().home();
+    let Some(view) = home.data() else {
+        panic!("home without its catalog: {home:?}");
+    };
+    assert!(
+        view.notices
+            .contains(&crate::training::HomeNotice::NoCatalog)
+    );
+}
+
+#[test]
 fn the_sync_connection_has_the_catalog_and_follows_the_region_week_start() {
     let parts = Parts::new();
     let harness = signed_in(&parts);

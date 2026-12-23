@@ -1580,7 +1580,12 @@ Where `crates/store` refines or departs from the sections above.
   calls `App::poll` to swap them in on its own connection; a file that
   does not attach (newer schema, damage), or a catalog missing an exercise
   the history uses (`exercise_ref`, sets' catalog ids), is dropped and the
-  current one stays; a rename that fails re-attaches the current file. Entries of another schema are skipped. `poll` re-checks every
+  current one stays (with no current file such a catalog is still taken:
+  one that misses a few exercises beats none); a rename that fails
+  re-attaches the current file. A sync connection whose reference files do
+  not attach logs it and syncs anyway (the summary, which needs the
+  derived caches, is skipped); derived caches built with a catalog that is
+  gone stay as they are and screens show their no-catalog state. Entries of another schema are skipped. `poll` re-checks every
   24 h and after a country change during a check. An empty `PUBLIC_KEY`
   turns remote updates off.
   Food facts follow `App::set_food_facts_country`.

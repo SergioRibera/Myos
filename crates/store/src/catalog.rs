@@ -426,10 +426,16 @@ impl Store {
     ) -> Result<ReferenceInfo, Error> {
         // Validate the new file first: a file this build cannot read (newer
         // schema, damage), or a catalog missing exercises the user's data
-        // points at, is deleted and the current one stays attached.
-        let checked = self
-            .attach_reference(reference, next)
-            .and_then(|info| self.covers_references(reference).map(|()| info));
+        // points at, is deleted and the current one stays attached. Without
+        // a current file a catalog that misses a few exercises still beats
+        // none: it is taken.
+        let has_current = current.is_file();
+        let checked = self.attach_reference(reference, next).and_then(|info| {
+            match self.covers_references(reference) {
+                Err(Error::ReferenceUnreadable) if !has_current => Ok(info),
+                other => other.map(|()| info),
+            }
+        });
         if let Err(err) = checked {
             let _removed = std::fs::remove_file(next);
             if current.is_file() {

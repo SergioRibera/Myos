@@ -148,10 +148,21 @@ impl<B: Backend> Core<B> {
 
     /// Bring the derived caches (volume, records, weight trend) up to date
     /// with the user's data; cheap when nothing changed.
+    /// Bring the derived caches up to date and return the catalog they were
+    /// built with. When the catalog the caches were built with is gone (a
+    /// file that no longer attaches), the caches stay as they are and the
+    /// empty catalog comes back: screens show their no-catalog state
+    /// instead of failing.
     pub(crate) fn refresh_derived(&self) -> Result<myos_store::catalog::Catalog, AppError> {
         self.db.refresh("refresh derived data", |store| {
             let catalog = store.catalog()?;
-            store.refresh_derived(&catalog, catalog.version)?;
+            match store.refresh_derived(&catalog, catalog.version) {
+                Ok(_) => {}
+                Err(myos_store::Error::NotFound("catalog")) => {
+                    log::warn!("catalog unavailable: derived data kept as last built");
+                }
+                Err(error) => return Err(error),
+            }
             Ok(catalog)
         })
     }

@@ -531,6 +531,33 @@ fn a_replacement_missing_exercises_the_history_uses_is_refused() {
     assert_eq!(store.catalog().unwrap().version, 1, "the current one stays");
 }
 
+#[test]
+fn without_any_catalog_a_replacement_missing_exercises_is_still_taken() {
+    let dir = Dir::new();
+    let current = dir.path("catalog.db");
+    let first = dir.path("catalog.first.db");
+    let next = dir.path("catalog.next.db");
+    build_catalog(&first, 1);
+    build_catalog(&next, 2);
+    {
+        let conn = Connection::open(&next).unwrap();
+        conn.pragma_update(None, "foreign_keys", false).unwrap();
+        conn.execute(
+            "DELETE FROM exercise WHERE id = ?1",
+            [BENCH.as_bytes().as_slice()],
+        )
+        .unwrap();
+    }
+    // History points at the bench press, and the installed catalog is gone.
+    let mut store = store();
+    store.attach_reference(Reference::Catalog, &first).unwrap();
+    train_bench(&mut store);
+    store.detach_reference(Reference::Catalog).unwrap();
+    let info = store.replace_catalog(&next, &current).unwrap();
+    assert_eq!(info.version, 2);
+    assert_eq!(store.catalog().unwrap().version, 2, "a catalog again");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_swap_that_cannot_rename_keeps_the_current_catalog_attached() {

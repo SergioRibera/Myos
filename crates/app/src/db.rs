@@ -149,15 +149,18 @@ impl Database {
     /// A second connection for background work, with the reference files
     /// attached (derived caches built on it need the catalog) and the
     /// region's week start. Call [`Database::follow`] before each use: the
-    /// region can change while it is open.
+    /// region can change while it is open. A reference file that does not
+    /// attach (damaged, newer) is logged and left out: sync still runs, and
+    /// what needs the catalog (the derived refresh behind the summary)
+    /// refuses on its own.
     pub(crate) fn open_secondary(&self) -> Result<Store, AppError> {
         let mut store = self
             .opener
             .open_secondary()
             .map_err(|source| AppError::store("open sync connection", source))?;
-        self.opener
-            .attach_references(&mut store)
-            .map_err(|source| AppError::store("attach references", source))?;
+        if let Err(error) = self.opener.attach_references(&mut store) {
+            log::warn!("reference files not attached to the sync connection: {error}");
+        }
         self.follow(&mut store);
         Ok(store)
     }
