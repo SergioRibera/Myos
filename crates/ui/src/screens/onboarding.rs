@@ -160,21 +160,10 @@ fn brand_panel() -> Element {
 }
 
 /// DB8: the brand panel on the left, the step's column on the right.
-/// DB8's two halves; Escape goes back to `back`'s step when given.
-fn desktop_frame(
-    column: Element,
-    back: Option<(State<OnboardingStep>, OnboardingStep)>,
-) -> Element {
+fn desktop_frame(column: Element) -> Element {
     let palette = ui::use_theme().palette;
     rect()
         .expanded()
-        .map(back, |el, (mut current, previous)| {
-            el.on_global_key_down(move |event: Event<KeyboardEventData>| {
-                if event.key == Key::Named(NamedKey::Escape) {
-                    current.set(previous);
-                }
-            })
-        })
         .horizontal()
         .content(Content::flex())
         .background(palette.ground)
@@ -281,20 +270,12 @@ fn frame(
                         ),
                 )
                 .into_element(),
-            previous.map(|previous| (current, previous)),
         );
     }
     rect()
         .expanded()
         .background(ui::use_theme().palette.ground)
         .content(Content::flex())
-        .map(previous, |el, previous| {
-            el.on_global_key_down(move |event: Event<KeyboardEventData>| {
-                if event.key == Key::Named(NamedKey::Escape) {
-                    current.set(previous);
-                }
-            })
-        })
         .child(
             ScrollView::new().height(Size::flex(1.)).child(
                 ui::SafeArea::new(ui::Edges::TOP).child(
@@ -364,7 +345,16 @@ fn step_button(label: String, on_press: impl FnMut() + 'static, enabled: bool) -
 impl Component for Onboarding {
     fn render(&self) -> impl IntoElement {
         let first = self.first;
-        let current = use_state(move || first);
+        let mut current = use_state(move || first);
+        // The system back and Escape go to the previous step (the welcome
+        // has none: the system's own back).
+        crate::back::use_back(move || {
+            let previous = current.peek().previous();
+            previous.is_some_and(|previous| {
+                current.set(previous);
+                true
+            })
+        });
         let step = current();
         match step {
             OnboardingStep::Welcome => Welcome(current).into_element(),
@@ -428,7 +418,6 @@ impl Component for Welcome {
                                 .tone(ui::Tone::Subtle),
                         )
                         .into_element(),
-                    None,
                 ))
                 .maybe_child(signing_in().then(|| WelcomeSignIn(signing_in).into_element()))
                 .into_element();

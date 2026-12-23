@@ -56,8 +56,9 @@ pub use navigation::{
     UnderlineTabs,
 };
 pub use overlay::{
-    Detent, Dialog, DialogKind, Presentation, Reason, Sheet, TOAST_ACTION_DURATION, TOAST_DURATION,
-    Toast, ToastHost, Toaster, WhySheet, use_toaster,
+    Detent, Dialog, DialogKind, Overlays, Presentation, Reason, Sheet, TOAST_ACTION_DURATION,
+    TOAST_DURATION, Toast, ToastHost, Toaster, WhySheet, use_overlays, use_provide_overlays,
+    use_toaster,
 };
 pub use pickers::{DatePicker, PickerField, TimePicker};
 pub use press::{keyboard_navigation, keys_free_for_screen};

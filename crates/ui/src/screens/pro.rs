@@ -59,6 +59,35 @@ pub enum Page {
     Organization,
 }
 
+impl Page {
+    /// Where back goes from this page: a client's page to the list, what
+    /// was opened for a client to that client, on phones the pages the
+    /// organization lists to it, other tabs to the clients. `None` on the
+    /// clients' list.
+    const fn parent(self, compact: bool) -> Option<Self> {
+        match self {
+            Self::Clients => None,
+            Self::Routines(Some(client)) | Self::Reports(Some(client)) => {
+                Some(Self::Client(client))
+            }
+            Self::Plans | Self::Metrics if compact => Some(Self::Organization),
+            Self::Client(_)
+            | Self::Alerts
+            | Self::Routines(None)
+            | Self::Reports(None)
+            | Self::Plans
+            | Self::Metrics
+            | Self::Organization => Some(Self::Clients),
+        }
+    }
+}
+
+/// On phones and tablets the panel has no sidebar footer: the way back
+/// to the personal side sits on its root pages.
+fn personal_switch(class: ui::WidthClass) -> Option<Element> {
+    (class != ui::WidthClass::Expanded).then(|| ModeSwitch(PanelMode::Personal).into_element())
+}
+
 /// The panel: its own sidebar (rail on medium widths), the page chosen.
 #[derive(Clone, PartialEq)]
 pub struct ProPanel;
@@ -155,8 +184,32 @@ impl Component for ProPanel {
         let shell = use_shell();
         let core = shell.core().clone();
         let nav = crate::context::use_nav();
-        let compact = ui::use_width_class() == ui::WidthClass::Compact;
+        let class = ui::use_width_class();
+        let compact = class == ui::WidthClass::Compact;
         let mut page = use_state(|| Page::Clients);
+        // The system back and Escape stay inside the panel: the library or
+        // editor opened from it, else the page's parent, else the system's
+        // own back. The personal navigation under the panel is never popped.
+        let back_shell = shell;
+        let mut back_nav = nav;
+        crate::back::use_back(move || {
+            let editing = back_nav.peek().top().is_some_and(|route| {
+                matches!(
+                    route,
+                    crate::nav::Route::Library(crate::nav::LibraryPurpose::PickForRoutine)
+                        | crate::nav::Route::RoutineEditor(_)
+                )
+            });
+            if editing {
+                return back_nav.write().back();
+            }
+            let parent = page.peek().parent(compact);
+            match parent {
+                Some(parent) => page.set(parent),
+                None => back_shell.platform().default_back(),
+            }
+            true
+        });
         // A pushed alert tapped opens the client's card.
         let mut opening = nav;
         let wanted = nav.read().pro_client();
@@ -247,11 +300,19 @@ impl Component for ProPanel {
                         }
                         rect()
                             .expanded()
-                            .maybe_child(compact.then(|| {
+                            .maybe_child((class != ui::WidthClass::Expanded).then(|| {
                                 rect()
                                     .width(Size::fill())
                                     .padding((ui::Space::LG, ui::Space::LG, 0., ui::Space::LG))
-                                    .child(ui::SafeArea::new(ui::Edges::TOP).child(more))
+                                    .child(
+                                        ui::SafeArea::new(ui::Edges::TOP).child(
+                                            rect()
+                                                .width(Size::fill())
+                                                .spacing(ui::Space::MD)
+                                                .maybe_child(compact.then_some(more))
+                                                .maybe_child(personal_switch(class)),
+                                        ),
+                                    )
                             }))
                             .child(OrgPage {
                                 org: org.clone(),
@@ -273,13 +334,15 @@ impl Component for ProPanel {
                 None => {
                     let retry_core = core.clone();
                     let retry_slot = profile_slot;
-                    common::page(vec![
-                        common::nav_bar(common::t("pro-title")).into_element(),
+                    let mut children = vec![
+                        ui::NavBar::new(common::t("pro-title")).into_element(),
                         remote_status(&profile.read(), core.now().as_millisecond(), move || {
                             retry_core.pro().load_profile(&retry_slot);
                         })
                         .unwrap_or_else(|| ui::Spinner::new().into_element()),
-                    ])
+                    ];
+                    children.extend(personal_switch(class));
+                    common::page(children)
                 }
             }
         } else {
@@ -375,8 +438,9 @@ struct ProSignedOut;
 impl Component for ProSignedOut {
     fn render(&self) -> impl IntoElement {
         let mut nav = crate::context::use_nav();
-        common::page(vec![
-            common::nav_bar(common::t("pro-title")).into_element(),
+        let class = ui::use_width_class();
+        let mut children = vec![
+            ui::NavBar::new(common::t("pro-title")).into_element(),
             ui::EmptyState::new(
                 common::t("pro-signed-out-title"),
                 common::t("pro-signed-out-body"),
@@ -387,7 +451,9 @@ impl Component for ProSignedOut {
                 .size(ui::ButtonSize::Large)
                 .on_press(move || nav.write().open(crate::nav::Sheet::SignIn))
                 .into_element(),
-        ])
+        ];
+        children.extend(personal_switch(class));
+        common::page(children)
     }
 }
 
@@ -429,7 +495,7 @@ impl Component for ProfileSetup {
         });
         let save = shell;
         let mut children = vec![
-            common::nav_bar(common::t("pro-setup-title")).into_element(),
+            ui::NavBar::new(common::t("pro-setup-title")).into_element(),
             ui::Text::new(common::t("pro-setup-body"))
                 .role(ui::TextRole::Body)
                 .tone(ui::Tone::Muted)
@@ -470,6 +536,7 @@ impl Component for ProfileSetup {
         ];
         children.extend(action_error(&progress.read()));
         children.push(ConsentSteps.into_element());
+        children.extend(personal_switch(ui::use_width_class()));
         common::page(children)
     }
 }
@@ -2414,7 +2481,7 @@ impl Component for NoOrg {
         let make = shell.clone();
         let enter = shell;
         let mut children = vec![
-            common::nav_bar(common::t("pro-org-title")).into_element(),
+            ui::NavBar::new(common::t("pro-org-title")).into_element(),
             ui::Text::new(common::t("pro-org-none-body"))
                 .role(ui::TextRole::Body)
                 .tone(ui::Tone::Muted)

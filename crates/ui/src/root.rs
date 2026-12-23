@@ -121,9 +121,13 @@ impl Component for Root {
         let mut revision = use_provide_context(|| Revision(State::create(0_u64))).0;
         let mut nav = use_provide_context(|| Navigation(State::create(shell.start()))).0;
         let mut language = use_state(|| istmo_i18n::I18n::global().generation());
+        let overlays = ui::use_provide_overlays();
+        let handlers = crate::back::use_provide_back();
 
         use_hook({
             let shell = shell.clone();
+            let overlays = overlays.clone();
+            let handlers = handlers.clone();
             move || {
                 let feeds = shell.take_feeds();
                 // The feed knows the device, not the user's density.
@@ -135,7 +139,17 @@ impl Component for Root {
                     nav.write().open_link(kind, token);
                 });
                 let back_shell = shell.clone();
-                follow(feeds.back, move |()| go_back(&back_shell, nav));
+                let back_overlays = overlays.clone();
+                let back_handlers = handlers.clone();
+                follow(feeds.back, move |()| {
+                    go_back(
+                        &back_shell,
+                        nav,
+                        &back_overlays,
+                        &back_handlers,
+                        BackFrom::System,
+                    );
+                });
                 let tap_shell = shell.clone();
                 follow(feeds.destinations, move |destination| {
                     open_destination(&tap_shell, nav, destination);
@@ -210,13 +224,18 @@ impl Component for Root {
             }
         });
 
-        // Back goes to the app while it has somewhere to go; the navigation
-        // is kept for the next start.
+        // Back goes to the app while it has somewhere to go (an overlay, a
+        // place of its own, the navigation); the navigation is kept for the
+        // next start.
         use_side_effect({
             let shell = shell.clone();
+            let overlays = overlays.clone();
+            let handlers = handlers.clone();
             move || {
                 let nav = nav.read();
-                shell.platform().set_back_enabled(nav.can_go_back());
+                shell.platform().set_back_enabled(
+                    nav.can_go_back() || overlays.open() > 0 || handlers.mounted() > 0,
+                );
                 shell.platform().save_navigation(&nav.encode());
             }
         });
@@ -226,9 +245,6 @@ impl Component for Root {
         });
         let database_open = crate::context::use_data(crate::context::Core::database_open);
 
-        // A step after the welcome takes Escape for its own back.
-        let steps_take_escape =
-            onboarding().is_some_and(|step| step != myos_app::settings::OnboardingStep::Welcome);
         let body = match onboarding() {
             _ if !database_open() => DatabaseLocked.into_element(),
             Some(step) => screens::onboarding::Onboarding::new(step).into_element(),
@@ -239,15 +255,12 @@ impl Component for Root {
             .expanded()
             .key(*language.read())
             .on_global_key_down(move |event: Event<KeyboardEventData>| {
-                let escape_taken = steps_take_escape && event.key == Key::Named(NamedKey::Escape);
-                if !escape_taken
-                    && matches!(
-                        event.key,
-                        Key::Named(NamedKey::Escape | NamedKey::BrowserBack | NamedKey::GoBack)
-                    )
-                {
-                    go_back(&key_shell, nav);
-                }
+                let from = match event.key {
+                    Key::Named(NamedKey::Escape) => BackFrom::Escape,
+                    Key::Named(NamedKey::BrowserBack | NamedKey::GoBack) => BackFrom::System,
+                    _ => return,
+                };
+                go_back(&key_shell, nav, &overlays, &handlers, from);
             })
             .child(body)
     }
@@ -308,9 +321,35 @@ impl Component for DatabaseLocked {
     }
 }
 
-/// Back: close the sheet or pop the stack; with nowhere to go, the system's
-/// own back.
-fn go_back(shell: &crate::context::Shell, mut nav: State<Nav>) {
+/// What asked to go back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackFrom {
+    /// The system back (Android button or gesture, a back key).
+    System,
+    /// Escape: an open overlay handles it itself.
+    Escape,
+}
+
+/// Back, innermost first: an open overlay (closed by the system back;
+/// Escape is its own), a place of its own (the professional panel's page,
+/// an onboarding step), the navigation (sheet, then stack); with nowhere
+/// to go, the system's own back.
+fn go_back(
+    shell: &crate::context::Shell,
+    mut nav: State<Nav>,
+    overlays: &ui::Overlays,
+    handlers: &crate::back::BackHandlers,
+    from: BackFrom,
+) {
+    if overlays.is_open() {
+        if from == BackFrom::System {
+            overlays.dismiss_top();
+        }
+        return;
+    }
+    if handlers.handle() {
+        return;
+    }
     if !nav.write().back() {
         shell.platform().default_back();
     }

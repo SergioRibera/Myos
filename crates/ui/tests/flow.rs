@@ -20,6 +20,12 @@ fn settle(test: &mut TestingRunner) {
     test.sync_and_update();
 }
 
+/// Long enough for a sheet to slide away.
+fn settle_closing(test: &mut TestingRunner) {
+    test.poll_n(Duration::from_millis(16), 30);
+    test.sync_and_update();
+}
+
 fn press(test: &mut TestingRunner, label: &str) {
     let at = test.query(&find::text(label)).all().first().map_or_else(
         || panic!("{label:?} is on screen"),
@@ -144,7 +150,7 @@ fn back_closes_the_sheet_then_pops_the_stack() {
     let mut test = support::window(&harness, nav, support::phone(1.), (390., 844.));
     assert!(shows(&test, "What did you do?"));
     test.press_key(Key::Named(NamedKey::Escape));
-    settle(&mut test);
+    settle_closing(&mut test);
     assert!(!shows(&test, "What did you do?"), "the sheet closed");
     assert!(shows(&test, "History"));
     test.press_key(Key::Named(NamedKey::Escape));
@@ -191,7 +197,7 @@ fn the_technique_sheet_opens_over_the_session_and_logging_goes_on() {
         "Bájala controlando el peso hasta la posición inicial."
     ));
     test.press_key(Key::Named(NamedKey::Escape));
-    settle(&mut test);
+    settle_closing(&mut test);
     assert!(!shows(&test, "STEPS"), "the sheet closed");
     assert!(shows(&test, "Set done"), "still on the live session");
     press(&mut test, "Set done");
@@ -379,4 +385,91 @@ fn a_database_that_did_not_open_is_retried_and_nothing_is_lost_meanwhile() {
         ),
         "the retry reports that it is still locked"
     );
+}
+
+/// A window fed with a system back the test triggers.
+fn with_back(
+    harness: &support::Harness,
+    nav: Nav,
+    environment: myos_uikit::Environment,
+    size: (f32, f32),
+) -> (TestingRunner, flume::Sender<()>) {
+    let (back, feed) = flume::unbounded();
+    let test = support::window_with(
+        harness,
+        nav,
+        environment,
+        size,
+        myos_ui::Feeds {
+            back: Some(feed),
+            ..myos_ui::Feeds::default()
+        },
+    );
+    (test, back)
+}
+
+fn system_back(test: &mut TestingRunner, back: &flume::Sender<()>) {
+    back.send(()).expect("the window listens");
+    settle(test);
+}
+
+#[test]
+fn the_system_back_goes_to_the_previous_onboarding_step_before_leaving() {
+    use myos_app::settings::OnboardingStep;
+    let harness = start("back-onboarding", Seed::Fresh, Theme::Dark);
+    harness
+        .core
+        .settings()
+        .pass_step(OnboardingStep::Welcome)
+        .expect("welcome");
+    let (mut test, back) = with_back(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    assert!(shows(&test, "Build muscle"), "on the goal step");
+    system_back(&mut test, &back);
+    assert!(shows(&test, "Get started"), "back on the welcome");
+    assert!(!harness.recorder.calls().contains(&Recorded::DefaultBack));
+    system_back(&mut test, &back);
+    assert!(harness.recorder.calls().contains(&Recorded::DefaultBack));
+}
+
+#[test]
+fn a_dialog_takes_the_back_and_escape_once() {
+    let harness = start("back-dialog", Seed::Trained, Theme::Dark);
+    let mut nav = Nav::default();
+    nav.open_settings(Some(myos_ui::nav::Section::Account));
+    let (mut test, back) = with_back(&harness, nav, support::phone(1.), (390., 844.));
+    press(&mut test, "Delete this device's data");
+    assert!(shows(&test, "Delete everything on this device?"));
+    system_back(&mut test, &back);
+    assert!(!shows(&test, "Delete everything on this device?"), "closed");
+    assert!(shows(&test, "Account"), "the page under it stays");
+    press(&mut test, "Delete this device's data");
+    test.press_key(Key::Named(NamedKey::Escape));
+    settle(&mut test);
+    assert!(!shows(&test, "Delete everything on this device?"), "closed");
+    assert!(shows(&test, "Account"), "Escape did not also go back");
+}
+
+#[test]
+fn a_phone_leaves_the_professional_panel_and_its_back_stays_inside() {
+    use myos_app::settings::PanelMode;
+    let harness = start("back-pro", Seed::Trained, Theme::Dark);
+    harness
+        .core
+        .settings()
+        .set_panel_mode(PanelMode::Professional)
+        .expect("mode");
+    let mut nav = Nav::default();
+    nav.push(myos_ui::nav::Route::History);
+    let (mut test, back) = with_back(&harness, nav, support::phone(1.), (390., 844.));
+    assert!(shows(&test, "The panel needs your account"));
+    // The personal navigation under the panel is not popped.
+    system_back(&mut test, &back);
+    assert!(harness.recorder.calls().contains(&Recorded::DefaultBack));
+    assert!(shows(&test, "The panel needs your account"));
+    press(&mut test, "My training");
+    assert_eq!(
+        harness.core.settings().panel_mode().expect("mode"),
+        PanelMode::Personal
+    );
+    assert!(shows(&test, "History"), "back where the personal side was");
 }

@@ -7,6 +7,8 @@
 //! never grows past the room it has: bodies scroll, actions stay in view.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use freya::prelude::*;
@@ -33,6 +35,111 @@ pub enum Presentation {
     /// Filling its parent: previews, galleries and tests. Sheets start
     /// settled instead of rising.
     Inline,
+}
+
+/// Open overlays by registration id, with how each is dismissed.
+type OverlayEntries = Rc<RefCell<Vec<(u64, Option<Action>)>>>;
+
+/// The dialogs and sheets open over the window, innermost last.
+///
+/// The app's back handling asks it first: the system back closes the
+/// innermost overlay, and Escape (which the overlay handles itself) must
+/// not also navigate. Provided once at the root with
+/// [`use_provide_overlays`]; without it overlays work the same and nothing
+/// is tracked.
+#[derive(Clone)]
+pub struct Overlays {
+    entries: OverlayEntries,
+    next: Rc<std::cell::Cell<u64>>,
+    open: State<usize>,
+}
+
+impl PartialEq for Overlays {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.entries, &other.entries)
+    }
+}
+
+impl Overlays {
+    /// How many overlays are open (reactive: read it in a render or an
+    /// effect to follow it).
+    #[must_use]
+    pub fn open(&self) -> usize {
+        *self.open.read()
+    }
+
+    /// Whether an overlay is open now (not reactive).
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        !self.entries.borrow().is_empty()
+    }
+
+    /// Dismiss the innermost overlay, when it can be dismissed.
+    pub fn dismiss_top(&self) {
+        let top = self
+            .entries
+            .borrow()
+            .last()
+            .and_then(|(_, dismiss)| dismiss.clone());
+        if let Some(dismiss) = top {
+            dismiss.call();
+        }
+    }
+}
+
+/// Track the overlays opened under this component (call once at the
+/// root).
+#[must_use]
+pub fn use_provide_overlays() -> Overlays {
+    use_provide_context(|| Overlays {
+        entries: Rc::default(),
+        next: Rc::default(),
+        open: State::create(0),
+    })
+}
+
+/// The overlays tracked at the root, if it tracks them.
+#[must_use]
+pub fn use_overlays() -> Option<Overlays> {
+    try_consume_context::<Overlays>()
+}
+
+/// Register the overlay rendering this hook while it is mounted (window
+/// overlays only: inline previews are not open over anything).
+fn use_overlay_entry(presentation: Presentation, on_dismiss: Option<&Action>) {
+    let overlays = use_overlays().filter(|_| presentation == Presentation::Overlay);
+    let id = use_hook({
+        let overlays = overlays.clone();
+        move || {
+            overlays.map(|mut overlays| {
+                let id = overlays.next.get();
+                overlays.next.set(id + 1);
+                overlays.entries.borrow_mut().push((id, None));
+                let count = overlays.entries.borrow().len();
+                overlays.open.set(count);
+                id
+            })
+        }
+    });
+    if let (Some(overlays), Some(id)) = (&overlays, id)
+        && let Some(entry) = overlays
+            .entries
+            .borrow_mut()
+            .iter_mut()
+            .find(|(entry, _)| *entry == id)
+    {
+        entry.1 = on_dismiss.cloned();
+    }
+    use_drop(move || {
+        if let (Some(mut overlays), Some(id)) = (overlays, id) {
+            overlays
+                .entries
+                .borrow_mut()
+                .retain(|(entry, _)| *entry != id);
+            let count = overlays.entries.borrow().len();
+            overlays.open.set(count);
+        }
+    });
 }
 
 /// Full-size layer under an overlay: a dimming layer at `dim` opacity under
@@ -123,6 +230,7 @@ const PANEL_PADDING: f32 = Space::XXL;
 
 impl Component for FloatingPanel {
     fn render(&self) -> impl IntoElement {
+        use_overlay_entry(self.presentation, self.on_dismiss.as_ref());
         let palette = use_theme().palette;
         let environment = use_environment();
         let compact = use_width_class() == WidthClass::Compact;
@@ -522,6 +630,7 @@ impl Component for BottomSheet {
         reason = "one gesture state machine reads best in one place"
     )]
     fn render(&self) -> impl IntoElement {
+        use_overlay_entry(self.presentation, self.on_dismiss.as_ref());
         let palette = use_theme().palette;
         let environment = use_environment();
         let scope = use_hook(current_scope_id);

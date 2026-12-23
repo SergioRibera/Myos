@@ -6,6 +6,7 @@
 //! launches a window whose root is [`Root`], with a [`Shell`] as root
 //! context. The screens never talk to the operating system themselves.
 
+pub mod back;
 pub mod context;
 pub mod format;
 pub mod messages;
