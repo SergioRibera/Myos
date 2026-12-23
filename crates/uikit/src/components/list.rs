@@ -10,7 +10,7 @@ use super::badge::{Avatar, Signal};
 use super::layout::strut;
 use super::press::use_press;
 use super::switch::Switch;
-use crate::environment::{Density, use_environment};
+use crate::environment::{Density, use_row_density};
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::responsive::use_width_class;
@@ -290,15 +290,14 @@ impl Component for ListRow {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
         let press = use_press();
-        let density = use_environment().density;
-        let compact_rows = density == Density::Compact
-            && use_width_class() != crate::responsive::WidthClass::Compact;
+        let compact_rows = use_row_density() == Density::Compact;
         let min_height = match (self.subtitle.is_some(), compact_rows) {
             (false, false) => 50.,
             (true, false) => 64.,
             (false, true) => 40.,
             (true, true) => 52.,
         };
+        let vertical = if compact_rows { Space::XS } else { Space::SM };
         let pressable = self.on_press.is_some();
         let fill = if self.selected || (pressable && self.enabled && press.active()) {
             palette.surface_raised
@@ -362,14 +361,14 @@ impl Component for ListRow {
             .maybe_child(trailing);
         let body = rect()
             .width(Size::fill())
-            .padding((Space::SM, Space::LG, Space::SM, 14.))
+            .padding((vertical, Space::LG, vertical, 14.))
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
             .corner_radius(Radius::ROW)
             .background(use_press_fill(fill))
             .border(press.focus_border(palette.accent, true).or(outline))
-            .child(strut(Space::SM.mul_add(-2., min_height)))
+            .child(strut(vertical.mul_add(-2., min_height)))
             .child(content);
         let (role, toggled) = self.semantics(pressable);
         let body = body.a11y_builder(move |node| {

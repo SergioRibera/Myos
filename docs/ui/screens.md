@@ -86,7 +86,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Peso objetivo | `Sheet::WeightGoal` | (follows N5) | target in the user's unit, by a date (calendar), remove |
 | Ajustes | `Route::Settings(None)` (Yo's gear, the sidebar's "Ajustes") | M9, DB7 | groups Cuenta / General / Entrenamiento / Conexiones y datos / Acerca de, each row with its value (theme, language, "kg · km", reminders on, goal, profiles, by goal or custom, cycle on / off for a female profile only, health availability, deletion date when scheduled), destructive "Borrar cuenta y datos", the footer "Myos 0.1.0 · Sincronizado hace 2 min" (or local only, or the sync phase); failed read. Medium and expanded (DB7): the title, the index beside the chosen section (Apariencia when none), a row replaces the section in place |
 | Cuenta | `Route::Settings(Some(Account))` | (follows M9) | signed in: sync (status, last sync, changes waiting, "Sincronizar ahora", update required, sign in again), the deletion date when scheduled, ways to sign in (remove with a confirm, never the last; add Google / Apple where the device signs in natively; add an email address with a mailed code), devices (this one marked, sign another out), sign out here or everywhere with "also delete this device's data"; signed out, session ended or account deleted: sign in, and delete this device's data (confirm); server reads loading, offline (with the last answer or nothing), failed, sign-in required |
-| Apariencia | `Route::Settings(Some(Appearance))` | A1, DB7 | the three theme cards and what the choice means, text size and reduce motion from the system (with their current value), vibration on this device |
+| Apariencia | `Route::Settings(Some(Appearance))` | A1, DB7 | the three theme cards and what the choice means, text size and reduce motion from the system (with their current value), vibration on this device; with a mouse on a wide window, "Densidad del panel" with the density in force (its sheet: Cómoda / Compacta, checked) |
 | Idioma | `Route::Settings(Some(Language))` | (follows M9) | follow the system or English / Español (`Preferences::locale`, synced; the interface switches at once through istmo-i18n, catalog names follow) |
 | Unidades | `Route::Settings(Some(Units))` | A2 | weight kg / lb, distance km / mi, measurements cm / in, energy kcal / kJ, swimming m / yd, effort RIR / RPE (stacked above 130 % text); the note that history is kept metric; unreadable settings |
 | Notificaciones | `Route::Settings(Some(Notifications))` | A3 | permission not asked (allow), granted, denied, unsupported; reminders with their schedule ("Mar, Jue, Sáb · 18:30", paused), edit and switch each, add one; nothing yet; "Avisos de la semana": the week's suggestions (lunes a las 8:00) and the weekly summary (domingo a las 20:00), synced switches; "Durante la sesión": gym mode (during a session only the rest timer sounds) and the rest alarm of this device |
@@ -115,6 +115,11 @@ phone at 200 % text (`tests/screens.rs`).
 
 ## Tests
 
+- `tests/screens.rs` (density): DB1 and DB7 at the expanded width in both
+  themes with the comfortable and the compact density (`density-*`), the
+  compact rows measured tighter (sidebar and DB7's index), a phone that
+  keeps comfortable rows with the setting on compact, and the density
+  sheet.
 - `tests/screens.rs` (settings): the index (and failed), A1, language, the
   add-an-email sheet,
   A2 (metric, imperial, failed), A3 in each permission with reminders and
@@ -124,7 +129,8 @@ phone at 200 % text (`tests/screens.rs`).
   the cycle screen, every connections-and-data section signed out, A7 in
   each availability, the code sheet with and without a scanner.
 - `tests/settings.rs`: units changed in A2 re-render Yo's weight (172.8
-  lb); against a loopback server, a grant revoked by its switch and the
+  lb); on desktop "Panel density" opens its sheet, "Compact" is kept on
+  the device and tightens the sidebar at once, and phones do not offer it; against a loopback server, a grant revoked by its switch and the
   link ended through A11's confirm (the calls sent), the deletion refused
   until the word is typed, scheduled and cancelled, the account's ways to
   sign in and devices with one signed out, a failing server (failed), the
@@ -389,9 +395,15 @@ phone at 200 % text (`tests/screens.rs`).
   the planned volume line carries its label, and a "hoy" chip marks
   today's line.
 - DB7: the index is plain rows with the chosen one filled; the section
-  sits on a filled panel. "Densidad del panel" and "Atajos de teclado" are
-  not offered: the app has no density setting, and the sidebar's shortcuts
-  are not wired.
+  sits on a filled panel. "Densidad del panel" (Cómoda / Compacta) is a
+  setting of the device (`PanelDensity`, under `panel-density`), offered
+  where it applies: a mouse on a medium or expanded window. It opens a
+  sheet with the two choices and applies at once, app-wide: list rows
+  (kit `ListRow`), the sidebar's destinations, DB7's index, and the
+  routine and library rows with their body-map thumbnails and target
+  cells. Touch screens and phones keep comfortable rows whatever it says.
+  "Atajos de teclado" is not offered: the sidebar's shortcuts are not
+  wired.
 
 ## Settings: decisions
 

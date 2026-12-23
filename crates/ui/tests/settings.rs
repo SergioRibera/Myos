@@ -688,3 +688,51 @@ fn weekly_notices_and_gym_mode_are_switched_in_a3() {
     );
     snap(&mut test, "settings-notifications-notices");
 }
+
+/// The pitch of the sidebar's destinations ("Today" to "Map").
+fn sidebar_pitch(test: &TestingRunner) -> f32 {
+    let top = |label: &str| {
+        test.query(&find::text(label)).all().first().map_or_else(
+            || panic!("{label:?} is on screen"),
+            |node| node.layout().area.min_y(),
+        )
+    };
+    top("Map") - top("Today")
+}
+
+#[test]
+fn the_panel_density_is_chosen_on_desktop_and_applies_at_once() {
+    use myos_app::settings::PanelDensity;
+    let harness = start("settings-density", Seed::Trained, Theme::Dark);
+    let mut environment = support::desktop();
+    environment.reduced_motion = true;
+    let mut test = support::window(
+        &harness,
+        settings(Some(Section::Appearance)),
+        environment,
+        (1440., 900.),
+    );
+    settle(&mut test);
+    expect(&test, "Comfortable", "the density in force");
+    let before = sidebar_pitch(&test);
+    press(&mut test, "Panel density");
+    press(&mut test, "Compact");
+    assert_eq!(
+        harness.core.settings().panel_density().expect("density"),
+        PanelDensity::Compact
+    );
+    test.press_key(freya::prelude::Key::Named(freya::prelude::NamedKey::Escape));
+    settle(&mut test);
+    let after = sidebar_pitch(&test);
+    assert!(after < before, "tighter sidebar: {before} then {after}");
+    expect(&test, "Compact", "the row names the new density");
+
+    // Phones do not offer it.
+    let phone = support::window(
+        &harness,
+        settings(Some(Section::Appearance)),
+        support::phone(1.),
+        (390., 844.),
+    );
+    assert!(!shows(&phone, "Panel density"));
+}

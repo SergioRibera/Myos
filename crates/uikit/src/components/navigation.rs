@@ -10,7 +10,7 @@ use super::Action;
 use super::badge::Badge;
 use super::nav::{CenterAction, TabBar, TabItem};
 use super::press::use_press;
-use crate::environment::{Insets, use_consume_insets, use_environment};
+use crate::environment::{Insets, use_consume_insets, use_environment, use_row_density};
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::responsive::{WidthClass, use_width_class};
@@ -182,7 +182,7 @@ impl Component for SidebarItem {
         let body = rect()
             .width(Size::fill())
             .height(Size::px(
-                TextRole::BodyStrong.control_height(Dimen::NAV_ITEM),
+                TextRole::BodyStrong.control_height(use_row_density().pick(Dimen::NAV_ITEM, 34.)),
             ))
             .padding((0., Space::MD))
             .horizontal()

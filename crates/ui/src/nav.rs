@@ -391,6 +391,8 @@ pub enum Sheet {
     /// What a name of the file being imported is (its candidates, the
     /// library, or leave it out).
     ImportMatch(String),
+    /// DB7: how tightly desktop panels draw their rows.
+    Density,
 }
 
 /// The routine to show beside the list once unsaved changes are discarded

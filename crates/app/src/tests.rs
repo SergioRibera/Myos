@@ -1354,6 +1354,41 @@ fn ranges_follow_the_goal_and_take_the_users_own() {
 }
 
 #[test]
+fn the_panel_density_is_kept_on_the_device_with_pinned_codes() {
+    use crate::settings::PanelDensity;
+    let parts = Parts::new();
+    let harness = parts.start();
+    let settings = harness.app.settings();
+    assert_eq!(settings.panel_density().unwrap(), PanelDensity::Comfortable);
+    settings.set_panel_density(PanelDensity::Compact).unwrap();
+    assert_eq!(settings.panel_density().unwrap(), PanelDensity::Compact);
+    assert_eq!(
+        harness
+            .app
+            .core
+            .platform
+            .settings
+            .get("panel-density")
+            .unwrap()
+            .as_deref(),
+        Some("compact"),
+        "the stored code is pinned"
+    );
+    harness
+        .app
+        .core
+        .platform
+        .settings
+        .set("panel-density", "roomy")
+        .unwrap();
+    assert_eq!(
+        settings.panel_density().unwrap(),
+        PanelDensity::Comfortable,
+        "an unknown code reads as the default"
+    );
+}
+
+#[test]
 fn device_toggles_start_on_and_recalibrating_opens_one_phase() {
     use crate::settings::DeviceToggle;
     let parts = Parts::new();

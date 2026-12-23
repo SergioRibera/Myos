@@ -34,7 +34,7 @@ to it when istmo reports a change:
 | `safe_area` | `SafeAreaInsets::padding()` (system bars and cutout), live from `SafeArea::stream()` |
 | `keyboard` | `SafeAreaInsets::ime.bottom`, live (every frame of the keyboard's animation) |
 | `pointer` | platform from `DeviceInfo`: Android `TouchAndroid`, iOS `TouchIos`, desktop `Fine` |
-| `density` | the user's "Densidad del panel" setting |
+| `density` | the user's "Densidad del panel", a device setting the app reads from the store (`Settings::panel_density`) and keeps over the feed's values; components read `use_row_density()`, which is the setting with a mouse (`Pointer::Fine`) on a medium or expanded window and comfortable otherwise |
 
 `use_theme` resolves the user's `ThemeMode` (Sistema / Claro / Oscuro)
 against `system_appearance`; until the app has read it, the window's own

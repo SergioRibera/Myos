@@ -147,6 +147,35 @@ impl DeviceToggle {
     }
 }
 
+/// How tightly desktop panels draw their rows ("Densidad del panel"). A
+/// setting of this device: each screen and pointer keeps its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PanelDensity {
+    /// The proposal's rows (the default).
+    #[default]
+    Comfortable,
+    /// Tighter rows for long lists.
+    Compact,
+}
+
+impl PanelDensity {
+    /// Device setting holding the density.
+    const KEY: &str = "panel-density";
+
+    const fn code(self) -> &'static str {
+        match self {
+            Self::Comfortable => "comfortable",
+            Self::Compact => "compact",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<Self> {
+        [Self::Comfortable, Self::Compact]
+            .into_iter()
+            .find(|density| density.code() == code)
+    }
+}
+
 /// One muscle's weekly range on the ranges screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RangeRow {
@@ -507,6 +536,28 @@ impl<B: Backend> Settings<B> {
             .platform
             .settings
             .set(toggle.key(), if on { "on" } else { "off" })?;
+        self.core.db.touched();
+        Ok(())
+    }
+
+    /// The row density of desktop panels on this device; an unknown
+    /// stored value reads as the default.
+    pub fn panel_density(&self) -> Result<PanelDensity, AppError> {
+        Ok(self
+            .core
+            .platform
+            .settings
+            .get(PanelDensity::KEY)?
+            .and_then(|code| PanelDensity::from_code(&code))
+            .unwrap_or_default())
+    }
+
+    /// Keep the row density of desktop panels on this device.
+    pub fn set_panel_density(&self, density: PanelDensity) -> Result<(), AppError> {
+        self.core
+            .platform
+            .settings
+            .set(PanelDensity::KEY, density.code())?;
         self.core.db.touched();
         Ok(())
     }

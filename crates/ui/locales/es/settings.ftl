@@ -93,6 +93,13 @@ settings-from-system-detail = Se cambia en los ajustes de tu sistema
 settings-from-system-value = Del sistema · { $value }
 settings-vibration = Vibración
 settings-vibration-detail = Al marcar una serie y en los controles, en este dispositivo
+settings-density = Densidad del panel
+settings-density-detail = Filas de las listas y de la barra lateral en este equipo
+settings-density-comfortable = Cómoda
+settings-density-compact = Compacta
+settings-density-comfortable-detail = Filas holgadas, como viene la app
+settings-density-compact-detail = Filas más juntas, para ver más de las listas largas
+settings-density-sheet-subtitle = Solo en este equipo; los teléfonos y las pantallas táctiles mantienen filas cómodas.
 
 ## Idioma
 

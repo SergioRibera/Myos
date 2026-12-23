@@ -46,7 +46,11 @@ impl Component for Root {
             let shell = shell.clone();
             move || {
                 let feeds = shell.take_feeds();
-                follow(feeds.environment, move |value| environment.set(value));
+                // The feed knows the device, not the user's density.
+                follow(feeds.environment, move |value| {
+                    let density = environment.peek().density;
+                    environment.set(ui::Environment { density, ..value });
+                });
                 follow(feeds.links, move |(kind, token)| {
                     nav.write().open_link(kind, token);
                 });
@@ -87,6 +91,17 @@ impl Component for Root {
         let wanted = theme_mode(theme());
         if *mode.peek() != wanted {
             mode.set(wanted);
+        }
+
+        // "Densidad del panel", kept on this device.
+        let density = crate::context::use_data(|core| {
+            match core.settings().panel_density().unwrap_or_default() {
+                myos_app::settings::PanelDensity::Comfortable => ui::Density::Comfortable,
+                myos_app::settings::PanelDensity::Compact => ui::Density::Compact,
+            }
+        });
+        if environment.peek().density != density() {
+            environment.write().density = density();
         }
 
         // The language the user chose (synced in the preferences) over the

@@ -42,15 +42,28 @@ impl Insets {
 }
 
 /// Row height of lists and tables, chosen in Ajustes → Apariencia →
-/// Densidad del panel. Only dense desktop views honor it; touch layouts
-/// always use [`Density::Comfortable`].
+/// Densidad del panel. Only wide windows with a mouse honor it
+/// ([`Environment::dense_rows`]); touch layouts always use
+/// [`Density::Comfortable`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Density {
     /// The proposal's rows (50 px settings rows, 64 px table rows).
     #[default]
     Comfortable,
-    /// Tighter rows (40 / 48 px) for long lists on desktop.
+    /// Tighter rows (40 / 52 px rows, 34 px sidebar items, smaller row
+    /// thumbnails) for long lists on desktop.
     Compact,
+}
+
+impl Density {
+    /// `comfortable` or `compact`, as this density asks.
+    #[must_use]
+    pub const fn pick(self, comfortable: f32, compact: f32) -> f32 {
+        match self {
+            Self::Comfortable => comfortable,
+            Self::Compact => compact,
+        }
+    }
 }
 
 /// Input model of the device, which sets the minimum hit target.
@@ -130,6 +143,21 @@ impl Environment {
     /// Smallest and largest text multipliers the layouts are drawn for.
     pub const TEXT_SCALE_RANGE: (f32, f32) = (0.85, 2.);
 
+    /// The density rows are drawn at in a `class` window: the user's
+    /// [`Self::density`] with a mouse on a medium or expanded window,
+    /// [`Density::Comfortable`] on phones and touch screens.
+    #[must_use]
+    pub const fn row_density(&self, class: crate::responsive::WidthClass) -> Density {
+        match (self.pointer, class) {
+            (
+                Pointer::Fine,
+                crate::responsive::WidthClass::Medium | crate::responsive::WidthClass::Expanded,
+            ) => self.density,
+            (Pointer::Fine, crate::responsive::WidthClass::Compact)
+            | (Pointer::TouchIos | Pointer::TouchAndroid, _) => Density::Comfortable,
+        }
+    }
+
     /// Bottom inset content must clear: the keyboard while it is up, the
     /// safe area otherwise.
     #[must_use]
@@ -195,6 +223,13 @@ pub(crate) fn use_consume_insets(insets: Insets) {
 /// What ancestors already keep content out of.
 pub(crate) fn use_consumed_insets() -> Insets {
     try_consume_context::<ConsumedInsets>().map_or_else(Insets::default, |insets| *insets.0.read())
+}
+
+/// The density rows are drawn at here ([`Environment::row_density`] for
+/// the width class in force).
+#[must_use]
+pub fn use_row_density() -> Density {
+    use_environment().row_density(crate::responsive::use_width_class())
 }
 
 /// The current environment; the default one without a provider.

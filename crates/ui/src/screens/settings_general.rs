@@ -5,7 +5,7 @@ use freya::prelude::*;
 use istmo_i18n::t;
 use jiff::civil::Weekday;
 use myos_app::platform::NotificationPermission;
-use myos_app::settings::DeviceToggle;
+use myos_app::settings::{DeviceToggle, PanelDensity};
 use myos_app::{Action, Observable};
 use myos_core::profile::{
     DistanceUnit, EnergyUnit, LengthUnit, MassUnit, Preferences, SwimUnit, Theme,
@@ -75,6 +75,7 @@ impl Component for AppearanceSection {
                 .toggle(DeviceToggle::Haptics)
                 .unwrap_or(true)
         });
+        let density = use_data(|core| core.settings().panel_density().unwrap_or_default());
         let environment = ui::use_environment();
         let current = preferences
             .read()
@@ -125,6 +126,20 @@ impl Component for AppearanceSection {
         let percent = crate::format::percent(f64::from(environment.text_scale));
         let toggle_shell = shell;
         let haptics_on = haptics();
+        // Desktop panels: only a mouse on a wide window draws them tighter.
+        let desk = environment.pointer == ui::Pointer::Fine && !compact;
+        let mut nav = use_nav();
+        let density = density_name(density());
+        let mut desk_rows = Vec::new();
+        if desk {
+            desk_rows.push(
+                ui::ListRow::new(common::t("settings-density"))
+                    .subtitle(common::t("settings-density-detail"))
+                    .value(density)
+                    .trailing(ui::Trailing::Chevron)
+                    .on_press(move || nav.write().open(Sheet::Density)),
+            );
+        }
         children.extend(group(
             "settings-details",
             vec![
@@ -150,9 +165,64 @@ impl Component for AppearanceSection {
                             common::toast(crate::messages::error_text(&err.user_error()));
                         }
                     }),
-            ],
+            ]
+            .into_iter()
+            .chain(desk_rows)
+            .collect(),
         ));
         framed(self.0, Section::Appearance, children)
+    }
+}
+
+/// The name of a panel density ("Cómoda").
+fn density_name(density: PanelDensity) -> String {
+    common::t(match density {
+        PanelDensity::Comfortable => "settings-density-comfortable",
+        PanelDensity::Compact => "settings-density-compact",
+    })
+}
+
+/// DB7's "Densidad del panel": comfortable or compact rows on this device.
+#[derive(Clone, PartialEq)]
+pub struct DensitySheet;
+
+impl Component for DensitySheet {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let current = use_data(|core| core.settings().panel_density().unwrap_or_default());
+        let current = current();
+        let option = |density: PanelDensity, detail: &str| {
+            let shell = shell.clone();
+            ui::ListRow::new(density_name(density))
+                .subtitle(common::t(detail))
+                .trailing(ui::Trailing::Check(current == density))
+                .on_press(
+                    move || match shell.core().settings().set_panel_density(density) {
+                        Ok(()) => shell.haptic(Haptic::Selection),
+                        Err(err) => {
+                            log::warn!("the panel density was not changed: {err}");
+                            common::toast(crate::messages::error_text(&err.user_error()));
+                        }
+                    },
+                )
+        };
+        ui::Sheet::new()
+            .title(common::t("settings-density"))
+            .subtitle(common::t("settings-density-sheet-subtitle"))
+            .on_dismiss(move || nav.write().close())
+            .child(
+                ui::ListGroup::new()
+                    .row(option(
+                        PanelDensity::Comfortable,
+                        "settings-density-comfortable-detail",
+                    ))
+                    .row(option(
+                        PanelDensity::Compact,
+                        "settings-density-compact-detail",
+                    )),
+            )
+            .into_element()
     }
 }
 

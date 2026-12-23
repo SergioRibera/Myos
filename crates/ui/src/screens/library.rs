@@ -39,9 +39,11 @@ fn preview(entry: &LibraryEntry) -> Element {
         .primary
         .first()
         .is_some_and(|muscle| super::muscle::best_view(*muscle) == ui::BodyView::Back);
+    // Smaller with the compact panel density.
+    let density = ui::use_row_density();
     rect()
-        .width(Size::px(56.))
-        .height(Size::px(56.))
+        .width(Size::px(density.pick(56., 44.)))
+        .height(Size::px(density.pick(56., 44.)))
         .corner_radius(12.)
         .background(palette.ground)
         .center()
@@ -52,8 +54,8 @@ fn preview(entry: &LibraryEntry) -> Element {
                 ui::BodyView::Front
             })
             .state(state)
-            .width(Size::px(26.))
-            .height(Size::px(50.)),
+            .width(Size::px(density.pick(26., 21.)))
+            .height(Size::px(density.pick(50., 40.))),
         )
         .into_element()
 }

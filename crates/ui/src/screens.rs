@@ -155,5 +155,6 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::Snooze(id) => answer::SnoozeSheet(*id).into_element(),
         Sheet::NotApplicable(id) => answer::NotApplicableSheet(*id).into_element(),
         Sheet::ImportMatch(name) => import::ImportMatchSheet(name.clone()).into_element(),
+        Sheet::Density => settings_general::DensitySheet.into_element(),
     }
 }

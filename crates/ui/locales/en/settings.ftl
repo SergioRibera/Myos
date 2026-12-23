@@ -93,6 +93,13 @@ settings-from-system-detail = Change it in your system settings
 settings-from-system-value = System · { $value }
 settings-vibration = Vibration
 settings-vibration-detail = When you log a set and on steppers, on this device
+settings-density = Panel density
+settings-density-detail = Rows of lists and the sidebar on this computer
+settings-density-comfortable = Comfortable
+settings-density-compact = Compact
+settings-density-comfortable-detail = Roomy rows, as the app comes
+settings-density-compact-detail = Tighter rows, to see more of long lists
+settings-density-sheet-subtitle = Only on this device; phones and touch screens keep comfortable rows.
 
 ## Language
 

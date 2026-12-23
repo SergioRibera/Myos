@@ -1794,3 +1794,91 @@ fn import_states() {
     done.set_import(finished);
     draw(&harness, "import-done", &done);
 }
+
+/// Row pitches drawn now: from the sidebar's "Today" to "Map", and from
+/// DB7's index "Language" to "Units".
+fn desk_row_heights(test: &TestingRunner) -> (f32, f32) {
+    let top = |label: &str| {
+        test.query(&freya_testing::find::text(label))
+            .all()
+            .first()
+            .map_or_else(
+                || panic!("{label:?} is on screen"),
+                |node| node.layout().area.min_y(),
+            )
+    };
+    (top("Map") - top("Today"), top("Units") - top("Language"))
+}
+
+#[test]
+fn desktop_panels_in_both_densities() {
+    use myos_app::settings::PanelDensity;
+    let harness = start("density", Seed::Trained, Theme::Dark);
+    let settings = harness.core.settings();
+    let mut heights = Vec::new();
+    for (density, density_name) in [
+        (PanelDensity::Comfortable, "comfortable"),
+        (PanelDensity::Compact, "compact"),
+    ] {
+        settings.set_panel_density(density).expect("density");
+        for (theme, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+            set_theme(&harness, theme);
+            for (screen, nav) in [
+                ("today", at(Tab::Today, &[])),
+                (
+                    "settings-appearance",
+                    settings_at(Some(Section::Appearance)),
+                ),
+            ] {
+                let mut test = support::window(&harness, nav, support::desktop(), (1440., 900.));
+                check(
+                    &mut test,
+                    &format!("density-{density_name}-{screen}-{theme_name}-expanded"),
+                );
+                if screen == "settings-appearance" && theme == Theme::Dark {
+                    assert!(
+                        test.query(&freya_testing::find::text(
+                            if density == PanelDensity::Compact {
+                                "Compact"
+                            } else {
+                                "Comfortable"
+                            }
+                        ))
+                        .count()
+                            > 0,
+                        "DB7 names the density in force"
+                    );
+                    heights.push(desk_row_heights(&test));
+                }
+            }
+        }
+    }
+    set_theme(&harness, Theme::Dark);
+    let (comfortable, compact) = (heights[0], heights[1]);
+    assert!(
+        compact.0 < comfortable.0 && compact.1 < comfortable.1,
+        "compact rows are tighter: {comfortable:?} then {compact:?}"
+    );
+    // A phone ignores the setting: its rows are the same as comfortable.
+    let mut phone = support::window(
+        &harness,
+        settings_at(None),
+        support::phone(1.),
+        (390., 844.),
+    );
+    check(&mut phone, "density-compact-settings-index-dark-compact");
+    let mut sheet = support::window(
+        &harness,
+        settings_sheet(Section::Appearance, Sheet::Density),
+        {
+            let mut environment = support::desktop();
+            environment.reduced_motion = true;
+            environment
+        },
+        (1440., 900.),
+    );
+    check(&mut sheet, "density-sheet-dark-expanded");
+    settings
+        .set_panel_density(PanelDensity::Comfortable)
+        .expect("back");
+}

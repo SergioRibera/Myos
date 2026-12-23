@@ -807,9 +807,10 @@ fn item_row(
     mut nav: State<Nav>,
 ) -> Element {
     let palette = ui::use_theme().palette;
+    let density = ui::use_row_density();
     let handle = rect()
         .width(Size::px(28.))
-        .height(Size::px(56.))
+        .height(Size::px(density.pick(56., 44.)))
         .center()
         .a11y_role(AccessibilityRole::Button)
         .a11y_builder({
@@ -835,7 +836,7 @@ fn item_row(
                 .children(values.iter().zip(CELL_WIDTHS).map(|(value, width)| {
                     rect()
                         .width(Size::px(width))
-                        .height(Size::px(34.))
+                        .height(Size::px(density.pick(34., 28.)))
                         .center()
                         .corner_radius(10.)
                         .background(palette.ground)

@@ -498,7 +498,7 @@ impl Component for IndexRow {
         };
         rect()
             .width(Size::fill())
-            .padding((11., 12.))
+            .padding((ui::use_row_density().pick(11., 7.), 12.))
             .corner_radius(12.)
             .map(fill, BackgroundExt::background)
             .cursor(CursorIcon::Pointer)

@@ -40,7 +40,7 @@ pub mod tokens;
 pub use components::*;
 pub use environment::{
     Density, Edges, Environment, Insets, Pointer, SafeArea, use_environment,
-    use_provide_environment,
+    use_provide_environment, use_row_density,
 };
 #[cfg(feature = "winit")]
 pub use fonts::LaunchConfigExt;
