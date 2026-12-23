@@ -3148,3 +3148,79 @@ fn an_owner_without_a_native_provider_confirms_in_the_browser() {
         .unwrap();
     assert_eq!(account.schedule_deletion().unwrap().due_at_ms, 42);
 }
+
+#[test]
+fn a_harder_day_shortens_the_session_and_the_user_has_the_last_word() {
+    use myos_core::cycle::{CycleSettings, Period, Toggle};
+    use myos_core::day_load::DayLoadReason;
+    use myos_core::wellbeing::{DailyCheckIn, Score};
+
+    let parts = Parts::new();
+    let harness = parts.start();
+    let (training, plan, wellbeing) = (
+        harness.app.training(),
+        harness.app.plan(),
+        harness.app.wellbeing(),
+    );
+    let today = harness.app.core.clock().today();
+    let id = training
+        .save_routine_edit(None, "A", &routine(50.0))
+        .unwrap();
+    let Screen::Ready(list) = training.routine_list() else {
+        panic!("list")
+    };
+    let card = list.card(id).unwrap().clone();
+    let session = training
+        .start_routine_day(card.version, card.days[0].id)
+        .unwrap();
+    let sets = || {
+        let Screen::Ready(view) = training.session(session, today) else {
+            panic!("session")
+        };
+        let item = view.plan.unwrap().items[0].clone();
+        (item.item.sets, item.full_sets)
+    };
+    let (whole, _) = sets();
+    assert_eq!(sets(), (whole, None), "an ordinary day");
+    assert_eq!(plan.day_load().unwrap(), None);
+
+    // A period day is only an offer.
+    harness
+        .app
+        .settings()
+        .set_profile(&Profile {
+            sex: Some(Sex::Female),
+            ..Profile::default()
+        })
+        .unwrap();
+    wellbeing
+        .set_cycle_settings(&CycleSettings {
+            tracking: Some(Toggle::On),
+            ..CycleSettings::default()
+        })
+        .unwrap();
+    wellbeing.record_period(&Period::starting(today)).unwrap();
+    let offer = plan.day_load().unwrap().unwrap();
+    assert_eq!(
+        (offer.load.reason, offer.lighter),
+        (DayLoadReason::Cycle, false)
+    );
+    assert_eq!(sets(), (whole, None), "nothing changes until she says so");
+    plan.choose_day_load(true).unwrap();
+    assert!(sets().0 < whole, "the short one");
+    assert_eq!(sets().1, Some(whole), "with what the routine asks for");
+    plan.choose_day_load(false).unwrap();
+    assert_eq!(sets(), (whole, None));
+
+    // A low check-in shortens it by itself on a day without a choice.
+    let tomorrow = today.tomorrow().unwrap();
+    harness.clock.advance_minutes(24 * 60);
+    let mut low = DailyCheckIn::new(tomorrow);
+    low.energy = Score::new(1);
+    wellbeing.save_check_in(&low).unwrap();
+    let load = plan.day_load().unwrap().unwrap();
+    assert_eq!(
+        (load.load.reason, load.lighter),
+        (DayLoadReason::CheckIn, true)
+    );
+}

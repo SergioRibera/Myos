@@ -23,6 +23,7 @@ pub mod body;
 pub mod catalog;
 pub mod consent;
 pub mod data_export;
+pub mod day_load;
 pub mod db;
 pub mod diet;
 pub mod error;

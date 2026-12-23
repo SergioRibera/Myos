@@ -26,6 +26,7 @@ use myos_store::Store;
 
 use crate::Core;
 use crate::backend::Backend;
+use crate::day_load::{Choices, DayLoadView, day_load};
 use crate::error::AppError;
 use crate::state::{Empty, Screen};
 use crate::training::{NamedExercise, RoutineOrigin, Training};
@@ -408,9 +409,25 @@ pub(crate) fn phase_on(
     Ok((active, row))
 }
 
+/// The share of the planned sets a session of `day` asks for: the lower of
+/// a reduced week's and the day's own; `None` for all of them.
+pub(crate) fn session_share(
+    store: &Store,
+    choices: &Choices,
+    day: Date,
+    today: Date,
+) -> Result<Option<Multiplier>, myos_store::Error> {
+    let week = reduced_volume(store, day)?.map(|(_, share)| share);
+    let day = day_load(store, choices, day, today)?.and_then(DayLoadView::volume);
+    Ok(match (week, day) {
+        (Some(week), Some(day)) => Some(week.min(day)),
+        (week, day) => week.or(day),
+    })
+}
+
 /// The volume share of a week of reduced volume on `day` (deload or
 /// taper), `None` on other days.
-pub(crate) fn reduced_volume(
+fn reduced_volume(
     store: &Store,
     day: Date,
 ) -> Result<Option<(PhaseKind, Multiplier)>, myos_store::Error> {
@@ -844,7 +861,12 @@ impl<B: Backend> Planning<B> {
         });
         let catalog = self.core.refresh_derived()?;
         let language = self.core.language();
+        let choices = Choices::read(self.core.platform.settings.as_ref())?;
         self.core.db.read("read calibration week", |store| {
+            // On a lighter day one test is enough.
+            let lighter = day_load(store, &choices, today, today)?
+                .is_some_and(|view| view.volume().is_some());
+            let per_day = if lighter { 1 } else { TESTS_PER_DAY };
             let content: Option<RoutineContent> = match content {
                 Some(routine) => Some(store.routine(routine)?.content),
                 None => None,
@@ -879,11 +901,15 @@ impl<B: Backend> Planning<B> {
                     done_on,
                 });
             }
+            let done = tests
+                .iter()
+                .filter(|test| test.done_on == Some(today))
+                .count();
             let today_tests: Vec<CalibrationTest> = tests
                 .iter()
                 .filter(|test| test.done_on == Some(today))
                 .chain(tests.iter().filter(|test| test.done_on.is_none()))
-                .take(TESTS_PER_DAY)
+                .take(per_day.max(done))
                 .cloned()
                 .collect();
             Ok(Some(CalibrationWeek {
@@ -897,8 +923,8 @@ impl<B: Backend> Planning<B> {
         })
     }
 
-    /// A routine day as Hoy shows it, with today's sets when the week is
-    /// reduced.
+    /// A routine day as Hoy shows it, with today's sets when the week or
+    /// the day is reduced.
     fn day_plan(
         &self,
         view: &crate::training::RoutinesView,
@@ -965,6 +991,25 @@ impl<B: Backend> Planning<B> {
         })
     }
 
+    /// The lighter session today's signals call for and whether it is in
+    /// force; `None` on an ordinary day.
+    pub fn day_load(&self) -> Result<Option<DayLoadView>, AppError> {
+        let today = self.core.clock().today();
+        let choices = Choices::read(self.core.platform.settings.as_ref())?;
+        self.core.db.read("read day load", |store| {
+            day_load(store, &choices, today, today)
+        })
+    }
+
+    /// Train today with the lighter session, or with the whole one.
+    pub fn choose_day_load(&self, lighter: bool) -> Result<(), AppError> {
+        let today = self.core.clock().today();
+        let settings = self.core.platform.settings.as_ref();
+        Choices::read(settings)?.choose(settings, today, lighter)?;
+        self.core.db.touched();
+        Ok(())
+    }
+
     /// What Hoy leads with today ([`TodayFocus`]).
     #[must_use]
     pub fn today_focus(&self) -> Screen<TodayFocus> {
@@ -980,6 +1025,10 @@ impl<B: Backend> Planning<B> {
             .core
             .db
             .read("read plan", |store| phase_on(store, today))?;
+        let choices = Choices::read(self.core.platform.settings.as_ref())?;
+        let share = self.core.db.read("read day load", |store| {
+            session_share(store, &choices, today, today)
+        })?;
         let routines = self.routines()?;
         let next_day = routines.as_ref().and_then(|view| {
             if let Some(active) = view.active {
@@ -994,6 +1043,8 @@ impl<B: Backend> Planning<B> {
         if matches!(active.kind, PhaseKind::Deload | PhaseKind::Taper)
             && let Some(volume) = effective_volume(active.kind, active.volume)
         {
+            // A harder day inside a reduced week takes the lower share.
+            let volume = share.map_or(volume, |share| share.min(volume));
             let day = match (&routines, next_day) {
                 (Some(view), Some((routine, index))) => {
                     self.day_plan(view, routine, index, Some(volume))?
@@ -1010,7 +1061,7 @@ impl<B: Backend> Planning<B> {
         }
         if let (Some(view), Some((routine, index))) = (&routines, next_day)
             && let Some(card) = view.card(routine)
-            && let Some(day) = self.day_plan(view, routine, index, None)?
+            && let Some(day) = self.day_plan(view, routine, index, share)?
         {
             return Ok(match card.origin {
                 RoutineOrigin::Professional => TodayFocus::Professional(day),

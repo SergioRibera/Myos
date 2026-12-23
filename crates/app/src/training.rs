@@ -8,7 +8,7 @@ use jiff::civil::Date;
 use myos_core::analysis::Analysis;
 use myos_core::exercise::{Exercise, ExerciseId, ExerciseLookup};
 use myos_core::load::SetEquivalents;
-use myos_core::muscle::{Muscle, MuscleGroup};
+use myos_core::muscle::{Muscle, MuscleGroup, MuscleRole};
 use myos_core::records::Record;
 use myos_core::routine::{
     BlockKind, FollowMode, RoutineContent, RoutineDayId, RoutineId, RoutineItem, RoutineItemId,
@@ -184,9 +184,34 @@ pub struct PlannedItem {
     pub superset: Option<u16>,
     /// Rest after each set: the item's, else its block's.
     pub rest: Option<std::time::Duration>,
-    /// Sets the routine asks for when the session's week asks for fewer
-    /// (a deload or taper: `item.sets` holds the reduced count).
+    /// Sets the routine asks for when the session asks for fewer (a deload,
+    /// a taper or a lighter day: `item.sets` holds the reduced count).
     pub full_sets: Option<u16>,
+}
+
+/// How much of a planned item was done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemProgress {
+    /// No set.
+    Untouched,
+    /// Some of its sets.
+    Partial,
+    /// Every planned set.
+    Finished,
+}
+
+impl PlannedItem {
+    /// How much of it was done.
+    #[must_use]
+    pub const fn progress(&self) -> ItemProgress {
+        if self.done == 0 {
+            ItemProgress::Untouched
+        } else if self.done < self.item.sets {
+            ItemProgress::Partial
+        } else {
+            ItemProgress::Finished
+        }
+    }
 }
 
 impl PlannedDay {
@@ -207,6 +232,15 @@ impl PlannedDay {
             .iter()
             .map(|item| u32::from(item.done.min(item.item.sets)))
             .sum()
+    }
+
+    /// Items with every planned set done.
+    #[must_use]
+    pub fn finished_items(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|item| item.progress() == ItemProgress::Finished)
+            .count()
     }
 
     /// The item a set of `exercise` fulfils next: the first of its items
@@ -580,6 +614,11 @@ impl<B: Backend> Training<B> {
         if let Err(error) = self.refresh_derived() {
             return Screen::Failed(error.user_error());
         }
+        let today = self.core.clock().today();
+        let choices = match crate::day_load::Choices::read(self.core.platform.settings.as_ref()) {
+            Ok(choices) => choices,
+            Err(error) => return Screen::Failed(AppError::from(error).user_error()),
+        };
         Screen::from_result(self.core.db.read("read session", |store| {
             let span = DaySpan::new(day, day).ok_or(myos_store::Error::OutOfRange("day"))?;
             let stored = store.sets_of(session)?.sets;
@@ -617,10 +656,10 @@ impl<B: Backend> Training<B> {
             let planned = match (plan, plan_content) {
                 (Some((version, Some(day_id))), Some(content)) => {
                     let done = store.routine_sets_done(version, span)?;
-                    let reduced = crate::plan::reduced_volume(store, day)?;
+                    let share = crate::plan::session_share(store, &choices, day, today)?;
                     content.day_index(day_id).and_then(|index| {
                         planned_day(&content, version, index, &names, &done).map(|mut plan| {
-                            if let Some((_, volume)) = reduced {
+                            if let Some(volume) = share {
                                 for planned in &mut plan.items {
                                     let sets =
                                         myos_core::plan::reduced_sets(planned.item.sets, volume);
@@ -927,6 +966,18 @@ pub struct LibraryFilter {
     pub modality: Option<myos_core::exercise::Modality>,
 }
 
+/// A muscle a session worked.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkedMuscle {
+    /// The status its week is in now.
+    pub load: MuscleLoad,
+    /// Set equivalents the session added.
+    pub added: f64,
+    /// Whether an exercise of the session aims at it; otherwise it only
+    /// helped.
+    pub direct: bool,
+}
+
 /// What a finished (or reviewed) session did.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionSummary {
@@ -934,9 +985,9 @@ pub struct SessionSummary {
     pub session: SessionView,
     /// Start and end (`None` while open).
     pub ended_at: Option<jiff::Timestamp>,
-    /// Set equivalents it added per muscle, largest first, with the status
-    /// the muscle's week is in now.
-    pub muscles: Vec<(MuscleLoad, f64)>,
+    /// The muscles it worked: the ones its exercises aim at first, then the
+    /// ones that helped, each by the set equivalents added.
+    pub muscles: Vec<WorkedMuscle>,
     /// Kilograms moved (load × reps of strength sets).
     pub tonnage_kg: f64,
     /// The session's records, the most notable first (an improvement over
@@ -1272,14 +1323,30 @@ impl<B: Backend> Training<B> {
             let part = store.session_volume(session, day, &catalog)?;
             let analysis = store.analyze_week(day, today, &catalog)?;
             let report = store.cached_week(day)?;
-            let mut muscles: Vec<(MuscleLoad, f64)> = muscle_loads(report.as_ref(), &analysis)
+            let direct: std::collections::BTreeSet<Muscle> = view
+                .groups
+                .iter()
+                .filter_map(|group| catalog.exercise(group.exercise.id))
+                .flat_map(|exercise| &exercise.targets)
+                .filter(|target| target.role == MuscleRole::Primary)
+                .map(|target| target.muscle)
+                .collect();
+            let mut muscles: Vec<WorkedMuscle> = muscle_loads(report.as_ref(), &analysis)
                 .into_iter()
                 .filter_map(|load| {
                     let added = part.volume.get(load.muscle).total().get();
-                    (added > 0.0).then_some((load, added))
+                    (added > 0.0).then_some(WorkedMuscle {
+                        direct: direct.contains(&load.muscle),
+                        load,
+                        added,
+                    })
                 })
                 .collect();
-            muscles.sort_by(|a, b| b.1.total_cmp(&a.1));
+            muscles.sort_by(|a, b| {
+                b.direct
+                    .cmp(&a.direct)
+                    .then_with(|| b.added.total_cmp(&a.added))
+            });
             let tonnage_kg = view
                 .groups
                 .iter()
