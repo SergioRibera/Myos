@@ -3,7 +3,7 @@
 //! Tokens the server hands out are 32 random bytes, unpadded base64url; only
 //! their SHA-256 is stored. E-mail addresses and one-time codes are stored
 //! as HMAC-SHA256 under the server's auth key, so a database dump alone
-//! reveals neither (a 6-digit code would fall to a plain hash at once).
+//! reveals neither (a short code would fall to a plain hash at once).
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -132,6 +132,13 @@ impl Keyed {
         self.tag(b"myos.code.v1", &[email, code.as_bytes()])
     }
 
+    /// Keyed form of the address block a request came from (per-source
+    /// limits without keeping addresses).
+    #[must_use]
+    pub fn source(&self, key: crate::limit::ClientKey) -> [u8; 32] {
+        self.tag(b"myos.source.v1", &[key.to_string().as_bytes()])
+    }
+
     /// Stored form of a client invitation's short code (normalised by
     /// `myos_api::links::InviteCode`): 40 bits would fall to a plain hash.
     #[must_use]
@@ -146,17 +153,10 @@ impl Keyed {
     }
 }
 
-/// A uniformly random decimal code of `digits` digits.
-pub fn decimal_code(digits: usize) -> Result<String, RandomError> {
-    let mut code = String::with_capacity(digits);
-    while code.len() < digits {
-        // Rejection sampling: bytes ≥ 250 would bias the digits.
-        let byte = random::<1>()?[0];
-        if byte < 250 {
-            code.push(char::from(b'0' + byte % 10));
-        }
-    }
-    Ok(code)
+/// A uniformly random mailed code (eight characters of 32: each random
+/// byte taken modulo 32, which 256 divides, so unbiased).
+pub fn email_code() -> Result<myos_api::auth::EmailCode, RandomError> {
+    Ok(myos_api::auth::EmailCode::from_random(random()?))
 }
 
 /// Normalise an e-mail address: trimmed, lowercase, one `@` between two
@@ -191,9 +191,12 @@ mod tests {
 
     #[test]
     fn codes_and_addresses() {
-        let code = decimal_code(6).expect("random");
-        assert_eq!(code.len(), 6);
-        assert!(code.bytes().all(|b| b.is_ascii_digit()));
+        let code = email_code().expect("random");
+        assert_eq!(code.as_str().len(), myos_api::auth::CODE_LEN);
+        assert_eq!(
+            myos_api::auth::EmailCode::parse(&code.display()).as_ref(),
+            Some(&code)
+        );
         assert_eq!(
             normalise_email("  Ana@Example.COM ").as_deref(),
             Some("ana@example.com")

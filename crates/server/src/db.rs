@@ -28,12 +28,16 @@ mod strava;
 pub use account::AccountState;
 pub(crate) use identity::EndReason;
 pub use identity::{
-    ACCESS_TTL_S, Access, CODE_ATTEMPTS, CODE_TTL_S, CODES_PER_HOUR, NONCE_TTL_S, REFRESH_TTL_S,
+    ACCESS_TTL_S, Access, CODE_ATTEMPTS, CODE_TTL_S, CODES_PER_DAY, CODES_PER_HOUR, CodeCheck,
+    GUARD_FAILURES, IssueRefusal, LOCKOUT_BASE_S, LOCKOUT_MAX_S, NONCE_TTL_S, REFRESH_TTL_S,
     Refreshed,
 };
 pub use jobs::JobReport;
 pub use orgs::OrgDefaults;
-pub use push::{PushEventKind, PushJob};
+pub use push::{
+    PushEventKind, PushJob, SECURITY_DELETION_REQUESTED, SECURITY_IDENTITY_LINKED,
+    SECURITY_IDENTITY_REMOVED,
+};
 pub use shares::ResolvedShare;
 pub use strava::{EventKind, StoredLink, StravaEvent};
 
@@ -49,6 +53,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008_pro_tools.sql"),
     include_str!("../migrations/0009_push.sql"),
     include_str!("../migrations/0010_week_start.sql"),
+    include_str!("../migrations/0011_hardening.sql"),
 ];
 
 /// Largest payload of one row.
@@ -79,6 +84,29 @@ pub mod reject {
     /// The stored version of the row cannot be read (written by a broken
     /// build); the op is refused instead of failing the whole batch.
     pub const STORED_UNREADABLE: u16 = 5;
+    /// The account stores as many rows or bytes as it may and the op would
+    /// add more. Not remembered: the same op may pass once space is freed.
+    pub const QUOTA: u16 = 6;
+}
+
+/// What one account may store: rows and payload bytes (tombstones count).
+/// Ops that shrink or keep the size always pass, so an account at its
+/// quota can still delete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quota {
+    /// Rows at most.
+    pub rows: i64,
+    /// Payload bytes at most.
+    pub bytes: i64,
+}
+
+impl Default for Quota {
+    fn default() -> Self {
+        Self {
+            rows: 250_000,
+            bytes: 512 * 1024 * 1024,
+        }
+    }
 }
 
 /// Outcome codes stored in `push_receipt.outcome`.
@@ -309,6 +337,7 @@ impl Default for PoolSettings {
 #[derive(Clone)]
 pub struct Db {
     pool: Pool,
+    quota: Quota,
 }
 
 impl std::fmt::Debug for Db {
@@ -419,7 +448,54 @@ impl Db {
             })
             .runtime(Runtime::Tokio1)
             .build()?;
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            quota: Quota::default(),
+        })
+    }
+
+    /// The same pool enforcing `quota` on pushes.
+    #[must_use]
+    pub const fn with_quota(mut self, quota: Quota) -> Self {
+        self.quota = quota;
+        self
+    }
+
+    /// The data epoch and the revision of `user` (0 without rows): devices
+    /// compare the epoch with the one they saw (a new one after a restore
+    /// from backup), and a cursor above the revision means the server lost
+    /// writes the device had seen.
+    pub async fn sync_marks(&self, user: Uuid) -> Result<(Uuid, i64), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let row = tx
+            .query_one(
+                "SELECT (SELECT epoch FROM server_epoch),
+                        coalesce((SELECT rev FROM user_rev WHERE user_id = $1), 0)",
+                &[&user],
+            )
+            .await?;
+        tx.commit().await?;
+        let epoch: Option<Uuid> = row.get(0);
+        Ok((epoch.ok_or(DbError::Corrupt)?, row.get(1)))
+    }
+
+    /// A new data epoch (after restoring from backup). Run as the migration
+    /// role.
+    pub async fn rotate_epoch(&self) -> Result<Uuid, DbError> {
+        let client = self.client().await?;
+        let epoch = Uuid::new_v4();
+        let rotated = client
+            .execute(
+                "UPDATE server_epoch SET epoch = $1, rotated_at = now()",
+                &[&epoch],
+            )
+            .await?;
+        if rotated != 1 {
+            return Err(DbError::Refused(ErrorCode::Forbidden));
+        }
+        Ok(epoch)
     }
 
     /// Apply pending migrations (serialised across server instances). Each
@@ -562,6 +638,7 @@ impl Db {
         let tx = client.transaction().await?;
         act_as(&tx, user).await?;
         lock_user(&tx, user).await?;
+        let mut usage = Usage::read(&tx, user, self.quota).await?;
         let mut outcomes = Vec::with_capacity(batch.ops.len());
         for push in batch.ops.iter().take(MAX_OPS) {
             let digest = op_digest(push);
@@ -571,12 +648,14 @@ impl Db {
                     code: reject::REPLAYED,
                 },
                 None => {
-                    let result = apply(&tx, user, push).await?;
-                    if result
-                        != (PushResult::Rejected {
-                            code: reject::FUTURE_CLOCK,
-                        })
-                    {
+                    let result = apply(&tx, user, push, &mut usage).await?;
+                    let retryable = matches!(
+                        result,
+                        PushResult::Rejected {
+                            code: reject::FUTURE_CLOCK | reject::QUOTA,
+                        }
+                    );
+                    if !retryable {
                         store_receipt(&tx, user, push.op_id, digest, result).await?;
                     }
                     result
@@ -985,8 +1064,55 @@ fn choose(
     }))
 }
 
+/// What an account stores while a push runs (the user row is locked).
+struct Usage {
+    rows: i64,
+    bytes: i64,
+    quota: Quota,
+}
+
+impl Usage {
+    async fn read(tx: &Transaction<'_>, user: Uuid, quota: Quota) -> Result<Self, DbError> {
+        let row = tx
+            .query_one(
+                "SELECT row_count, payload_bytes FROM user_rev WHERE user_id = $1",
+                &[&user],
+            )
+            .await?;
+        Ok(Self {
+            rows: row.get(0),
+            bytes: row.get(1),
+            quota,
+        })
+    }
+
+    /// Whether replacing a row of `old` bytes (none: a new row) with `new`
+    /// bytes fits; growth past the quota is refused, anything else passes.
+    fn admits(&self, old: Option<usize>, new: usize) -> bool {
+        let new = i64::try_from(new).unwrap_or(i64::MAX);
+        let old_bytes = old.map_or(0, |old| i64::try_from(old).unwrap_or(0));
+        let rows = self.rows + i64::from(old.is_none());
+        let bytes = self.bytes.saturating_add(new - old_bytes);
+        let grows_rows = old.is_none() && rows > self.quota.rows;
+        let grows_bytes = new > old_bytes && bytes > self.quota.bytes;
+        !(grows_rows || grows_bytes)
+    }
+
+    fn record(&mut self, old: Option<usize>, new: usize) {
+        let new = i64::try_from(new).unwrap_or(i64::MAX);
+        let old_bytes = old.map_or(0, |old| i64::try_from(old).unwrap_or(0));
+        self.rows += i64::from(old.is_none());
+        self.bytes = self.bytes.saturating_add(new - old_bytes);
+    }
+}
+
 /// Merge one op into the stored row under the shared rules.
-async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushResult, DbError> {
+async fn apply(
+    tx: &Transaction<'_>,
+    user: Uuid,
+    push: &PushOp,
+    usage: &mut Usage,
+) -> Result<PushResult, DbError> {
     let valid = match validate(push) {
         Ok(valid) => valid,
         Err(code) => return Ok(PushResult::Rejected { code }),
@@ -998,6 +1124,7 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
             &[&user, &valid.entity, &push.row_id],
         )
         .await?;
+    let stored_size = stored.as_ref().map(|row| row.get::<_, &[u8]>(4).len());
     let (op_code, hlc, node, payload, merged) = match choose(stored, push, &valid)? {
         Ok(chosen) => chosen,
         Err(answer) => return Ok(answer),
@@ -1024,6 +1151,12 @@ async fn apply(tx: &Transaction<'_>, user: Uuid, push: &PushOp) -> Result<PushRe
             code: reject::TOO_LARGE,
         });
     }
+    if !usage.admits(stored_size, payload.len()) {
+        return Ok(PushResult::Rejected {
+            code: reject::QUOTA,
+        });
+    }
+    usage.record(stored_size, payload.len());
     let rev = next_rev(tx, user).await?;
     let op_code = i16::try_from(op_code).map_err(|_| DbError::Corrupt)?;
     tx.execute(

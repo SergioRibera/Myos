@@ -499,9 +499,15 @@ fn deletion_reminders_are_scheduled_cancelled_and_purged() {
         ),
         "1,7"
     );
+    // The devices hear at once that deletion was asked.
+    let notice = world.round();
+    assert_eq!(notice.len(), 1);
+    assert_eq!(notice[0].1["istmo.title"], "Se pidió borrar tu cuenta");
+    assert_eq!(notice[0].1["istmo.url"], myos_api::push::SECURITY_URL);
+    assert_eq!(notice[0].1["istmo.channel"], "account");
     // Writes are frozen, but the push target can still be registered.
     world.register(&client, Vec::new());
-    world.sql("UPDATE push_event SET due_at = now() WHERE detail = 7 RETURNING 1");
+    world.sql("UPDATE push_event SET due_at = now() WHERE kind = 4 AND detail = 7 RETURNING 1");
     let received = world.round();
     assert_eq!(received.len(), 1);
     assert_eq!(
@@ -511,7 +517,10 @@ fn deletion_reminders_are_scheduled_cancelled_and_purged() {
     assert_eq!(received[0].1["istmo.url"], "myos://open/account-deletion");
     assert_eq!(received[0].1["istmo.channel"], "account");
     client.cancel_deletion().unwrap();
-    assert_eq!(world.sql("SELECT count(*) FROM push_event"), "0");
+    assert_eq!(
+        world.sql("SELECT count(*) FROM push_event WHERE kind = 4"),
+        "0"
+    );
     client.schedule_deletion().unwrap();
     world
         .server

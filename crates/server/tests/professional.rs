@@ -419,7 +419,7 @@ fn summaries_show_only_granted_parts_and_expired_grants_stop() {
         .map(|alert| alert.kind)
         .collect();
     assert_eq!(kinds, [AlertKind::NoTraining]);
-    let report = server.runtime.block_on(server.db.run_jobs(400)).unwrap();
+    let report = server.runtime.block_on(server.db.run_jobs(400));
     assert_eq!(report.expired_grants, 1);
     let export = client.export().unwrap();
     assert!(

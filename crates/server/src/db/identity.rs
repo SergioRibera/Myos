@@ -16,10 +16,39 @@ pub const REFRESH_TTL_S: u32 = 60 * 24 * 3600;
 pub const NONCE_TTL_S: u32 = 10 * 60;
 /// Lifetime of a mailed code.
 pub const CODE_TTL_S: u32 = 10 * 60;
-/// Codes mailed to one address per hour at most.
+/// Codes mailed to one address per hour at most, per asking address block.
 pub const CODES_PER_HOUR: i64 = 5;
+/// Codes mailed to one address per day at most, whoever asks: with
+/// [`CODE_ATTEMPTS`] this bounds the guesses at any one address to
+/// 150 a day against 2^40 codes.
+pub const CODES_PER_DAY: i64 = 30;
 /// Wrong tries of one code before it stops working.
 pub const CODE_ATTEMPTS: i16 = 5;
+/// Wrong codes at one address (any attempt) that lock it for a while.
+pub const GUARD_FAILURES: i32 = 10;
+/// First lockout, doubled at every further one within a day.
+pub const LOCKOUT_BASE_S: u32 = 15 * 60;
+/// Longest lockout.
+pub const LOCKOUT_MAX_S: u32 = 4 * 3600;
+
+/// Why no code was mailed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IssueRefusal {
+    /// Too many codes for this address.
+    Limited,
+}
+
+/// What a code check found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeCheck {
+    /// The code of this attempt: used up now.
+    Valid,
+    /// Wrong, expired, used up, or of another attempt.
+    Wrong,
+    /// The address is locked after many wrong codes and this attempt
+    /// already failed once.
+    Locked,
+}
 
 /// Why a session ended (`auth_session.revoke_reason`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,13 +204,17 @@ impl Db {
         Ok((user, created, session))
     }
 
-    /// Record a mailed code; `false` (nothing stored) when the address had
-    /// [`CODES_PER_HOUR`] codes in the last hour.
+    /// Record a mailed code for one attempt. Refused when the address had
+    /// [`CODES_PER_HOUR`] codes from this source in the last hour or
+    /// [`CODES_PER_DAY`] in the last day. Earlier codes stay valid: each
+    /// belongs to its own attempt.
     pub(crate) async fn issue_code(
         &self,
         email: &[u8; 32],
+        attempt: &[u8; 32],
+        source: &[u8; 32],
         mac: &[u8; 32],
-    ) -> Result<bool, DbError> {
+    ) -> Result<Result<(), IssueRefusal>, DbError> {
         let mut client = self.client().await?;
         let tx = client.transaction().await?;
         act_in(&tx, Scope::Auth).await?;
@@ -192,73 +225,205 @@ impl Db {
             &[&email.as_slice()],
         )
         .await?;
-        let recent: i64 = tx
+        let counts = tx
             .query_one(
-                "SELECT count(*) FROM email_code
-                 WHERE email_hash = $1 AND created_at > now() - interval '1 hour'",
-                &[&email.as_slice()],
+                "SELECT count(*) FILTER (WHERE source_hash = $2
+                                         AND created_at > now() - interval '1 hour'),
+                        count(*)
+                 FROM email_code
+                 WHERE email_hash = $1 AND created_at > now() - interval '1 day'",
+                &[&email.as_slice(), &source.as_slice()],
             )
-            .await?
-            .get(0);
-        if recent >= CODES_PER_HOUR {
-            return Ok(false);
+            .await?;
+        let (hourly, daily): (i64, i64) = (counts.get(0), counts.get(1));
+        if hourly >= CODES_PER_HOUR || daily >= CODES_PER_DAY {
+            return Ok(Err(IssueRefusal::Limited));
         }
-        // A new code replaces the earlier ones.
         tx.execute(
-            "UPDATE email_code SET consumed_at = now()
-             WHERE email_hash = $1 AND consumed_at IS NULL",
-            &[&email.as_slice()],
-        )
-        .await?;
-        tx.execute(
-            "INSERT INTO email_code (id, email_hash, code_mac, expires_at)
-             VALUES ($1, $2, $3, now() + make_interval(secs => $4))",
+            "INSERT INTO email_code (id, email_hash, code_mac, expires_at, attempt_hash,
+                                     source_hash)
+             VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6)",
             &[
                 &Uuid::now_v7(),
                 &email.as_slice(),
                 &mac.as_slice(),
                 &f64::from(CODE_TTL_S),
+                &attempt.as_slice(),
+                &source.as_slice(),
             ],
         )
         .await?;
         tx.commit().await?;
-        Ok(true)
+        Ok(Ok(()))
     }
 
-    /// Check `code` against the live code of `email`; a match uses it up,
-    /// a miss counts against [`CODE_ATTEMPTS`].
+    /// Check `code` against the live code of one attempt at `email`. A
+    /// match uses it up; a miss counts against the attempt
+    /// ([`CODE_ATTEMPTS`]) and the address ([`GUARD_FAILURES`] lock it,
+    /// [`LOCKOUT_BASE_S`] doubling up to [`LOCKOUT_MAX_S`]). While the
+    /// address is locked, only an attempt with no wrong try yet is checked.
     pub(crate) async fn check_code(
         &self,
         keyed: &Keyed,
         email: &[u8; 32],
+        attempt: &[u8; 32],
         code: &str,
-    ) -> Result<bool, DbError> {
+    ) -> Result<CodeCheck, DbError> {
         let mut client = self.client().await?;
         let tx = client.transaction().await?;
         act_in(&tx, Scope::Auth).await?;
         let Some(row) = tx
             .query_opt(
-                "SELECT id, code_mac FROM email_code
-                 WHERE email_hash = $1 AND consumed_at IS NULL AND expires_at > now()
-                   AND attempts < $2
-                 ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
-                &[&email.as_slice(), &CODE_ATTEMPTS],
+                "SELECT id, code_mac, attempts FROM email_code
+                 WHERE email_hash = $1 AND attempt_hash = $2 AND consumed_at IS NULL
+                   AND expires_at > now() AND attempts < $3
+                 FOR UPDATE",
+                &[&email.as_slice(), &attempt.as_slice(), &CODE_ATTEMPTS],
             )
             .await?
         else {
-            return Ok(false);
+            return Ok(CodeCheck::Wrong);
         };
         let id: Uuid = row.get(0);
         let mac: Vec<u8> = row.get(1);
-        let matches = keyed.code_matches(email, code, &mac);
-        let sql = if matches {
-            "UPDATE email_code SET consumed_at = now() WHERE id = $1"
-        } else {
-            "UPDATE email_code SET attempts = attempts + 1 WHERE id = $1"
-        };
-        tx.execute(sql, &[&id]).await?;
+        let tries: i16 = row.get(2);
+        tx.execute(
+            "INSERT INTO email_guard (email_hash) VALUES ($1) ON CONFLICT DO NOTHING",
+            &[&email.as_slice()],
+        )
+        .await?;
+        let locked: bool = tx
+            .query_one(
+                "SELECT coalesce(locked_until > now(), false) FROM email_guard
+                 WHERE email_hash = $1 FOR UPDATE",
+                &[&email.as_slice()],
+            )
+            .await?
+            .get(0);
+        if locked && tries > 0 {
+            tx.commit().await?;
+            return Ok(CodeCheck::Locked);
+        }
+        if keyed.code_matches(email, code, &mac) {
+            tx.execute(
+                "UPDATE email_code SET consumed_at = now() WHERE id = $1",
+                &[&id],
+            )
+            .await?;
+            tx.execute(
+                "UPDATE email_guard SET failures = 0, lockouts = 0, locked_until = NULL,
+                   window_start = now()
+                 WHERE email_hash = $1",
+                &[&email.as_slice()],
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(CodeCheck::Valid);
+        }
+        tx.execute(
+            "UPDATE email_code SET attempts = attempts + 1 WHERE id = $1",
+            &[&id],
+        )
+        .await?;
+        // A day's window: older failures and lockouts are forgotten.
+        tx.execute(
+            "UPDATE email_guard SET
+               failures = CASE WHEN window_start < now() - interval '1 day' THEN 1
+                               ELSE failures + 1 END,
+               lockouts = CASE WHEN window_start < now() - interval '1 day' THEN 0
+                               ELSE lockouts END,
+               window_start = CASE WHEN window_start < now() - interval '1 day' THEN now()
+                                   ELSE window_start END
+             WHERE email_hash = $1",
+            &[&email.as_slice()],
+        )
+        .await?;
+        tx.execute(
+            "UPDATE email_guard SET
+               lockouts = lockouts + 1, failures = 0,
+               locked_until = now() + make_interval(secs => least($3::float8,
+                 $2::float8 * power(2, least(lockouts, 16))))
+             WHERE email_hash = $1 AND failures >= $4",
+            &[
+                &email.as_slice(),
+                &f64::from(LOCKOUT_BASE_S),
+                &f64::from(LOCKOUT_MAX_S),
+                &GUARD_FAILURES,
+            ],
+        )
+        .await?;
         tx.commit().await?;
-        Ok(matches)
+        Ok(CodeCheck::Wrong)
+    }
+
+    /// Whether `session` of `user` proved its owner within
+    /// [`myos_api::auth::REAUTH_TTL_S`] (its sign-in or a re-check).
+    pub(crate) async fn verified_recently(
+        &self,
+        user: Uuid,
+        session: Uuid,
+    ) -> Result<bool, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let recent = tx
+            .query_opt(
+                "SELECT verified_at > now() - make_interval(secs => $3) FROM auth_session
+                 WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+                &[&session, &user, &f64::from(myos_api::auth::REAUTH_TTL_S)],
+            )
+            .await?
+            .is_some_and(|row| row.get(0));
+        tx.commit().await?;
+        Ok(recent)
+    }
+
+    /// `session` of `user` proved its owner now, with an identity of
+    /// `kind` and `subject`: refused unless that identity is the account's.
+    pub(crate) async fn reverify(
+        &self,
+        user: Uuid,
+        session: Uuid,
+        kind: IdentityKind,
+        subject: &str,
+    ) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_in(&tx, Scope::Auth).await?;
+        let owner = tx
+            .query_opt(
+                "SELECT user_id FROM identity WHERE kind = $1 AND subject = $2",
+                &[&kind.code(), &subject],
+            )
+            .await?
+            .map(|row| row.get::<_, Uuid>(0));
+        if owner != Some(user) {
+            return Err(DbError::Refused(ErrorCode::Forbidden));
+        }
+        let updated = tx
+            .execute(
+                "UPDATE auth_session SET verified_at = now()
+                 WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+                &[&session, &user],
+            )
+            .await?;
+        tx.commit().await?;
+        if updated == 0 {
+            return Err(DbError::Refused(ErrorCode::Unauthorized));
+        }
+        Ok(())
+    }
+
+    /// Tell the account's devices its security changed (one of the
+    /// `SECURITY_*` details of push events).
+    pub(crate) async fn security_notice(&self, user: Uuid, detail: i16) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        tx.execute("SELECT push_security_notice($1)", &[&detail])
+            .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Rotate the refresh token `old`: the session gets `access` and

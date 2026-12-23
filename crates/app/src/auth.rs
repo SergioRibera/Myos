@@ -346,9 +346,7 @@ impl<B: Backend> Session<B> {
     /// Sign in with the mailed `code`.
     pub fn verify_email(&self, email: &str, code: &str) -> Result<AccountView, AppError> {
         let code = code.trim();
-        if code.len() != myos_api::auth::CODE_DIGITS
-            || !code.bytes().all(|byte| byte.is_ascii_digit())
-        {
+        if !(6..=32).contains(&code.len()) {
             return Err(AppError::Invalid { field: "code" });
         }
         self.state.set(AuthState::SigningIn(SignInStep::Verifying));
@@ -357,6 +355,7 @@ impl<B: Backend> Session<B> {
                 email: Secret(email.trim().to_owned()),
                 code: Secret(code.to_owned()),
                 device: self.device.clone(),
+                attempt: None,
             })
             .map_err(|err| AppError::api("verify sign-in code", err));
         match result {

@@ -197,6 +197,12 @@ impl From<IpAddr> for ClientKey {
     }
 }
 
+impl std::fmt::Display for ClientKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// Every limiter of the server.
 #[derive(Debug)]
 pub struct Limits {

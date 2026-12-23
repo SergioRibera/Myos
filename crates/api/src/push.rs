@@ -211,6 +211,10 @@ pub struct PushTargetInfo {
     pub updated_at_ms: i64,
 }
 
+/// Where a tapped account security notice leads (an identity linked or
+/// removed, deletion requested): the account's sign-in methods and sessions.
+pub const SECURITY_URL: &str = "myos://open/account-security";
+
 /// Where a tapped notification leads (`myos://open/...`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PushDestination {

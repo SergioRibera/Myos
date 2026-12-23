@@ -11,6 +11,9 @@
 //! `/ready` with `503`, and gives in-flight requests
 //! `MYOS_SHUTDOWN_GRACE_S` seconds to finish.
 //!
+//! `myos-server rotate-epoch` (migration role) gives the data a new epoch
+//! after a restore from backup, so devices send their rows again.
+//!
 //! `myos-server vapid-key` prints a new VAPID key pair for remote push
 //! (the PKCS#8 PEM to keep as a secret, then the public key) and exits.
 //!
@@ -51,7 +54,7 @@ enum StartError {
     #[error("Strava setup failed")]
     Strava(#[from] myos_server::strava::StravaError),
     #[error(
-        "usage: myos-server [migrate | vapid-key | strava-subscription create|show|delete <id>]"
+        "usage: myos-server [migrate | rotate-epoch | vapid-key | strava-subscription create|show|delete <id>]"
     )]
     Usage,
     #[error("push setup failed")]
@@ -171,14 +174,32 @@ async fn migrate(url: &str, ca: Option<&std::path::Path>) -> Result<(), StartErr
     Ok(())
 }
 
-/// `migrate`: only the migration settings are read.
-async fn migrate_command() -> Result<(), StartError> {
+/// The migration role's pool, from `MYOS_MIGRATE_URL` (and
+/// `MYOS_DATABASE_CA`) only.
+fn owner_db() -> Result<Db, StartError> {
     let url = Env
         .get("MYOS_MIGRATE_URL")
         .ok_or(StartError::Needs("MYOS_MIGRATE_URL"))?;
     let ca = Env.get("MYOS_DATABASE_CA").map(std::path::PathBuf::from);
-    migrate(&url, ca.as_deref()).await?;
+    let tls = DbTls::new(ca.as_deref()).map_err(StartError::Database)?;
+    Db::new(url.parse().map_err(StartError::MigrateUrl)?, 1, &tls).map_err(StartError::Database)
+}
+
+/// `migrate`: only the migration settings are read.
+async fn migrate_command() -> Result<(), StartError> {
+    owner_db()?.migrate().await.map_err(StartError::Database)?;
     tracing::info!("migrations applied");
+    Ok(())
+}
+
+/// `rotate-epoch`: after restoring the database from a backup, a new data
+/// epoch tells devices to send their rows again.
+async fn rotate_epoch_command() -> Result<(), StartError> {
+    let epoch = owner_db()?
+        .rotate_epoch()
+        .await
+        .map_err(StartError::Database)?;
+    tracing::info!(%epoch, "data epoch rotated");
     Ok(())
 }
 
@@ -252,6 +273,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match command.as_deref() {
         Some("vapid-key") => return Ok(print_vapid_key()?),
         Some("migrate") => return Ok(migrate_command().await?),
+        Some("rotate-epoch") => return Ok(rotate_epoch_command().await?),
         _ => {}
     }
     let mut config = Config::from_source(&Env).map_err(StartError::Config)?;
@@ -277,7 +299,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         &tls,
     )
-    .map_err(StartError::Database)?;
+    .map_err(StartError::Database)?
+    .with_quota(config.quota);
     db.check_runtime().await.map_err(StartError::Database)?;
 
     let verifier = Verifier::new(

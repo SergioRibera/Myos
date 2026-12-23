@@ -6,12 +6,15 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use myos_api::ErrorCode;
 use myos_api::auth::{
-    CodeSignIn, EmailStart, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail, LinkIdToken,
-    NonceResponse, RefreshRequest, SessionInfo, SignedIn, TokenPair,
+    CodeSignIn, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail,
+    LinkIdToken, NonceResponse, ReauthEmail, ReauthIdToken, Reauthenticated, RefreshRequest,
+    SessionInfo, SignedIn, TokenPair,
 };
 use uuid::Uuid;
 
-use super::{ApiError, ApiResult, AppState, Body, Params, json};
+use super::{
+    ApiError, ApiResult, AppState, Body, ClientAddress, Params, json, require_recent_auth,
+};
 use crate::auth::Principal;
 use crate::db::EndReason;
 
@@ -35,6 +38,8 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/v1/auth/identities/oidc", post(link_oidc))
         .route("/v1/auth/identities/email", post(link_email))
         .route("/v1/auth/identities/{id}", delete(unlink))
+        .route("/v1/auth/reauth/oidc", post(reauth_oidc))
+        .route("/v1/auth/reauth/email", post(reauth_email))
 }
 
 async fn nonce(State(state): State<AppState>) -> ApiResult<NonceResponse> {
@@ -59,15 +64,16 @@ async fn oidc_code(
 
 async fn email_start(
     State(state): State<AppState>,
+    ClientAddress(source): ClientAddress,
     Body(request): Body<EmailStart>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<(StatusCode, axum::Json<EmailStarted>), ApiError> {
     if request.email.expose().len() > myos_api::auth::EMAIL_MAX
         || request.locale.as_ref().is_some_and(|tag| tag.len() > 35)
     {
         return Err(ApiError(ErrorCode::InvalidRequest));
     }
-    state.identity.email_start(&request).await?;
-    Ok(StatusCode::ACCEPTED)
+    let started = state.identity.email_start(&request, source).await?;
+    Ok((StatusCode::ACCEPTED, axum::Json(started)))
 }
 
 async fn email_verify(
@@ -148,10 +154,12 @@ async fn link_oidc(
     Body(request): Body<LinkIdToken>,
 ) -> ApiResult<Vec<IdentityInfo>> {
     request.validate()?;
+    require_recent_auth(&state, &principal).await?;
     state
         .identity
         .link_id_token(principal.user, &request)
         .await?;
+    state.wake_push();
     json(state.db.identities(principal.user).await?)
 }
 
@@ -161,7 +169,9 @@ async fn link_email(
     Body(request): Body<LinkEmail>,
 ) -> ApiResult<Vec<IdentityInfo>> {
     request.validate()?;
+    require_recent_auth(&state, &principal).await?;
     state.identity.link_email(principal.user, &request).await?;
+    state.wake_push();
     json(state.db.identities(principal.user).await?)
 }
 
@@ -170,6 +180,42 @@ async fn unlink(
     Extension(principal): Extension<Principal>,
     Params(id): Params<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    require_recent_auth(&state, &principal).await?;
     state.db.unlink_identity(principal.user, id).await?;
+    state
+        .db
+        .security_notice(principal.user, crate::db::SECURITY_IDENTITY_REMOVED)
+        .await?;
+    state.wake_push();
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reauth_oidc(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Body(request): Body<ReauthIdToken>,
+) -> ApiResult<Reauthenticated> {
+    request.validate()?;
+    let session = principal.session.ok_or(ApiError(ErrorCode::Forbidden))?;
+    json(
+        state
+            .identity
+            .reauth_id_token(principal.user, session, &request)
+            .await?,
+    )
+}
+
+async fn reauth_email(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Body(request): Body<ReauthEmail>,
+) -> ApiResult<Reauthenticated> {
+    request.validate()?;
+    let session = principal.session.ok_or(ApiError(ErrorCode::Forbidden))?;
+    json(
+        state
+            .identity
+            .reauth_email(principal.user, session, &request)
+            .await?,
+    )
 }

@@ -333,8 +333,18 @@ pub struct Strava {
     pub wake: Notify,
     /// Events accepted by the webhook (all senders together).
     pub webhook_rate: crate::limit::Limiter<()>,
+    /// This instance, as holder of the worker lease: rounds of several
+    /// instances never overlap (token refreshes would race and one
+    /// rotation would be lost).
+    holder: Uuid,
     agent: ureq::Agent,
 }
+
+/// Name of the Strava worker's lease.
+const LEASE: &str = "strava";
+/// How long a lease lasts without renewal (renewed before every event and
+/// first read, each far shorter than this).
+const LEASE_S: i64 = 300;
 
 impl std::fmt::Debug for Strava {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -362,6 +372,7 @@ impl Strava {
             config,
             limits: ReadLimits::default(),
             wake: Notify::new(),
+            holder: Uuid::new_v4(),
             // Strava sends bursts for busy athletes; anything faster is
             // refused with `429` and retried by Strava.
             webhook_rate: crate::limit::Limiter::new(crate::limit::Rate {
@@ -794,12 +805,19 @@ impl Strava {
     ///
     /// The database failed.
     pub async fn round(&self, db: &Db) -> Result<(), DbError> {
+        if !db.take_lease(LEASE, self.holder, LEASE_S).await? {
+            // Another instance holds the worker.
+            return Ok(());
+        }
         for user in db.strava_links_to_end().await? {
             if let Err(StravaError::Db(error)) = self.unlink(db, user).await {
                 return Err(error);
             }
         }
         for event in db.due_strava_events(EVENTS_PER_ROUND).await? {
+            if !db.take_lease(LEASE, self.holder, LEASE_S).await? {
+                return Ok(());
+            }
             match self.handle(db, event).await {
                 Ok(true) => db.finish_strava_event(event.id).await?,
                 Ok(false) => db.retry_strava_event(event.id, 60).await?,
@@ -822,6 +840,9 @@ impl Strava {
             }
         }
         for user in db.strava_backfills().await? {
+            if !db.take_lease(LEASE, self.holder, LEASE_S).await? {
+                return Ok(());
+            }
             match self.backfill(db, user).await {
                 Ok(()) => {}
                 Err(StravaError::Db(error)) => return Err(error),

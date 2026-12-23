@@ -6,15 +6,17 @@ use std::sync::Arc;
 
 use myos_api::ErrorCode;
 use myos_api::auth::{
-    CodeSignIn, EmailStart, EmailVerify, IdTokenSignIn, IdentityKind, LinkEmail, LinkIdToken,
-    NonceResponse, Provider, SignedIn, TokenPair,
+    CodeSignIn, EmailCode, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, IdentityKind,
+    LinkEmail, LinkIdToken, NonceResponse, Provider, ReauthEmail, ReauthIdToken, Reauthenticated,
+    SignedIn, TokenPair,
 };
 use uuid::Uuid;
 
-use crate::db::{Db, DbError, Refreshed};
+use crate::db::{CodeCheck, Db, DbError, Refreshed};
+use crate::limit::ClientKey;
 use crate::mail::{MailLanguage, Mailer};
 use crate::oidc::{CodeExchange, OidcError, Verifier};
-use crate::secret::{Keyed, Token, constant_eq, decimal_code, hex, normalise_email, sha256};
+use crate::secret::{Keyed, Token, constant_eq, email_code, hex, normalise_email, sha256};
 
 const fn refusal(error: OidcError) -> DbError {
     DbError::Refused(match error {
@@ -212,44 +214,78 @@ impl Identity {
             .await
     }
 
-    /// Mail a one-time code (at most a few an hour per address).
-    pub async fn email_start(&self, request: &EmailStart) -> Result<(), DbError> {
+    /// Mail a one-time code for a new attempt (a few an hour per address
+    /// and asking address block, a few dozen a day per address). The
+    /// answer carries the attempt's secret: the code only works with it.
+    pub async fn email_start(
+        &self,
+        request: &EmailStart,
+        source: ClientKey,
+    ) -> Result<EmailStarted, DbError> {
         let email = normalise_email(request.email.expose())
             .ok_or(DbError::Refused(ErrorCode::InvalidRequest))?;
         let hash = self.keyed.email(&email);
-        let code = decimal_code(myos_api::auth::CODE_DIGITS)?;
-        if !self
-            .db
-            .issue_code(&hash, &self.keyed.code(&hash, &code))
+        let code = email_code()?;
+        let attempt = Token::generate()?;
+        self.db
+            .issue_code(
+                &hash,
+                &attempt.hash,
+                &self.keyed.source(source),
+                &self.keyed.code(&hash, code.as_str()),
+            )
             .await?
-        {
-            return Err(DbError::Refused(ErrorCode::RateLimited));
-        }
+            .map_err(|_| DbError::Refused(ErrorCode::RateLimited))?;
         let minutes = crate::db::CODE_TTL_S / 60;
         let language = MailLanguage::from_tag(request.locale.as_deref());
         self.mailer
-            .send_code(&email, &code, language, minutes)
+            .send_code(&email, &code.display(), language, minutes)
             .await
             .map_err(|error| {
                 tracing::warn!(%error, "sign-in code not sent");
                 DbError::Refused(ErrorCode::ProviderUnavailable)
-            })
+            })?;
+        Ok(EmailStarted {
+            attempt: myos_api::Secret(attempt.text),
+            expires_in_s: crate::db::CODE_TTL_S,
+        })
     }
 
-    /// The identity subject of a correct mailed code (the code is used up).
-    async fn email_subject(&self, email: &str, code: &str) -> Result<String, DbError> {
+    /// The identity subject of a correct mailed code of `attempt` (the
+    /// code is used up). A missing attempt, a wrong code and a locked
+    /// address all answer [`ErrorCode::InvalidCode`] or
+    /// [`ErrorCode::RateLimited`], never which part was wrong.
+    async fn email_subject(
+        &self,
+        email: &str,
+        code: &str,
+        attempt: Option<&str>,
+    ) -> Result<String, DbError> {
+        let invalid = DbError::Refused(ErrorCode::InvalidCode);
         let email = normalise_email(email).ok_or(DbError::Refused(ErrorCode::InvalidCode))?;
+        let (Some(code), Some(attempt)) = (EmailCode::parse(code), attempt) else {
+            return Err(invalid);
+        };
         let hash = self.keyed.email(&email);
-        if !self.db.check_code(&self.keyed, &hash, code).await? {
-            return Err(DbError::Refused(ErrorCode::InvalidCode));
+        match self
+            .db
+            .check_code(&self.keyed, &hash, &Token::hash_of(attempt), code.as_str())
+            .await?
+        {
+            CodeCheck::Valid => Ok(hex(&hash)),
+            CodeCheck::Wrong => Err(invalid),
+            CodeCheck::Locked => Err(DbError::Refused(ErrorCode::RateLimited)),
         }
-        Ok(hex(&hash))
     }
 
     /// Sign in with a mailed code.
     pub async fn email_verify(&self, request: &EmailVerify) -> Result<SignedIn, DbError> {
         let subject = self
-            .email_subject(request.email.expose(), request.code.expose())
+            .email_subject(
+                request.email.expose(),
+                request.code.expose(),
+                request.attempt.as_ref().map(myos_api::Secret::expose),
+            )
             .await?;
         self.finish(IdentityKind::Email, &subject, &request.device)
             .await
@@ -273,7 +309,7 @@ impl Identity {
         }
     }
 
-    /// Link a provider account to `user`.
+    /// Link a provider account to `user`; the account's devices are told.
     pub async fn link_id_token(&self, user: Uuid, request: &LinkIdToken) -> Result<(), DbError> {
         let subject = self
             .subject(
@@ -284,16 +320,71 @@ impl Identity {
             .await?;
         self.db
             .link_identity(user, request.provider.into(), &subject)
+            .await?;
+        self.db
+            .security_notice(user, crate::db::SECURITY_IDENTITY_LINKED)
             .await
     }
 
-    /// Link an address to `user`.
+    /// Link an address to `user`; the account's devices are told.
     pub async fn link_email(&self, user: Uuid, request: &LinkEmail) -> Result<(), DbError> {
         let subject = self
-            .email_subject(request.email.expose(), request.code.expose())
+            .email_subject(
+                request.email.expose(),
+                request.code.expose(),
+                request.attempt.as_ref().map(myos_api::Secret::expose),
+            )
             .await?;
         self.db
             .link_identity(user, IdentityKind::Email, &subject)
+            .await?;
+        self.db
+            .security_notice(user, crate::db::SECURITY_IDENTITY_LINKED)
             .await
+    }
+
+    /// `session` of `user` proves its owner again with an ID token of one
+    /// of the account's identities.
+    pub async fn reauth_id_token(
+        &self,
+        user: Uuid,
+        session: Uuid,
+        request: &ReauthIdToken,
+    ) -> Result<Reauthenticated, DbError> {
+        let subject = self
+            .subject(
+                request.provider,
+                request.id_token.expose(),
+                request.nonce.expose(),
+            )
+            .await?;
+        self.db
+            .reverify(user, session, request.provider.into(), &subject)
+            .await?;
+        Ok(Reauthenticated {
+            valid_for_s: myos_api::auth::REAUTH_TTL_S,
+        })
+    }
+
+    /// The same with a code mailed to one of the account's addresses.
+    pub async fn reauth_email(
+        &self,
+        user: Uuid,
+        session: Uuid,
+        request: &ReauthEmail,
+    ) -> Result<Reauthenticated, DbError> {
+        let subject = self
+            .email_subject(
+                request.email.expose(),
+                request.code.expose(),
+                Some(request.attempt.expose()),
+            )
+            .await?;
+        self.db
+            .reverify(user, session, IdentityKind::Email, &subject)
+            .await?;
+        Ok(Reauthenticated {
+            valid_for_s: myos_api::auth::REAUTH_TTL_S,
+        })
     }
 }

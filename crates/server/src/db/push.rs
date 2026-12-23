@@ -18,7 +18,16 @@ pub enum PushEventKind {
     ClientAlert(i16),
     /// The account's deletion is near (with the days left).
     DeletionReminder(i16),
+    /// The account's security changed (one of the `SECURITY_*` details).
+    Security(i16),
 }
+
+/// Security notice: an identity was linked.
+pub const SECURITY_IDENTITY_LINKED: i16 = 1;
+/// Security notice: an identity was removed.
+pub const SECURITY_IDENTITY_REMOVED: i16 = 2;
+/// Security notice: the account's deletion was requested.
+pub const SECURITY_DELETION_REQUESTED: i16 = 3;
 
 impl PushEventKind {
     const fn from_row(kind: i16, detail: Option<i16>) -> Option<Self> {
@@ -27,6 +36,7 @@ impl PushEventKind {
             (2, None) => Some(Self::AccessRequest),
             (3, Some(alert)) => Some(Self::ClientAlert(alert)),
             (4, Some(days)) => Some(Self::DeletionReminder(days)),
+            (5, Some(detail)) => Some(Self::Security(detail)),
             _ => None,
         }
     }

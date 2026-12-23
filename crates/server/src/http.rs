@@ -227,7 +227,9 @@ pub const fn status_of(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidCode
         | ErrorCode::InvalidNonce => StatusCode::UNAUTHORIZED,
         ErrorCode::AccountDeleted => StatusCode::GONE,
-        ErrorCode::Forbidden | ErrorCode::NoGrant => StatusCode::FORBIDDEN,
+        ErrorCode::Forbidden | ErrorCode::NoGrant | ErrorCode::ReauthRequired => {
+            StatusCode::FORBIDDEN
+        }
         ErrorCode::NotFound | ErrorCode::ShareUnavailable => StatusCode::NOT_FOUND,
         ErrorCode::Conflict
         | ErrorCode::IdentityInUse
@@ -338,18 +340,60 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for QueryOf<T> {
 }
 
 /// The caller's bucket key (see [`TrustedProxies::client_address`]).
-fn address(state: &AppState, request: &Request) -> ClientKey {
-    let peer = request
-        .extensions()
+fn client_key(
+    state: &AppState,
+    headers: &HeaderMap,
+    extensions: &axum::http::Extensions,
+) -> ClientKey {
+    let peer = extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip());
     // Every header line: proxies may add their own instead of appending.
-    let forwarded = request
-        .headers()
+    let forwarded = headers
         .get_all("x-forwarded-for")
         .iter()
         .filter_map(|value| value.to_str().ok());
     ClientKey::from(state.config.trusted_proxies.client_address(peer, forwarded))
+}
+
+fn address(state: &AppState, request: &Request) -> ClientKey {
+    client_key(state, request.headers(), request.extensions())
+}
+
+/// The caller's address block, for handlers that key something by it.
+#[derive(Debug, Clone, Copy)]
+pub struct ClientAddress(pub ClientKey);
+
+impl FromRequestParts<AppState> for ClientAddress {
+    type Rejection = ApiError;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
+        std::future::ready(Ok(Self(client_key(
+            state,
+            &parts.headers,
+            &parts.extensions,
+        ))))
+    }
+}
+
+/// Refuse with [`ErrorCode::ReauthRequired`] unless the caller's session
+/// proved its owner recently (sign-in or `POST /v1/auth/reauth/*`).
+/// Development tokens carry no session and pass.
+pub(crate) async fn require_recent_auth(
+    state: &AppState,
+    principal: &crate::auth::Principal,
+) -> Result<(), ApiError> {
+    let Some(session) = principal.session else {
+        return Ok(());
+    };
+    if state.db.verified_recently(principal.user, session).await? {
+        Ok(())
+    } else {
+        Err(ApiError(ErrorCode::ReauthRequired))
+    }
 }
 
 /// Every request: one bucket per client address.

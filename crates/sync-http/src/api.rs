@@ -24,8 +24,9 @@ use std::time::Duration;
 
 use myos_api::account::{AccountExport, AccountInfo, DeletionScheduled};
 use myos_api::auth::{
-    CodeSignIn, EmailStart, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail, LinkIdToken,
-    NonceResponse, RefreshRequest, SessionInfo, SignedIn, TokenPair,
+    CodeSignIn, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail,
+    LinkIdToken, NonceResponse, ReauthEmail, ReauthIdToken, Reauthenticated, RefreshRequest,
+    SessionInfo, SignedIn, TokenPair,
 };
 use myos_api::deliveries::{CreateDelivery, DeliveryInfo};
 use myos_api::links::{
@@ -283,6 +284,12 @@ impl ApiClient {
         self.empty(&Method::Post, "/v1/auth/email/start", Some(request), false)
     }
 
+    /// Mail a one-time code; the answer carries the attempt to send back
+    /// with the code.
+    pub fn email_start_attempt(&self, request: &EmailStart) -> Result<EmailStarted, ApiError> {
+        self.json(&Method::Post, "/v1/auth/email/start", Some(request), false)
+    }
+
     /// Sign in with a mailed code.
     pub fn email_verify(&mut self, request: &EmailVerify) -> Result<SignedIn, ApiError> {
         let signed: SignedIn =
@@ -357,6 +364,17 @@ impl ApiClient {
             Some(request),
             true,
         )
+    }
+
+    /// Prove again who owns the session with a fresh ID token (before
+    /// linking or removing identities, or asking for deletion).
+    pub fn reauth_id_token(&self, request: &ReauthIdToken) -> Result<Reauthenticated, ApiError> {
+        self.json(&Method::Post, "/v1/auth/reauth/oidc", Some(request), true)
+    }
+
+    /// The same with a mailed code (after [`ApiClient::email_start_attempt`]).
+    pub fn reauth_email(&self, request: &ReauthEmail) -> Result<Reauthenticated, ApiError> {
+        self.json(&Method::Post, "/v1/auth/reauth/email", Some(request), true)
     }
 
     /// Remove an identity (not the last).

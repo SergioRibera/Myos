@@ -346,16 +346,37 @@ pub fn texts(kind: PushEventKind, language: PushLanguage) -> (String, String) {
             },
             "Abre Myos si quieres conservarla.".to_owned(),
         ),
+        (PushEventKind::Security(detail), PushLanguage::En) => (
+            match detail {
+                crate::db::SECURITY_IDENTITY_LINKED => "A sign-in method was added",
+                crate::db::SECURITY_IDENTITY_REMOVED => "A sign-in method was removed",
+                _ => "Your account's deletion was requested",
+            }
+            .to_owned(),
+            "If it was not you, open Myos, end the other sessions and cancel it.".to_owned(),
+        ),
+        (PushEventKind::Security(detail), PushLanguage::Es) => (
+            match detail {
+                crate::db::SECURITY_IDENTITY_LINKED => "Se añadió una forma de entrar",
+                crate::db::SECURITY_IDENTITY_REMOVED => "Se quitó una forma de entrar",
+                _ => "Se pidió borrar tu cuenta",
+            }
+            .to_owned(),
+            "Si no fuiste tú, abre Myos, cierra las otras sesiones y deshazlo.".to_owned(),
+        ),
     }
 }
 
 /// Where the tap leads.
 #[must_use]
-pub const fn destination(job: &PushJob) -> PushDestination {
+pub fn destination(job: &PushJob) -> String {
     match job.kind {
-        PushEventKind::Delivery | PushEventKind::AccessRequest => PushDestination::Professionals,
-        PushEventKind::ClientAlert(_) => PushDestination::Client(job.reference),
-        PushEventKind::DeletionReminder(_) => PushDestination::AccountDeletion,
+        PushEventKind::Delivery | PushEventKind::AccessRequest => {
+            PushDestination::Professionals.url()
+        }
+        PushEventKind::ClientAlert(_) => PushDestination::Client(job.reference).url(),
+        PushEventKind::DeletionReminder(_) => PushDestination::AccountDeletion.url(),
+        PushEventKind::Security(_) => myos_api::push::SECURITY_URL.to_owned(),
     }
 }
 
@@ -365,7 +386,7 @@ pub const fn channel(kind: PushEventKind) -> &'static str {
     match kind {
         PushEventKind::Delivery | PushEventKind::AccessRequest => "professionals",
         PushEventKind::ClientAlert(_) => "client_alerts",
-        PushEventKind::DeletionReminder(_) => "account",
+        PushEventKind::DeletionReminder(_) | PushEventKind::Security(_) => "account",
     }
 }
 
@@ -377,7 +398,7 @@ fn message(job: &PushJob) -> Message {
         Alert::new(title)
             .with_body(body)
             .with_channel(channel(job.kind))
-            .with_url(destination(job).url())
+            .with_url(destination(job))
             .with_visibility(Visibility::Private),
     )
     .with_id(format!("myos-push-{}", job.event))
@@ -430,6 +451,9 @@ mod tests {
             PushEventKind::ClientAlert(1),
             PushEventKind::DeletionReminder(7),
             PushEventKind::DeletionReminder(1),
+            PushEventKind::Security(crate::db::SECURITY_IDENTITY_LINKED),
+            PushEventKind::Security(crate::db::SECURITY_IDENTITY_REMOVED),
+            PushEventKind::Security(crate::db::SECURITY_DELETION_REQUESTED),
         ] {
             for language in [PushLanguage::En, PushLanguage::Es] {
                 let (title, body) = texts(kind, language);

@@ -394,7 +394,7 @@ fn api_error(error: &ApiError) -> UserError {
 #[must_use]
 pub const fn code_error(code: ErrorCode) -> ErrorId {
     match code {
-        ErrorCode::Unauthorized => ErrorId::SignInRequired,
+        ErrorCode::Unauthorized | ErrorCode::ReauthRequired => ErrorId::SignInRequired,
         ErrorCode::AccountDeleted => ErrorId::AccountDeleted,
         ErrorCode::Forbidden => ErrorId::Forbidden,
         ErrorCode::NotFound => ErrorId::NotFound,

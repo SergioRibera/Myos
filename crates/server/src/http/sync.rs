@@ -1,4 +1,10 @@
 //! `POST /v1/push`, `GET /v1/pull`, `POST /v1/erase` (binary TLV bodies).
+//!
+//! Push and pull answers carry the data epoch in [`myos_api::EPOCH_HEADER`]; a pull
+//! whose cursor is above the account's revision also carries
+//! [`myos_api::CURSOR_AHEAD_HEADER`] with that revision. Either one changing means
+//! the server lost writes the device had seen (a restore from backup): the
+//! device sends its rows again and pulls from the start.
 
 use std::collections::HashMap;
 
@@ -48,6 +54,20 @@ impl PullQuery {
     }
 }
 
+/// `response` with the epoch, and the revision when `after` is above it.
+fn marked(mut response: Response, epoch: uuid::Uuid, rev: i64, after: Option<i64>) -> Response {
+    let headers = response.headers_mut();
+    if let Ok(value) = axum::http::HeaderValue::from_str(&epoch.to_string()) {
+        headers.insert(myos_api::EPOCH_HEADER, value);
+    }
+    if after.is_some_and(|after| after > rev)
+        && let Ok(value) = axum::http::HeaderValue::from_str(&rev.to_string())
+    {
+        headers.insert(myos_api::CURSOR_AHEAD_HEADER, value);
+    }
+    response
+}
+
 pub(super) fn binary(bytes: Vec<u8>) -> Response {
     ([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response()
 }
@@ -82,10 +102,15 @@ async fn push(
         server_time_ms: now_ms(),
         min_proto: state.config.min_proto,
     };
-    response.encode().map_or_else(
+    let (epoch, rev) = match state.db.sync_marks(principal.user).await {
+        Ok(marks) => marks,
+        Err(error) => return ApiError::from(error).into_response(),
+    };
+    let answer = response.encode().map_or_else(
         |_| ApiError(myos_api::ErrorCode::Internal).into_response(),
         binary,
-    )
+    );
+    marked(answer, epoch, rev, None)
 }
 
 async fn pull(
@@ -99,6 +124,10 @@ async fn pull(
     if query.stream != STREAM_OWN {
         return ApiError(myos_api::ErrorCode::NotFound).into_response();
     }
+    let (epoch, rev) = match state.db.sync_marks(principal.user).await {
+        Ok(marks) => marks,
+        Err(error) => return ApiError::from(error).into_response(),
+    };
     match state
         .db
         .pull(
@@ -109,9 +138,14 @@ async fn pull(
         )
         .await
     {
-        Ok(page) => page.encode().map_or_else(
-            |_| ApiError(myos_api::ErrorCode::Internal).into_response(),
-            binary,
+        Ok(page) => marked(
+            page.encode().map_or_else(
+                |_| ApiError(myos_api::ErrorCode::Internal).into_response(),
+                binary,
+            ),
+            epoch,
+            rev,
+            Some(query.after),
         ),
         Err(error) => ApiError::from(error).into_response(),
     }

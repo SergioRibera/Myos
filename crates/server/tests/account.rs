@@ -111,10 +111,10 @@ fn deletion_freezes_writes_can_be_cancelled_and_purges_after_grace() {
             "UPDATE account SET deletion_due_at = now() - interval '1 second' WHERE user_id = '{user}'"
         ),
     );
-    let report = server.runtime.block_on(server.db.run_jobs(400)).unwrap();
+    let report = server.runtime.block_on(server.db.run_jobs(400));
     assert_eq!(report.accounts_purged, 1);
     // Running again does nothing more.
-    let report = server.runtime.block_on(server.db.run_jobs(400)).unwrap();
+    let report = server.runtime.block_on(server.db.run_jobs(400));
     assert_eq!(report.accounts_purged, 0);
     // Every device is told the account is gone, refresh included.
     assert_eq!(code(client.account()), ErrorCode::AccountDeleted);

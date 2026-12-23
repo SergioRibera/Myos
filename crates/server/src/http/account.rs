@@ -14,7 +14,7 @@ use myos_api::orgs::TokenRequest;
 use myos_api::summary::PublishSummary;
 use uuid::Uuid;
 
-use super::{ApiError, ApiResult, AppState, Body, Params, json};
+use super::{ApiError, ApiResult, AppState, Body, Params, json, require_recent_auth};
 use crate::auth::Principal;
 use crate::secret::Token;
 
@@ -63,7 +63,9 @@ async fn schedule_deletion(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
 ) -> ApiResult<DeletionScheduled> {
+    require_recent_auth(&state, &principal).await?;
     let scheduled = state.db.schedule_deletion(principal.user).await?;
+    state.wake_push();
     // The Strava worker ends the account's link (its tokens revoked).
     if let Some(strava) = &state.strava {
         strava.wake.notify_one();

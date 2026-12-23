@@ -121,6 +121,7 @@ impl<B: Backend> Account<B> {
         let request = LinkEmail {
             email: Secret(email.trim().to_owned()),
             code: Secret(code.trim().to_owned()),
+            attempt: None,
         };
         self.core
             .session

@@ -19,4 +19,7 @@ pub mod shares;
 pub mod strava;
 pub mod summary;
 
-pub use common::{Bytes, CycleLevel, ErrorBody, ErrorCode, GrantCategory, Secret};
+pub use common::{
+    Bytes, CURSOR_AHEAD_HEADER, CycleLevel, EPOCH_HEADER, ErrorBody, ErrorCode, GrantCategory,
+    Secret,
+};

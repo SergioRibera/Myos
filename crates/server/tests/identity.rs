@@ -9,8 +9,8 @@ mod common;
 
 use common::{Server, code, device, id_token, now_s, sign_token, status};
 use myos_api::auth::{
-    CodeSignIn, EmailStart, EmailVerify, IdTokenSignIn, IdentityKind, LinkEmail, LinkIdToken,
-    Provider,
+    CodeSignIn, EmailCode, EmailStart, EmailVerify, IdTokenSignIn, IdentityKind, LinkEmail,
+    LinkIdToken, Provider, ReauthEmail, ReauthIdToken,
 };
 use myos_api::{ErrorCode, Secret};
 use myos_server::auth::DevTokens;
@@ -185,24 +185,75 @@ fn browser_codes_are_exchanged_once() {
     assert_eq!(code(client.sign_in_code(&request)), ErrorCode::InvalidToken);
 }
 
+/// Ask a code for `email`: the attempt and the code mailed.
+fn mail_code(server: &Server, client: &ApiClient, email: &str) -> (Secret, String) {
+    let started = client
+        .email_start_attempt(&EmailStart {
+            email: Secret(email.to_owned()),
+            locale: Some("es".into()),
+        })
+        .unwrap();
+    let mailed = server.mailer.last_code(email).unwrap();
+    (started.attempt, mailed)
+}
+
+/// Ask a code for `email` as if from `source` (behind the trusted proxy):
+/// the attempt and the code mailed, or the error code.
+fn mail_code_from(
+    server: &Server,
+    email: &str,
+    source: &str,
+) -> Result<(Secret, String), ErrorCode> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut answer = agent
+        .post(&format!("{}/v1/auth/email/start", server.base))
+        .header("X-Forwarded-For", source)
+        .send_json(&EmailStart {
+            email: Secret(email.to_owned()),
+            locale: None,
+        })
+        .unwrap();
+    if answer.status().as_u16() != 202 {
+        let body: myos_api::ErrorBody = answer.body_mut().read_json().unwrap();
+        return Err(body.error);
+    }
+    let started: myos_api::auth::EmailStarted = answer.body_mut().read_json().unwrap();
+    Ok((started.attempt, server.mailer.last_code(email).unwrap()))
+}
+
+/// A well-formed code that is not `mailed`.
+fn other_code(mailed: &str) -> &'static str {
+    if EmailCode::parse(mailed) == EmailCode::parse("0000-0000") {
+        "1111-1111"
+    } else {
+        "0000-0000"
+    }
+}
+
+fn verify(email: &str, code: &str, attempt: Option<&Secret>) -> EmailVerify {
+    EmailVerify {
+        email: Secret(email.to_owned()),
+        code: Secret(code.to_owned()),
+        device: device(),
+        attempt: attempt.cloned(),
+    }
+}
+
 #[test]
-fn mailed_codes_are_hashed_limited_and_single_use() {
+fn mailed_codes_are_hashed_bound_to_their_attempt_and_single_use() {
     let Some(server) = Server::start(DevTokens::default()) else {
         return;
     };
     let mut client = server.client();
-    let start = EmailStart {
-        email: Secret(" Ana@Example.com ".into()),
-        locale: Some("es".into()),
-    };
-    client.email_start(&start).unwrap();
-    let mailed = server.mailer.last_code("ana@example.com").unwrap();
-    let verify = |code: &str| EmailVerify {
-        email: Secret("ana@example.com".into()),
-        code: Secret(code.to_owned()),
-        device: device(),
-    };
-    // Nothing readable is stored: no address, no code.
+    let (attempt, mailed) = mail_code(&server, &client, "ana@example.com");
+    assert!(
+        EmailCode::parse(&mailed).is_some() && mailed.len() == 9,
+        "eight characters in two groups: {mailed}"
+    );
+    // Nothing readable is stored: no address, no code, no attempt.
     server.runtime.block_on(async {
         let (pg, connection) = server
             .cluster
@@ -212,68 +263,159 @@ fn mailed_codes_are_hashed_limited_and_single_use() {
             .unwrap();
         tokio::spawn(connection);
         let row = pg
-            .query_one("SELECT code_mac FROM email_code", &[])
+            .query_one("SELECT code_mac, attempt_hash FROM email_code", &[])
             .await
             .unwrap();
         let mac: Vec<u8> = row.get(0);
-        assert_ne!(mac, mailed.as_bytes());
-        assert!(!mac.windows(6).any(|window| window == mailed.as_bytes()));
+        let stored_attempt: Vec<u8> = row.get(1);
+        let normal = EmailCode::parse(&mailed).unwrap();
+        assert!(
+            !mac.windows(8)
+                .any(|window| window == normal.as_str().as_bytes())
+        );
+        assert_ne!(stored_attempt, attempt.expose().as_bytes());
     });
-    // A wrong guess counts; the right code then signs in and is used up.
-    let wrong = if mailed == "000000" {
-        "111111"
-    } else {
-        "000000"
-    };
+    let email = "ana@example.com";
+    // Without the attempt, or with another one, the right code is refused.
     assert_eq!(
-        code(client.email_verify(&verify(wrong))),
+        code(client.email_verify(&verify(email, &mailed, None))),
         ErrorCode::InvalidCode
     );
-    let signed = client.email_verify(&verify(&mailed)).unwrap();
+    let (foreign, _) = mail_code(&server, &server.client(), email);
+    let stolen = myos_api::Secret("not-this-attempt".into());
+    for wrong_attempt in [&stolen, &foreign] {
+        assert_eq!(
+            code(client.email_verify(&verify(email, &mailed, Some(wrong_attempt)))),
+            ErrorCode::InvalidCode
+        );
+    }
+    // A wrong guess counts; the right code (typed any way) signs in once.
+    assert_eq!(
+        code(client.email_verify(&verify(email, other_code(&mailed), Some(&attempt)))),
+        ErrorCode::InvalidCode
+    );
+    let typed = mailed.replace('-', " ").to_lowercase();
+    let signed = client
+        .email_verify(&verify(email, &typed, Some(&attempt)))
+        .unwrap();
     assert!(signed.created);
     assert_eq!(client.identities().unwrap()[0].kind, IdentityKind::Email);
     assert_eq!(
-        code(client.email_verify(&verify(&mailed))),
+        code(client.email_verify(&verify(email, &mailed, Some(&attempt)))),
         ErrorCode::InvalidCode
     );
 
     // Five wrong guesses end a code, even for the right one after.
-    client.email_start(&start).unwrap();
-    let mailed = server.mailer.last_code("ana@example.com").unwrap();
-    let wrong = if mailed == "000000" {
-        "111111"
-    } else {
-        "000000"
-    };
+    let (attempt, mailed) = mail_code(&server, &client, email);
     for _ in 0..5 {
         assert_eq!(
-            code(client.email_verify(&verify(wrong))),
+            code(client.email_verify(&verify(email, other_code(&mailed), Some(&attempt)))),
             ErrorCode::InvalidCode
         );
     }
     assert_eq!(
-        code(client.email_verify(&verify(&mailed))),
+        code(client.email_verify(&verify(email, &mailed, Some(&attempt)))),
         ErrorCode::InvalidCode
     );
 
-    // Five codes an hour per address.
-    for _ in 0..3 {
-        client.email_start(&start).unwrap();
+    // Five codes an hour per address from one source (three asked so far).
+    for _ in 0..2 {
+        client
+            .email_start_attempt(&EmailStart {
+                email: Secret(email.into()),
+                locale: None,
+            })
+            .unwrap();
     }
-    assert_eq!(code(client.email_start(&start)), ErrorCode::RateLimited);
+    assert_eq!(
+        code(client.email_start_attempt(&EmailStart {
+            email: Secret(email.into()),
+            locale: None,
+        })),
+        ErrorCode::RateLimited
+    );
     // Other addresses are not affected; a malformed one is refused.
     client
-        .email_start(&EmailStart {
+        .email_start_attempt(&EmailStart {
             email: Secret("bob@example.com".into()),
             locale: None,
         })
         .unwrap();
     assert_eq!(
-        code(client.email_start(&EmailStart {
+        code(client.email_start_attempt(&EmailStart {
             email: Secret("not-an-address".into()),
             locale: None,
         })),
         ErrorCode::InvalidRequest
+    );
+}
+
+#[test]
+fn guessing_locks_the_address_but_not_its_owner() {
+    let loopback: myos_server::limit::Cidr = "127.0.0.0/8".parse().unwrap();
+    let Some(server) = Server::start_behind_proxy(
+        DevTokens::default(),
+        common::generous(),
+        myos_server::limit::TrustedProxies::from(vec![loopback]),
+    ) else {
+        return;
+    };
+    let email = "target@example.com";
+    let mut client = server.client();
+    // The attacker asks codes from several sources and guesses: ten wrong
+    // codes lock the address.
+    for source in ["198.51.100.1", "198.51.100.2"] {
+        let (attempt, mailed) = mail_code_from(&server, email, source).unwrap();
+        for _ in 0..5 {
+            assert_eq!(
+                code(client.email_verify(&verify(email, other_code(&mailed), Some(&attempt)))),
+                ErrorCode::InvalidCode
+            );
+        }
+    }
+    // An attempt that already failed is refused while locked, even with
+    // its right code.
+    let (attempt, mailed) = mail_code_from(&server, email, "198.51.100.9").unwrap();
+    assert_eq!(
+        code(client.email_verify(&verify(email, other_code(&mailed), Some(&attempt)))),
+        ErrorCode::InvalidCode
+    );
+    assert_eq!(
+        code(client.email_verify(&verify(email, &mailed, Some(&attempt)))),
+        ErrorCode::RateLimited
+    );
+    assert_eq!(
+        server
+            .cluster
+            .scalar("SELECT (locked_until > now())::text FROM email_guard"),
+        "true"
+    );
+    // The owner asks a fresh code and types it right: signed in.
+    let (attempt, mailed) = mail_code_from(&server, email, "203.0.113.9").unwrap();
+    client
+        .email_verify(&verify(email, &mailed, Some(&attempt)))
+        .unwrap();
+    assert_eq!(
+        server
+            .cluster
+            .scalar("SELECT coalesce(locked_until > now(), false)::text FROM email_guard"),
+        "false",
+        "a right code clears the lock"
+    );
+
+    // Thirty codes a day per address, whoever asks: a flood from many
+    // sources is bounded.
+    let asked: i64 = server
+        .cluster
+        .scalar("SELECT count(*) FROM email_code")
+        .parse()
+        .unwrap();
+    for source in 0..(myos_server::db::CODES_PER_DAY - asked) {
+        mail_code_from(&server, email, &format!("192.0.2.{source}")).unwrap();
+    }
+    assert_eq!(
+        mail_code_from(&server, email, "192.0.2.200").map(drop),
+        Err(ErrorCode::RateLimited)
     );
 }
 
@@ -351,34 +493,19 @@ fn identities_link_to_one_account_only() {
     };
     let (client, signed) = server.google("owner-google");
     // Link an address, then sign in with it: same account.
-    client
-        .email_start(&EmailStart {
-            email: Secret("owner@example.com".into()),
-            locale: None,
-        })
-        .unwrap();
-    let mailed = server.mailer.last_code("owner@example.com").unwrap();
+    let (attempt, mailed) = mail_code(&server, &client, "owner@example.com");
     let identities = client
         .link_email(&LinkEmail {
             email: Secret("owner@example.com".into()),
             code: Secret(mailed),
+            attempt: Some(attempt),
         })
         .unwrap();
     assert_eq!(identities.len(), 2);
     let mut by_mail = server.client();
-    by_mail
-        .email_start(&EmailStart {
-            email: Secret("owner@example.com".into()),
-            locale: None,
-        })
-        .unwrap();
-    let mailed = server.mailer.last_code("owner@example.com").unwrap();
+    let (attempt, mailed) = mail_code(&server, &by_mail, "owner@example.com");
     let again = by_mail
-        .email_verify(&EmailVerify {
-            email: Secret("owner@example.com".into()),
-            code: Secret(mailed),
-            device: device(),
-        })
+        .email_verify(&verify("owner@example.com", &mailed, Some(&attempt)))
         .unwrap();
     assert_eq!(again.account.user_id, signed.account.user_id);
     assert!(!again.created);
@@ -478,4 +605,131 @@ fn requests_carry_ids_and_health_answers() {
         .send("{\"provider\": \"myspace\"}")
         .unwrap();
     assert_eq!(malformed.status().as_u16(), 400);
+}
+
+#[test]
+#[expect(clippy::too_many_lines, reason = "one scenario, step by step")]
+fn identity_changes_need_a_recent_sign_in_and_tell_the_devices() {
+    let Some(server) = Server::start(DevTokens::default()) else {
+        return;
+    };
+    let (client, signed) = server.google("stepped-up");
+    let user = signed.account.user_id;
+    let session = signed.tokens.session_id;
+    let age = |minutes: u32| {
+        server.cluster.psql_on(
+            "myos",
+            &format!(
+                "UPDATE auth_session SET verified_at = now() - interval '{minutes} minutes' \
+                 WHERE id = '{session}'"
+            ),
+        );
+    };
+    let notices = || -> String {
+        server.cluster.scalar(&format!(
+            "SELECT string_agg(detail::text, ',' ORDER BY id) FROM push_event \
+             WHERE recipient = '{user}' AND kind = 5"
+        ))
+    };
+    // Fresh from sign-in: linking works and the devices are told.
+    let (attempt, mailed) = mail_code(&server, &client, "stepped@example.com");
+    client
+        .link_email(&LinkEmail {
+            email: Secret("stepped@example.com".into()),
+            code: Secret(mailed),
+            attempt: Some(attempt),
+        })
+        .unwrap();
+    assert_eq!(notices(), "1");
+
+    // A stolen access token is used an hour after its session signed in:
+    // linking, unlinking and deletion are refused.
+    age(60);
+    let nonce = client.nonce().unwrap().nonce;
+    let attacker_link = client.link_id_token(&LinkIdToken {
+        provider: Provider::Apple,
+        id_token: Secret(id_token(Provider::Apple, "attacker-apple", nonce.expose())),
+        nonce,
+    });
+    assert_eq!(code(attacker_link), ErrorCode::ReauthRequired);
+    assert_eq!(status(client.schedule_deletion()), 403);
+    let email_identity = client
+        .identities()
+        .unwrap()
+        .into_iter()
+        .find(|identity| identity.kind == IdentityKind::Email)
+        .unwrap()
+        .id;
+    assert_eq!(
+        code(client.unlink_identity(email_identity)),
+        ErrorCode::ReauthRequired
+    );
+    let (attempt, mailed) = mail_code(&server, &client, "attacker@example.com");
+    assert_eq!(
+        code(client.link_email(&LinkEmail {
+            email: Secret("attacker@example.com".into()),
+            code: Secret(mailed),
+            attempt: Some(attempt),
+        })),
+        ErrorCode::ReauthRequired
+    );
+    // Re-checking with an identity of another account (or none) fails.
+    let (_, _other) = server.google("someone-else");
+    let nonce = client.nonce().unwrap().nonce;
+    assert_eq!(
+        code(client.reauth_id_token(&ReauthIdToken {
+            provider: Provider::Google,
+            id_token: Secret(id_token(Provider::Google, "someone-else", nonce.expose())),
+            nonce,
+        })),
+        ErrorCode::Forbidden
+    );
+    let (attempt, mailed) = mail_code(&server, &client, "attacker@example.com");
+    assert_eq!(
+        code(client.reauth_email(&ReauthEmail {
+            email: Secret("attacker@example.com".into()),
+            code: Secret(mailed),
+            attempt,
+        })),
+        ErrorCode::Forbidden
+    );
+    assert_eq!(notices(), "1", "nothing changed");
+
+    // The owner proves it again (Google, or the linked address): the
+    // changes go through for a while.
+    let nonce = client.nonce().unwrap().nonce;
+    let rechecked = client
+        .reauth_id_token(&ReauthIdToken {
+            provider: Provider::Google,
+            id_token: Secret(id_token(Provider::Google, "stepped-up", nonce.expose())),
+            nonce,
+        })
+        .unwrap();
+    assert_eq!(rechecked.valid_for_s, myos_api::auth::REAUTH_TTL_S);
+    client.unlink_identity(email_identity).unwrap();
+    assert_eq!(notices(), "1,2");
+    age(60);
+    let (attempt, mailed) = mail_code(&server, &client, "stepped@example.com");
+    assert_eq!(
+        code(client.reauth_email(&ReauthEmail {
+            email: Secret("stepped@example.com".into()),
+            code: Secret(mailed),
+            attempt,
+        })),
+        ErrorCode::Forbidden,
+        "the address was unlinked"
+    );
+    // Another session's sign-in does not open this one.
+    let (_laptop, _) = server.google("stepped-up");
+    assert_eq!(status(client.schedule_deletion()), 403);
+    let nonce = client.nonce().unwrap().nonce;
+    client
+        .reauth_id_token(&ReauthIdToken {
+            provider: Provider::Google,
+            id_token: Secret(id_token(Provider::Google, "stepped-up", nonce.expose())),
+            nonce,
+        })
+        .unwrap();
+    client.schedule_deletion().unwrap();
+    assert_eq!(notices(), "1,2,3");
 }

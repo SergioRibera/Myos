@@ -85,6 +85,9 @@ pub struct Config {
     pub push: Option<crate::push::PushSettings>,
     /// Connections of the runtime pool (`MYOS_DB_POOL`, default 16).
     pub db_pool: usize,
+    /// What one account may store (`MYOS_QUOTA_ROWS`, default 250 000;
+    /// `MYOS_QUOTA_BYTES`, default 512 MiB).
+    pub quota: crate::db::Quota,
     /// Seconds in-flight requests get to finish after `SIGTERM`
     /// (`MYOS_SHUTDOWN_GRACE_S`, default 25).
     pub shutdown_grace_s: u64,
@@ -262,6 +265,7 @@ impl Config {
             },
             tombstone_days: number(source, "MYOS_TOMBSTONE_DAYS", 400)?,
             db_pool: db_pool(source)?,
+            quota: quota(source)?,
             shutdown_grace_s: number(source, "MYOS_SHUTDOWN_GRACE_S", 25)?,
             job_interval_s: number(source, "MYOS_JOB_INTERVAL_S", 600)?,
             site,
@@ -278,6 +282,20 @@ fn trusted_proxies(source: &impl Source) -> Result<crate::limit::TrustedProxies,
         .collect::<Result<Vec<crate::limit::Cidr>, _>>()
         .map_err(|_| ConfigError::Invalid("MYOS_TRUSTED_PROXIES"))?
         .into())
+}
+
+/// The per-account storage quota.
+fn quota(source: &impl Source) -> Result<crate::db::Quota, ConfigError> {
+    let defaults = crate::db::Quota::default();
+    let rows = number(source, "MYOS_QUOTA_ROWS", defaults.rows)?;
+    let bytes = number(source, "MYOS_QUOTA_BYTES", defaults.bytes)?;
+    if rows <= 0 {
+        return Err(ConfigError::Invalid("MYOS_QUOTA_ROWS"));
+    }
+    if bytes <= 0 {
+        return Err(ConfigError::Invalid("MYOS_QUOTA_BYTES"));
+    }
+    Ok(crate::db::Quota { rows, bytes })
 }
 
 /// Connections of the runtime pool, at least one.
@@ -422,6 +440,7 @@ mod tests {
         assert_eq!(config.listen, "127.0.0.1:8080");
         assert!(config.smtp.is_none());
         assert_eq!(config.db_pool, 16);
+        assert_eq!(config.quota, crate::db::Quota::default());
         assert_eq!(config.shutdown_grace_s, 25);
         let proxy = "10.42.3.4".parse().expect("address");
         assert_eq!(

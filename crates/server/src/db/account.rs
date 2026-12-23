@@ -122,6 +122,11 @@ impl Db {
             .await?
             .ok_or(DbError::Refused(ErrorCode::NotFound))?;
         tx.execute("SELECT consent_revoke_all()", &[]).await?;
+        tx.execute(
+            "SELECT push_security_notice($1)",
+            &[&super::push::SECURITY_DELETION_REQUESTED],
+        )
+        .await?;
         tx.commit().await?;
         Ok(DeletionScheduled {
             due_at_ms: row.get(0),
@@ -153,6 +158,9 @@ impl Db {
     /// told the account is gone); the account row stays, without its key,
     /// as the marker of a deleted account. Consent grants and history and
     /// the read audit stay as the record of consent (ids and times only).
+    /// What others keep about the account (its name on links and
+    /// invitations, alert history, requests, organization places) is
+    /// cleared by `purge_user_refs`.
     pub async fn purge_account(&self, user: Uuid) -> Result<(), DbError> {
         let mut client = self.client().await?;
         let tx = client.transaction().await?;
@@ -192,9 +200,10 @@ impl Db {
         ] {
             tx.execute(sql, &[&user]).await?;
         }
+        tx.execute("SELECT purge_user_refs($1)", &[&user]).await?;
         // Every session, ended or not, tells its device the account is gone.
         tx.execute(
-            "UPDATE auth_session SET device_name = NULL,
+            "UPDATE auth_session SET device_name = NULL, device_id = '00000000-0000-0000-0000-000000000000',
                revoked_at = coalesce(revoked_at, now()), revoke_reason = $2
              WHERE user_id = $1",
             &[&user, &(EndReason::AccountDeleted as i16)],

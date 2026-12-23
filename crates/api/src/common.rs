@@ -5,6 +5,17 @@ use base64::engine::general_purpose::STANDARD;
 use myos_sync_wire::category::{Category, CycleAccess};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// Response header of `POST /v1/push` and `GET /v1/pull`: the server's
+/// data epoch (a UUID).
+///
+/// A different epoch than the device last saw means
+/// the server was restored from a backup and may have lost writes the
+/// device already had confirmed.
+pub const EPOCH_HEADER: &str = "x-myos-epoch";
+/// Response header of `GET /v1/pull` when the cursor sent is above the
+/// account's revision (the value): the server lost writes the device saw.
+pub const CURSOR_AHEAD_HEADER: &str = "x-myos-cursor-ahead";
+
 /// Largest JSON request body the server reads.
 pub const BODY_LIMIT: usize = 512 * 1024;
 
@@ -56,6 +67,9 @@ pub enum ErrorCode {
     ShareUnavailable,
     /// The share link reached its use limit.
     ShareExhausted,
+    /// The action needs a recent sign-in: re-check the session's owner
+    /// (`POST /v1/auth/reauth/*`) and try again.
+    ReauthRequired,
     /// The server failed.
     Internal,
 }
