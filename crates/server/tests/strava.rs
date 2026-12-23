@@ -46,6 +46,11 @@ struct Fake {
     reads: u32,
     /// Refreshes asked.
     refreshes: u32,
+    /// Pages of the activity list asked.
+    list_pages: u32,
+    /// While the first page is answered, another instance takes the
+    /// worker's lease (socket directory of the test cluster).
+    steal_lease: Option<std::path::PathBuf>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -118,6 +123,26 @@ fn answer(fake: &mut Fake, method: &str, path: &str, auth: &str, body: &str) -> 
                 .and_then(|rest| rest.split('&').next())
                 .and_then(|page| page.parse().ok())
                 .unwrap_or(1);
+            fake.list_pages += 1;
+            if let Some(socket) = fake.steal_lease.take() {
+                let stolen = std::process::Command::new("psql")
+                    .args([
+                        "-h",
+                        socket.to_str().unwrap(),
+                        "-U",
+                        "postgres",
+                        "-d",
+                        "myos",
+                        "-c",
+                    ])
+                    .arg(
+                        "UPDATE worker_lease SET holder = gen_random_uuid(), \
+                         until = now() + interval '1 hour'",
+                    )
+                    .output()
+                    .unwrap();
+                assert!(stolen.status.success());
+            }
             let list: Vec<_> = if page == 1 {
                 fake.activities
                     .iter()
@@ -549,4 +574,44 @@ fn strava_is_not_available_without_its_client() {
         return;
     };
     assert!(!server.client().strava_available().unwrap().available);
+}
+
+#[test]
+fn a_first_read_stops_when_another_instance_takes_the_worker() {
+    let (fake_base, fake) = fake_strava();
+    let user = Uuid::now_v7();
+    let Some((server, _strava)) =
+        Server::start_strava(DevTokens::default().with("dev", user), config(&fake_base))
+    else {
+        return;
+    };
+    let client = server.dev("dev");
+    client.account().unwrap();
+    let now = now_s();
+    {
+        let mut fake = fake.lock().unwrap();
+        fake.codes.push("good-code".into());
+        // A full first page: a second one would be asked.
+        fake.activities = (1..=100).map(|id| (id, now - id * 600)).collect();
+        fake.steal_lease = Some(server.cluster.socket_dir().to_path_buf());
+    }
+    client.link_strava(&link("good-code")).unwrap();
+    eventually("the first page", || {
+        client.strava_activities(0, 200).unwrap().activities.len() == 100
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        fake.lock().unwrap().list_pages,
+        1,
+        "no page read without the lease"
+    );
+    assert!(
+        !client
+            .strava_status()
+            .unwrap()
+            .connection
+            .unwrap()
+            .backfilled,
+        "left for the instance that holds the worker"
+    );
 }

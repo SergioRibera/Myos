@@ -102,6 +102,9 @@ pub enum StravaError {
     /// A token could not be sealed or opened.
     #[error("token sealing failed")]
     Seal,
+    /// Another instance took the worker's lease: this one stops.
+    #[error("worker lease lost")]
+    LeaseLost,
     /// The database failed.
     #[error(transparent)]
     Db(#[from] DbError),
@@ -342,8 +345,8 @@ pub struct Strava {
 
 /// Name of the Strava worker's lease.
 const LEASE: &str = "strava";
-/// How long a lease lasts without renewal (renewed before every event and
-/// first read, each far shorter than this).
+/// How long a lease lasts without renewal (renewed before every unlink,
+/// event and page of a first read, each far shorter than this).
 const LEASE_S: i64 = 300;
 
 impl std::fmt::Debug for Strava {
@@ -786,6 +789,7 @@ impl Strava {
         let access = self.access(db, &link).await?;
         let after_s = now_ms() / 1000 - i64::from(BACKFILL_DAYS) * 86_400;
         for page in 1.. {
+            self.renew(db).await?;
             let activities = self.activities(&access, after_s, page).await?;
             for activity in &activities {
                 db.save_strava_activity(user, activity).await?;
@@ -796,6 +800,16 @@ impl Strava {
         }
         db.finish_strava_backfill(user).await?;
         Ok(())
+    }
+
+    /// Renew the worker's lease; [`StravaError::LeaseLost`] when another
+    /// instance holds it now.
+    async fn renew(&self, db: &Db) -> Result<(), StravaError> {
+        if db.take_lease(LEASE, self.holder, LEASE_S).await? {
+            Ok(())
+        } else {
+            Err(StravaError::LeaseLost)
+        }
     }
 
     /// One round of work: end links of deleted accounts, handle due
@@ -810,6 +824,9 @@ impl Strava {
             return Ok(());
         }
         for user in db.strava_links_to_end().await? {
+            if !db.take_lease(LEASE, self.holder, LEASE_S).await? {
+                return Ok(());
+            }
             if let Err(StravaError::Db(error)) = self.unlink(db, user).await {
                 return Err(error);
             }
@@ -846,7 +863,7 @@ impl Strava {
             match self.backfill(db, user).await {
                 Ok(()) => {}
                 Err(StravaError::Db(error)) => return Err(error),
-                Err(StravaError::Limited(_)) => return Ok(()),
+                Err(StravaError::Limited(_) | StravaError::LeaseLost) => return Ok(()),
                 Err(StravaError::Refused) => {
                     db.delete_strava_link(user).await?;
                 }

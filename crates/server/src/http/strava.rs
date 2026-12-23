@@ -55,9 +55,10 @@ impl From<StravaError> for ApiError {
         match error {
             StravaError::Refused => Self(ErrorCode::InvalidToken),
             StravaError::Db(error) => Self::from(error),
-            StravaError::Limited(_) | StravaError::Unavailable | StravaError::NotFound => {
-                Self(ErrorCode::ProviderUnavailable)
-            }
+            StravaError::Limited(_)
+            | StravaError::Unavailable
+            | StravaError::NotFound
+            | StravaError::LeaseLost => Self(ErrorCode::ProviderUnavailable),
             StravaError::Seal => Self(ErrorCode::Internal),
         }
     }

@@ -118,8 +118,9 @@ webhook event or a link arrives, and every minute: it ends links of
 accounts whose deletion is pending or done (revoking their tokens),
 handles due events and reads first histories, holding reads while
 Strava's read limits are spent. Only one instance works at a time: rounds
-take a five-minute lease (`worker_lease`) renewed before every event and
-first read, so token refreshes never race. The Strava application's callback domain
+take a five-minute lease (`worker_lease`) renewed before every unlink,
+event and page of a first read, and an instance that finds it taken stops
+there, so token refreshes never race. The Strava application's callback domain
 is the public host. The webhook subscription (one per application) is
 managed with the same environment:
 
