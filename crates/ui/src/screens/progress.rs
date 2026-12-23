@@ -321,10 +321,11 @@ fn one_rep_maxes(detail: &myos_app::training::ExerciseDetail) -> Vec<(Date, f64)
 }
 
 /// Change of the latest estimate against the one in force when `window`
-/// starts (or its first inside it), as a ratio.
+/// starts (or its first inside it), as a ratio; `None` when the latest is
+/// that same estimate (nothing to compare it with).
 #[must_use]
 pub fn change_in(points: &[(Date, f64)], window: Window, today: Date) -> Option<f64> {
-    let (_, last) = points.last()?;
+    let (last_day, last) = points.last()?;
     let first = window.first(today);
     let base = match first {
         Some(first) => points
@@ -334,7 +335,7 @@ pub fn change_in(points: &[(Date, f64)], window: Window, today: Date) -> Option<
             .or_else(|| points.iter().find(|(day, _)| *day >= first))?,
         None => points.first()?,
     };
-    (base.1 > 0.0).then(|| last / base.1 - 1.0)
+    (base.0 != *last_day && base.1 > 0.0).then(|| last / base.1 - 1.0)
 }
 
 /// A signed percent ("+6 %", "−2 %").
@@ -1067,3 +1068,24 @@ impl Component for EditSet {
 /// Closes the edit sheet.
 #[derive(Clone, Copy, PartialEq)]
 struct EditClose(State<Option<(SetId, SetRecord, Modality)>>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::civil::date;
+
+    #[test]
+    fn one_estimate_has_no_change() {
+        let today = date(2026, 12, 23);
+        assert_eq!(change_in(&[(today, 83.3)], Window::Weeks8, today), None);
+        assert_eq!(change_in(&[(today, 83.3)], Window::All, today), None);
+    }
+
+    #[test]
+    fn a_later_estimate_changes_against_the_first() {
+        let today = date(2026, 12, 23);
+        let points = [(date(2026, 12, 1), 80.0), (today, 88.0)];
+        let change = change_in(&points, Window::Weeks8, today).expect("two estimates");
+        assert!((change - 0.1).abs() < 1e-9, "{change}");
+    }
+}
