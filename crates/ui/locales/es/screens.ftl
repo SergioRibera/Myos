@@ -223,7 +223,7 @@ map-title = Mapa
 map-front = Frente
 map-back = Espalda
 map-flip = Girar
-map-tap-hint = Elige un músculo para ver detalle
+map-tap-hint = Elige un músculo para ver detalle. Los que solo ayudan en un ejercicio también suman, pero menos.
 map-ranges = Series / semana · rango
 map-see-missing = Ver qué te falta
 map-deficits = { $count ->
@@ -302,14 +302,14 @@ live-exercise-of = Ejercicio { $current } de { $total }
 live-exercise-overline = Ejercicio { $current } de { $total }
 live-how = Cómo
 live-weight = Peso
-live-ballast = Lastre
+live-ballast = Peso extra
 live-reps = Reps
 live-reps-unit = reps
 live-time = Tiempo
 live-distance = Distancia
-live-rir = Reps en reserva
+live-rir = Repeticiones que te quedaban
 live-rpe = Esfuerzo (RPE)
-live-superset = Superserie
+live-superset = Alternar con otro ejercicio
 live-set-done = Serie hecha
 live-save-set = Guardar serie
 live-delete-set = Borrar serie
@@ -324,14 +324,13 @@ sets-col-set = Serie
 sets-col-previous = Anterior
 sets-col-reps = Reps
 sets-col-result = Resultado
-sets-col-rir = RIR
+sets-col-rir = Quedaban
 sets-col-rpe = RPE
 set-reps-only = { $count ->
     [one] { $count } rep
    *[other] { $count } reps
 }
 set-empty = Sin datos
-side-both = Ambos
 side-left = Izquierda
 side-right = Derecha
 stroke-freestyle = Libre
@@ -723,3 +722,71 @@ map-groups-summary = Esta semana: empuje { $push }, tirón { $pull }, piernas { 
 map-groups-empty = Nada registrado en las últimas ocho semanas.
 link-invitation-name = Cómo te verá { $name }
 link-invitation-name-help = Tu nombre o un apodo; puedes dejarlo vacío.
+live-keep-going = Seguir entrenando
+live-finish-left = Te faltan { $left } de { $total } ejercicios: { $names }.
+live-finish-more = { $names } y { $count } más
+live-target-range = Haz { $sets } { $sets ->
+    [one] serie
+   *[other] series
+} de { $min } a { $max } repeticiones.
+live-target-fixed = Haz { $sets } { $sets ->
+    [one] serie
+   *[other] series
+} de { $reps } repeticiones.
+live-target-sets = Haz { $sets } { $sets ->
+    [one] serie
+   *[other] series
+}.
+live-target-lighter = Hoy son menos (normalmente { $sets }).
+live-target-effort = { $count ->
+    [one] Para cuando sientas que te saldría 1 más.
+   *[other] Para cuando sientas que te saldrían { $count } más.
+}
+live-target-limit = Llega hasta donde puedas con buena técnica.
+live-target-rest = Descansa { $rest } entre series.
+live-more-options = Más opciones
+live-one-side = Un lado a la vez
+live-one-side-detail = Para ejercicios de una mano o una pierna: anotas la izquierda y después la derecha.
+live-superset-detail = Superserie: haces una serie de este y enseguida una del otro, y recién ahí descansas.
+live-another-set = Otra serie
+rest-less = Quitar 15 segundos
+rest-more = Agregar 15 segundos
+load-hint-bar = Anota el total: la barra más todos los discos.
+load-hint-hand = Anota lo que pesa una sola mancuerna, aunque uses dos.
+load-hint-machine = Anota el número que marca la máquina. Si lleva discos, suma los discos.
+load-hint-body = Déjalo en 0 si usas solo tu cuerpo.
+load-hint-other = Anota el peso que mueves en cada repetición.
+load-plates-open = Calcular con los discos
+load-plates-close = Ocultar la cuenta
+load-plates-bar = ¿Cuánto pesa la barra?
+load-plates-side = Discos en cada lado
+load-plates-total = { $bar } + { $side } + { $side } = { $total }
+effort-question = ¿Cuántas más te habrían salido?
+effort-question-rpe = ¿Qué tan exigente fue?
+effort-how = Piensa en cuántas repeticiones más podías hacer con buena técnica. Es opcional y ayuda a elegir tu próximo peso.
+effort-none-left = No te salía ni una más: fue tu límite.
+effort-some-left = { $count ->
+    [one] Te habría salido 1 más: muy exigente.
+   *[other] Te habrían salido { $count } más: buen esfuerzo.
+}
+effort-many-left = Te sobraban 4 o más: la próxima puedes subir el peso.
+summary-headline-partial = Hiciste { $done } de { $total } ejercicios
+summary-helped = También ayudaron, sin ser el foco: { $muscles }.
+summary-item-partial = { $done } de { $planned } series
+summary-item-left = No lo hiciste hoy
+summary-routine-exercises = { $done } de { $total } ejercicios
+summary-routine-left = Solo cuenta lo que hiciste. Lo que faltó no suma a tu mapa ni a tu semana.
+starter-update-overline = NUEVA VERSIÓN DE TU RUTINA
+starter-update-title = Más corta y fácil de empezar
+starter-update-title-more = Tu rutina, un paso más
+starter-update-body = Ajustada a cómo vienes entrenando. Tus sesiones guardadas no cambian.
+starter-update-action = Usar esta versión
+starter-update-done = Rutina actualizada
+starter-first-weeks = Las primeras semanas son cortas a propósito: dos series por ejercicio y máquinas fáciles de aprender. Después de unas seis sesiones te proponemos sumar un poco.
+day-load-title = Sesión más corta hoy
+day-load-offer-title = ¿Prefieres una sesión más corta hoy?
+day-load-check-in = Por lo que contaste en tu registro de hoy, bajamos las series al { $share }.
+day-load-cycle = Por lo que registraste, bajamos las series al { $share }.
+day-load-offer-body = Si hoy tu cuerpo pide menos, hacemos el { $share } de las series. Si te sientes bien, entrena normal.
+day-load-whole = Hacer la completa
+day-load-lighter = Hacer la corta

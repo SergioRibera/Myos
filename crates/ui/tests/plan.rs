@@ -180,8 +180,17 @@ fn a_calibration_test_runs_from_hoy() {
         "P4 opened: {:?}",
         texts(&test)
     );
-    assert!(shows(&test, "Press de banca") && shows(&test, "1 of 4"));
-    press(&mut test, "2");
+    assert!(shows(&test, "Press de banca") && shows(&test, "1 of 2"));
+    // The answer, under the numbered steps.
+    in_view(&mut test, "How many more could you have done?");
+    let answer = test
+        .query(&find::text("2"))
+        .all()
+        .last()
+        .map(freya_testing::TestingNode::center)
+        .expect("the answer 2");
+    test.click_at(answer);
+    settle(&mut test);
     press(&mut test, "Save attempt");
     let results = harness.core.plan().calibrations(exercise(support::BENCH));
     let results = results.data().expect("one result");
@@ -194,13 +203,10 @@ fn a_calibration_test_runs_from_hoy() {
     snap(&mut test, "plan-flow-calibration-result");
     press(&mut test, "Next exercise");
     assert!(
-        shows(&test, "Elevación lateral") && shows(&test, "2 of 4"),
+        shows(&test, "Elevación lateral") && shows(&test, "2 of 2"),
         "the next test: {:?}",
         texts(&test)
     );
-    press(&mut test, "Skip this exercise");
-    press(&mut test, "Skip this exercise");
-    assert!(shows(&test, "4 of 4"));
     press(&mut test, "Close");
     assert!(
         harness

@@ -200,6 +200,46 @@ pub fn starter_card(view: &Read<StarterView>) -> Option<Element> {
     }
 }
 
+/// The card that offers the routine fitted to the user now, when the saved
+/// one is no longer it.
+#[must_use]
+pub fn update_card(view: &Read<StarterView>) -> Option<Element> {
+    let mut nav = use_nav();
+    let Read::Ready(StarterView::Created(created)) = view else {
+        return None;
+    };
+    let update = created.update.as_ref()?;
+    Some(
+        ui::Card::new()
+            .width(Size::fill())
+            .spacing(ui::Space::SM)
+            .on_press(move || nav.write().open(Sheet::Starter))
+            .child(overline("starter-update-overline"))
+            .child(ui::Text::new(update_title(created, update)).role(ui::TextRole::Title2))
+            .child(
+                ui::Text::new(common::t("starter-update-body"))
+                    .role(ui::TextRole::Body)
+                    .tone(ui::Tone::Muted),
+            )
+            .child(chips(
+                update.plan.minutes,
+                update.plan.exercises_per_session(),
+                None,
+            ))
+            .into_element(),
+    )
+}
+
+fn update_title(created: &StarterCreated, update: &StarterOffer) -> String {
+    common::t(
+        if update.plan.exercises_per_session() < created.exercises_per_session() {
+            "starter-update-title"
+        } else {
+            "starter-update-title-more"
+        },
+    )
+}
+
 /// Start the first day of the saved routine: a session that follows it,
 /// with the day's exercises planned with their targets.
 pub fn start_first_day(
@@ -363,6 +403,7 @@ impl Component for StarterSheet {
                     sheet = sheet.child(note(common::t("starter-assumed-days")));
                 }
                 sheet = sheet
+                    .maybe_child(offer.easing.then(|| note(common::t("starter-first-weeks"))))
                     .child(note(common::t("starter-estimate")))
                     .maybe_child(failed().then(|| {
                         ui::Banner::new(
@@ -391,6 +432,47 @@ impl Component for StarterSheet {
                                         save.haptic(Haptic::Warning);
                                         failed.set(true);
                                     }
+                                }
+                            }),
+                    )
+                    .into_element()
+            }
+            Read::Ready(StarterView::Created(
+                created @ StarterCreated {
+                    update: Some(update),
+                    ..
+                },
+            )) => {
+                let update = update.clone();
+                let mut sheet = sheet.subtitle(update_title(created, &update));
+                for day in offer_days(&update) {
+                    sheet = sheet.child(day);
+                }
+                let save = shell;
+                sheet
+                    .child(note(common::t("starter-update-body")))
+                    .child(note(common::t("starter-estimate")))
+                    .footer(
+                        ui::Button::primary(common::t("starter-update-action"))
+                            .size(ui::ButtonSize::Large)
+                            .expanded()
+                            .on_press(move || {
+                                let plan = &update.plan;
+                                let named = |day: &StarterDay| day_name(plan, day);
+                                match save
+                                    .core()
+                                    .training()
+                                    .update_starter(&routine_name(plan), &named)
+                                {
+                                    Ok(_) => {
+                                        save.haptic(Haptic::Success);
+                                        common::done(common::t("starter-update-done"));
+                                    }
+                                    Err(err) => common::report(
+                                        &save,
+                                        "cannot update the starter routine",
+                                        &err,
+                                    ),
                                 }
                             }),
                     )

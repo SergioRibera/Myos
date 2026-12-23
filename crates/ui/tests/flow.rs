@@ -84,6 +84,11 @@ fn a_session_is_logged_from_start_to_summary() {
     assert!(shows(&test, "1:30"), "the rest timer counts down from 1:30");
 
     // The logged set opens for editing.
+    // The sets are under the entry: scroll to them.
+    for _ in 0..4 {
+        test.scroll_at((195., 400.), (0., -150.));
+        settle(&mut test);
+    }
     let check = test
         .query(&find::role(freya::prelude::AccessibilityRole::CheckBox))
         .all()
@@ -268,6 +273,58 @@ fn the_starter_routine_is_created_from_the_first_day_and_followed() {
     let first = created.content.days[0].blocks[0].items[0].exercise;
     let name = created.names.get(&first).expect("named").clone();
     assert!(shows(&test, &name), "the first day's exercises are planned");
+}
+
+#[test]
+fn the_starter_routine_grows_after_the_first_sessions() {
+    use myos_app::training::StarterView;
+    use myos_core::profile::{Goal, GoalPeriod, Level};
+    use myos_core::session::SetRecord;
+
+    let harness = start("flow-starter-update", Seed::FirstDay, Theme::Dark);
+    harness
+        .core
+        .settings()
+        .set_goal(GoalPeriod {
+            from: support::today(),
+            goal: Goal::Hypertrophy,
+            level: Level::Beginner,
+        })
+        .expect("a beginner");
+    let training = harness.core.training();
+    let created = || {
+        let Some(StarterView::Created(created)) = training.starter().data().cloned() else {
+            panic!("the starter routine is saved");
+        };
+        created
+    };
+    training
+        .create_starter("Starter", &|_| "Day".into())
+        .expect("created");
+    let first = created();
+    let short = first.exercises_per_session();
+    assert!(short <= 4, "a short day to start");
+    assert!(first.update.is_none(), "it is the one that suits now");
+    let exercise = first.content.days[0].blocks[0].items[0].exercise;
+    for _ in 0..6 {
+        let live = training.start_session().expect("started");
+        training
+            .log_set(live, &SetRecord::new(exercise).with_reps(10), None)
+            .expect("logged");
+        training.end_session(live).expect("ended");
+    }
+    let grown = created();
+    let update = grown.update.expect("one step up");
+    let longer = update.plan.exercises_per_session();
+    assert!(longer > short);
+    training
+        .update_starter("Starter", &|_| "Day".into())
+        .expect("updated");
+    let after = created();
+    assert_eq!(after.routine, first.routine, "the same routine");
+    assert_ne!(after.version, first.version, "its next version");
+    assert_eq!(after.exercises_per_session(), longer);
+    assert!(after.update.is_none());
 }
 
 #[test]

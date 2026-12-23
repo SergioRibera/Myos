@@ -247,7 +247,7 @@ fn routines_in_spanish() {
     assert!(
         shown
             .iter()
-            .any(|text| text.starts_with("Objetivo: 4 × 6–8"))
+            .any(|text| text.starts_with("Haz 4 series de 6 a 8 repeticiones."))
     );
 }
 

@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use myos_core::equipment::EquipmentSet;
 use myos_core::exercise::{Exercise, ExerciseId};
-use myos_core::profile::{Goal, Level};
 use myos_core::plan::PhaseKind;
+use myos_core::profile::{Goal, Level};
 use myos_core::ranges::age_on;
 use myos_core::routine::{RoutineContent, RoutineId, RoutineVersionId};
 use myos_core::starter::{

@@ -3,9 +3,9 @@
 
 use jiff::civil::Date;
 use myos_core::cycle::DayState;
+use myos_core::cycle::Toggle;
 use myos_core::day_load::{DayLoad, DayLoadModel, DaySignals};
 use myos_core::plan::Multiplier;
-use myos_core::cycle::Toggle;
 use myos_core::volume::DaySpan;
 use myos_store::Store;
 

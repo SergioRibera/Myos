@@ -10,12 +10,14 @@ use myos_app::quantity::Units;
 use myos_core::calibration::{Attempt, EASY_RIR, TARGET_REPS, TARGET_RIR, Verdict};
 use myos_core::exercise::ExerciseId;
 use myos_core::plan::CalibrationProtocol;
+use myos_core::profile::EffortScale;
 use myos_core::session::Rir;
 use myos_core::units::Mass;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, page};
+use super::common::{self, failed};
 use super::live::step_load;
+use super::load_entry::{LoadHelp, LoadKind, effort_meaning, fields};
 use crate::context::{use_data, use_nav, use_shell};
 use crate::nav::{Route, Sheet};
 use crate::platform::Haptic;
@@ -89,16 +91,54 @@ fn attempt_row(number: usize, attempt: Attempt, units: Units) -> Element {
 }
 
 /// The load to start from: the next one the last attempt points to, its
-/// own load, a working load from the best estimated 1RM, or 10 kg.
-fn first_load(view: &CalibrationTestView, best: Option<f64>, units: Units) -> Option<Mass> {
+/// own load, a working load from the best estimated 1RM, or a light one for
+/// the equipment.
+fn first_load(
+    view: &CalibrationTestView,
+    best: Option<f64>,
+    kind: LoadKind,
+    units: Units,
+) -> Option<Mass> {
     if let Some(last) = view.last() {
         let step = step_load(units, Some(Mass::ZERO), true).unwrap_or(Mass::from_grams(2_500));
         return last.next_load(view.exercise.id, step).or(last.load);
     }
-    let kg = best.map_or(10.0, |one_rep_max| {
+    let kg = best.map_or(kind.first_try_kg(), |one_rep_max| {
         one_rep_max / (1.0 + f64::from(TARGET_REPS + u16::from(TARGET_RIR)) / 30.0)
     });
     units.parse_mass((units.mass(Mass::from_kg(kg)?).value / 2.5).floor() * 2.5)
+}
+
+/// The screen's frame: the title stays, the test scrolls.
+fn frame(top: Vec<Element>, children: Vec<Element>) -> ui::PageFrame {
+    common::page_with(common::PAGE_WIDTH, top, children)
+}
+
+/// One numbered instruction.
+fn step(number: usize, text: String) -> Element {
+    let palette = ui::use_theme().palette;
+    let circle = 28. * ui::use_environment().clamped_text_scale();
+    rect()
+        .width(Size::fill())
+        .horizontal()
+        .content(Content::flex())
+        .spacing(ui::Space::MD)
+        .child(
+            rect()
+                .width(Size::px(circle))
+                .height(Size::px(circle))
+                .center()
+                .corner_radius(circle / 2.)
+                .background(palette.ground)
+                .child(ui::Text::new(number.to_string()).role(ui::TextRole::BodyStrong)),
+        )
+        .child(
+            rect()
+                .width(Size::flex(1.))
+                .padding((ui::Space::XS, 0., 0., 0.))
+                .child(ui::Text::new(text).role(ui::TextRole::Body)),
+        )
+        .into_element()
 }
 
 impl Component for CalibrationScreen {
@@ -112,16 +152,24 @@ impl Component for CalibrationScreen {
         let exercise = self.0;
         let test = use_data(move |core| core.plan().calibration_test(exercise));
         let units = use_data(|core| core.settings().units().unwrap_or_default());
-        let best = use_data(move |core| {
-            core.training()
-                .exercise(exercise)
-                .data()
-                .and_then(|detail| detail.best.map(|best| best.kg))
+        let known = use_data(move |core| {
+            let detail = core.training().exercise(exercise);
+            let detail = detail.data();
+            let kind = detail
+                .and_then(|detail| detail.definition.as_ref())
+                .map_or(LoadKind::Other, |definition| {
+                    LoadKind::of(definition.modality, definition.equipment)
+                });
+            (
+                kind,
+                detail.and_then(|detail| detail.best.map(|best| best.kg)),
+            )
         });
+        let (kind, best) = known();
         let units = units();
         let read = test.read().clone();
         let start = match &read {
-            Read::Ready(view) => first_load(view, best(), units),
+            Read::Ready(view) => first_load(view, best, kind, units),
             Read::Empty(_) | Read::Failed(_) => None,
         };
         let mut draft = use_state(move || Draft {
@@ -136,8 +184,10 @@ impl Component for CalibrationScreen {
             .into_element();
         let view = match read {
             Read::Ready(view) => view,
-            Read::Empty(_) => return page(vec![back]),
-            Read::Failed(error) => return page(vec![back, failed(&error, None)]),
+            Read::Empty(_) => return frame(vec![back], Vec::new()).into_element(),
+            Read::Failed(error) => {
+                return frame(vec![back], vec![failed(&error, None)]).into_element();
+            }
         };
         let protocol = view.protocol;
         let loaded = protocol == CalibrationProtocol::WorkingLoad;
@@ -173,31 +223,45 @@ impl Component for CalibrationScreen {
             )
             .child(rect().width(Size::px(ui::Dimen::ICON_BUTTON)))
             .into_element();
+        let reps = i64::from(TARGET_REPS);
+        let left = i64::from(TARGET_RIR);
+        let steps = if loaded {
+            vec![
+                common::t("calibration-step-load"),
+                t!("calibration-step-reps", reps = reps),
+                t!("calibration-step-answer", easy = i64::from(EASY_RIR)),
+            ]
+        } else {
+            vec![
+                t!("calibration-step-own", left = left),
+                common::t("calibration-step-own-answer"),
+            ]
+        };
         let explain = ui::Card::new()
             .width(Size::fill())
             .child(
                 ui::Text::new(if loaded {
-                    t!(
-                        "calibration-explain-load",
-                        reps = i64::from(TARGET_REPS),
-                        rir = i64::from(TARGET_RIR),
-                        possible = i64::from(TARGET_REPS + u16::from(TARGET_RIR))
-                    )
+                    t!("calibration-goal-load", reps = reps, left = left)
                 } else {
-                    t!("calibration-explain-reps", rir = i64::from(TARGET_RIR))
+                    common::t("calibration-goal-reps")
                 })
                 .role(ui::TextRole::Body)
                 .tone(ui::Tone::Muted),
             )
+            .children(
+                steps
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, text)| step(index + 1, text)),
+            )
             .child(
                 ui::Button::secondary(common::t("calibration-how"))
                     .icon(IconName::Play)
-                    .size(ui::ButtonSize::Small)
+                    .size(ui::ButtonSize::Medium)
                     .on_press(move || nav.write().open(Sheet::Technique(exercise))),
             );
         let current = draft();
         let mut children = vec![
-            header,
             ui::Text::new(
                 view.exercise
                     .name
@@ -224,51 +288,45 @@ impl Component for CalibrationScreen {
         }
         // The next attempt.
         let mass_label = crate::format::mass_label(units);
-        let mut steppers = rect()
-            .width(Size::fill())
-            .horizontal()
-            .content(Content::flex())
-            .spacing(ui::Space::LG);
+        let mut steppers: Vec<Element> = Vec::new();
         if loaded {
-            steppers = steppers.child(
-                rect().width(Size::flex(1.)).child(
-                    ui::NumberStepper::new(
-                        common::t("live-weight"),
-                        current.load.map_or_else(
-                            || "0".to_owned(),
-                            |load| crate::format::load_number(units, load),
-                        ),
-                        mass_label,
-                    )
-                    .at_min(current.load.is_none())
-                    .on_decrement(move || {
-                        let now = draft.read().load;
-                        draft.write().load = step_load(units, now, false);
-                    })
-                    .on_increment(move || {
-                        let now = draft.read().load;
-                        draft.write().load = step_load(units, now, true);
-                    }),
-                ),
-            );
-        }
-        steppers = steppers.child(
-            rect().width(Size::flex(1.)).child(
+            steppers.push(
                 ui::NumberStepper::new(
-                    common::t("live-reps"),
-                    current.reps.to_string(),
-                    common::t("live-reps-unit"),
+                    common::t("live-weight"),
+                    current.load.map_or_else(
+                        || "0".to_owned(),
+                        |load| crate::format::load_number(units, load),
+                    ),
+                    mass_label,
                 )
-                .at_min(current.reps <= 1)
+                .at_min(current.load.is_none())
                 .on_decrement(move || {
-                    let reps = draft.read().reps;
-                    draft.write().reps = reps.saturating_sub(1).max(1);
+                    let now = draft.read().load;
+                    draft.write().load = step_load(units, now, false);
                 })
                 .on_increment(move || {
-                    let reps = draft.read().reps;
-                    draft.write().reps = (reps + 1).min(50);
-                }),
-            ),
+                    let now = draft.read().load;
+                    draft.write().load = step_load(units, now, true);
+                })
+                .into_element(),
+            );
+        }
+        steppers.push(
+            ui::NumberStepper::new(
+                common::t("live-reps"),
+                current.reps.to_string(),
+                common::t("live-reps-unit"),
+            )
+            .at_min(current.reps <= 1)
+            .on_decrement(move || {
+                let reps = draft.read().reps;
+                draft.write().reps = reps.saturating_sub(1).max(1);
+            })
+            .on_increment(move || {
+                let reps = draft.read().reps;
+                draft.write().reps = (reps + 1).min(50);
+            })
+            .into_element(),
         );
         children.push(
             ui::Text::new(t!(
@@ -279,7 +337,15 @@ impl Component for CalibrationScreen {
             .tone(ui::Tone::Accent)
             .into_element(),
         );
-        children.push(steppers.into_element());
+        children.push(fields(steppers));
+        if loaded {
+            children.push(
+                LoadHelp::new(kind, units, current.load, move |load: Mass| {
+                    draft.write().load = Some(load);
+                })
+                .into_element(),
+            );
+        }
         let options = (0..=EASY_RIR)
             .map(|rir| {
                 if rir == EASY_RIR {
@@ -301,6 +367,15 @@ impl Component for CalibrationScreen {
                     draft.write().rir = u8::try_from(index).ok();
                 })
                 .into_element(),
+        );
+        children.push(
+            ui::Text::new(effort_meaning(
+                EffortScale::Rir,
+                current.rir.map(usize::from),
+            ))
+            .role(ui::TextRole::Detail)
+            .tone(ui::Tone::Muted)
+            .into_element(),
         );
         let ready = current.rir.is_some() && (!loaded || current.load.is_some());
         let record_shell = shell.clone();
@@ -336,14 +411,6 @@ impl Component for CalibrationScreen {
                 }
             }
         };
-        children.push(
-            ui::Button::secondary(common::t("calibration-record"))
-                .size(ui::ButtonSize::Large)
-                .enabled(ready)
-                .expanded()
-                .on_press(record)
-                .into_element(),
-        );
         // The result so far.
         let last = view.last();
         if let Some(last) = last {
@@ -413,14 +480,20 @@ impl Component for CalibrationScreen {
         }
         let done = !view.attempts.is_empty();
         let finish_shell = shell;
-        children.push(
+        // One action at a time: save what was just answered, else go on.
+        let action = if ready || !done {
+            ui::Button::primary(common::t("calibration-record"))
+                .size(ui::ButtonSize::Large)
+                .enabled(ready)
+                .expanded()
+                .on_press(record)
+        } else {
             ui::Button::primary(common::t(if next.is_some() {
                 "calibration-next"
             } else {
                 "calibration-finish"
             }))
             .size(ui::ButtonSize::Large)
-            .enabled(done)
             .expanded()
             .on_press(move || {
                 if let Some(next) = next {
@@ -434,8 +507,7 @@ impl Component for CalibrationScreen {
                 finish_shell.haptic(Haptic::Success);
                 nav.write().back();
             })
-            .into_element(),
-        );
+        };
         if !done {
             children.push(
                 rect()
@@ -459,7 +531,7 @@ impl Component for CalibrationScreen {
                     .into_element(),
             );
         }
-        page(children)
+        frame(vec![header], children).bottom(action).into_element()
     }
 }
 

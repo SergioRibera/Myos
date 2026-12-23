@@ -157,8 +157,9 @@ pub fn tag(text: impl Into<String>, signal: ui::Signal) -> ui::Tag {
     ui::Tag::new(signal, text.into())
 }
 
-/// A vertical page: scrolls, keeps the gutter of the width class and the
-/// top inset, and leaves room for the floating tab bar.
+/// A vertical page with nothing fixed: scrolls whole, keeps the gutter of
+/// the width class and the top inset. Screens with a header use
+/// [`page_with`].
 #[must_use]
 pub fn page(children: Vec<Element>) -> Element {
     page_of(PAGE_WIDTH, children)
@@ -173,30 +174,21 @@ pub const GRID_WIDTH: f32 = 1180.;
 /// width).
 #[must_use]
 pub fn page_of(max: f32, children: Vec<Element>) -> Element {
-    let class = ui::use_width_class();
-    let gutter = class.gutter();
-    let (bottom, max) = if class == ui::WidthClass::Compact {
-        (ui::Space::XXL, f32::MAX)
-    } else {
-        (ui::Space::XL, max)
-    };
-    ui::ScrollArea::new()
-        .child(
-            ui::SafeArea::new(ui::Edges::TOP).child(
-                rect()
-                    .width(Size::fill())
-                    .cross_align(Alignment::Center)
-                    .child(
-                        rect()
-                            .width(Size::fill())
-                            .max_width(Size::px(max))
-                            .padding((ui::Space::LG, gutter, bottom, gutter))
-                            .spacing(ui::Space::LG)
-                            .children(children),
-                    ),
-            ),
-        )
+    ui::PageFrame::new()
+        .max_width(max)
+        .children(children)
         .into_element()
+}
+
+/// A page whose `top` items (navigation bar, tabs, search, filters) stay
+/// in view while `children` scroll. The caller may add the primary action
+/// with [`ui::PageFrame::bottom`], and name what the content is about with
+/// [`ui::PageFrame::showing`].
+#[must_use]
+pub fn page_with(max: f32, top: Vec<Element>, children: Vec<Element>) -> ui::PageFrame {
+    top.into_iter()
+        .fold(ui::PageFrame::new().max_width(max), ui::PageFrame::top)
+        .children(children)
 }
 
 /// A failed read: the error and, when it can pass, retry.

@@ -58,7 +58,7 @@ routine-sets = { $count ->
     [one] { $count } serie
    *[other] { $count } series
 }
-routine-rir = RIR { $value }
+routine-rir = para con { $value } de sobra
 routine-rpe = RPE { $value }
 routine-rest-min = { $minutes } min
 routine-rest-sec = { $seconds } s
@@ -115,7 +115,7 @@ routine-item-rest-none = sin fijar
 routine-item-rest-unit = min:s
 routine-effort = Esfuerzo objetivo
 routine-effort-none = Ninguno
-routine-effort-rir = RIR
+routine-effort-rir = Reps de sobra
 routine-effort-rpe = RPE
 routine-progression-kind-none = Ninguna
 routine-progression-kind-double = Doble
@@ -190,9 +190,7 @@ share-revoke-body = Deja de funcionar para quien todavía no lo abrió. Las ruti
 
 ## Sesión en vivo y resumen con rutina
 
-live-target = Objetivo: { $targets }
 summary-routine-day = { $day }
-summary-routine-sets = { $done } de { $planned } series
 routine-weekdays-none = Sin días fijos: los días siguen en orden.
 routine-weekdays-some = Se marcan en tu semana; otro día sigue el próximo en orden.
 routine-col-exercise = Ejercicio

@@ -220,7 +220,7 @@ map-title = Map
 map-front = Front
 map-back = Back
 map-flip = Turn
-map-tap-hint = Choose a muscle for detail
+map-tap-hint = Pick a muscle to see its detail. Muscles that only help in an exercise count too, but less.
 map-ranges = Sets per week · range
 map-see-missing = See what's missing
 map-deficits = { $count ->
@@ -299,14 +299,14 @@ live-exercise-of = Exercise { $current } of { $total }
 live-exercise-overline = Exercise { $current } of { $total }
 live-how = How
 live-weight = Weight
-live-ballast = Ballast
+live-ballast = Added weight
 live-reps = Reps
 live-reps-unit = reps
 live-time = Time
 live-distance = Distance
-live-rir = Reps in reserve
+live-rir = Reps you had left
 live-rpe = Effort (RPE)
-live-superset = Superset
+live-superset = Alternate with another exercise
 live-set-done = Set done
 live-save-set = Save set
 live-delete-set = Delete set
@@ -321,14 +321,13 @@ sets-col-set = Set
 sets-col-previous = Previous
 sets-col-reps = Reps
 sets-col-result = Result
-sets-col-rir = RIR
+sets-col-rir = Left
 sets-col-rpe = RPE
 set-reps-only = { $count ->
     [one] { $count } rep
    *[other] { $count } reps
 }
 set-empty = Nothing logged
-side-both = Both
 side-left = Left
 side-right = Right
 stroke-freestyle = Freestyle
@@ -720,3 +719,71 @@ map-groups-summary = This week: push { $push }, pull { $pull }, legs { $legs } s
 map-groups-empty = Nothing logged in the last eight weeks.
 link-invitation-name = How { $name } will see you
 link-invitation-name-help = Your name or a nickname; you can leave it empty.
+live-keep-going = Keep training
+live-finish-left = { $left } of { $total } exercises are left: { $names }.
+live-finish-more = { $names } and { $count } more
+live-target-range = Do { $sets } { $sets ->
+    [one] set
+   *[other] sets
+} of { $min } to { $max } reps.
+live-target-fixed = Do { $sets } { $sets ->
+    [one] set
+   *[other] sets
+} of { $reps } reps.
+live-target-sets = Do { $sets } { $sets ->
+    [one] set
+   *[other] sets
+}.
+live-target-lighter = Fewer today (usually { $sets }).
+live-target-effort = { $count ->
+    [one] Stop when you feel you could do 1 more.
+   *[other] Stop when you feel you could do { $count } more.
+}
+live-target-limit = Go as far as you can with good form.
+live-target-rest = Rest { $rest } between sets.
+live-more-options = More options
+live-one-side = One side at a time
+live-one-side-detail = For one-arm or one-leg exercises: log the left, then the right.
+live-superset-detail = Superset: one set of this, one of the other right after, and only then you rest.
+live-another-set = Another set
+rest-less = 15 seconds less
+rest-more = 15 seconds more
+load-hint-bar = Log the total: the bar plus every plate.
+load-hint-hand = Log what one dumbbell weighs, even if you use two.
+load-hint-machine = Log the number on the machine. If it takes plates, add up the plates.
+load-hint-body = Leave it at 0 if you only use your body.
+load-hint-other = Log the weight you move on each rep.
+load-plates-open = Work it out from the plates
+load-plates-close = Hide the maths
+load-plates-bar = How heavy is the bar?
+load-plates-side = Plates on each side
+load-plates-total = { $bar } + { $side } + { $side } = { $total }
+effort-question = How many more could you have done?
+effort-question-rpe = How hard was it?
+effort-how = Think how many more reps you could do with good form. It is optional and helps pick your next weight.
+effort-none-left = Not one more: that was your limit.
+effort-some-left = { $count ->
+    [one] You had 1 more: very hard.
+   *[other] You had { $count } more: good effort.
+}
+effort-many-left = You had 4 or more: you can go heavier next time.
+summary-headline-partial = You did { $done } of { $total } exercises
+summary-helped = Also helped, without being the focus: { $muscles }.
+summary-item-partial = { $done } of { $planned } sets
+summary-item-left = Not done today
+summary-routine-exercises = { $done } of { $total } exercises
+summary-routine-left = Only what you did counts. What was left adds nothing to your map or your week.
+starter-update-overline = NEW VERSION OF YOUR ROUTINE
+starter-update-title = Shorter and easier to start
+starter-update-title-more = Your routine, one step up
+starter-update-body = Fitted to how you have been training. Your saved sessions do not change.
+starter-update-action = Use this version
+starter-update-done = Routine updated
+starter-first-weeks = The first weeks are short on purpose: two sets per exercise and machines that are easy to learn. After about six sessions we suggest adding a little.
+day-load-title = Shorter session today
+day-load-offer-title = Want a shorter session today?
+day-load-check-in = From what you told us in today's check-in, the sets go down to { $share }.
+day-load-cycle = From what you logged, the sets go down to { $share }.
+day-load-offer-body = If your body asks for less today, we do { $share } of the sets. If you feel fine, train as usual.
+day-load-whole = Do the whole one
+day-load-lighter = Do the short one

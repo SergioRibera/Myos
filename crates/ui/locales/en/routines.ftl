@@ -58,7 +58,7 @@ routine-sets = { $count ->
     [one] { $count } set
    *[other] { $count } sets
 }
-routine-rir = RIR { $value }
+routine-rir = stop with { $value } left
 routine-rpe = RPE { $value }
 routine-rest-min = { $minutes } min
 routine-rest-sec = { $seconds } s
@@ -115,7 +115,7 @@ routine-item-rest-none = none
 routine-item-rest-unit = min:s
 routine-effort = Effort target
 routine-effort-none = None
-routine-effort-rir = RIR
+routine-effort-rir = Reps left
 routine-effort-rpe = RPE
 routine-progression-kind-none = None
 routine-progression-kind-double = Double
@@ -190,9 +190,7 @@ share-revoke-body = It stops working for anyone who hasn't opened it. Routines a
 
 ## Live session and summary with a routine
 
-live-target = Target: { $targets }
 summary-routine-day = { $day }
-summary-routine-sets = { $done } of { $planned } sets
 routine-weekdays-none = No fixed weekdays: the days follow in order.
 routine-weekdays-some = Marked on your week; on another day the next one in order comes up.
 routine-col-exercise = Exercise

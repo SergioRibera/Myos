@@ -6,7 +6,10 @@ use istmo_i18n::t;
 use jiff::civil::Date;
 use myos_app::Screen as Read;
 use myos_app::quantity::Units;
-use myos_app::training::{MuscleLoad, RangeStatus, RecordLine, SessionCard, SessionSummary};
+use myos_app::training::{
+    ItemProgress, PlannedDay, PlannedItem, RangeStatus, RecordLine, SessionCard, SessionSummary,
+    WorkedMuscle,
+};
 use myos_core::records::{Record, RecordKind};
 use myos_core::session::{Feeling, SessionId};
 use myos_core::units::{Distance, Mass};
@@ -182,7 +185,8 @@ fn record_delta(record: &Record, previous: &Record, units: Units) -> String {
     }
 }
 
-fn muscle_line(load: &MuscleLoad, added: f64) -> Element {
+fn muscle_line(muscle: &WorkedMuscle) -> Element {
+    let (load, added) = (&muscle.load, muscle.added);
     let status = match load.status {
         RangeStatus::Within => common::tag(common::t("range-within"), ui::Signal::Positive),
         RangeStatus::Above => common::tag(common::status_text(load, true), ui::Signal::Excess),
@@ -212,6 +216,96 @@ fn muscle_line(load: &MuscleLoad, added: f64) -> Element {
                 ),
         )
         .child(status)
+        .into_element()
+}
+
+/// The muscles that only helped, named under the ones trained.
+fn helpers(summary: &SessionSummary) -> Option<Element> {
+    let names: Vec<String> = summary
+        .muscles
+        .iter()
+        .filter(|muscle| !muscle.direct)
+        .map(|muscle| crate::format::muscle(muscle.load.muscle).to_lowercase())
+        .collect();
+    (!names.is_empty()).then(|| {
+        ui::Text::new(t!("summary-helped", muscles = names.join(", ")))
+            .role(ui::TextRole::Detail)
+            .tone(ui::Tone::Muted)
+            .into_element()
+    })
+}
+
+/// One exercise of the day it followed: done, started or left.
+fn plan_row(item: &PlannedItem) -> Element {
+    let name = item
+        .name
+        .clone()
+        .unwrap_or_else(|| common::t("exercise-unnamed"));
+    let (icon, signal, detail) = match item.progress() {
+        ItemProgress::Finished => (
+            IconName::Check,
+            ui::Signal::Positive,
+            t!("sets-count", count = i64::from(item.done)),
+        ),
+        ItemProgress::Partial => (
+            IconName::Timer,
+            ui::Signal::Deficit,
+            t!(
+                "summary-item-partial",
+                done = i64::from(item.done),
+                planned = i64::from(item.item.sets)
+            ),
+        ),
+        ItemProgress::Untouched => (
+            IconName::Minus,
+            ui::Signal::Neutral,
+            common::t("summary-item-left"),
+        ),
+    };
+    ui::ListRow::new(name)
+        .subtitle(detail)
+        .leading(ui::Leading::Tile(icon, signal))
+        .into_element()
+}
+
+/// The day it followed: how much was done, and exercise by exercise.
+fn plan_card(plan: &PlannedDay) -> Element {
+    let (planned, done) = (plan.planned_sets(), plan.done_sets());
+    #[expect(clippy::cast_precision_loss, reason = "set counts are small")]
+    let fraction = if planned == 0 {
+        0.
+    } else {
+        done as f32 / planned as f32
+    };
+    let finished = plan.finished_items();
+    let total = plan.items.len();
+    let count = |value: usize| i64::try_from(value).unwrap_or(i64::MAX);
+    rect()
+        .width(Size::fill())
+        .spacing(ui::Space::SM)
+        .child(
+            ui::Card::new()
+                .width(Size::fill())
+                .child(ui::ProgressBar::new(fraction).labels(
+                    t!(
+                        "summary-routine-day",
+                        day = super::routines::day_chip(plan.day, &plan.name)
+                    ),
+                    t!(
+                        "summary-routine-exercises",
+                        done = count(finished),
+                        total = count(total)
+                    ),
+                ))
+                .maybe_child((finished < total).then(|| {
+                    ui::Text::new(common::t("summary-routine-left"))
+                        .role(ui::TextRole::Detail)
+                        .tone(ui::Tone::Muted)
+                })),
+        )
+        .child(plan.items.iter().fold(ui::ListGroup::new(), |group, item| {
+            group.row(plan_row(item))
+        }))
         .into_element()
 }
 
@@ -247,12 +341,28 @@ pub fn feeling(shell: &Shell, card: &SessionCard) -> Element {
         .into_element()
 }
 
-/// The headline: which muscle the session brought back, or how many sets.
+/// The headline: how many exercises were trained when some were left, else
+/// which trained muscle the session brought back, or how many sets.
 fn headline(summary: &SessionSummary) -> String {
+    let count = |value: usize| i64::try_from(value).unwrap_or(i64::MAX);
+    if let Some(plan) = &summary.session.plan
+        && let trained = plan
+            .items
+            .iter()
+            .filter(|item| item.progress() != ItemProgress::Untouched)
+            .count()
+        && trained < plan.items.len()
+    {
+        return t!(
+            "summary-headline-partial",
+            done = count(trained),
+            total = count(plan.items.len())
+        );
+    }
     summary
         .muscles
         .iter()
-        .find(|(load, _)| load.status == RangeStatus::Within)
+        .find(|muscle| muscle.direct && muscle.load.status == RangeStatus::Within)
         .map_or_else(
             || {
                 t!(
@@ -260,10 +370,10 @@ fn headline(summary: &SessionSummary) -> String {
                     count = i64::from(summary.session.card.sets)
                 )
             },
-            |(load, _)| {
+            |muscle| {
                 t!(
                     "summary-headline-in-range",
-                    muscle = crate::format::muscle(load.muscle)
+                    muscle = crate::format::muscle(muscle.load.muscle)
                 )
             },
         )
@@ -297,19 +407,29 @@ impl Component for Summary {
                         .role(ui::TextRole::Display)
                         .into_element(),
                 );
+                // Asked while it is fresh, before anything to read.
+                children.push(
+                    ui::Card::new()
+                        .width(Size::fill())
+                        .child(feeling(&write_shell, &summary.session.card))
+                        .into_element(),
+                );
                 if !summary.muscles.is_empty() {
                     let map: MuscleMapState = summary
                         .muscles
                         .iter()
-                        .map(|(load, added)| {
-                            (
-                                region(load.muscle),
-                                ui::RegionState::Load(common::level(*added, load.range).max(1)),
-                            )
+                        .map(|muscle| {
+                            // What only helped stays at the faintest step.
+                            let level = if muscle.direct {
+                                common::level(muscle.added, muscle.load.range).max(2)
+                            } else {
+                                1
+                            };
+                            (region(muscle.load.muscle), ui::RegionState::Load(level))
                         })
                         .collect();
-                    let back = summary.muscles.first().is_some_and(|(load, _)| {
-                        super::muscle::best_view(load.muscle) == ui::BodyView::Back
+                    let back = summary.muscles.first().is_some_and(|muscle| {
+                        super::muscle::best_view(muscle.load.muscle) == ui::BodyView::Back
                     });
                     children.push(
                         ui::Card::new()
@@ -338,11 +458,13 @@ impl Component for Summary {
                                                 summary
                                                     .muscles
                                                     .iter()
+                                                    .filter(|muscle| muscle.direct)
                                                     .take(3)
-                                                    .map(|(load, added)| muscle_line(load, *added)),
+                                                    .map(muscle_line),
                                             ),
                                     ),
                             )
+                            .maybe_child(helpers(summary))
                             .into_element(),
                     );
                 }
@@ -371,35 +493,10 @@ impl Component for Summary {
                         ))
                         .into_element(),
                 );
-                // The routine day it followed: planned sets done.
                 if let Some(plan) = &summary.session.plan {
-                    let planned = plan.planned_sets();
-                    let done = plan.done_sets();
-                    #[expect(clippy::cast_precision_loss, reason = "set counts are small")]
-                    let fraction = if planned == 0 {
-                        0.
-                    } else {
-                        done as f32 / planned as f32
-                    };
-                    children.push(
-                        ui::Card::new()
-                            .width(Size::fill())
-                            .child(ui::ProgressBar::new(fraction).labels(
-                                t!(
-                                    "summary-routine-day",
-                                    day = super::routines::day_chip(plan.day, &plan.name)
-                                ),
-                                t!(
-                                    "summary-routine-sets",
-                                    done = i64::from(done),
-                                    planned = i64::from(planned)
-                                ),
-                            ))
-                            .into_element(),
-                    );
+                    children.push(plan_card(plan));
                 }
-                // Penpot M4: one highlighted record above how it felt;
-                // the rest follow the feeling, so it stays in view.
+                // One highlighted record, then the rest.
                 let name_of = |record: &Record| {
                     summary
                         .session
@@ -413,7 +510,6 @@ impl Component for Summary {
                 if let Some(best) = summary.records.first() {
                     children.push(best_record(best, &name_of(&best.record), units, today));
                 }
-                children.push(feeling(&write_shell, &summary.session.card));
                 if summary.records.len() > 1 {
                     let mut group = ui::ListGroup::new();
                     for line in summary.records.iter().skip(1) {
@@ -449,15 +545,6 @@ impl Component for Summary {
         }
         let (session, day) = (self.0, self.1);
         children.push(
-            ui::Button::primary(common::t("summary-done"))
-                .size(ui::ButtonSize::Large)
-                .expanded()
-                .on_press(move || {
-                    nav.write().back();
-                })
-                .into_element(),
-        );
-        children.push(
             rect()
                 .width(Size::fill())
                 .center()
@@ -468,7 +555,16 @@ impl Component for Summary {
                 )
                 .into_element(),
         );
-        common::page(children)
+        common::page_with(common::PAGE_WIDTH, Vec::new(), children)
+            .bottom(
+                ui::Button::primary(common::t("summary-done"))
+                    .size(ui::ButtonSize::Large)
+                    .expanded()
+                    .on_press(move || {
+                        nav.write().back();
+                    }),
+            )
+            .into_element()
     }
 }
 
