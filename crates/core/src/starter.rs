@@ -604,14 +604,12 @@ impl StarterModel {
         let stage = self.stage(inputs);
         let starting = stage != Stage::Usual;
         // Whoever starts again trains as a beginner until the base is back.
-        let inputs = &StarterInputs {
-            level: if starting {
-                Level::Beginner
-            } else {
-                inputs.level
-            },
-            ..*inputs
+        let level = if starting {
+            Level::Beginner
+        } else {
+            inputs.level
         };
+        let inputs = &StarterInputs { level, ..*inputs };
         let wanted = inputs.habits.filter(TrainingHabits::is_valid).map_or_else(
             || TrainingHabits::default().days_per_week,
             |habits| habits.days_per_week,

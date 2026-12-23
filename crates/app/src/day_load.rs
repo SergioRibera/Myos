@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn choices_round_trip_and_skip_what_they_cannot_read() {
-        let day = |text: &str| text.parse::<Date>().unwrap();
+        let day = |text: &str| text.parse::<Date>().expect("a date");
         let choices = Choices::parse("2026-12-23=lighter,nonsense,2026-12-22=whole,x=lighter");
         assert_eq!(choices.of(day("2026-12-23")), Some(true));
         assert_eq!(choices.of(day("2026-12-22")), Some(false));

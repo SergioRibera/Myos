@@ -181,7 +181,9 @@ pub fn page_of(max: f32, children: Vec<Element>) -> Element {
 }
 
 /// A page whose `top` items (navigation bar, tabs, search, filters) stay
-/// in view while `children` scroll. The caller may add the primary action
+/// in view while `children` scroll.
+///
+/// The caller may add the primary action
 /// with [`ui::PageFrame::bottom`], and name what the content is about with
 /// [`ui::PageFrame::showing`].
 #[must_use]

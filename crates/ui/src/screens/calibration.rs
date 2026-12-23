@@ -103,9 +103,10 @@ fn first_load(
         let step = step_load(units, Some(Mass::ZERO), true).unwrap_or(Mass::from_grams(2_500));
         return last.next_load(view.exercise.id, step).or(last.load);
     }
-    let kg = best.map_or(kind.first_try_kg(), |one_rep_max| {
-        one_rep_max / (1.0 + f64::from(TARGET_REPS + u16::from(TARGET_RIR)) / 30.0)
-    });
+    let kg = best.map_or_else(
+        || kind.first_try_kg(),
+        |one_rep_max| one_rep_max / (1.0 + f64::from(TARGET_REPS + u16::from(TARGET_RIR)) / 30.0),
+    );
     units.parse_mass((units.mass(Mass::from_kg(kg)?).value / 2.5).floor() * 2.5)
 }
 

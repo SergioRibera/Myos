@@ -686,7 +686,7 @@ impl Component for RestTimer {
         let time = rect()
             .width(if stack { Size::fill() } else { Size::flex(1.) })
             .child(
-                ui::Text::new(label.clone())
+                ui::Text::new(label)
                     .role(ui::TextRole::Detail)
                     .tone(ui::Tone::Muted)
                     .max_lines(1),

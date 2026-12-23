@@ -66,7 +66,7 @@ pub fn day_load_card() -> Option<Element> {
                         move || match shell.core().plan().choose_day_load(!lighter) {
                             Ok(()) => shell.haptic(Haptic::Selection),
                             Err(err) => {
-                                common::report(&shell, "cannot keep the day's choice", &err)
+                                common::report(&shell, "cannot keep the day's choice", &err);
                             }
                         },
                     ),
