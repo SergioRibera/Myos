@@ -297,6 +297,7 @@ impl Component for InvitationLink {
         // shared); cycle data is its own switch, off until turned on.
         let mut declined = use_state(Vec::<GrantCategory>::new);
         let mut cycle_on = use_state(|| false);
+        let client_name = use_state(String::new);
         // The preview travels with the invitation it was read for:
         // accepting sends that invitation with the choices made over it.
         let read = |core: &Core, link: String| {
@@ -378,8 +379,11 @@ impl Component for InvitationLink {
                 let link = link.clone();
                 let preview = preview.clone();
                 let choices = choices.clone();
+                let name = client_name.peek().clone();
                 core.perform(&action, move |app| {
-                    app.consent().accept(&link, &preview, &choices).map(|_| ())
+                    app.consent()
+                        .accept_named(&link, &preview, &choices, Some(&name))
+                        .map(|_| ())
                 });
             }
         };
@@ -409,6 +413,14 @@ impl Component for InvitationLink {
                             .role(ui::TextRole::Body)
                             .tone(ui::Tone::Muted),
                     ),
+            )
+            .child(
+                ui::TextField::new(client_name)
+                    .label(t!(
+                        "link-invitation-name",
+                        name = data.professional_name.clone()
+                    ))
+                    .helper(common::t("link-invitation-name-help")),
             )
             .child(ui::SectionHeader::new(common::t("link-invitation-share")))
             .child(rows)

@@ -36,7 +36,10 @@ const LUCIA: u128 = 0x52;
 const ORG: u128 = 0x60;
 
 /// What the fake server holds.
-#[expect(clippy::struct_excessive_bools, reason = "independent switches of the fake")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of the fake"
+)]
 struct State {
     profile: Option<ProfessionalProfile>,
     with_clients: bool,

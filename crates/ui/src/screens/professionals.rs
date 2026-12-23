@@ -361,6 +361,63 @@ impl Component for Shared {
                             ),
                     ),
             );
+            // What the professional asked for later: share it or not
+            // (asked once; a "no" is not asked again).
+            for request in link
+                .requests
+                .iter()
+                .filter(|request| request.answer.is_none())
+            {
+                let share_core = acting.clone();
+                let decline_core = acting.clone();
+                let share_action = action.clone();
+                let decline_action = action.clone();
+                let share_link = link.clone();
+                let decline_link = link.clone();
+                let asked = *request;
+                card = card.child(
+                    rect()
+                        .key(request.id.to_string())
+                        .width(Size::fill())
+                        .spacing(ui::Space::SM)
+                        .child(
+                            ui::Text::new(t!(
+                                "settings-pro-request",
+                                category = category_name(request.category).to_lowercase()
+                            ))
+                            .role(ui::TextRole::Body),
+                        )
+                        .child(
+                            rect()
+                                .horizontal()
+                                .spacing(ui::Space::SM)
+                                .child(
+                                    ui::Button::primary(common::t("settings-pro-request-share"))
+                                        .size(ui::ButtonSize::Small)
+                                        .enabled(!offline)
+                                        .on_press(move || {
+                                            let link = share_link.clone();
+                                            share_core.perform(&share_action, move |app| {
+                                                app.consent().answer_request(&link, &asked, true)
+                                            });
+                                        }),
+                                )
+                                .child(
+                                    ui::Button::secondary(common::t(
+                                        "settings-pro-request-decline",
+                                    ))
+                                    .size(ui::ButtonSize::Small)
+                                    .enabled(!offline)
+                                    .on_press(move || {
+                                        let link = decline_link.clone();
+                                        decline_core.perform(&decline_action, move |app| {
+                                            app.consent().answer_request(&link, &asked, false)
+                                        });
+                                    }),
+                                ),
+                        ),
+                );
+            }
             let mut rows = ui::ListGroup::new();
             for category in SWITCHED {
                 let grant = grants

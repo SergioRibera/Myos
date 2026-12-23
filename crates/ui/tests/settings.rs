@@ -37,6 +37,8 @@ struct Server {
     calls: Vec<(String, String)>,
     revoked: Vec<uuid::Uuid>,
     ended: bool,
+    /// The request for diet was declined.
+    declined: bool,
     mode: Mode,
     /// Answers wait this long.
     delay: Duration,
@@ -105,7 +107,18 @@ fn answer(state: &mut Server, method: &str, path: &str) -> (u16, String) {
                 vec![LinkInfo {
                     archived: false,
                     client_name: None,
-                    requests: Vec::new(),
+                    requests: if state.declined {
+                        Vec::new()
+                    } else {
+                        vec![myos_api::links::AccessRequest {
+                            id: uuid::Uuid::from_u128(0x40),
+                            link_id: uuid::Uuid::from_u128(LINK),
+                            category: GrantCategory::Diet,
+                            cycle_level: None,
+                            created_at_ms: 1_794_900_000_000,
+                            answer: None,
+                        }]
+                    },
                     id: uuid::Uuid::from_u128(LINK),
                     client_id: uuid::Uuid::from_u128(8),
                     professional_id: uuid::Uuid::from_u128(PRO),
@@ -184,6 +197,10 @@ fn answer(state: &mut Server, method: &str, path: &str) -> (u16, String) {
             if let Ok(id) = path.trim_start_matches("/v1/grants/").parse() {
                 state.revoked.push(id);
             }
+            (204, String::new())
+        }
+        ("POST", path) if path.starts_with("/v1/requests/") => {
+            state.declined = true;
             (204, String::new())
         }
         ("DELETE", path) if path.starts_with("/v1/links/") => {
@@ -764,4 +781,24 @@ fn the_panel_density_is_chosen_on_desktop_and_applies_at_once() {
         (390., 844.),
     );
     assert!(!shows(&phone, "Panel density"));
+}
+
+#[test]
+fn a_request_for_more_data_is_declined_from_a8() {
+    let (harness, server) = signed_in("settings-request");
+    let mut test = phone(&harness, settings(Some(Section::Professionals)));
+    expect(
+        &test,
+        "Asks to also see diet.",
+        "the request shows on the professional's card",
+    );
+    snap(&mut test, "settings-professionals-request");
+    press(&mut test, "Not now");
+    assert!(called(
+        &server,
+        "POST",
+        &format!("/v1/requests/{}", uuid::Uuid::from_u128(0x40))
+    ));
+    settle(&mut test);
+    assert!(!shows(&test, "Asks to also see diet."), "answered once");
 }

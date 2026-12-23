@@ -541,3 +541,6 @@ strava-disconnect-title = Disconnect Strava?
 strava-disconnect-body = Myos stops receiving your activities and gives Strava back its access. What was imported stays in your log.
 strava-disconnected = Strava is disconnected.
 settings-delivery-report = Progress report
+settings-pro-request = Asks to also see { $category }.
+settings-pro-request-share = Share it
+settings-pro-request-decline = Not now

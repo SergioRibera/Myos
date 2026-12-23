@@ -704,3 +704,5 @@ map-week-label = W{ $n }
 map-groups-note = The last { $n } weeks, W{ $n } is this one. Push: chest, front and side deltoids, triceps. Pull: back, rear deltoids, trapezius, biceps, forearms. Legs: thighs, glutes, hips, calves.
 map-groups-summary = This week: push { $push }, pull { $pull }, legs { $legs } sets
 map-groups-empty = Nothing logged in the last eight weeks.
+link-invitation-name = How { $name } will see you
+link-invitation-name-help = Your name or a nickname; you can leave it empty.

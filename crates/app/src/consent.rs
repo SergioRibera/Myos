@@ -161,6 +161,29 @@ impl<B: Backend> Consent<B> {
         preview: &LinkPreview,
         choices: &[GrantChoice],
     ) -> Result<LinkInfo, AppError> {
+        self.accept_named(link, preview, choices, None)
+    }
+
+    /// [`Consent::accept`] with the name the professional will see
+    /// (blank: none; accounts carry no names).
+    pub fn accept_named(
+        &self,
+        link: &str,
+        preview: &LinkPreview,
+        choices: &[GrantChoice],
+        client_name: Option<&str>,
+    ) -> Result<LinkInfo, AppError> {
+        let client_name = client_name
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        if client_name.as_deref().is_some_and(|name| {
+            !myos_api::common::valid_text(name, myos_api::links::CLIENT_NAME_MAX)
+        }) {
+            return Err(AppError::Invalid {
+                field: "client_name",
+            });
+        }
         if choices.is_empty() {
             return Err(AppError::Invalid { field: "grants" });
         }
@@ -173,7 +196,7 @@ impl<B: Backend> Consent<B> {
             return Err(AppError::Invalid { field: "grants" });
         }
         let request = AcceptLink {
-            client_name: None,
+            client_name,
             token,
             grants,
             terms_version: TERMS_VERSION,

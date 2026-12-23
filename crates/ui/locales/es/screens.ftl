@@ -704,3 +704,5 @@ map-week-label = S{ $n }
 map-groups-note = Las últimas { $n } semanas, S{ $n } es esta. Empuje: pecho, deltoides anterior y lateral, tríceps. Tirón: espalda, deltoides posterior, trapecio, bíceps, antebrazos. Piernas: muslos, glúteos, cadera, pantorrillas.
 map-groups-summary = Esta semana: empuje { $push }, tirón { $pull }, piernas { $legs } series
 map-groups-empty = Nada registrado en las últimas ocho semanas.
+link-invitation-name = Cómo te verá { $name }
+link-invitation-name-help = Tu nombre o un apodo; puedes dejarlo vacío.
