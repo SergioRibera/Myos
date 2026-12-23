@@ -319,7 +319,7 @@ impl App {
     /// catalog and published updates come later
     /// ([`App::install_bundled_catalog`], [`App::check_for_updates`]).
     #[must_use]
-    pub fn new(runtime: Arc<Runtime>) -> Self {
+    pub fn new(runtime: Arc<Runtime>, settings: Arc<DataStoreSettings>) -> Self {
         let (config, warning) = Config::load();
         if let Some(warning) = warning {
             log::error!("{warning}");
@@ -350,7 +350,6 @@ impl App {
             .ok();
         let language = follow_language(system.as_ref());
         let clock = Arc::new(SystemClock::with_offset(offset_min(system.as_ref())));
-        let settings = Arc::new(DataStoreSettings::open(&runtime));
         let notifier = Arc::new(IstmoNotifier::new(&runtime));
         let platform = Platform {
             secrets: Arc::new(PlatformSecrets::new(&runtime)),
@@ -636,6 +635,7 @@ impl App {
     /// look for published updates and keep applying them.
     fn start(
         runtime: Arc<Runtime>,
+        settings: Arc<DataStoreSettings>,
         environment: (
             myos_uikit::Environment,
             flume::Receiver<myos_uikit::Environment>,
@@ -644,7 +644,7 @@ impl App {
     ) {
         let run = move || {
             let began = Instant::now();
-            let mut app = Self::new(runtime);
+            let mut app = Self::new(runtime, settings);
             app.core.refresh_caches();
             starter.ready(app.started(environment));
             log::info!("ready after {} ms", began.elapsed().as_millis());
@@ -665,15 +665,24 @@ impl App {
     }
 
     /// The window of this app, opened on the loading screen; until it
-    /// draws, the window has the ground of the system's appearance.
+    /// draws, the window has the ground of the appearance it will draw in
+    /// (the user's last choice, else the system's).
     fn window(
         launch: myos_ui::Launch,
+        theme: myos_uikit::ThemeMode,
         appearance: Option<myos_uikit::Appearance>,
     ) -> freya::prelude::WindowConfig {
         use freya::prelude::WindowConfig;
-        let ground = match appearance {
-            Some(myos_uikit::Appearance::Light) => myos_uikit::Palette::LIGHT.ground,
-            Some(myos_uikit::Appearance::Dark) | None => myos_uikit::Palette::DARK.ground,
+        use myos_uikit::{Appearance, Palette, ThemeMode};
+        let light = match theme {
+            ThemeMode::Light => true,
+            ThemeMode::Dark => false,
+            ThemeMode::System => appearance == Some(Appearance::Light),
+        };
+        let ground = if light {
+            Palette::LIGHT.ground
+        } else {
+            Palette::DARK.ground
         };
         let window = WindowConfig::new(crate::ui::root)
             .with_title("Myos")
@@ -693,14 +702,16 @@ impl App {
     pub fn run_desktop(runtime: Arc<Runtime>) {
         use freya::prelude::{LaunchConfig, launch};
         use myos_uikit::LaunchConfigExt as _;
+        let settings = Arc::new(DataStoreSettings::open(&runtime));
+        let theme = crate::ui::remembered_theme(&settings);
         let environment = crate::ui::environment(&runtime);
         let appearance = environment.0.system_appearance;
-        let (window, starter) = myos_ui::Launch::new(environment.0);
-        Self::start(runtime, environment, starter);
+        let (window, starter) = myos_ui::Launch::new(environment.0, theme);
+        Self::start(runtime, settings, environment, starter);
         launch(
             LaunchConfig::new()
                 .with_myos_fonts()
-                .with_window(Self::window(window, appearance)),
+                .with_window(Self::window(window, theme, appearance)),
         );
     }
 
@@ -712,13 +723,15 @@ impl App {
         use myos_uikit::LaunchConfigExt as _;
         let (keyboard, input) = myos_uikit::SoftKeyboardPlugin::new();
         crate::ui::follow_soft_keyboard(&runtime, input);
+        let settings = Arc::new(DataStoreSettings::open(&runtime));
+        let theme = crate::ui::remembered_theme(&settings);
         let environment = crate::ui::environment(&runtime);
         let appearance = environment.0.system_appearance;
-        let (window, starter) = myos_ui::Launch::new(environment.0);
+        let (window, starter) = myos_ui::Launch::new(environment.0, theme);
         let config = LaunchConfig::new()
             .with_myos_fonts()
             .with_plugin(keyboard)
-            .with_window(Self::window(window, appearance));
+            .with_window(Self::window(window, theme, appearance));
         #[cfg(target_os = "android")]
         let config = {
             use winit::platform::android::EventLoopBuilderExtAndroid as _;
@@ -737,7 +750,7 @@ impl App {
                 }
             }
         };
-        Self::start(runtime, environment, starter);
+        Self::start(runtime, settings, environment, starter);
         launch(config);
     }
 }

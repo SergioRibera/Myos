@@ -32,6 +32,7 @@ pub struct Launch(Rc<LaunchParts>);
 
 struct LaunchParts {
     environment: Environment,
+    theme: ThemeMode,
     started: RefCell<Option<flume::Receiver<Started>>>,
 }
 
@@ -56,14 +57,15 @@ impl Starter {
 
 impl Launch {
     /// A launch drawn in `environment` (the system's appearance, text
-    /// scale and insets), and the [`Starter`] that ends it. Dropping the
-    /// starter without [`Starter::ready`] shows that the app could not
-    /// start.
+    /// scale and insets) with the appearance `theme` the user chose last
+    /// time, and the [`Starter`] that ends it. Dropping the starter
+    /// without [`Starter::ready`] shows that the app could not start.
     #[must_use]
-    pub fn new(environment: Environment) -> (Self, Starter) {
+    pub fn new(environment: Environment, theme: ThemeMode) -> (Self, Starter) {
         let (tell, started) = flume::bounded(1);
         let launch = Self(Rc::new(LaunchParts {
             environment,
+            theme,
             started: RefCell::new(Some(started)),
         }));
         (launch, Starter(tell))
@@ -112,11 +114,13 @@ impl Component for LaunchRoot {
             Phase::Ready(shell) => WithShell(shell).into_element(),
             Phase::Starting => Loading {
                 environment: launch.0.environment,
+                theme: launch.0.theme,
                 failed: false,
             }
             .into_element(),
             Phase::Failed => Loading {
                 environment: launch.0.environment,
+                theme: launch.0.theme,
                 failed: true,
             }
             .into_element(),
@@ -140,15 +144,16 @@ impl Component for WithShell {
 #[derive(Clone, PartialEq)]
 struct Loading {
     environment: Environment,
+    theme: ThemeMode,
     failed: bool,
 }
 
 impl Component for Loading {
     fn render(&self) -> impl IntoElement {
         ui::use_provide_environment(self.environment);
-        // The user's own appearance lives in the database: the system's
-        // stands in until it is open.
-        ui::use_provide_theme_mode(ThemeMode::System);
+        // The user's appearance lives in the database: the one remembered
+        // from the last run stands in until it is open.
+        ui::use_provide_theme_mode(self.theme);
         BrandScreen {
             failed: self.failed,
         }

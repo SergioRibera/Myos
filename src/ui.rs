@@ -25,7 +25,7 @@ use myos_ui::platform::{
     UiPlatform,
 };
 use myos_ui::{Feeds, ShellInit};
-use myos_uikit::{Appearance, Environment, Insets, Pointer, ShortcutKeys};
+use myos_uikit::{Appearance, Environment, Insets, Pointer, ShortcutKeys, ThemeMode};
 
 use crate::shell::block_on;
 use crate::shell::notifier::IstmoNotifier;
@@ -33,6 +33,19 @@ use crate::shell::settings::DataStoreSettings;
 
 /// Device setting holding the navigation of the last run.
 const NAVIGATION_KEY: &str = "ui-navigation";
+/// Device setting holding the appearance the user chose, for the loading
+/// screen of the next start.
+const THEME_KEY: &str = "ui-theme";
+
+/// The appearance the user chose last time (`System` when none was kept).
+#[must_use]
+pub fn remembered_theme(settings: &DataStoreSettings) -> ThemeMode {
+    match settings.get(THEME_KEY).ok().flatten().as_deref() {
+        Some("light") => ThemeMode::Light,
+        Some("dark") => ThemeMode::Dark,
+        _ => ThemeMode::System,
+    }
+}
 
 /// The input model of this build's platform.
 const fn pointer() -> Pointer {
@@ -66,6 +79,7 @@ enum Command {
     Rest(RestAlarm),
     CancelRest,
     SaveNavigation(String),
+    RememberTheme(ThemeMode),
     Share {
         subject: String,
         url: String,
@@ -108,20 +122,7 @@ fn run(
     settings: &DataStoreSettings,
 ) {
     match command {
-        Command::Haptic(feedback) => {
-            use istmo_haptics::{Feedback, HapticsClient, ImpactStyle, NotificationType};
-            let feedback = match feedback {
-                Haptic::Selection => Feedback::Selection,
-                Haptic::Boundary => Feedback::Impact(ImpactStyle::Light),
-                Haptic::Success => Feedback::Notification(NotificationType::Success),
-                Haptic::Warning => Feedback::Notification(NotificationType::Warning),
-            };
-            if let Ok(client) = HapticsClient::from_runtime(runtime)
-                && let Err(err) = block_on(client.play(feedback))
-            {
-                log::debug!("no haptic feedback: {err}");
-            }
-        }
+        Command::Haptic(feedback) => play(runtime, feedback),
         Command::Share { subject, url } => share(
             runtime,
             istmo_share::ShareRequest::url(url).with_subject(subject),
@@ -200,11 +201,39 @@ fn run(
                 log::debug!("rest notification not cancelled: {err}");
             }
         }
-        Command::SaveNavigation(state) => {
-            if let Err(err) = settings.set(NAVIGATION_KEY, &state) {
-                log::debug!("navigation not kept: {err}");
-            }
-        }
+        Command::SaveNavigation(state) => keep(settings, NAVIGATION_KEY, &state),
+        Command::RememberTheme(theme) => keep(
+            settings,
+            THEME_KEY,
+            match theme {
+                ThemeMode::System => "system",
+                ThemeMode::Light => "light",
+                ThemeMode::Dark => "dark",
+            },
+        ),
+    }
+}
+
+/// Play `feedback` (istmo-haptics).
+fn play(runtime: &Arc<Runtime>, feedback: Haptic) {
+    use istmo_haptics::{Feedback, HapticsClient, ImpactStyle, NotificationType};
+    let feedback = match feedback {
+        Haptic::Selection => Feedback::Selection,
+        Haptic::Boundary => Feedback::Impact(ImpactStyle::Light),
+        Haptic::Success => Feedback::Notification(NotificationType::Success),
+        Haptic::Warning => Feedback::Notification(NotificationType::Warning),
+    };
+    if let Ok(client) = HapticsClient::from_runtime(runtime)
+        && let Err(err) = block_on(client.play(feedback))
+    {
+        log::debug!("no haptic feedback: {err}");
+    }
+}
+
+/// Keep `value` under `key` in the device settings for the next start.
+fn keep(settings: &DataStoreSettings, key: &str, value: &str) {
+    if let Err(err) = settings.set(key, value) {
+        log::debug!("{key} not kept: {err}");
     }
 }
 
@@ -402,6 +431,10 @@ impl UiPlatform for ShellPlatform {
 
     fn saved_navigation(&self) -> Option<String> {
         self.saved.clone()
+    }
+
+    fn remember_theme(&self, theme: ThemeMode) {
+        self.send(Command::RememberTheme(theme));
     }
 
     fn share_link(&self, subject: &str, url: &str) {

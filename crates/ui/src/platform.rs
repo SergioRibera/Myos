@@ -114,6 +114,9 @@ pub trait UiPlatform {
     fn save_navigation(&self, state: &str);
     /// The navigation kept by the last run.
     fn saved_navigation(&self) -> Option<String>;
+    /// Keep the appearance the user chose (it lives in the database) for
+    /// the next start's loading screen, drawn before the database opens.
+    fn remember_theme(&self, _theme: myos_uikit::ThemeMode) {}
     /// Offer `url` to the system share sheet, titled `subject`.
     fn share_link(&self, subject: &str, url: &str);
     /// Open the share sheet with `text` (a report).

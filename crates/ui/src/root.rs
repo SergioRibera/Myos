@@ -192,6 +192,7 @@ impl Component for Root {
         let wanted = theme_mode(theme());
         if *mode.peek() != wanted {
             mode.set(wanted);
+            shell.platform().remember_theme(wanted);
         }
 
         // "Densidad del panel", kept on this device.
