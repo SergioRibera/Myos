@@ -43,6 +43,10 @@ pub type Reply = Option<(u16, &'static str, Vec<u8>)>;
 ///
 /// When `value` does not serialize.
 #[must_use]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "handlers return `Reply`, `None` being the closed connection"
+)]
 pub fn json(value: &impl serde::Serialize) -> Reply {
     Some((
         200,
@@ -53,12 +57,20 @@ pub fn json(value: &impl serde::Serialize) -> Reply {
 
 /// An answer with no body.
 #[must_use]
-pub fn status(code: u16) -> Reply {
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "handlers return `Reply`, `None` being the closed connection"
+)]
+pub const fn status(code: u16) -> Reply {
     Some((code, "application/json", Vec::new()))
 }
 
 /// An API error answer (`{"error": "<code>"}`).
 #[must_use]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "handlers return `Reply`, `None` being the closed connection"
+)]
 pub fn error(code: u16, name: &str) -> Reply {
     Some((
         code,
@@ -170,11 +182,10 @@ fn read(stream: &std::net::TcpStream) -> Option<Request> {
     let mut parts = line.split_whitespace();
     let method = parts.next()?.to_owned();
     let target = parts.next()?.to_owned();
-    let (path, query) = target
-        .split_once('?')
-        .map_or((target.clone(), String::new()), |(path, query)| {
-            (path.to_owned(), query.to_owned())
-        });
+    let (path, query) = match target.split_once('?') {
+        Some((path, query)) => (path.to_owned(), query.to_owned()),
+        None => (target.clone(), String::new()),
+    };
     let mut length = 0;
     loop {
         let mut header = String::new();
