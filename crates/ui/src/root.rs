@@ -321,16 +321,14 @@ impl Component for DatabaseLocked {
                 failed.set(!opened);
             });
         };
+        // Centered in the window: the message is short enough to fit at
+        // any text size.
         ui::Screen::new().child(
-            ui::ScrollArea::new().child(
-                rect()
-                    .width(Size::fill())
-                    .padding(ui::Space::XL)
-                    .main_align(Alignment::Center)
-                    .child(
-                        ui::ErrorState::new(t("error-database-unavailable"), body)
-                            .retry(t("action-retry"), retry),
-                    ),
+            rect().expanded().padding(ui::Space::XL).center().child(
+                rect().width(Size::fill()).max_width(Size::px(560.)).child(
+                    ui::ErrorState::new(t("error-database-unavailable"), body)
+                        .retry(t("action-retry"), retry),
+                ),
             ),
         )
     }
