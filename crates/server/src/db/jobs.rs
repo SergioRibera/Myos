@@ -134,6 +134,7 @@ impl Db {
                              AND (locked_until IS NULL OR locked_until < now())",
             ),
             ("auth_refresh_used", "used_at < now() - interval '90 days'"),
+            ("email_source", "verified_at < now() - interval '90 days'"),
             // Targets of sessions past their refresh expiry (ended sessions
             // take theirs at once).
             (

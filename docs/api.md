@@ -94,8 +94,13 @@ client ids, `exp`, `iat`, `sub`, and a nonce the server issued, single use).
   asked for it (`EmailVerify.attempt`, `LinkEmail.attempt`,
   `ReauthEmail.attempt`; a missing one answers `invalid_code`): someone
   who asks a code for another person's address can only guess at their
-  own. Each code takes 5 tries. Per address: 5 codes an hour from one
-  client address block, 30 a day in all (then `rate_limited`). Ten wrong
+  own. Each code takes 5 tries. Per address: 5 codes an hour and 10 a day
+  from one client address block. After 10 codes in a day from any block, a
+  block that never signed in to the address waits after the address's
+  last code (1 minute, doubling, at most an hour; `rate_limited` until
+  then); blocks that signed in to it with a code in the last 90 days skip
+  the wait, so a flood from many blocks slows strangers down without
+  locking the owner out. Ten wrong
   codes in a day lock the address for 15 minutes, doubling up to 4 hours;
   while it is locked only an attempt with no wrong try yet is checked, so
   the owner typing the code they just received is never locked out by

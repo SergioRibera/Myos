@@ -28,8 +28,9 @@ mod strava;
 pub use account::AccountState;
 pub(crate) use identity::EndReason;
 pub use identity::{
-    ACCESS_TTL_S, Access, CODE_ATTEMPTS, CODE_TTL_S, CODES_PER_DAY, CODES_PER_HOUR, CodeCheck,
-    GUARD_FAILURES, IssueRefusal, LOCKOUT_BASE_S, LOCKOUT_MAX_S, NONCE_TTL_S, REFRESH_TTL_S,
+    ACCESS_TTL_S, Access, CODE_ATTEMPTS, CODE_TTL_S, CODE_WAIT_BASE_S, CODE_WAIT_MAX_S,
+    CODES_BEFORE_WAIT, CODES_PER_HOUR, CODES_PER_SOURCE_DAY, CodeCheck, GUARD_FAILURES,
+    IssueRefusal, KNOWN_SOURCE_DAYS, LOCKOUT_BASE_S, LOCKOUT_MAX_S, NONCE_TTL_S, REFRESH_TTL_S,
     Refreshed,
 };
 pub use jobs::JobReport;
@@ -54,6 +55,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009_push.sql"),
     include_str!("../migrations/0010_week_start.sql"),
     include_str!("../migrations/0011_hardening.sql"),
+    include_str!("../migrations/0012_email_source.sql"),
 ];
 
 /// Newest schema version this build migrates to.

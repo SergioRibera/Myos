@@ -189,8 +189,10 @@ every job is idempotent). Jobs are independent: a failing one is logged
 and the others still run. Deletes go in batches of 5 000 rows.
 
 1. Grants past their expiry are closed with an `expired` history entry.
-2. Expired nonces, mailed codes older than a day, used refresh tokens and
-   sessions ended or expired more than 90 days ago are deleted (the markers
+2. Expired nonces, mailed codes older than a day, used refresh tokens,
+   address blocks that last signed in with a code more than 90 days ago
+   (`email_source`) and sessions ended or expired more than 90 days ago
+   are deleted (the markers
    of deleted accounts stay).
 3. Accounts whose deletion grace period ended are purged. A purge that
    fails is logged, and that account waits (one minute, doubling, at most

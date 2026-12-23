@@ -1929,3 +1929,9 @@ Where `crates/store` refines or departs from the sections above.
   the migration's transaction. `crates/server/tests/upgrade.rs` migrates a
   database to each older version with the rows a server of that version
   writes, then to the newest, and checks the backfills and the runtime.
+- **Known sign-in sources (migration `0012_email_source.sql`).**
+  `email_source` keeps, per address, the keyed hashes of the address blocks
+  that signed in with a mailed code (90 days). Codes are capped per block
+  (5 an hour, 10 a day); past 10 codes a day for an address, a block not
+  in `email_source` waits after the address's last code (1 minute,
+  doubling, at most an hour) instead of being refused for the day.

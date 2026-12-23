@@ -402,20 +402,85 @@ fn guessing_locks_the_address_but_not_its_owner() {
         "false",
         "a right code clears the lock"
     );
+}
 
-    // Thirty codes a day per address, whoever asks: a flood from many
-    // sources is bounded.
-    let asked: i64 = server
-        .cluster
-        .scalar("SELECT count(*) FROM email_code")
-        .parse()
+/// Move every code of the address back by `minutes`.
+fn age_codes(server: &Server, minutes: u32) {
+    server.cluster.psql_on(
+        "myos",
+        &format!("UPDATE email_code SET created_at = created_at - interval '{minutes} minutes'"),
+    );
+}
+
+#[test]
+fn a_flood_of_codes_slows_new_sources_but_never_locks_the_owner_out() {
+    let loopback: myos_server::limit::Cidr = "127.0.0.0/8".parse().unwrap();
+    let Some(server) = Server::start_behind_proxy(
+        DevTokens::default(),
+        common::generous(),
+        myos_server::limit::TrustedProxies::from(vec![loopback]),
+    ) else {
+        return;
+    };
+    let email = "victim@example.com";
+    let owner = "203.0.113.9";
+    // The owner signed in from their network before.
+    let (attempt, mailed) = mail_code_from(&server, email, owner).unwrap();
+    server
+        .client()
+        .email_verify(&verify(email, &mailed, Some(&attempt)))
         .unwrap();
-    for source in 0..(myos_server::db::CODES_PER_DAY - asked) {
+    // An attacker asks codes from many sources: past the first few of the
+    // day a source the address never signed in from waits between codes,
+    // longer each time.
+    for source in 1..myos_server::db::CODES_BEFORE_WAIT {
         mail_code_from(&server, email, &format!("192.0.2.{source}")).unwrap();
     }
     assert_eq!(
         mail_code_from(&server, email, "192.0.2.200").map(drop),
         Err(ErrorCode::RateLimited)
+    );
+    // The owner's network still gets a code at once and signs in.
+    let (attempt, mailed) = mail_code_from(&server, email, owner).unwrap();
+    server
+        .client()
+        .email_verify(&verify(email, &mailed, Some(&attempt)))
+        .unwrap();
+    // Nobody is refused for good: once the wait passed (two minutes now),
+    // a new source gets a code too, and the next one waits longer.
+    age_codes(&server, 3);
+    mail_code_from(&server, email, "198.51.100.7").unwrap();
+    assert_eq!(
+        mail_code_from(&server, email, "198.51.100.8").map(drop),
+        Err(ErrorCode::RateLimited)
+    );
+    age_codes(&server, 3);
+    assert_eq!(
+        mail_code_from(&server, email, "198.51.100.8").map(drop),
+        Err(ErrorCode::RateLimited),
+        "the wait doubles"
+    );
+    age_codes(&server, 2);
+    mail_code_from(&server, email, "198.51.100.8").unwrap();
+
+    // One source gets at most a few codes an hour and ten a day, known or
+    // not.
+    for _ in 0..3 {
+        mail_code_from(&server, email, owner).unwrap();
+    }
+    assert_eq!(
+        mail_code_from(&server, email, owner).map(drop),
+        Err(ErrorCode::RateLimited)
+    );
+    age_codes(&server, 70);
+    for _ in 0..5 {
+        mail_code_from(&server, email, owner).unwrap();
+    }
+    age_codes(&server, 70);
+    assert_eq!(
+        mail_code_from(&server, email, owner).map(drop),
+        Err(ErrorCode::RateLimited),
+        "ten a day per source"
     );
 }
 

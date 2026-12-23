@@ -18,10 +18,27 @@ pub const NONCE_TTL_S: u32 = 10 * 60;
 pub const CODE_TTL_S: u32 = 10 * 60;
 /// Codes mailed to one address per hour at most, per asking address block.
 pub const CODES_PER_HOUR: i64 = 5;
-/// Codes mailed to one address per day at most, whoever asks: with
-/// [`CODE_ATTEMPTS`] this bounds the guesses at any one address to
-/// 150 a day against 2^40 codes.
-pub const CODES_PER_DAY: i64 = 30;
+/// Codes mailed to one address per day at most, per asking address block.
+pub const CODES_PER_SOURCE_DAY: i64 = 10;
+/// Codes an address gets in a day, from any block, before new blocks wait.
+///
+/// Past it, a block the address never signed in from has to wait between
+/// codes ([`CODE_WAIT_BASE_S`]). Nobody
+/// is ever refused for good: a flood from many blocks only slows codes for
+/// new blocks down, and the blocks that signed in to the address before
+/// ([`KNOWN_SOURCE_DAYS`]) keep getting theirs at once. With
+/// [`CODE_ATTEMPTS`] and the lockout this keeps the guesses at any one
+/// address to a couple of hundred a day against 2^40 codes.
+pub const CODES_BEFORE_WAIT: i64 = 10;
+/// Wait after the last code before the first code past
+/// [`CODES_BEFORE_WAIT`], doubled for each further one up to
+/// [`CODE_WAIT_MAX_S`].
+pub const CODE_WAIT_BASE_S: u32 = 60;
+/// Longest wait between codes.
+pub const CODE_WAIT_MAX_S: u32 = 3600;
+/// How long a block that signed in to an address with a code keeps
+/// skipping that address's wait.
+pub const KNOWN_SOURCE_DAYS: i32 = 90;
 /// Wrong tries of one code before it stops working.
 pub const CODE_ATTEMPTS: i16 = 5;
 /// Wrong codes at one address (any attempt) that lock it for a while.
@@ -204,10 +221,12 @@ impl Db {
         Ok((user, created, session))
     }
 
-    /// Record a mailed code for one attempt. Refused when the address had
-    /// [`CODES_PER_HOUR`] codes from this source in the last hour or
-    /// [`CODES_PER_DAY`] in the last day. Earlier codes stay valid: each
-    /// belongs to its own attempt.
+    /// Record a mailed code for one attempt. Refused when this source
+    /// asked [`CODES_PER_HOUR`] codes for the address in the last hour or
+    /// [`CODES_PER_SOURCE_DAY`] in the last day, or when the address had
+    /// [`CODES_BEFORE_WAIT`] codes in the last day, this source never
+    /// signed in to it and the last code is more recent than the wait.
+    /// Earlier codes stay valid: each belongs to its own attempt.
     pub(crate) async fn issue_code(
         &self,
         email: &[u8; 32],
@@ -229,14 +248,26 @@ impl Db {
             .query_one(
                 "SELECT count(*) FILTER (WHERE source_hash = $2
                                          AND created_at > now() - interval '1 hour'),
-                        count(*)
+                        count(*) FILTER (WHERE source_hash = $2),
+                        count(*),
+                        coalesce(extract(epoch FROM now() - max(created_at))::float8, 0),
+                        EXISTS (SELECT 1 FROM email_source k
+                                WHERE k.email_hash = $1 AND k.source_hash = $2
+                                  AND k.verified_at > now() - make_interval(days => $3))
                  FROM email_code
                  WHERE email_hash = $1 AND created_at > now() - interval '1 day'",
-                &[&email.as_slice(), &source.as_slice()],
+                &[&email.as_slice(), &source.as_slice(), &KNOWN_SOURCE_DAYS],
             )
             .await?;
-        let (hourly, daily): (i64, i64) = (counts.get(0), counts.get(1));
-        if hourly >= CODES_PER_HOUR || daily >= CODES_PER_DAY {
+        let hourly: i64 = counts.get(0);
+        let from_source: i64 = counts.get(1);
+        let daily: i64 = counts.get(2);
+        let since_last: f64 = counts.get(3);
+        let known: bool = counts.get(4);
+        if hourly >= CODES_PER_HOUR || from_source >= CODES_PER_SOURCE_DAY {
+            return Ok(Err(IssueRefusal::Limited));
+        }
+        if !known && since_last < code_wait_s(daily) {
             return Ok(Err(IssueRefusal::Limited));
         }
         tx.execute(
@@ -305,8 +336,15 @@ impl Db {
             return Ok(CodeCheck::Locked);
         }
         if keyed.code_matches(email, code, &mac) {
+            // The block that asked for the code signed in: it skips the
+            // address's wait from now on.
             tx.execute(
-                "UPDATE email_code SET consumed_at = now() WHERE id = $1",
+                "WITH used AS (
+                   UPDATE email_code SET consumed_at = now() WHERE id = $1
+                   RETURNING email_hash, source_hash)
+                 INSERT INTO email_source (email_hash, source_hash)
+                 SELECT email_hash, source_hash FROM used WHERE source_hash IS NOT NULL
+                 ON CONFLICT (email_hash, source_hash) DO UPDATE SET verified_at = now()",
                 &[&id],
             )
             .await?;
@@ -726,4 +764,20 @@ impl Db {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Seconds a block that never signed in to an address waits after the
+/// address's last code when the address had `daily` codes in the last day.
+fn code_wait_s(daily: i64) -> f64 {
+    let Some(past) = daily
+        .checked_sub(CODES_BEFORE_WAIT)
+        .filter(|past| *past >= 0)
+    else {
+        return 0.0;
+    };
+    let doublings = u32::try_from(past).unwrap_or(u32::MAX).min(16);
+    let wait = CODE_WAIT_BASE_S
+        .saturating_mul(1_u32 << doublings)
+        .min(CODE_WAIT_MAX_S);
+    f64::from(wait)
 }

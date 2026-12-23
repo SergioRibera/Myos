@@ -192,15 +192,19 @@ fn seed(version: usize) -> String {
         ),
         11 => format!(
             "INSERT INTO email_code (id, email_hash, code_mac, expires_at, attempt_hash,
-                                     source_hash)
+                                     source_hash, consumed_at)
              VALUES (gen_random_uuid(), {email}, {code}, now() + interval '10 minutes', {share},
-                     {nonce});
+                     {nonce}, now());
              INSERT INTO email_guard (email_hash, failures, lockouts, locked_until)
              VALUES ({email}, 6, 1, now() + interval '5 minutes');
              INSERT INTO worker_lease (name, holder, until)
              VALUES ('strava', gen_random_uuid(), now() + interval '1 minute');
              INSERT INTO purge_retry (user_id, failures, retry_at)
              VALUES ('{PRO}', 1, now() + interval '1 hour');"
+        ),
+        12 => format!(
+            "INSERT INTO email_source (email_hash, source_hash)
+             VALUES ({key}, {nonce}) ON CONFLICT DO NOTHING;"
         ),
         _ => String::new(),
     }
@@ -294,6 +298,13 @@ async fn check_backfills(cluster: &Cluster, database: &str, start: usize) {
         "0",
         "from {start}: storage counters match the stored rows"
     );
+    if start == 11 {
+        assert_eq!(
+            scalar(cluster, database, "SELECT count(*)::text FROM email_source").await,
+            "1",
+            "from {start}: blocks that signed in with a code are known"
+        );
+    }
     if start >= 5 {
         assert_eq!(
             scalar(
