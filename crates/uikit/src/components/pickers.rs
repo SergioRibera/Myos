@@ -127,7 +127,7 @@ impl Component for PickerField {
 }
 
 /// Days in `month` of `year`.
-fn days_in_month(year: i32, month: u8) -> u8 {
+pub(super) fn days_in_month(year: i32, month: u8) -> u8 {
     (28..=31)
         .rev()
         .find(|day| Date::new(year, month, *day).is_ok())
@@ -135,7 +135,7 @@ fn days_in_month(year: i32, month: u8) -> u8 {
 }
 
 /// The month before (`delta` −1) or after (+1) `year`-`month`.
-fn shift_month(year: i32, month: u8, delta: i8) -> (i32, u8) {
+pub(super) fn shift_month(year: i32, month: u8, delta: i8) -> (i32, u8) {
     let index = year * 12 + i32::from(month) - 1 + i32::from(delta);
     let month = u8::try_from(index.rem_euclid(12) + 1).unwrap_or(1);
     (index.div_euclid(12), month)
@@ -143,7 +143,7 @@ fn shift_month(year: i32, month: u8, delta: i8) -> (i32, u8) {
 
 /// Days of a month laid out in weeks starting on `first`: `None` pads
 /// the days before the 1st and after the last day.
-fn month_grid(year: i32, month: u8, first: Weekday) -> Vec<[Option<u8>; 7]> {
+pub(super) fn month_grid(year: i32, month: u8, first: Weekday) -> Vec<[Option<u8>; 7]> {
     let week = Weekday::week_from(first);
     let lead = Date::new(year, month, 1).map_or(0, |date| {
         week.iter()
@@ -325,7 +325,7 @@ impl Component for DatePicker {
 
 /// First letter in upper case: CLDR standalone month names are lower case
 /// in Spanish ("enero").
-fn capitalized(text: &str) -> String {
+pub(super) fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()

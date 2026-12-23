@@ -228,7 +228,33 @@ pub fn pickers() -> Element {
                 .marks(marks)
                 .on_select(move |date| chosen.set(Some(date))),
         )
+        .child(caption(
+            "CycleCalendar · period · expected · fertile estimate · logged",
+        ))
+        .child(
+            ui::CycleCalendar::new(None, today)
+                .days(cycle_days())
+                .logged(vec![today])
+                .max(today)
+                .on_select(|_| {}),
+        )
         .child(caption("TimePicker"))
         .child(ui::TimePicker::new(time()).on_change(move |value| time.set(value)))
         .into_element()
+}
+
+/// A cycle in November 2026: a period, the fertile window and ovulation,
+/// the next period expected at the end of the month.
+fn cycle_days() -> Vec<(Date, ui::CycleDayKind)> {
+    [
+        (4..=8, ui::CycleDayKind::Period),
+        (14..=18, ui::CycleDayKind::Fertile),
+        (19..=19, ui::CycleDayKind::Ovulation),
+        (29..=30, ui::CycleDayKind::PredictedPeriod),
+    ]
+    .into_iter()
+    .flat_map(|(days, kind)| {
+        days.filter_map(move |day| Date::new(2026, 11, day).ok().map(|date| (date, kind)))
+    })
+    .collect()
 }

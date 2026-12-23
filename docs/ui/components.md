@@ -52,6 +52,7 @@ the keyboard ring.
 | `ThemeCard` (Tarjeta de tema) | Sistema, Claro, Oscuro; selected |
 | `PickerField` | value, placeholder, hint, disabled |
 | `DatePicker` | month grid, locale first weekday, today, selected, min / max, marks |
+| `CycleCalendar` | month grid like `DatePicker`; logged period days filled coral, the expected period as a dashed coral ring, the estimated fertile window tinted blue and the estimated ovulation day with a dashed blue ring, today outlined, the chosen day ringed in the accent, logged days dotted; days after `max` keep their marks but cannot be pressed; each day is named for screen readers (day, today, what it is, logged) (`tests/cycle_calendar.rs`) |
 | `TimePicker` | hours / minutes steps, 12 h with AM / PM where the language uses it |
 
 ## Layout and keyboard

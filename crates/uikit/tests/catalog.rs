@@ -17,6 +17,7 @@ fn every_id_the_kit_uses_exists_in_every_language() {
         include_str!("../src/components/nav.rs"),
         include_str!("../src/components/inputs.rs"),
         include_str!("../src/components/pickers.rs"),
+        include_str!("../src/components/cycle_calendar.rs"),
         include_str!("../src/components/overlay.rs"),
         include_str!("../src/components/suggestion_card.rs"),
         include_str!("../src/components/sync_banner.rs"),

@@ -6,6 +6,7 @@ mod badge;
 mod button;
 mod charts;
 mod chip;
+mod cycle_calendar;
 mod icon_button;
 mod inputs;
 mod kind_tile;
@@ -36,6 +37,7 @@ pub use charts::{
     Bar, BarChart, HeatCell, Heatmap, LineChart, Projected, RangeBars, RangeRow, Span, Sparkline,
 };
 pub use chip::{Chip, ChipKind, Status};
+pub use cycle_calendar::{CycleCalendar, CycleDayKind};
 pub use icon_button::{IconButton, IconButtonKind};
 pub use inputs::{
     NumberPicker, NumberStepper, ScaleSelector, SearchField, SegmentedControl, SegmentedStyle,
