@@ -72,6 +72,14 @@ jobs:
             echo "AR_$target=$bin/llvm-ar" >> "$GITHUB_ENV"
             echo "RANLIB_$target=$bin/llvm-ranlib" >> "$GITHUB_ENV"
           done
+      # The debug build signs with this path (android/app/build.gradle.kts);
+      # a fresh runner has no keystore there.
+      - name: debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey \
+            -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 365 \
+            -dname "CN=Android Debug,O=Android,C=US"
       # The Gradle plugin builds the Rust crate for every ABI.
       - name: assemble debug APK
         working-directory: android
