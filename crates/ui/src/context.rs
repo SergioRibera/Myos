@@ -48,6 +48,7 @@ pub struct Shell(Rc<ShellParts>);
 
 struct ShellParts {
     core: Core,
+    haptics: std::cell::Cell<Option<bool>>,
     platform: Rc<dyn UiPlatform>,
     links: PublicLinks,
     environment: Environment,
@@ -65,6 +66,7 @@ impl From<ShellInit> for Shell {
     fn from(init: ShellInit) -> Self {
         Self(Rc::new(ShellParts {
             core: init.core,
+            haptics: std::cell::Cell::new(None),
             platform: init.platform,
             links: init.links,
             environment: init.environment,
@@ -116,9 +118,35 @@ impl Shell {
         std::mem::take(&mut *self.0.feeds.borrow_mut())
     }
 
-    /// Play `feedback`.
+    /// Play `feedback`, unless vibration is off on this device.
     pub fn haptic(&self, feedback: Haptic) {
-        self.platform().haptic(feedback);
+        if self.haptics_on() {
+            self.platform().haptic(feedback);
+        }
+    }
+
+    /// Whether vibration is on on this device (read once, then kept).
+    #[must_use]
+    pub fn haptics_on(&self) -> bool {
+        if let Some(on) = self.0.haptics.get() {
+            return on;
+        }
+        let on = self
+            .core()
+            .settings()
+            .toggle(myos_app::settings::DeviceToggle::Haptics)
+            .unwrap_or(true);
+        self.0.haptics.set(Some(on));
+        on
+    }
+
+    /// Turn vibration on or off on this device.
+    pub fn set_haptics(&self, on: bool) -> Result<(), myos_app::AppError> {
+        self.core()
+            .settings()
+            .set_toggle(myos_app::settings::DeviceToggle::Haptics, on)?;
+        self.0.haptics.set(Some(on));
+        Ok(())
     }
 }
 

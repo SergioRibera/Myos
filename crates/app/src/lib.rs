@@ -435,6 +435,12 @@ impl<B: Backend> App<B> {
         self.core.clock().offset_min()
     }
 
+    /// The signed-in account, if any.
+    #[must_use]
+    pub fn account_id(&self) -> Option<uuid::Uuid> {
+        self.core.session.user()
+    }
+
     /// Sign-in methods this device offers.
     #[must_use]
     pub fn sign_in_methods(&self) -> Vec<SignInMethod> {

@@ -1,0 +1,21 @@
+[package]
+name = "licenses"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+description = "Writes the list of open-source licenses the app shows, from cargo metadata (run by hand after dependency changes, never shipped)"
+publish = false
+
+[dependencies]
+serde_json = "1"
+
+[lints.rust]
+missing_debug_implementations = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+allow_attributes_without_reason = "deny"

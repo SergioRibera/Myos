@@ -44,6 +44,12 @@ targets:
         createIntermediateGroups: true
         excludes:
           - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_FILE_PICKER"
+        name: ISTMO_FILE_PICKER
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
       - path: "../.istmo/plugins/ISTMO_GOOGLE_SIGN_IN"
         name: ISTMO_GOOGLE_SIGN_IN
         type: group

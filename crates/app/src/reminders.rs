@@ -100,6 +100,12 @@ impl<B: Backend> Reminders<B> {
         })
     }
 
+    /// Whether the app may notify now.
+    #[must_use]
+    pub fn permission(&self) -> NotificationPermission {
+        self.core.platform.notifier.permission()
+    }
+
     /// Ask for permission to notify.
     pub fn request_permission(&self) -> Result<NotificationPermission, AppError> {
         let permission = self.core.platform.notifier.request_permission();

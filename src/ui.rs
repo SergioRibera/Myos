@@ -9,6 +9,7 @@
 //!   contrast, insets and keyboard (`ThemePreference`, `SafeArea`), the
 //!   links the app is opened with (`DeepLinks`) and the system back.
 
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -17,7 +18,7 @@ use istmo::Runtime;
 use istmo::plugins::{ColorScheme, SafeArea, ThemePreference, ThemePreferenceClient};
 use myos_app::links::Route;
 use myos_app::platform::KeyValue;
-use myos_ui::platform::{Haptic, RestAlarm, ScanKind, ScanOutcome, UiPlatform};
+use myos_ui::platform::{Haptic, RestAlarm, SaveOutcome, ScanKind, ScanOutcome, UiPlatform};
 use myos_ui::{Feeds, ShellInit};
 use myos_uikit::{Appearance, Environment, Insets, Pointer};
 
@@ -57,6 +58,12 @@ enum Command {
         kind: ScanKind,
         prompt: String,
         reply: flume::Sender<ScanOutcome>,
+    },
+    Save {
+        source: PathBuf,
+        name: String,
+        mime: String,
+        reply: flume::Sender<SaveOutcome>,
     },
 }
 
@@ -118,6 +125,20 @@ fn run(
                 log::debug!("the screen that asked for a scan is gone");
             }
         }
+        Command::Save {
+            source,
+            name,
+            mime,
+            reply,
+        } => {
+            let outcome = save(runtime, &source, name, mime);
+            if let Err(err) = std::fs::remove_file(&source) {
+                log::debug!("the prepared file stays: {err}");
+            }
+            if reply.send(outcome).is_err() {
+                log::debug!("the screen that asked to save is gone");
+            }
+        }
         Command::BackEnabled(enabled) => {
             if let Ok(client) = istmo_back::BackNavigationClient::from_runtime(runtime)
                 && let Err(err) = block_on(client.set_enabled(enabled))
@@ -146,6 +167,47 @@ fn run(
             if let Err(err) = settings.set(NAVIGATION_KEY, &state) {
                 log::debug!("navigation not kept: {err}");
             }
+        }
+    }
+}
+
+/// Ask where to keep `source` (istmo-file-picker's save dialog) and copy
+/// it there.
+fn save(runtime: &Arc<Runtime>, source: &Path, name: String, mime: String) -> SaveOutcome {
+    use istmo_file_picker::{FilePickerClient, SaveConfig};
+    let client = match FilePickerClient::from_runtime(runtime) {
+        Ok(client) => client,
+        Err(err) => {
+            log::warn!("no save dialog: {err}");
+            return SaveOutcome::Unavailable;
+        }
+    };
+    let config = SaveConfig {
+        suggested_name: Some(name),
+        mime_type: Some(mime),
+        overwrite_prompt: true,
+        ..SaveConfig::default()
+    };
+    let picked = match block_on(client.save_file_owned(config)) {
+        Ok(Some(picked)) => Arc::new(picked),
+        Ok(None) => return SaveOutcome::Cancelled,
+        Err(err) => {
+            log::warn!("the save dialog failed: {err}");
+            return SaveOutcome::Failed;
+        }
+    };
+    let copied = block_on(picked.open_writer(&client))
+        .map_err(|err| err.to_string())
+        .and_then(|mut writer| {
+            let mut file = std::fs::File::open(source).map_err(|err| err.to_string())?;
+            std::io::copy(&mut file, &mut writer).map_err(|err| err.to_string())?;
+            std::io::Write::flush(&mut writer).map_err(|err| err.to_string())
+        });
+    match copied {
+        Ok(()) => SaveOutcome::Saved,
+        Err(err) => {
+            log::warn!("the file was not written: {err}");
+            SaveOutcome::Failed
         }
     }
 }
@@ -268,6 +330,25 @@ impl UiPlatform for ShellPlatform {
         self.send(Command::Scan {
             kind,
             prompt: prompt.to_owned(),
+            reply,
+        });
+        outcome
+    }
+
+    fn scratch_dir(&self) -> PathBuf {
+        let dir = istmo::path::cache_dir().join("exports");
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            log::warn!("no directory for exports: {err}");
+        }
+        dir
+    }
+
+    fn save_file(&self, source: &Path, name: &str, mime: &str) -> flume::Receiver<SaveOutcome> {
+        let (reply, outcome) = flume::bounded(1);
+        self.send(Command::Save {
+            source: source.to_owned(),
+            name: name.to_owned(),
+            mime: mime.to_owned(),
             reply,
         });
         outcome

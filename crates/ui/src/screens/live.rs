@@ -581,6 +581,14 @@ fn start_rest(shell: &Shell, rest: RestContext, seconds: Duration) {
         return;
     };
     until.set(Some(end));
+    let alarm_on = shell
+        .core()
+        .settings()
+        .toggle(myos_app::settings::DeviceToggle::RestAlarm)
+        .unwrap_or(true);
+    if !alarm_on {
+        return;
+    }
     shell.platform().schedule_rest_alarm(RestAlarm {
         at: end,
         title: common::t("rest-alarm-title"),

@@ -38,6 +38,8 @@ istmo-share           = "0.1.1-alpha.14"
 istmo-clipboard       = "0.1.1-alpha.14"
 # The camera scanner: food barcodes and the QR codes of shared routines.
 istmo-barcode-scanner = "0.1.1-alpha.14"
+# Where an export of the user's data is saved (the system's save dialog).
+istmo-file-picker     = "0.1.1-alpha.14"
 # Sign-in: Google natively on Android and iOS, browser flows (Google on
 # desktop, Sign in with Apple) through web-auth.
 istmo-google-sign-in  = "0.1.1-alpha.14"
@@ -135,6 +137,7 @@ istmo-plugins-schema = { git = "https://github.com/SergioRibera/istmo", rev = "e
 istmo-share          = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-clipboard      = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-barcode-scanner = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
+istmo-file-picker    = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-window         = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-data-store     = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-google-sign-in = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }

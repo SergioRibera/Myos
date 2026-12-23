@@ -97,6 +97,10 @@ pub fn start() -> Result<Option<Desktop>, IstmoError> {
     runtime.register_host(istmo_barcode_scanner::BarcodeScannerHost::new(
         istmo_barcode_scanner::DesktopBarcodeScanner,
     ));
+    // The system save dialog (exports of the user's data).
+    let picker = istmo_file_picker::DesktopFilePicker::new();
+    runtime.register_host(istmo_file_picker::FilePickerHost::new(picker.clone()));
+    picker.install_release_hook(&runtime);
     match istmo_share::DesktopShare::with_global_registry() {
         Ok(share) => runtime.register_host(istmo_share::ShareHost::new(share)),
         Err(err) => log::warn!("no desktop share sheet: {err}"),

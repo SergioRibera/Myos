@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// Tactile feedback, sparingly: confirmations and boundaries.
@@ -57,6 +58,19 @@ pub enum ScanOutcome {
     Failed,
 }
 
+/// How saving a file where the user chose ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SaveOutcome {
+    /// Written where the user chose.
+    Saved,
+    /// The user closed the dialog.
+    Cancelled,
+    /// The device has no save dialog.
+    Unavailable,
+    /// Writing failed (the platform's message went to the log).
+    Failed,
+}
+
 /// Device services the screens use.
 pub trait UiPlatform {
     /// Play `feedback` (no-op where the device has no haptics).
@@ -85,6 +99,14 @@ pub trait UiPlatform {
     /// Open the camera scanner for `kind` with `prompt` over it; the
     /// outcome arrives on the receiver.
     fn scan(&self, kind: ScanKind, prompt: &str) -> flume::Receiver<ScanOutcome>;
+    /// A private directory for files being prepared (an export before it
+    /// is saved); created when missing.
+    fn scratch_dir(&self) -> PathBuf;
+    /// Let the user choose where to keep the file at `source` (the system
+    /// save dialog), offered as `name` of type `mime`, and write it there;
+    /// `source` is removed afterwards whatever the outcome, which arrives
+    /// on the receiver.
+    fn save_file(&self, source: &Path, name: &str, mime: &str) -> flume::Receiver<SaveOutcome>;
 }
 
 /// What a [`Recorder`] saw.
@@ -106,6 +128,8 @@ pub enum Recorded {
     Copied(String),
     /// [`UiPlatform::scan`]: what it looked for and the prompt.
     Scanned(ScanKind, String),
+    /// [`UiPlatform::save_file`]: the name offered and the type.
+    Saved(String, String),
 }
 
 /// A platform that records every call: previews, tests, the desktop until
@@ -116,6 +140,8 @@ pub struct Recorder {
     navigation: Rc<RefCell<Option<String>>>,
     no_scanner: Rc<Cell<bool>>,
     scans: Rc<RefCell<VecDeque<ScanOutcome>>>,
+    saves: Rc<RefCell<VecDeque<SaveOutcome>>>,
+    scratch: Rc<RefCell<Option<PathBuf>>>,
 }
 
 impl Recorder {
@@ -138,6 +164,18 @@ impl Recorder {
     /// cancelled).
     pub fn queue_scan(&self, outcome: ScanOutcome) {
         self.scans.borrow_mut().push_back(outcome);
+    }
+
+    /// The next save ends with `outcome` (saves with nothing queued are
+    /// saved).
+    pub fn queue_save(&self, outcome: SaveOutcome) {
+        self.saves.borrow_mut().push_back(outcome);
+    }
+
+    /// Where a saved file landed: `saved/<name>` in the scratch directory.
+    #[must_use]
+    pub fn saved_path(&self, name: &str) -> PathBuf {
+        self.scratch_dir().join("saved").join(name)
     }
 }
 
@@ -195,6 +233,49 @@ impl UiPlatform for Recorder {
         let (tell, told) = flume::bounded(1);
         if tell.send(outcome).is_err() {
             log::debug!("the scan outcome had no reader");
+        }
+        told
+    }
+
+    fn scratch_dir(&self) -> PathBuf {
+        let mut scratch = self.scratch.borrow_mut();
+        let dir = scratch
+            .get_or_insert_with(|| {
+                static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                std::env::temp_dir().join(format!("myos-ui-scratch-{}-{n}", std::process::id()))
+            })
+            .clone();
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            log::warn!("no scratch directory: {err}");
+        }
+        dir
+    }
+
+    fn save_file(&self, source: &Path, name: &str, mime: &str) -> flume::Receiver<SaveOutcome> {
+        self.push(Recorded::Saved(name.to_owned(), mime.to_owned()));
+        let mut outcome = self
+            .saves
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or(SaveOutcome::Saved);
+        if outcome == SaveOutcome::Saved {
+            let dest = self.saved_path(name);
+            let copied = dest
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::copy(source, &dest).map(drop));
+            if let Err(err) = copied {
+                log::warn!("the file was not kept: {err}");
+                outcome = SaveOutcome::Failed;
+            }
+        }
+        if let Err(err) = std::fs::remove_file(source) {
+            log::debug!("the prepared file stays: {err}");
+        }
+        let (tell, told) = flume::bounded(1);
+        if tell.send(outcome).is_err() {
+            log::debug!("the save outcome had no reader");
         }
         told
     }
