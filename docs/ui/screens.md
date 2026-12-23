@@ -13,6 +13,7 @@ system themselves.
 | Navigation | `src/nav.rs` | Four tab roots (Hoy, Mapa, Progreso, Yo), one back stack per tab (the routines, the plan and the diet open on Yo's stack, `open_routines` / `open_plan` / `open_diet`), the meal being logged (`MealDraft`: back, Escape or the tab root ask before foods, amounts, plate, protein, time or slot not saved yet are lost; never written down), one sheet at a time, the live session's planned exercises, the routine editor's draft (kept while exercises are picked; back, Escape or the tab root ask before unsaved changes are lost). `Nav::encode` / `decode` keep it across a process restart (the shell stores it in the device settings), the routine editor's draft with its unsaved changes included (the stored routine encoding in hex, a damaged line dropped alone); share tokens are never written down. Links (`myos://` and the public `https` host) open on Hoy. |
 | Context | `src/context.rs` | `Shell` (use cases, device services, public links), `use_data` (a read that re-runs when local data changes), `use_observable` (a use-case observable as state). |
 | Device services | `src/platform.rs` | `UiPlatform`: haptics (set logged, stepper steps and limits, sign-in), system back on/off and the default back, the rest timer's notification, the saved navigation, the camera scanner (`can_scan`, `scan(ScanKind, prompt)` → `ScanOutcome`: code, cancelled, unavailable, permission denied, failed; istmo-barcode-scanner on Android and iOS, none on desktop). `Recorder` records calls for tests and plays queued scan outcomes (`queue_scan`, `without_scanner`). |
+| Shortcuts | `src/shortcuts.rs` | The sidebar's destinations in order (`Place`: icon, name, number key, how to open it, shared by the sidebar, the rail, the tab bar, the keys and the search) and the keys (`Shortcut::of`): `1`–`9` the destinations, `N` Registrar, `⌘K` / `Ctrl+K` the search, `⌘,` / `Ctrl+,` the settings, with the command key of the keyboard (`ShortcutKeys` in the environment, from istmo's `DeviceInfo` OS). `Main` acts on them unless a text field is typed in (kit `use_text_entry`), a sheet or a question is open, or the screen takes the whole window. |
 | Formatting | `src/format.rs` | Numbers, loads in the user's unit, dates, durations, muscle / equipment / level / kind names through istmo-i18n. |
 | Messages | `src/messages.rs`, `locales/{en,es}/{myos,screens}.ftl` | Use-case errors, empty states, notices; every screen string. The build refuses a language missing a message; `tests/catalog.rs` checks every id the sources use exists in every language. |
 
@@ -86,7 +87,9 @@ phone at 200 % text (`tests/screens.rs`).
 | Peso objetivo | `Sheet::WeightGoal` | (follows N5) | target in the user's unit, by a date (calendar), remove |
 | Ajustes | `Route::Settings(None)` (Yo's gear, the sidebar's "Ajustes") | M9, DB7 | groups Cuenta / General / Entrenamiento / Conexiones y datos / Acerca de, each row with its value (theme, language, "kg · km", reminders on, goal, profiles, by goal or custom, cycle on / off for a female profile only, health availability, deletion date when scheduled), destructive "Borrar cuenta y datos", the footer "Myos 0.1.0 · Sincronizado hace 2 min" (or local only, or the sync phase); failed read. Medium and expanded (DB7): the title, the index beside the chosen section (Apariencia when none), a row replaces the section in place |
 | Cuenta | `Route::Settings(Some(Account))` | (follows M9) | signed in: sync (status, last sync, changes waiting, "Sincronizar ahora", update required, sign in again), the deletion date when scheduled, ways to sign in (remove with a confirm, never the last; add Google / Apple where the device signs in natively; add an email address with a mailed code), devices (this one marked, sign another out), sign out here or everywhere with "also delete this device's data"; signed out, session ended or account deleted: sign in, and delete this device's data (confirm); server reads loading, offline (with the last answer or nothing), failed, sign-in required |
-| Apariencia | `Route::Settings(Some(Appearance))` | A1, DB7 | the three theme cards and what the choice means, text size and reduce motion from the system (with their current value), vibration on this device; with a mouse on a wide window, "Densidad del panel" with the density in force (its sheet: Cómoda / Compacta, checked) |
+| Apariencia | `Route::Settings(Some(Appearance))` | A1, DB7 | the three theme cards and what the choice means, text size and reduce motion from the system (with their current value), vibration on this device; with a mouse on a wide window, "Densidad del panel" with the density in force (its sheet: Cómoda / Compacta, checked), "Atajos de teclado · Ver lista" (its sheet) and the board's line under the details ("Atajos: 1 – 9 secciones · N registrar · Ctrl+K buscar · Ctrl+, ajustes", ⌘ on Apple keyboards) |
+| Atajos de teclado | `Sheet::Shortcuts` | DB7 | every shortcut with its keys in kit `KeyCap`s: anywhere (1 – 9, N, ⌘K / Ctrl+K, ⌘, / Ctrl+,, Esc) and in the search (↑ ↓, Enter) |
+| Buscar | `Sheet::Search` (⌘K / Ctrl+K) | (follows DB7's "⌘K buscar") | the field takes the focus; nothing typed: the destinations with their number keys; typed: screens (destinations and settings sections by name, accents aside), exercises (the library's search) and the user's routines, five each, in groups; the chosen row outlined, ↑ ↓ move it, Enter or a click opens it (an exercise's R4 / DB3, a routine beside the list on DB2 or its actions on phones, a section of the settings); nothing found |
 | Idioma | `Route::Settings(Some(Language))` | (follows M9) | follow the system or English / Español (`Preferences::locale`, synced; the interface switches at once through istmo-i18n, catalog names follow) |
 | Unidades | `Route::Settings(Some(Units))` | A2 | weight kg / lb, distance km / mi, measurements cm / in, energy kcal / kJ, swimming m / yd, effort RIR / RPE (stacked above 130 % text); the note that history is kept metric; unreadable settings |
 | Notificaciones | `Route::Settings(Some(Notifications))` | A3 | permission not asked (allow), granted, denied, unsupported; reminders with their schedule ("Mar, Jue, Sáb · 18:30", paused), edit and switch each, add one; nothing yet; "Avisos de la semana": the week's suggestions (lunes a las 8:00) and the weekly summary (domingo a las 20:00), synced switches; "Durante la sesión": gym mode (during a session only the rest timer sounds) and the rest alarm of this device |
@@ -115,6 +118,17 @@ phone at 200 % text (`tests/screens.rs`).
 
 ## Tests
 
+- `tests/screens.rs` (search): the search sheet with nothing typed and
+  over a database that cannot open, DB7's shortcuts sheet.
+- `tests/shortcuts.rs`: the number keys go to the sidebar's
+  destinations (3 Rutinas, 4 Alimentación, 2 Mapa, 9 Ajustes, 8 Mis
+  profesionales, 1 Hoy) and not with a modifier; N opens Registrar and the
+  keys do nothing under its sheet; Ctrl+, the settings; Ctrl+K the search
+  (⌘ does nothing on a PC keyboard, Control does nothing on a Mac, ⌘K
+  opens it there); digits and N typed in DB2's exercise search stay text;
+  the search finds an exercise and Enter opens it, a routine chosen with
+  the arrows opens beside the list, a settings section, nothing found;
+  DB7's summary line and the list with Ctrl or ⌘, and phones without them.
 - `tests/screens.rs` (density): DB1 and DB7 at the expanded width in both
   themes with the comfortable and the compact density (`density-*`), the
   compact rows measured tighter (sidebar and DB7's index), a phone that
@@ -402,8 +416,16 @@ phone at 200 % text (`tests/screens.rs`).
   (kit `ListRow`), the sidebar's destinations, DB7's index, and the
   routine and library rows with their body-map thumbnails and target
   cells. Touch screens and phones keep comfortable rows whatever it says.
-  "Atajos de teclado" is not offered: the sidebar's shortcuts are not
-  wired.
+  "Atajos de teclado" lists the shortcuts the app answers (they never
+  fire while a text field is typed in, a sheet or a question is open, or
+  on a full-window screen). The board says "1–8 secciones" for its eight
+  destinations; the sidebar has nine (Yo is one), so the keys are 1 – 9 in
+  its order. "N nueva sesión" opens Registrar (M2), where a session, a
+  meal or the weight is chosen, so the list says "N registrar". "⌘K
+  buscar ejercicio" opens a search over screens, exercises and routines.
+  The modifier is named as the keyboard prints it (⌘ on Apple systems,
+  Ctrl elsewhere) from the OS istmo's `DeviceInfo` reports; a phone does
+  not show either row.
 
 ## Settings: decisions
 

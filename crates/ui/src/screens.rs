@@ -28,6 +28,7 @@ pub mod register;
 pub mod routine_editor;
 pub mod routine_share;
 pub mod routines;
+pub mod search;
 pub mod settings;
 pub mod settings_account;
 pub mod settings_general;
@@ -156,5 +157,7 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::NotApplicable(id) => answer::NotApplicableSheet(*id).into_element(),
         Sheet::ImportMatch(name) => import::ImportMatchSheet(name.clone()).into_element(),
         Sheet::Density => settings_general::DensitySheet.into_element(),
+        Sheet::Shortcuts => search::ShortcutsSheet.into_element(),
+        Sheet::Search => search::SearchSheet.into_element(),
     }
 }

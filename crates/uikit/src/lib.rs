@@ -39,13 +39,15 @@ pub mod tokens;
 
 pub use components::*;
 pub use environment::{
-    Density, Edges, Environment, Insets, Pointer, SafeArea, use_environment,
+    Density, Edges, Environment, Insets, Pointer, SafeArea, ShortcutKeys, use_environment,
     use_provide_environment, use_row_density,
 };
 #[cfg(feature = "winit")]
 pub use fonts::LaunchConfigExt;
 pub use icon::{Icon, IconName};
-pub use keyboard::{FieldArea, ScrollArea, field_correction, use_active_field};
+pub use keyboard::{
+    FieldArea, ScrollArea, TextEntry, field_correction, use_active_field, use_text_entry,
+};
 pub use motion::use_reduced_motion;
 pub use responsive::{WidthClass, WidthScope, use_width_class};
 #[cfg(feature = "winit")]

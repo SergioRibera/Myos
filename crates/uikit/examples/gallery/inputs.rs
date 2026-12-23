@@ -63,6 +63,14 @@ pub fn fields() -> Element {
         )
         .child(caption("SearchField · empty · shortcut"))
         .child(ui::SearchField::new(query, t("gallery-search-exercises")).shortcut("Ctrl K"))
+        .child(caption("KeyCap"))
+        .child(
+            row()
+                .child(ui::KeyCap::new("\u{2318}K"))
+                .child(ui::KeyCap::new("Ctrl+K"))
+                .child(ui::KeyCap::new("Esc"))
+                .child(ui::KeyCap::new("1 \u{2013} 9")),
+        )
         .child(caption("SearchField · typed"))
         .child(ui::SearchField::new(filled, t("gallery-search-exercises")))
         .child(caption("SearchField · outlined"))

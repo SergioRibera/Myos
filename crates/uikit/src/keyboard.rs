@@ -44,6 +44,28 @@ pub fn use_active_field() -> Option<FieldArea> {
     try_consume_context::<ActiveField>().and_then(|field| *field.0.read())
 }
 
+/// Whether a text field is being typed in, read when a key arrives:
+/// keyboard shortcuts of a screen never fire while it is.
+#[derive(Clone, Copy, PartialEq)]
+pub struct TextEntry(Option<ActiveField>);
+
+impl TextEntry {
+    /// Whether a text field holds the focus now. Not a hook: call it from
+    /// event handlers.
+    #[must_use]
+    pub fn typing(self) -> bool {
+        self.0
+            .is_some_and(|field| field.0.peek().is_some_and(|area| area.id.is_focused()))
+    }
+}
+
+/// The handle to ask, from a key handler, whether a text field is being
+/// typed in.
+#[must_use]
+pub fn use_text_entry() -> TextEntry {
+    TextEntry(try_consume_context::<ActiveField>())
+}
+
 /// Tracks one text field: reports its window area while it is focused and
 /// drops focus when the keyboard goes down.
 #[derive(Clone, Copy)]

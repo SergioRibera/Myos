@@ -1882,3 +1882,24 @@ fn desktop_panels_in_both_densities() {
         .set_panel_density(PanelDensity::Comfortable)
         .expect("back");
 }
+
+#[test]
+fn search_and_shortcuts_sheets() {
+    let harness = start("search-sheets", Seed::Routines, Theme::Dark);
+    draw_settled(
+        &harness,
+        "search-empty",
+        &with_sheet(Tab::Today, Sheet::Search),
+    );
+    draw_settled(
+        &harness,
+        "shortcuts-list",
+        &settings_sheet(Section::Appearance, Sheet::Shortcuts),
+    );
+    let broken = start("search-broken", Seed::Broken, Theme::Dark);
+    draw_settled(
+        &broken,
+        "search-failed",
+        &with_sheet(Tab::Today, Sheet::Search),
+    );
+}

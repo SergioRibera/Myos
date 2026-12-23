@@ -4,11 +4,12 @@
 
 use freya::prelude::*;
 use myos_core::profile::Theme;
-use myos_uikit::{self as ui, IconName, ThemeMode};
+use myos_uikit::{self as ui, ThemeMode};
 
 use crate::context::{Navigation, Revision, use_shell};
 use crate::nav::{Nav, Route, Section, Sheet, Tab};
 use crate::screens;
+use crate::shortcuts::{Place, Shortcut};
 
 /// The app: the window's root component.
 #[derive(Clone, PartialEq, Default)]
@@ -181,6 +182,8 @@ struct Main;
 impl Component for Main {
     fn render(&self) -> impl IntoElement {
         let mut nav = crate::context::use_nav();
+        let typing = ui::use_text_entry();
+        let keys = ui::use_environment().shortcut_keys;
         let current = nav.read().clone();
         let tab = current.tab();
         let top = current.top().cloned();
@@ -212,39 +215,60 @@ impl Component for Main {
             });
         let in_professionals = settings == Some(Some(Section::Professionals));
         let in_settings = settings.is_some() && !in_professionals;
-        let destination = |target: Tab, icon: IconName, id: &'static str| {
-            ui::Destination::new(icon, crate::CATALOG.text(id))
-                .active(
-                    tab == target
-                        && !(target == Tab::Me
-                            && (in_routines || in_plan || in_diet || settings.is_some())),
-                )
-                .in_tab_bar()
-                .on_press(move || nav.write().select(target))
-        };
-        let destinations = vec![
-            destination(Tab::Today, IconName::Home, "nav-today"),
-            destination(Tab::Map, IconName::Body, "nav-map"),
-            ui::Destination::new(IconName::Dumbbell, crate::CATALOG.text("nav-routines"))
-                .active(in_routines)
-                .on_press(move || nav.write().open_routines()),
-            ui::Destination::new(IconName::Apple, crate::CATALOG.text("nav-diet"))
-                .active(in_diet)
-                .on_press(move || nav.write().open_diet()),
-            destination(Tab::Progress, IconName::Progress, "nav-progress"),
-            ui::Destination::new(IconName::Calendar, crate::CATALOG.text("nav-plan"))
-                .active(in_plan)
-                .on_press(move || nav.write().open_plan()),
-            destination(Tab::Me, IconName::Profile, "nav-me"),
-            ui::Destination::new(IconName::Users, crate::CATALOG.text("nav-professionals"))
-                .active(in_professionals)
-                .on_press(move || nav.write().open_settings(Some(Section::Professionals))),
-            ui::Destination::new(IconName::Settings, crate::CATALOG.text("settings-title"))
-                .active(in_settings)
-                .on_press(move || nav.write().open_settings(None)),
-        ];
+        let destinations = Place::ALL
+            .into_iter()
+            .map(|place| {
+                let active = match place {
+                    Place::Routines => in_routines,
+                    Place::Diet => in_diet,
+                    Place::Plan => in_plan,
+                    Place::Professionals => in_professionals,
+                    Place::Settings => in_settings,
+                    Place::Me => {
+                        tab == Tab::Me && !(in_routines || in_plan || in_diet || settings.is_some())
+                    }
+                    Place::Today | Place::Map | Place::Progress => place.tab() == Some(tab),
+                };
+                let destination =
+                    ui::Destination::new(place.icon(), crate::CATALOG.text(place.label_id()))
+                        .active(active)
+                        .on_press(move || place.open(&mut nav.write()));
+                if place.tab().is_some() {
+                    destination.in_tab_bar()
+                } else {
+                    destination
+                }
+            })
+            .collect::<Vec<_>>();
         rect()
             .expanded()
+            .on_global_key_down(move |event: Event<KeyboardEventData>| {
+                if typing.typing() {
+                    return;
+                }
+                let Some(shortcut) = Shortcut::of(&event.key, event.modifiers, keys) else {
+                    return;
+                };
+                {
+                    let current = nav.peek();
+                    // A sheet, a question or a full-window screen keeps its
+                    // keys.
+                    if current.sheet().is_some()
+                        || current.confirm_discard()
+                        || current.confirm_meal_discard()
+                        || current.top().is_some_and(Route::immersive)
+                    {
+                        return;
+                    }
+                }
+                let mut nav = nav.write();
+                match shortcut {
+                    Shortcut::Go(place) => place.open(&mut nav),
+                    Shortcut::Register => nav.open(Sheet::Register),
+                    Shortcut::Search => nav.open(Sheet::Search),
+                    Shortcut::Settings => nav.open_settings(None),
+                }
+            })
             .child(
                 ui::AppShell::new(destinations, ui::ToastHost::default().child(screen))
                     .center_action(crate::CATALOG.text("nav-register"), move || {

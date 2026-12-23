@@ -12,6 +12,7 @@ uikit-theme-system = Sistema
 uikit-theme-light = Claro
 uikit-theme-dark = Oscuro
 uikit-clear-search = Borrar búsqueda
+uikit-key-control = Ctrl
 uikit-decrease = Restar
 uikit-increase = Sumar
 uikit-previous-month = Mes anterior

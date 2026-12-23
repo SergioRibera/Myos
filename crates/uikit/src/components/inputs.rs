@@ -430,6 +430,7 @@ pub struct SearchField {
     clear_label: Cow<'static, str>,
     shortcut: Option<Cow<'static, str>>,
     outlined: bool,
+    auto_focus: bool,
     on_submit: Option<EventHandler<String>>,
     layout: LayoutData,
 }
@@ -444,10 +445,19 @@ impl SearchField {
             clear_label: Cow::Owned(istmo_i18n::t!("uikit-clear-search")),
             shortcut: None,
             outlined: false,
+            auto_focus: false,
             on_submit: None,
             layout: LayoutData::default(),
         }
         .width(Size::fill())
+    }
+
+    /// Takes the focus as soon as it shows (a search opened by a
+    /// shortcut).
+    #[must_use]
+    pub const fn auto_focus(mut self) -> Self {
+        self.auto_focus = true;
+        self
     }
 
     /// Shortcut hint shown at the end while empty ("⌘K").
@@ -499,7 +509,8 @@ impl Component for SearchField {
         let input = match &self.on_submit {
             Some(on_submit) => input.on_submit(on_submit.clone()),
             None => input,
-        };
+        }
+        .auto_focus(self.auto_focus);
         let border = if focused {
             Some((palette.accent, Stroke::STRONG))
         } else if self.outlined {
@@ -508,27 +519,9 @@ impl Component for SearchField {
             None
         };
         let trailing = if empty {
-            self.shortcut.clone().map(|keys| {
-                rect()
-                    .height(Size::px(TextRole::Label.control_height(22.)))
-                    .padding((0., 6.))
-                    .center()
-                    .corner_radius(6.)
-                    .border(
-                        Border::new()
-                            .fill(palette.line)
-                            .width(Stroke::HAIRLINE)
-                            .alignment(BorderAlignment::Inner),
-                    )
-                    .child(
-                        label()
-                            .text(keys)
-                            .text_role(TextRole::Label)
-                            .letter_spacing(0.)
-                            .color(palette.ink_subtle),
-                    )
-                    .into_element()
-            })
+            self.shortcut
+                .clone()
+                .map(|keys| KeyCap::new(keys).into_element())
         } else {
             Some(
                 InlineIconButton {
@@ -570,6 +563,46 @@ impl Component for SearchField {
             .child(rect().width(Size::flex(1.)).child(input))
             .maybe_child(trailing)
             .a11y_role(AccessibilityRole::SearchInput)
+    }
+}
+
+/// A key or a keyboard shortcut as printed on the keys ("⌘K", "Esc", "1 – 9"):
+/// small text in a hairline box.
+#[derive(Clone, PartialEq, Eq)]
+pub struct KeyCap {
+    keys: Cow<'static, str>,
+}
+
+impl KeyCap {
+    /// The cap reading `keys`.
+    #[must_use]
+    pub fn new(keys: impl Into<Cow<'static, str>>) -> Self {
+        Self { keys: keys.into() }
+    }
+}
+
+impl Component for KeyCap {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        rect()
+            .height(Size::px(TextRole::Label.control_height(22.)))
+            .padding((0., 6.))
+            .center()
+            .corner_radius(6.)
+            .border(
+                Border::new()
+                    .fill(palette.line)
+                    .width(Stroke::HAIRLINE)
+                    .alignment(BorderAlignment::Inner),
+            )
+            .child(
+                label()
+                    .text(self.keys.clone())
+                    .text_role(TextRole::Label)
+                    .letter_spacing(0.)
+                    .color(palette.ink_subtle)
+                    .max_lines(1),
+            )
     }
 }
 

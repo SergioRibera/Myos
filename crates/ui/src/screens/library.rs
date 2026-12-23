@@ -60,7 +60,7 @@ fn preview(entry: &LibraryEntry) -> Element {
         .into_element()
 }
 
-fn subtitle(entry: &LibraryEntry) -> String {
+pub(crate) fn subtitle(entry: &LibraryEntry) -> String {
     let muscles: Vec<String> = entry
         .primary
         .iter()

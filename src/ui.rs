@@ -15,7 +15,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use istmo::Runtime;
-use istmo::plugins::{ColorScheme, SafeArea, ThemePreference, ThemePreferenceClient};
+use istmo::plugins::{
+    ColorScheme, DeviceInfoClient, SafeArea, ThemePreference, ThemePreferenceClient,
+};
 use myos_app::links::Route;
 use myos_app::platform::KeyValue;
 use myos_ui::platform::{
@@ -23,7 +25,7 @@ use myos_ui::platform::{
     UiPlatform,
 };
 use myos_ui::{Feeds, ShellInit};
-use myos_uikit::{Appearance, Environment, Insets, Pointer};
+use myos_uikit::{Appearance, Environment, Insets, Pointer, ShortcutKeys};
 
 use crate::shell::block_on;
 use crate::shell::notifier::IstmoNotifier;
@@ -41,6 +43,18 @@ const fn pointer() -> Pointer {
     } else {
         Pointer::Fine
     }
+}
+
+/// The keyboard conventions of the operating system istmo reports (⌘ on
+/// Apple systems, Ctrl elsewhere).
+fn shortcut_keys(runtime: &Arc<Runtime>) -> ShortcutKeys {
+    DeviceInfoClient::from_runtime(runtime)
+        .and_then(|client| client.current_or_fallback())
+        .inspect_err(|err| log::warn!("device information unavailable: {err}"))
+        .map_or_else(
+            |_| ShortcutKeys::default(),
+            |info| ShortcutKeys::of_os(&info.os_name),
+        )
 }
 
 /// What the screens asked the device to do.
@@ -461,6 +475,7 @@ const fn apply_insets(environment: &mut Environment, insets: istmo::plugins::Saf
 fn environment(runtime: &Arc<Runtime>) -> (Environment, flume::Receiver<Environment>) {
     let mut now = Environment {
         pointer: pointer(),
+        shortcut_keys: shortcut_keys(runtime),
         ..Environment::default()
     };
     let theme = ThemePreferenceClient::from_runtime(runtime).ok();

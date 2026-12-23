@@ -393,6 +393,10 @@ pub enum Sheet {
     ImportMatch(String),
     /// DB7: how tightly desktop panels draw their rows.
     Density,
+    /// DB7: the keyboard shortcuts.
+    Shortcuts,
+    /// The search over screens, exercises and routines (`⌘K` / `Ctrl+K`).
+    Search,
 }
 
 /// The routine to show beside the list once unsaved changes are discarded

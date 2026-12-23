@@ -96,6 +96,67 @@ impl Pointer {
     }
 }
 
+/// Which keyboard conventions shortcuts follow: Apple keyboards take the
+/// Command key (⌘) where others take Control. The app sets it from the
+/// operating system istmo's `DeviceInfo` reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ShortcutKeys {
+    /// Control (`Ctrl+K`): Windows, Linux, Android, the web.
+    #[default]
+    Standard,
+    /// Command (`⌘K`): macOS, iPadOS and iOS.
+    Apple,
+}
+
+impl ShortcutKeys {
+    /// The keyboard conventions of `os` (`std::env::consts::OS` names, as
+    /// istmo's `DeviceInfo::os_name` gives them).
+    #[must_use]
+    pub fn of_os(os: &str) -> Self {
+        match os {
+            "macos" | "ios" => Self::Apple,
+            _ => Self::Standard,
+        }
+    }
+
+    /// Whether `modifiers` are exactly this platform's command modifier
+    /// (Shift aside): `⌘` on Apple keyboards, `Ctrl` elsewhere.
+    #[must_use]
+    pub fn command(self, modifiers: Modifiers) -> bool {
+        let others = Modifiers::ALT
+            | match self {
+                Self::Standard => Modifiers::META,
+                Self::Apple => Modifiers::CONTROL,
+            };
+        let command = match self {
+            Self::Standard => modifiers.contains(Modifiers::CONTROL),
+            Self::Apple => modifiers.contains(Modifiers::META),
+        };
+        command && !modifiers.intersects(others)
+    }
+
+    /// Whether `modifiers` hold no command, control or option key (Shift
+    /// aside): a plain key press.
+    #[must_use]
+    pub const fn plain(modifiers: Modifiers) -> bool {
+        !modifiers.intersects(
+            Modifiers::CONTROL
+                .union(Modifiers::ALT)
+                .union(Modifiers::META),
+        )
+    }
+
+    /// How `key` pressed with the command modifier is written: `⌘K` or
+    /// `Ctrl+K`.
+    #[must_use]
+    pub fn command_label(self, key: &str) -> String {
+        match self {
+            Self::Apple => format!("\u{2318}{key}"),
+            Self::Standard => format!("{}+{key}", istmo_i18n::t!("uikit-key-control")),
+        }
+    }
+}
+
 /// Device and accessibility state the kit renders against.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Environment {
@@ -122,6 +183,8 @@ pub struct Environment {
     pub density: Density,
     /// Input model.
     pub pointer: Pointer,
+    /// Keyboard conventions of shortcuts.
+    pub shortcut_keys: ShortcutKeys,
 }
 
 impl Default for Environment {
@@ -135,6 +198,7 @@ impl Default for Environment {
             keyboard: 0.,
             density: Density::Comfortable,
             pointer: Pointer::TouchIos,
+            shortcut_keys: ShortcutKeys::Standard,
         }
     }
 }

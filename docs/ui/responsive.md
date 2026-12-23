@@ -34,6 +34,7 @@ to it when istmo reports a change:
 | `safe_area` | `SafeAreaInsets::padding()` (system bars and cutout), live from `SafeArea::stream()` |
 | `keyboard` | `SafeAreaInsets::ime.bottom`, live (every frame of the keyboard's animation) |
 | `pointer` | platform from `DeviceInfo`: Android `TouchAndroid`, iOS `TouchIos`, desktop `Fine` |
+| `shortcut_keys` | `DeviceInfo::os_name` through `ShortcutKeys::of_os`: ⌘ on macOS and iOS, Ctrl elsewhere (`ShortcutKeys::command` matches the modifiers, `command_label` writes `⌘K` / `Ctrl+K`) |
 | `density` | the user's "Densidad del panel", a device setting the app reads from the store (`Settings::panel_density`) and keeps over the feed's values; components read `use_row_density()`, which is the setting with a mouse (`Pointer::Fine`) on a medium or expanded window and comfortable otherwise |
 
 `use_theme` resolves the user's `ThemeMode` (Sistema / Claro / Oscuro)
@@ -92,6 +93,9 @@ the resize itself:
   gesture, the keyboard's own hide key); otherwise the platform would
   raise it again.
 - Sheets and dialogs keep above the keyboard (see overlays).
+- `use_text_entry()` hands a key handler the active field: `typing()` is
+  true while a kit text field holds the focus, so a screen's keyboard
+  shortcuts leave the keys to it.
 - Text typed on Android's keyboard does not reach winit. istmo publishes
   each edit on `SoftKeyboard::stream()` (declare `SoftKeyboard` in the
   app's `istmo::runtime!` plugins); the app maps every `KeyAction` to a

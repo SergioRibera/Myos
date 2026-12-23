@@ -139,6 +139,13 @@ impl Component for AppearanceSection {
                     .trailing(ui::Trailing::Chevron)
                     .on_press(move || nav.write().open(Sheet::Density)),
             );
+            desk_rows.push(
+                ui::ListRow::new(common::t("shortcuts-title"))
+                    .subtitle(common::t("shortcuts-row-detail"))
+                    .value(common::t("shortcuts-row-value"))
+                    .trailing(ui::Trailing::Chevron)
+                    .on_press(move || nav.write().open(Sheet::Shortcuts)),
+            );
         }
         children.extend(group(
             "settings-details",
@@ -170,6 +177,10 @@ impl Component for AppearanceSection {
             .chain(desk_rows)
             .collect(),
         ));
+        if desk {
+            // DB7's line under the details.
+            children.push(note(super::search::summary(environment.shortcut_keys)));
+        }
         framed(self.0, Section::Appearance, children)
     }
 }
