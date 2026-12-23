@@ -60,7 +60,9 @@ let
     contents = [ pkgs.cacert ];
     # Never root: `nobody`, as the Kubernetes securityContext expects.
     config = {
-      Entrypoint = [ "${server}/bin/${pname}" ];
+      # The checked build: the image cannot exist without the dev-auth
+      # check passing.
+      Entrypoint = [ "${checked}/bin/${pname}" ];
       User = "65534:65534";
       WorkingDir = "/";
       ExposedPorts = {
