@@ -158,3 +158,11 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Debug builds for a phone (`-Pmyos.cargoProfile=device` in the Android
+# build): optimized so the UI keeps its frame rate, with the debug
+# assertions and the debug-only settings of `dev` kept.
+[profile.device]
+inherits = "dev"
+opt-level = 2
+incremental = false

@@ -20,6 +20,13 @@ val releaseAbis = (findProperty("istmo.abis") as String?)
 // back to `defaultAbis` for the cargo builds.
 releaseAbis?.let { abis -> istmo { defaultAbis.set(abis) } }
 
+// `-Pmyos.cargoProfile=device` builds the debug APK's Rust code with the
+// optimized `device` profile (Cargo.toml) instead of `dev`: still
+// debuggable and debug-signed, fast enough to judge on a phone.
+(findProperty("myos.cargoProfile") as String?)?.let { profile ->
+    istmo { profiles.put("debug", profile) }
+}
+
 android {
     namespace  = "rs.sergioribera.myos"
     compileSdk = 36
