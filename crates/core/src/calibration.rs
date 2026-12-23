@@ -22,8 +22,9 @@ pub const TARGET_RIR: u8 = 2;
 pub const EASY_RIR: u8 = 4;
 /// Tests a calibration week asks for at most.
 pub const MAX_TESTS: usize = 6;
-/// Tests offered on one day at most.
-pub const TESTS_PER_DAY: usize = 4;
+/// Tests offered on one day at most: each takes several attempts with
+/// their rests, about ten minutes [convention].
+pub const TESTS_PER_DAY: usize = 2;
 
 /// The test an exercise takes: a working load for loaded lifts, reps at
 /// the declared effort for bodyweight ones; `None` for kinds without a

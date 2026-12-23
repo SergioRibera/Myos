@@ -45,11 +45,46 @@ use crate::session::Rir;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum StarterModel {
     /// `docs/science/starter-routine.md`, version 1.
-    #[default]
     V1,
+    /// Version 2: people who start or restart begin with short sessions on
+    /// machines and simple lifts, and grow into the longer ones.
+    #[default]
+    V2,
 }
 
-crate::codes!(StarterModel { V1 = 1 });
+crate::codes!(StarterModel { V1 = 1, V2 = 2 });
+
+/// How far along the user is, for how much the routine asks (version 2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Stage {
+    /// The first sessions of a beginner, or of anyone calibrating after a
+    /// break: few exercises, two sets each.
+    Easing,
+    /// The first sessions are done: one more exercise, up to three sets.
+    Building,
+    /// Trained already: the level and goal decide.
+    #[default]
+    Usual,
+}
+
+impl Stage {
+    /// Finished sessions after which the first stage ends [convention]:
+    /// two weeks at three days a week.
+    pub const EASING_SESSIONS: usize = 6;
+
+    /// The stage of a user of `level`, `calibrating` or not, with
+    /// `sessions` logged lately.
+    #[must_use]
+    pub const fn of(level: Level, calibrating: bool, sessions: usize) -> Self {
+        if !matches!(level, Level::Beginner) && !calibrating {
+            Self::Usual
+        } else if sessions < Self::EASING_SESSIONS {
+            Self::Easing
+        } else {
+            Self::Building
+        }
+    }
+}
 
 /// How the week is divided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -259,6 +294,56 @@ impl Slot {
             Self::Core => &["plank", "crunches", "cable-crunch"],
         }
     }
+
+    /// Staples for someone who starts: machines, cables and lifts that need
+    /// no bar on the back or over the face come first [convention]. Machines
+    /// and free weights give similar strength and growth
+    /// (`docs/science/starter-routine.md` [8]).
+    #[must_use]
+    pub const fn first_staples(self) -> &'static [&'static str] {
+        match self {
+            Self::Squat => &[
+                "leg-press",
+                "goblet-squat",
+                "dumbbell-squat",
+                "bodyweight-squat",
+            ],
+            Self::HorizontalPush => &[
+                "machine-bench-press",
+                "leverage-chest-press",
+                "dumbbell-bench-press",
+                "incline-push-up",
+                "pushups",
+            ],
+            Self::HorizontalPull => &[
+                "seated-cable-rows",
+                "leverage-iso-row",
+                "one-arm-dumbbell-row",
+                "inverted-row",
+            ],
+            Self::VerticalPush => &[
+                "machine-shoulder-military-press",
+                "leverage-shoulder-press",
+                "seated-dumbbell-press",
+            ],
+            Self::VerticalPull => &["wide-grip-lat-pulldown", "close-grip-front-lat-pulldown"],
+            Self::HipThrust => &["butt-lift-bridge", "single-leg-glute-bridge"],
+            Self::LegCurl => &["seated-leg-curl", "lying-leg-curls"],
+            Self::Lunge => &[
+                "leg-extensions",
+                "split-squat-with-dumbbells",
+                "dumbbell-step-ups",
+            ],
+            // Counted in reps, unlike a plank.
+            Self::Core => &["crunches", "dead-bug"],
+            Self::Hinge
+            | Self::Calves
+            | Self::LateralRaise
+            | Self::RearDelts
+            | Self::Biceps
+            | Self::Triceps => self.staples(),
+        }
+    }
 }
 
 /// Id the bundled catalog gives the exercise with `slug` (UUID v5 of
@@ -284,6 +369,8 @@ pub struct StarterInputs {
     pub equipment: Option<EquipmentSet>,
     /// Age in years, for the range's older-adult adjustment.
     pub age: Option<u16>,
+    /// How far along the user is (read from version 2 on).
+    pub stage: Stage,
 }
 
 /// Reps, rest and effort of a slot.
@@ -303,7 +390,7 @@ impl StarterModel {
     #[must_use]
     pub const fn strength_days(self, level: Level, wanted: u8) -> u8 {
         let cap = match self {
-            Self::V1 => match level {
+            Self::V1 | Self::V2 => match level {
                 Level::Beginner => 3,
                 Level::Intermediate => 4,
                 Level::Advanced => 5,
@@ -317,7 +404,7 @@ impl StarterModel {
     #[must_use]
     pub const fn split(self, days: u8) -> Split {
         match self {
-            Self::V1 => match days {
+            Self::V1 | Self::V2 => match days {
                 0..=3 => Split::FullBody,
                 4 => Split::UpperLower,
                 _ => Split::UpperLowerPushPullLegs,
@@ -328,7 +415,7 @@ impl StarterModel {
     /// Reps, rest and effort for `goal`, `level` and a slot.
     #[must_use]
     pub const fn prescription(self, goal: Goal, level: Level, slot: Slot) -> Prescription {
-        let Self::V1 = self;
+        let (Self::V1 | Self::V2) = self;
         let novice = matches!(level, Level::Beginner);
         let compound = slot.compound();
         let (reps, rest) = match goal {
@@ -420,7 +507,7 @@ impl StarterModel {
             Slot::Calves,
             Slot::Core,
         ];
-        let Self::V1 = self;
+        let (Self::V1 | Self::V2) = self;
         match self.split(days) {
             Split::FullBody => match days {
                 0 | 1 => vec![(DayFocus::FullBody, 0, FULL_A)],
@@ -450,6 +537,57 @@ impl StarterModel {
         }
     }
 
+    /// The full-body days of someone who starts, for `days` strength days:
+    /// the third repeats the first, so its lifts are practised again.
+    fn first_days(stage: Stage, days: u8) -> Vec<(DayFocus, u8, &'static [Slot])> {
+        const EASING_A: &[Slot] = &[
+            Slot::Squat,
+            Slot::HorizontalPush,
+            Slot::HorizontalPull,
+            Slot::Core,
+        ];
+        const EASING_B: &[Slot] = &[
+            Slot::HipThrust,
+            Slot::VerticalPull,
+            Slot::VerticalPush,
+            Slot::Core,
+        ];
+        const BUILDING_A: &[Slot] = &[
+            Slot::Squat,
+            Slot::HorizontalPush,
+            Slot::HorizontalPull,
+            Slot::LegCurl,
+            Slot::Core,
+        ];
+        const BUILDING_B: &[Slot] = &[
+            Slot::HipThrust,
+            Slot::VerticalPull,
+            Slot::VerticalPush,
+            Slot::Lunge,
+            Slot::Core,
+        ];
+        let (a, b) = match stage {
+            Stage::Easing => (EASING_A, EASING_B),
+            Stage::Building | Stage::Usual => (BUILDING_A, BUILDING_B),
+        };
+        [
+            (DayFocus::FullBody, 0, a),
+            (DayFocus::FullBody, 1, b),
+            (DayFocus::FullBody, 2, a),
+        ]
+        .into_iter()
+        .take(usize::from(days.clamp(1, 3)))
+        .collect()
+    }
+
+    /// The stage the plan is built for; version 1 knew none.
+    const fn stage(self, inputs: &StarterInputs) -> Stage {
+        match self {
+            Self::V1 => Stage::Usual,
+            Self::V2 => inputs.stage,
+        }
+    }
+
     /// The starter plan for `inputs` from `exercises` (the catalog's active
     /// exercises).
     ///
@@ -463,6 +601,17 @@ impl StarterModel {
         exercises: impl IntoIterator<Item = &'a Exercise>,
     ) -> Result<StarterPlan, StarterError> {
         let exercises: Vec<&Exercise> = exercises.into_iter().collect();
+        let stage = self.stage(inputs);
+        let starting = stage != Stage::Usual;
+        // Whoever starts again trains as a beginner until the base is back.
+        let inputs = &StarterInputs {
+            level: if starting {
+                Level::Beginner
+            } else {
+                inputs.level
+            },
+            ..*inputs
+        };
         let wanted = inputs.habits.filter(TrainingHabits::is_valid).map_or_else(
             || TrainingHabits::default().days_per_week,
             |habits| habits.days_per_week,
@@ -473,16 +622,35 @@ impl StarterModel {
         let mut occurrences: BTreeMap<Slot, usize> = BTreeMap::new();
         let mut missing = Vec::new();
         let mut planned: Vec<PlannedDay> = Vec::new();
-        for (focus, variant, slots) in self.days(strength_days) {
+        let week = if starting {
+            Self::first_days(stage, strength_days)
+        } else {
+            self.days(strength_days)
+        };
+        for (focus, variant, slots) in week {
             let mut items: Vec<(Slot, ExerciseId)> = Vec::new();
             for &slot in slots {
                 let list = candidates.entry(slot).or_insert_with(|| {
-                    ranked(slot, &exercises, inputs.level, inputs.equipment, allowed)
+                    let staples = if starting {
+                        slot.first_staples()
+                    } else {
+                        slot.staples()
+                    };
+                    ranked(
+                        slot,
+                        staples,
+                        &exercises,
+                        inputs.level,
+                        inputs.equipment,
+                        allowed,
+                    )
                 });
                 let seen = occurrences.entry(slot).or_insert(0);
                 let used: Vec<ExerciseId> = items.iter().map(|(_, id)| *id).collect();
+                // Repeating a lift is how a beginner learns it: no rotation.
+                let first = if starting { 0 } else { *seen };
                 let pick = (0..list.len())
-                    .filter_map(|offset| list.get((*seen + offset) % list.len()))
+                    .filter_map(|offset| list.get((first + offset) % list.len()))
                     .find(|id| !used.contains(id));
                 *seen += 1;
                 match pick {
@@ -555,6 +723,14 @@ impl StarterModel {
             sex: None,
             phase: ActivePhase::DEFAULT,
         };
+        let stage = self.stage(inputs);
+        if stage == Stage::Easing {
+            return vec![EASING_SETS; items.len()];
+        }
+        let max_sets = match stage {
+            Stage::Building => BUILDING_MAX_SETS,
+            Stage::Easing | Stage::Usual => MAX_SETS,
+        };
         let model = self.ranges();
         let lookup = |id: ExerciseId| exercises.iter().find(|exercise| exercise.id == id);
         // Share of a set each item credits to its slot's muscle (a glute
@@ -593,8 +769,8 @@ impl StarterModel {
                 // whole sets up.
                 let per_item = (u64::from(weekly) * 10).div_ceil(u64::from(shares));
                 let per_item = u32::try_from(per_item)
-                    .unwrap_or(MAX_SETS)
-                    .clamp(MIN_SETS, MAX_SETS);
+                    .unwrap_or(max_sets)
+                    .clamp(MIN_SETS, max_sets);
                 let upper_sets = upper / 1_000;
                 let per_item = if per_item * count > upper_sets {
                     (upper_sets / count).max(1)
@@ -635,7 +811,7 @@ impl StarterModel {
     #[must_use]
     pub const fn ranges(self) -> RangeModel {
         match self {
-            Self::V1 => RangeModel::ReferenceV2,
+            Self::V1 | Self::V2 => RangeModel::ReferenceV2,
         }
     }
 }
@@ -648,6 +824,14 @@ type PlannedDay = (DayFocus, u8, Vec<(Slot, ExerciseId)>);
 const MIN_SETS: u32 = 2;
 /// Most sets per exercise in a starter routine [convention].
 const MAX_SETS: u32 = 4;
+/// Sets per exercise in the first sessions [convention], the least that
+/// counts as a dose (ACSM 2026: at least two).
+const EASING_SETS: u16 = 2;
+/// Most sets per exercise while building up [convention].
+const BUILDING_MAX_SETS: u32 = 3;
+/// Seconds to reach and set up the next exercise, for the estimate
+/// [convention].
+const SETUP_SECONDS: u64 = 120;
 /// Bound on the trimming loop (every pass removes a set).
 const TRIM_LIMIT: usize = 400;
 /// Seconds of work per set, for the duration estimate [convention].
@@ -715,6 +899,7 @@ fn credited(
 /// of equipment and id.
 fn ranked(
     slot: Slot,
+    staples: &[&str],
     exercises: &[&Exercise],
     level: Level,
     equipment: Option<EquipmentSet>,
@@ -740,8 +925,7 @@ fn ranked(
             && equipment.is_none_or(|available| exercise.equipment.is_subset(available))
             && share_on(exercise, muscle) > Share::NONE
     };
-    let staples: Vec<ExerciseId> = slot
-        .staples()
+    let staples: Vec<ExerciseId> = staples
         .iter()
         .map(|slug| catalog_exercise_id(slug))
         .collect();
@@ -801,7 +985,9 @@ fn session_minutes(days: &[StarterDay]) -> u16 {
             let seconds: u64 = day
                 .items
                 .iter()
-                .map(|item| u64::from(item.sets) * (SET_SECONDS + item.rest.as_secs()))
+                .map(|item| {
+                    SETUP_SECONDS + u64::from(item.sets) * (SET_SECONDS + item.rest.as_secs())
+                })
                 .sum();
             seconds / 60 + WARM_UP_MINUTES
         })
@@ -812,8 +998,8 @@ fn session_minutes(days: &[StarterDay]) -> u16 {
 }
 
 /// Minutes of an average day of `content`, rounded to five [estimate]:
-/// 40 s of work per set plus its rest (90 s when unset), plus a 5 minute
-/// warm-up.
+/// two minutes to set up each exercise, 40 s of work per set plus its rest
+/// (90 s when unset), plus a 5 minute warm-up.
 #[must_use]
 pub fn routine_minutes(content: &RoutineContent) -> u16 {
     let days: Vec<StarterDay> = content

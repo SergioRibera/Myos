@@ -1,10 +1,12 @@
-# Starter routine (generator v1)
+# Starter routine (generator v2)
 
 On the first day, Hoy offers a starter routine ("Para empezar", Penpot E1)
 built from the goal, the level, the training days and kinds the user gave
 in onboarding, and the default equipment profile. Code:
-`crates/core/src/starter.rs` (`StarterModel::V1`, code 1); the app layer
-is `Training::starter` / `Training::create_starter`. Tags as in
+`crates/core/src/starter.rs` (`StarterModel::V2`, code 2; V1, without the
+stages of §7, is kept for routines already made); the app layer is
+`Training::starter`, `Training::create_starter` and
+`Training::update_starter`. Tags as in
 `volume-ranges.md`: **[evidence]**, **[derived]**, **[convention]**.
 
 The generator is deterministic: the same inputs and the same catalog give
@@ -30,7 +32,7 @@ Each day is a list of slots: a muscle and, for compound lifts, a movement
 pattern (squat, hinge, horizontal and vertical push and pull, lunge, hip
 thrust) plus isolation slots (leg curl, calves, lateral and rear deltoids,
 biceps, triceps) and one trunk slot. A full-body day has six slots, the
-"6 ejercicios" of Penpot's card.
+"6 ejercicios" of Penpot's card; the first weeks have fewer (§7).
 
 - An exercise fits when its kind is trained (strength users also get
   body-weight lifts, calisthenics users only body-weight ones, anyone else
@@ -85,10 +87,10 @@ Progression: double progression (reps to the top of the range, then load)
 
 ## 5. Session length (estimate)
 
-40 s of work per set plus its rest, plus a 5 minute warm-up, averaged over
-the days and rounded to 5 minutes [convention]. A three-day beginner full
-body on a full gym comes to about 40 minutes, the "40 min" of Penpot's
-card. Shown with "≈".
+40 s of work per set plus its rest, 2 minutes per exercise to reach the
+machine and set the weight, plus a 5 minute warm-up, averaged over the days
+and rounded to 5 minutes [convention]. Shown with "≈". V1 left out the
+set-up time and promised less than a session took.
 
 ## 6. Saving it once
 
@@ -97,6 +99,33 @@ user, the same on every device of the account; `Store::create_starter_routine`,
 `docs/db/schema.md` §10). Asking again returns the routine already made,
 here or on another device; a starter routine the user deleted is never
 offered again.
+
+## 7. The first sessions
+
+A full six-exercise day is too much for somebody who has not been training:
+the first people who tried it finished two exercises. The routine therefore
+has a stage, worked out from the sessions with sets in the last 56 days:
+
+| Stage | Who | Exercises a day | Sets per exercise | Tag |
+|---|---|---|---|---|
+| Easing in | a beginner, or anybody in the calibration week, with fewer than 6 sessions | 4 | 2 | [convention] |
+| Building up | the same people from the 6th session | 5 | 2–3 | [convention] |
+| Usual | everybody else | §2 | §3 | |
+
+- Weekly volume is below the range minimum of §3 during these stages on
+  purpose. The weekly analysis still says where each muscle stands.
+- **First staples** [convention]: machines, cables and dumbbells come
+  before barbells. They are chosen because they need less instruction, not
+  because they work better: compared directly, free weights and machines
+  gave no different strength, jump or hypertrophy results [8], and 38
+  trained men progressed alike with either [7] **[evidence]**.
+- The third day of a three-day week repeats the first, so there are fewer
+  movements to learn [convention].
+- When the saved routine is no longer the one the generator would make now,
+  the app **offers** the new version. It never changes a routine by itself,
+  and never offers one over a routine the user edited.
+- The 6 sessions, the 56 days and the number of exercises are conventions:
+  no study found gives a threshold for them.
 
 ## References
 
@@ -127,6 +156,10 @@ offered again.
    weekly resistance training volume and increases in muscle mass: A
    systematic review and meta-analysis. *J Sports Sci.*
    2017;35(11):1073–1082. https://doi.org/10.1080/02640414.2016.1210197
+7. Hernández-Belmonte A, et al. *Med Sci Sports Exerc.*
+   2023;55(12):2316–2327. https://doi.org/10.1249/mss.0000000000003271
+8. Haugen ME, et al. *BMC Sports Sci Med Rehabil.* 2023;15(1):103.
+   https://doi.org/10.1186/s13102-023-00713-4
 
 ### Verification notes
 
@@ -136,4 +169,5 @@ offered again.
 rest; local muscular endurance 40–60 % 1RM, > 15 reps, short rest). [3]
 was checked against PubMed (PMID 26605807, DOI, pages). [2], [4], [5] and
 [6] are the verified references of `volume-ranges.md` ([11], [31], [33],
-[32] there).
+[32] there). [7]
+and [8] were checked against their Europe PMC abstracts only.

@@ -15,8 +15,10 @@ Code: `crates/core/src/calibration.rs`; use cases in
 The first six different exercises of the routine being followed (else the
 first routine listed), in the routine's order, that have a strength test:
 loaded lifts take the working-load test, bodyweight lifts a reps test.
-Cardio and swimming have none. At most four are offered on one day; the
-ones done today stay in today's list so "1 of 4" does not shift.
+Cardio and swimming have none. At most two are offered on one day (one on
+a lighter day, `wellbeing.md` §4): each test takes several attempts with
+rests, before a session that also has to be done. The ones done today stay
+in today's list so "1 of 2" does not shift.
 **[convention]** — no trial compares batteries; the routine's own lifts
 are what the next weeks load.
 
@@ -29,6 +31,9 @@ The user picks a load they expect to lift for **10 reps stopping 2 short
 of failure** (RIR 2) and reports, after each attempt, how many more reps
 were left: 0, 1, 2, 3 or "4 or more" (stored as 4).
 
+- Without a known load the first attempt starts light: an empty 20 kg bar,
+  10 kg on a machine or cable, 5 kg otherwise **[convention]**. "4 or more"
+  then leads up to the working load.
 - Reps in reserve are added to the reps done and fed to the same estimated
   one-rep max as records: `1RM = load × (1 + (reps + RIR) / 30)` (Epley
   with RIR, `records.md` §1 [1] [2] [3]); no estimate past 15 reps to

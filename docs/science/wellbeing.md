@@ -64,6 +64,33 @@ target; version 2 of each):
 Suggestion inputs store only the day counts, never the reasons: a cycle
 symptom behind a low day stays inside the cycle category.
 
+## 4. A lighter session today (day load model v1)
+
+Code: `crates/core/src/day_load.rs` (`DayLoadModel::V1`, code 1).
+
+| What the day says | Share of the sets | How | Tag |
+|---|---|---|---|
+| Check-in: reduced capacity | 70 % | applied, one press to undo | [convention] |
+| Check-in: low capacity | 50 % | applied, one press to undo | [convention] |
+| Cycle symptoms, reduced or low (`cycle.md` §4) | 70 % / 50 % | applied when the user turned on training adjustments for the cycle; offered when never asked; ignored when off | [convention] |
+| Days 1–3 of a period, or a period expected today, without symptoms | 70 % | only offered, never when adjustments are off | [convention] |
+
+- **A period day alone never changes the session.** A meta-analysis found
+  that performance "might be trivially reduced" in the early follicular
+  phase, that general guidelines cannot be formed from the evidence, and
+  recommends an individual approach [4] **[evidence]**. So the app asks.
+- The app does not say that training relieves period pain. The review of
+  exercise for period pain rests on low-quality evidence and none of its
+  studies used resistance training [5].
+- The check-in and the symptoms do not add up: the lower share is used.
+  In a week of reduced volume, the lower of the week's and the day's.
+- The weights do not change, only the number of sets, with at least one per
+  exercise. In the calibration week a lighter day asks for one test
+  instead of two.
+- The choice for the day is kept on the device for 14 days and is not
+  synced. A session shortened by the cycle says "por lo que registraste",
+  without naming the cycle, because a phone is often read by others.
+
 ## References
 
 1. Saw AE, Main LC, Gastin PB. Monitoring the athlete training response:
@@ -77,3 +104,9 @@ symptom behind a low day stays inside the cycle category.
    healthy adult: a joint consensus statement of the American Academy of
    Sleep Medicine and Sleep Research Society. *J Clin Sleep Med*.
    2015;11(6):591–592. doi:10.5664/jcsm.4758
+4. McNulty KL, et al. *Sports Med*. 2020;50(10):1813–1827.
+   doi:10.1007/s40279-020-01319-3
+5. Armour M, et al. *Cochrane Database Syst Rev*. 2019;CD004142.pub4.
+   doi:10.1002/14651858.CD004142.pub4
+
+[4] and [5] were checked against their Europe PMC abstracts.

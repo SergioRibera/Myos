@@ -42,6 +42,7 @@ pub mod cardio;
 pub mod code;
 pub mod csv;
 pub mod cycle;
+pub mod day_load;
 pub mod diet;
 pub mod equipment;
 pub mod exercise;

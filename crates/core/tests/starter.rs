@@ -10,7 +10,7 @@ use myos_core::muscle::{Muscle, MuscleRole, MuscleTarget};
 use myos_core::profile::{Goal, Level, TrainingHabits};
 use myos_core::ranges::{ActivePhase, RangeInputs};
 use myos_core::starter::{
-    DayFocus, Slot, Split, StarterError, StarterInputs, StarterModel, catalog_exercise_id,
+    DayFocus, Slot, Split, Stage, StarterError, StarterInputs, StarterModel, catalog_exercise_id,
 };
 
 use MovementPattern as P;
@@ -376,13 +376,15 @@ fn inputs(goal: Goal, level: Level, days: u8, equipment: Option<EquipmentSet>) -
         }),
         equipment,
         age: None,
+        stage: Stage::Usual,
     }
 }
 
 #[test]
 fn codes_are_pinned() {
     assert_eq!(StarterModel::V1.code(), 1);
-    assert_eq!(StarterModel::default(), StarterModel::V1);
+    assert_eq!(StarterModel::V2.code(), 2);
+    assert_eq!(StarterModel::default(), StarterModel::V2);
     for (split, code) in [
         (Split::FullBody, 1),
         (Split::UpperLower, 2),
@@ -571,6 +573,76 @@ fn a_slot_without_its_pattern_falls_back_to_the_muscle() {
     assert_eq!(plan.days[0].items.len(), 1);
     assert_eq!(plan.days[0].items[0].exercise, fly.id);
     assert_eq!(plan.days[0].items[0].slot, Slot::HorizontalPush);
+}
+
+#[test]
+fn the_stage_follows_level_calibration_and_sessions() {
+    assert_eq!(Stage::of(Level::Beginner, false, 0), Stage::Easing);
+    assert_eq!(Stage::of(Level::Beginner, false, 5), Stage::Easing);
+    assert_eq!(Stage::of(Level::Beginner, false, 6), Stage::Building);
+    assert_eq!(Stage::of(Level::Intermediate, false, 0), Stage::Usual);
+    assert_eq!(Stage::of(Level::Advanced, true, 0), Stage::Easing);
+}
+
+#[test]
+fn whoever_starts_gets_short_days_without_a_barbell() {
+    let exercises = catalog();
+    let bar = EquipmentSet::from_iter([Equipment::Barbell]);
+    for level in LEVELS {
+        for days in 1..=7 {
+            for goal in GOALS {
+                let easing = StarterInputs {
+                    stage: Stage::Easing,
+                    ..inputs(goal, level, days, Some(gym()))
+                };
+                let plan = StarterModel::V2.plan(&easing, &exercises).unwrap();
+                assert!(plan.days.len() <= 3);
+                assert!(plan.minutes <= 40, "{goal:?} {days}: {}", plan.minutes);
+                for item in plan.days.iter().flat_map(|day| &day.items) {
+                    assert_eq!(item.sets, 2);
+                    let exercise = exercises.iter().find(|e| e.id == item.exercise).unwrap();
+                    assert!(
+                        !exercise.equipment.iter().any(|piece| bar.contains(piece)),
+                        "{:?} takes a barbell",
+                        item.slot
+                    );
+                }
+                assert!(plan.days.iter().all(|day| day.items.len() == 4));
+                // The third day practises the first one's lifts again.
+                if let [first, _, third] = plan.days.as_slice() {
+                    assert_eq!(first.items, third.items);
+                }
+                let building = StarterInputs {
+                    stage: Stage::Building,
+                    ..easing
+                };
+                let next = StarterModel::V2.plan(&building, &exercises).unwrap();
+                assert!(next.days.iter().all(|day| day.items.len() == 5));
+                assert!(
+                    next.days
+                        .iter()
+                        .flat_map(|day| &day.items)
+                        .all(|item| (2..=3).contains(&item.sets))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn version_1_ignores_the_stage_and_trained_users_keep_their_plan() {
+    let exercises = catalog();
+    let usual = inputs(Goal::Hypertrophy, Level::Intermediate, 4, Some(gym()));
+    let easing = StarterInputs {
+        stage: Stage::Easing,
+        ..usual
+    };
+    let v1 = StarterModel::V1.plan(&usual, &exercises).unwrap();
+    assert_eq!(StarterModel::V1.plan(&easing, &exercises).unwrap(), v1);
+    assert_eq!(
+        StarterModel::V2.plan(&usual, &exercises).unwrap().days,
+        v1.days
+    );
 }
 
 #[test]
