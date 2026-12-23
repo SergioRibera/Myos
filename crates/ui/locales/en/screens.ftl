@@ -51,6 +51,7 @@ range-to-go = { $count ->
     [one] { $count } set to go
    *[other] { $count } sets to go
 }
+range-to-go-short = { $count } to go
 
 ## Goals, levels, phases, kinds
 

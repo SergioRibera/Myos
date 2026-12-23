@@ -117,7 +117,86 @@ pub fn week_strip(
     ui::WeekStrip::new(days).today(today_index)
 }
 
-fn legend_row(load: &MuscleLoad, week_complete: bool) -> Element {
+/// The legend beside (or under) the figures: the notable muscles with
+/// their status, never cut. The status goes beside the name when the
+/// widest row fits ("5 sets to go"), in its short form when only that fits
+/// ("5 to go"), else under the name.
+#[derive(Clone, PartialEq)]
+struct Legend {
+    muscles: Vec<MuscleLoad>,
+    week_complete: bool,
+}
+
+impl Component for Legend {
+    fn render(&self) -> impl IntoElement {
+        let mut room = use_state(|| f32::MAX);
+        let mut widest = use_state(|| (0_f32, 0_f32));
+        let (full, short) = *widest.read();
+        let layout = if full <= *room.read() {
+            Layout::Beside(Status::Full)
+        } else if short <= *room.read() {
+            Layout::Beside(Status::Short)
+        } else {
+            Layout::Stacked
+        };
+        // The rows at their natural width, unseen, in a room wider than any
+        // of them: the widest of each form says which one fits.
+        let probe = |form: Status, set: fn((f32, f32), f32) -> (f32, f32)| {
+            rect()
+                .on_sized(move |e: Event<SizedEventData>| {
+                    let now = *widest.peek();
+                    widest.set_if_modified(set(now, e.area.width()));
+                })
+                .children(
+                    self.muscles
+                        .iter()
+                        .map(|load| legend_row(load, self.week_complete, Layout::Natural(form))),
+                )
+        };
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::SM)
+            .on_sized(move |e: Event<SizedEventData>| room.set_if_modified(e.area.width()))
+            .child(
+                rect()
+                    .position(Position::new_absolute())
+                    .width(Size::px(PROBE_ROOM))
+                    .opacity(0.)
+                    .child(probe(Status::Full, |(_, short), full| (full, short)))
+                    .child(probe(Status::Short, |(full, _), short| (full, short))),
+            )
+            .children(
+                self.muscles
+                    .iter()
+                    .map(|load| legend_row(load, self.week_complete, layout)),
+            )
+    }
+}
+
+/// Room the legend's probe measures its rows in: wider than any row.
+const PROBE_ROOM: f32 = 2_000.;
+
+/// How a legend row says what is left to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+    /// "5 sets to go".
+    Full,
+    /// "5 to go".
+    Short,
+}
+
+/// How a legend row places the status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    /// Beside the name, the row as wide as the legend.
+    Beside(Status),
+    /// Under the name.
+    Stacked,
+    /// Beside the name, the row as wide as its content (the probe).
+    Natural(Status),
+}
+
+fn legend_row(load: &MuscleLoad, week_complete: bool, layout: Layout) -> Element {
     let palette = ui::use_theme().palette;
     let signal = common::signal(load.status, week_complete);
     let color = match signal {
@@ -125,8 +204,13 @@ fn legend_row(load: &MuscleLoad, week_complete: bool) -> Element {
         ui::Signal::Deficit => palette.deficit,
         ui::Signal::Positive | ui::Signal::Neutral => palette.accent,
     };
-    let status = match (load.status, week_complete) {
-        (RangeStatus::Below, false) => common::to_go(load),
+    let form = match layout {
+        Layout::Beside(form) | Layout::Natural(form) => form,
+        Layout::Stacked => Status::Full,
+    };
+    let status = match (load.status, week_complete, form) {
+        (RangeStatus::Below, false, Status::Full) => common::to_go(load),
+        (RangeStatus::Below, false, Status::Short) => common::to_go_short(load),
         _ => common::status_text(load, true),
     };
     let tone = match signal {
@@ -134,28 +218,41 @@ fn legend_row(load: &MuscleLoad, week_complete: bool) -> Element {
         ui::Signal::Deficit => ui::Tone::Deficit,
         ui::Signal::Positive | ui::Signal::Neutral => ui::Tone::Primary,
     };
-    rect()
-        .width(Size::fill())
-        .horizontal()
-        .cross_align(Alignment::Center)
-        .spacing(ui::Space::SM)
-        .child(
-            rect()
-                .width(Size::px(8.))
-                .height(Size::px(8.))
-                .corner_radius(4.)
-                .background(color),
-        )
-        .child(
-            rect().width(Size::flex(1.)).child(
-                ui::Text::new(crate::format::muscle(load.muscle))
-                    .role(ui::TextRole::Detail)
-                    .max_lines(1),
-            ),
-        )
-        .child(ui::Text::new(status).role(ui::TextRole::Detail).tone(tone))
-        .content(Content::flex())
-        .into_element()
+    let dot = rect()
+        .width(Size::px(8.))
+        .height(Size::px(8.))
+        .corner_radius(4.)
+        .background(color);
+    let name = ui::Text::new(crate::format::muscle(load.muscle)).role(ui::TextRole::Detail);
+    let status = ui::Text::new(status).role(ui::TextRole::Detail).tone(tone);
+    match layout {
+        Layout::Stacked => rect()
+            .width(Size::fill())
+            .horizontal()
+            .spacing(ui::Space::SM)
+            .content(Content::flex())
+            .child(rect().padding((5., 0., 0., 0.)).child(dot))
+            .child(rect().width(Size::flex(1.)).child(name).child(status))
+            .into_element(),
+        Layout::Natural(_) => rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(ui::Space::SM)
+            .child(dot)
+            .child(name)
+            .child(status)
+            .into_element(),
+        Layout::Beside(_) => rect()
+            .width(Size::fill())
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(ui::Space::SM)
+            .child(dot)
+            .child(rect().width(Size::flex(1.)).child(name.max_lines(1)))
+            .child(status)
+            .content(Content::flex())
+            .into_element(),
+    }
 }
 
 /// The "Tu semana muscular" card: both views, the goal ring and the legend.
@@ -242,11 +339,10 @@ fn week_card(home: &HomeView) -> Element {
                         .width(if stack { Size::fill() } else { Size::flex(1.) })
                         .spacing(ui::Space::SM)
                         .maybe_child(ring)
-                        .children(
-                            legend
-                                .iter()
-                                .map(|load| legend_row(load, home.week_complete)),
-                        )
+                        .child(Legend {
+                            muscles: legend,
+                            week_complete: home.week_complete,
+                        })
                         .child(
                             ui::Button::plain(common::t("week-see-map"))
                                 .size(ui::ButtonSize::Small)

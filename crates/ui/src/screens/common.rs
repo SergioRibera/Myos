@@ -141,6 +141,16 @@ pub fn to_go(load: &MuscleLoad) -> String {
     istmo_i18n::t!("range-to-go", count = missing.ceil() as i64)
 }
 
+/// [`to_go`] in its short form (`5 to go`), where the full one does not
+/// fit beside the muscle's name.
+#[must_use]
+pub fn to_go_short(load: &MuscleLoad) -> String {
+    let missing = load
+        .range
+        .map_or(0.0, |(min, _, _)| (min - load.volume).max(0.0));
+    istmo_i18n::t!("range-to-go-short", count = missing.ceil() as i64)
+}
+
 /// A status pill: `text` in the tone of `signal`.
 #[must_use]
 pub fn tag(text: impl Into<String>, signal: ui::Signal) -> ui::Tag {

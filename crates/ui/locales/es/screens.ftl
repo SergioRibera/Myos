@@ -51,6 +51,10 @@ range-to-go = { $count ->
     [one] falta { $count }
    *[other] faltan { $count }
 }
+range-to-go-short = { $count ->
+    [one] falta { $count }
+   *[other] faltan { $count }
+}
 
 ## Objetivos, niveles, fases, tipos
 
