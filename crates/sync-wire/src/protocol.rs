@@ -77,6 +77,24 @@ pub enum PushResult {
     },
 }
 
+/// Codes of [`PushResult::Rejected`]: why the server refused an op. The
+/// server sends them; the client retries the transient ones.
+pub mod reject {
+    /// The op's clock (or one of its field clocks) is ahead of the server
+    /// clock. Not remembered: the same op may be retried later.
+    pub const FUTURE_CLOCK: u16 = 1;
+    /// Malformed op or payload.
+    pub const INVALID: u16 = 2;
+    /// Payload too large.
+    pub const TOO_LARGE: u16 = 3;
+    /// The op id was already used for different content: the content is
+    /// sent again under a fresh id.
+    pub const REPLAYED: u16 = 4;
+    /// The stored version of the row cannot be read (written by a broken
+    /// build): retried later, once the server can read it.
+    pub const STORED_UNREADABLE: u16 = 5;
+}
+
 /// Answer for one op.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PushOutcome {

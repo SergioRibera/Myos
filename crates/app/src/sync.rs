@@ -70,6 +70,10 @@ pub struct SyncStatus {
     pub last_synced_at_ms: Option<i64>,
     /// Local changes not on the server yet (capped at 1000).
     pub pending_changes: u32,
+    /// Local changes the server refused for good or that wait for an app
+    /// update (capped at 1000): they are not on the server and will not get
+    /// there by waiting.
+    pub failed_changes: u32,
 }
 
 /// What one round ended in.
@@ -412,7 +416,7 @@ impl<B: Backend> Worker<B> {
 
     fn report(&self, round: &Round, store: &Store, wait: Option<Duration>) {
         let now = self.clock.now_ms();
-        let pending = pending(store);
+        let (pending, failed) = outbox_counts(store);
         let phase = match round {
             Round::Synced { applied, read_only } => {
                 if *applied > 0 {
@@ -443,6 +447,7 @@ impl<B: Backend> Worker<B> {
         self.status.update(|status| {
             status.phase = phase;
             status.pending_changes = pending;
+            status.failed_changes = failed;
             if matches!(round, Round::Synced { .. }) {
                 status.last_synced_at_ms = Some(now);
             }
@@ -450,9 +455,11 @@ impl<B: Backend> Worker<B> {
     }
 
     fn refresh_pending(&self, store: &Store) {
-        let pending = pending(store);
-        self.status
-            .update(|status| status.pending_changes = pending);
+        let (pending, failed) = outbox_counts(store);
+        self.status.update(|status| {
+            status.pending_changes = pending;
+            status.failed_changes = failed;
+        });
     }
 
     fn set_phase(&self, phase: SyncPhase) {
@@ -460,10 +467,13 @@ impl<B: Backend> Worker<B> {
     }
 }
 
-fn pending(store: &Store) -> u32 {
-    store.pending_outbox(PENDING_CAP).map_or(0, |entries| {
+/// Local changes waiting for the server, and those that failed.
+pub(crate) fn outbox_counts(store: &Store) -> (u32, u32) {
+    let pending = store.pending_outbox(PENDING_CAP).map_or(0, |entries| {
         u32::try_from(entries.len()).unwrap_or(PENDING_CAP)
-    })
+    });
+    let failed = store.failed_outbox(PENDING_CAP).unwrap_or(0);
+    (pending, failed)
 }
 
 #[cfg(test)]

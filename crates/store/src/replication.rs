@@ -26,7 +26,7 @@ use myos_sync_wire::merge::{self, Outcome, Version};
 
 pub use myos_sync_wire::protocol::{
     PAYLOAD_VERSION, PROTO, PullPage, PushBatch, PushOp, PushOutcome, PushResponse, PushResult,
-    RemoteRow, STREAM_OWN,
+    RemoteRow, STREAM_OWN, reject,
 };
 
 /// Largest push batch.
@@ -43,6 +43,9 @@ const MAX_OFFSET_MS: i64 = 24 * 3600 * 1000;
 const MAX_AHEAD_MS: u64 = 5 * 60 * 1000;
 /// Longest retry delay.
 const MAX_BACKOFF: Duration = Duration::from_secs(3600);
+/// Shortest wait before an op refused for a clock ahead of the server's is
+/// sent again.
+const FUTURE_CLOCK_RETRY_MS: i64 = 60_000;
 
 /// `sync_outbox.state` of entries kept for the UI.
 const FAILED: i64 = 2;
@@ -74,8 +77,10 @@ pub struct SyncReport {
     pub pushed: u32,
     /// Ops the server superseded.
     pub superseded: u32,
-    /// Ops the server rejected.
+    /// Ops the server rejected for good (kept as failed).
     pub rejected: u32,
+    /// Ops the server refused for a passing reason, queued again.
+    pub retried: u32,
     /// Remote rows written locally.
     pub applied: u32,
     /// Remote rows set aside for a newer build.
@@ -414,6 +419,9 @@ impl Store {
         // device from receiving changes: pull anyway, report the push error.
         let mut push_error = None;
         if !read_only {
+            // Rows set aside by an older build, and the local changes they
+            // held back, get another chance before anything is pushed.
+            self.replay_quarantine(&mut report)?;
             for _ in 0..MAX_ROUNDS {
                 match self.push_round(transport, &mut report) {
                     Ok(true) if !report.read_only => {}
@@ -580,6 +588,44 @@ impl Store {
                     tx.execute("DELETE FROM sync_outbox WHERE op_id = ?1", [op_id])?;
                     report.superseded += 1;
                 }
+                PushResult::Rejected {
+                    code: code @ (reject::FUTURE_CLOCK | reject::STORED_UNREADABLE),
+                } => {
+                    let attempts: i64 = tx.query_row(
+                        "SELECT attempts FROM sync_outbox WHERE op_id = ?1",
+                        [op_id],
+                        |row| row.get(0),
+                    )?;
+                    let floor = if code == reject::FUTURE_CLOCK {
+                        FUTURE_CLOCK_RETRY_MS
+                    } else {
+                        0
+                    };
+                    tx.execute(
+                        "UPDATE sync_outbox SET state = 0, attempts = ?2, next_attempt_at = ?3,
+                           error_code = ?4
+                         WHERE op_id = ?1",
+                        params![
+                            op_id,
+                            attempts + 1,
+                            now_ms() + floor.max(backoff(attempts + 1)?),
+                            code
+                        ],
+                    )?;
+                    report.retried += 1;
+                }
+                // The id carries other content on the server (an answer
+                // lost before the row changed): the row goes again under a
+                // fresh id.
+                PushResult::Rejected {
+                    code: reject::REPLAYED,
+                } => {
+                    tx.execute(
+                        "UPDATE sync_outbox SET state = 0, op_id = ?2 WHERE op_id = ?1",
+                        params![op_id, Uuid::now_v7().as_bytes().as_slice()],
+                    )?;
+                    report.retried += 1;
+                }
                 PushResult::Rejected { code } => {
                     tx.execute(
                         "UPDATE sync_outbox SET state = 2, error_code = ?2 WHERE op_id = ?1",
@@ -713,6 +759,81 @@ impl Store {
             self.start_resync(horizon)?;
         }
         Ok(Some(horizon))
+    }
+
+    /// Apply the rows set aside for a newer build that this build reads
+    /// (it was updated), in revision order; their held-back local changes
+    /// compete in the merge. Rows still unreadable stay. Held-back changes
+    /// of rows no longer set aside are queued again.
+    fn replay_quarantine(&mut self, report: &mut SyncReport) -> Result<(), Error> {
+        let rows: Vec<RemoteRow> = self
+            .conn()
+            .prepare_cached(
+                "SELECT entity, row_id, op, hlc, node, server_rev, payload_ver, payload
+                 FROM sync_quarantine WHERE stream = ?1 ORDER BY server_rev",
+            )?
+            .query_map([STREAM_OWN], |row| {
+                Ok(RemoteRow {
+                    entity: row.get(0)?,
+                    row_id: Uuid::from_bytes(row.get(1)?),
+                    op: row.get(2)?,
+                    hlc: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+                    node: row.get(4)?,
+                    server_rev: row.get(5)?,
+                    payload_ver: row.get(6)?,
+                    payload: row.get::<_, Option<Vec<u8>>>(7)?.unwrap_or_default(),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut tx = self
+            .conn_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.pragma_update(None, "defer_foreign_keys", true)?;
+        let mut local_seq: i64 =
+            tx.query_row("SELECT local_seq FROM sync_state WHERE k = 1", [], |row| {
+                row.get(0)
+            })?;
+        for row in &rows {
+            let savepoint = tx.savepoint()?;
+            match apply_remote(&savepoint, row, &mut local_seq) {
+                Ok(applied) => {
+                    savepoint.commit()?;
+                    tx.execute(
+                        "DELETE FROM sync_quarantine WHERE stream = ?1 AND server_rev = ?2",
+                        params![STREAM_OWN, row.server_rev],
+                    )?;
+                    if applied {
+                        report.applied += 1;
+                    }
+                }
+                Err(ApplyError::Quarantine(_)) => drop(savepoint),
+                Err(ApplyError::Fatal(error)) => return Err(error),
+            }
+        }
+        // Held back for a version that is no longer set aside: a pending
+        // entry of the row already carries its current content, otherwise
+        // the entry is queued again.
+        let orphan = "state = ?1 AND error_code = ?2 AND NOT EXISTS (
+               SELECT 1 FROM sync_quarantine q
+               WHERE q.entity = sync_outbox.entity AND q.row_id = sync_outbox.row_id)";
+        tx.execute(
+            &format!(
+                "DELETE FROM sync_outbox WHERE {orphan} AND EXISTS (
+                   SELECT 1 FROM sync_outbox p WHERE p.state = 0
+                     AND p.entity = sync_outbox.entity AND p.row_id = sync_outbox.row_id)"
+            ),
+            params![FAILED, ERROR_NEEDS_UPDATE],
+        )?;
+        tx.execute(
+            &format!("UPDATE sync_outbox SET state = 0, error_code = NULL WHERE {orphan}"),
+            params![FAILED, ERROR_NEEDS_UPDATE],
+        )?;
+        tx.execute(
+            "UPDATE sync_state SET local_seq = ?1 WHERE k = 1",
+            [local_seq],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Restart the own stream from 0, remembering `horizon` and every row
@@ -883,9 +1004,20 @@ fn apply_remote(
     let mut node = row.node;
     Op::from_code(row.op).ok_or(ApplyError::Quarantine(UNDECODABLE))?;
 
+    // This build reads the row: local changes held back because an
+    // unreadable version of it was set aside compete again.
+    conn.execute(
+        "UPDATE sync_outbox SET state = 0, error_code = NULL
+         WHERE entity = ?1 AND row_id = ?2 AND state = ?3 AND error_code = ?4",
+        params![
+            row.entity,
+            row.row_id.as_bytes().as_slice(),
+            FAILED,
+            ERROR_NEEDS_UPDATE
+        ],
+    )?;
     let local = read_local(conn, spec, row.row_id)?;
-    // Failed entries (rejected, needs update) do not compete: the server
-    // refused them or this build cannot see the newer row.
+    // Rejected entries do not compete: the server refused them.
     let pending: Option<u16> = conn
         .query_row(
             "SELECT op FROM sync_outbox WHERE entity = ?1 AND row_id = ?2 AND state < 2
@@ -1110,4 +1242,129 @@ fn quarantine(tx: &Transaction<'_>, row: &RemoteRow, reason: i64) -> Result<(), 
         ],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests: a panic is the failure report")]
+mod tests {
+    use jiff::Timestamp;
+    use jiff::civil::date;
+    use myos_core::session::SessionOrigin;
+
+    use super::*;
+    use crate::{DatabaseKey, SessionDraft};
+
+    /// A server with nothing new: pushes are applied, the feed is empty.
+    struct Quiet {
+        pushed: Vec<PushOp>,
+    }
+
+    impl Transport for Quiet {
+        type Error = std::io::Error;
+
+        fn push(&mut self, batch: &PushBatch) -> Result<PushResponse, Self::Error> {
+            let outcomes = batch
+                .ops
+                .iter()
+                .map(|op| PushOutcome {
+                    op_id: op.op_id,
+                    result: PushResult::Applied { server_rev: 100 },
+                })
+                .collect();
+            self.pushed.extend(batch.ops.iter().cloned());
+            Ok(PushResponse {
+                outcomes,
+                server_time_ms: now_ms(),
+                min_proto: PROTO,
+            })
+        }
+
+        fn pull(&mut self, _stream: u16, after: i64, _limit: u32) -> Result<PullPage, Self::Error> {
+            Ok(PullPage {
+                rows: Vec::new(),
+                next: after,
+                more: false,
+                server_time_ms: now_ms(),
+                min_proto: PROTO,
+                horizon: 0,
+            })
+        }
+    }
+
+    fn device() -> Store {
+        let mut store = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
+        store.attach_account(Uuid::now_v7(), &[42; 32]).unwrap();
+        store
+    }
+
+    #[test]
+    fn rows_set_aside_by_an_older_build_are_replayed_and_free_held_back_changes() {
+        let mut store = device();
+        let session = store
+            .start_session(SessionDraft {
+                started_at: Timestamp::from_second(1_795_000_000).unwrap(),
+                day: date(2026, 11, 18),
+                tz_offset_min: 0,
+                origin: SessionOrigin::Manual,
+            })
+            .unwrap();
+        let row_id = session.uuid();
+        let entity = Entity::WorkoutSession.code();
+        let payload = store
+            .row_payload(Entity::WorkoutSession, row_id)
+            .unwrap()
+            .unwrap();
+        let local_hlc: i64 = store
+            .conn()
+            .query_row(
+                "SELECT hlc FROM workout_session WHERE id = ?1",
+                [row_id.as_bytes().as_slice()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        // An older build set a remote version of the session aside and held
+        // the local change back as "needs update".
+        store
+            .conn()
+            .execute(
+                "INSERT INTO sync_quarantine
+                   (stream, server_rev, entity, row_id, op, hlc, node, payload_ver, payload, reason)
+                 VALUES (?1, 7, ?2, ?3, 1, ?4, 99, ?5, ?6, ?7)",
+                params![
+                    STREAM_OWN,
+                    entity,
+                    row_id.as_bytes().as_slice(),
+                    local_hlc - 1,
+                    PAYLOAD_VERSION,
+                    payload,
+                    UNKNOWN_ENTITY
+                ],
+            )
+            .unwrap();
+        store
+            .conn()
+            .execute(
+                "UPDATE sync_outbox SET state = ?1, error_code = ?2",
+                params![FAILED, ERROR_NEEDS_UPDATE],
+            )
+            .unwrap();
+        assert_eq!(store.failed_outbox(10).unwrap(), 1);
+
+        let mut server = Quiet { pushed: Vec::new() };
+        store.sync_once(&mut server).unwrap();
+        let left: i64 = store
+            .conn()
+            .query_row("SELECT count(*) FROM sync_quarantine", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0, "the row this build reads is no longer set aside");
+        assert_eq!(store.failed_outbox(10).unwrap(), 0);
+        // The newer local change won the merge and reached the server.
+        assert!(
+            server
+                .pushed
+                .iter()
+                .any(|op| op.row_id == row_id && op.entity == entity),
+            "the held-back change was pushed"
+        );
+    }
 }

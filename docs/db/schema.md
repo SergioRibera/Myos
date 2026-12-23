@@ -1304,11 +1304,22 @@ Where `crates/store` refines or departs from the sections above.
     remote row.
   - Push answers: `applied` records `server_rev` (the server stored the op
     as sent); `merged` (stored after merging other devices' fields) and
-    `superseded` do not, the stored version arrives by pull.
+    `superseded` do not, the stored version arrives by pull. `rejected`
+    codes (`myos_sync_wire::protocol::reject`): `FUTURE_CLOCK` (at least
+    60 s) and `STORED_UNREADABLE` are queued again with backoff,
+    `REPLAYED` goes again at once under a fresh `op_id`; any other code
+    keeps the entry as failed (`state = 2`), counted by
+    `Store::failed_outbox` and shown with the pending ones before an
+    erase.
   - Each pulled row is applied in a savepoint; unknown entity, undecodable
     payload or a failed constraint sends it to `sync_quarantine` (with op,
     hlc, node) and marks local changes of that row as failed "needs update";
-    the cursor still advances.
+    the cursor still advances. Every `sync_once` first replays the
+    quarantine in revision order (an updated build reads what an older one
+    set aside); applying a row this build reads, by replay or by pull,
+    returns that row's "needs update" entries to the queue so they compete
+    in the merge, and such entries whose row is no longer set aside are
+    queued again (or dropped when a newer pending entry carries the row).
   - Remote applies bump `local_seq`; a row leaving a `day` records it in the
     local `derived_touched_day` so the derived cache recomputes it.
   - Clock: offset to the server clamped to ±24 h; remote clocks more than

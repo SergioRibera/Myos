@@ -329,6 +329,17 @@ impl Store {
         })
     }
 
+    /// Local changes the server refused for good or that wait for an app
+    /// update (counted up to `limit`): they are not on the server.
+    pub fn failed_outbox(&self, limit: u32) -> Result<u32, Error> {
+        let count: i64 = self.conn().query_row(
+            "SELECT count(*) FROM (SELECT 1 FROM sync_outbox WHERE state = 2 LIMIT ?1)",
+            [limit],
+            |row| row.get(0),
+        )?;
+        Ok(u32::try_from(count).unwrap_or(limit))
+    }
+
     /// Pending outbox entries, oldest first.
     pub fn pending_outbox(&self, limit: u32) -> Result<Vec<OutboxEntry>, Error> {
         let mut statement = self.conn().prepare_cached(

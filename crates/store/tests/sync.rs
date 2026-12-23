@@ -47,6 +47,8 @@ struct Server {
     fail_next_push: bool,
     /// Entity whose ops the server rejects.
     reject_entity: Option<u16>,
+    /// The next op is refused with this code (no receipt kept).
+    reject_once: Option<u16>,
     /// Page size the server caps pulls at (0 = no cap).
     page_size: usize,
 }
@@ -58,6 +60,9 @@ impl Server {
         }
         if self.reject_entity == Some(op.entity) {
             return PushResult::Rejected { code: 7 };
+        }
+        if let Some(code) = self.reject_once.take() {
+            return PushResult::Rejected { code };
         }
         let key = (op.entity, op.row_id);
         let incoming_payload = Tlv::decode(&op.payload, 1 << 20).unwrap();
@@ -1172,4 +1177,34 @@ fn trips_and_professional_names_reach_other_devices() {
             .and_then(|summary| summary.owner_name.clone()),
         Some("Martina".to_owned())
     );
+}
+
+#[test]
+fn passing_refusals_are_retried_and_lasting_ones_counted() {
+    use myos_store::reject;
+    // A clock ahead of the server's: queued again for later, not failed.
+    let (mut phone, _tablet, mut link) = pair();
+    session(&mut phone);
+    link.0.borrow_mut().reject_once = Some(reject::FUTURE_CLOCK);
+    let report = phone.sync_once(&mut link).unwrap();
+    assert_eq!((report.retried, report.rejected), (1, 0));
+    assert_eq!(phone.pending_outbox(10).unwrap().len(), 1);
+    assert_eq!(phone.failed_outbox(10).unwrap(), 0);
+
+    // An id the server knows with other content: sent again under a fresh
+    // id in the same round.
+    let (mut laptop, _tablet, mut link) = pair();
+    let id = session(&mut laptop);
+    link.0.borrow_mut().reject_once = Some(reject::REPLAYED);
+    let report = laptop.sync_once(&mut link).unwrap();
+    assert_eq!((report.retried, report.pushed), (1, 1));
+    assert_eq!(laptop.pending_outbox(10).unwrap().len(), 0);
+    assert_eq!(link.0.borrow().rows.len(), 1);
+
+    // Refused for good: kept and counted as failed.
+    link.0.borrow_mut().reject_once = Some(reject::INVALID);
+    laptop.log_set(id, &set(&bench(), 70.0)).unwrap();
+    let report = laptop.sync_once(&mut link).unwrap();
+    assert_eq!(report.rejected, 1);
+    assert_eq!(laptop.failed_outbox(10).unwrap(), 1);
 }
