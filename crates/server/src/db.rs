@@ -21,6 +21,7 @@ mod identity;
 mod jobs;
 mod links;
 mod orgs;
+mod push;
 mod shares;
 mod strava;
 
@@ -32,6 +33,7 @@ pub use identity::{
 };
 pub use jobs::JobReport;
 pub use orgs::OrgDefaults;
+pub use push::{PushEventKind, PushJob};
 pub use shares::ResolvedShare;
 pub use strava::{EventKind, StoredLink, StravaEvent};
 
@@ -45,6 +47,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_strava.sql"),
     include_str!("../migrations/0007_pro_panel.sql"),
     include_str!("../migrations/0008_pro_tools.sql"),
+    include_str!("../migrations/0009_push.sql"),
 ];
 
 /// Largest payload of one row.

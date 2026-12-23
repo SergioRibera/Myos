@@ -74,6 +74,18 @@ targets:
         createIntermediateGroups: true
         excludes:
           - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_NOTIFICATIONS-push"
+        name: ISTMO_NOTIFICATIONS-push
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_OPENER"
+        name: ISTMO_OPENER
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
       - path: "../.istmo/plugins/ISTMO_SECURE_STORAGE"
         name: ISTMO_SECURE_STORAGE
         type: group

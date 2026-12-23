@@ -81,6 +81,9 @@ pub struct Config {
     /// `MYOS_STRAVA_SUBSCRIPTION_ID` and `MYOS_STRAVA_BASE`); the first
     /// four all or none.
     pub strava: Option<crate::strava::StravaConfig>,
+    /// Remote push (`MYOS_PUSH_VAPID_KEY_FILE`, `MYOS_PUSH_CONTACT`; both
+    /// or none).
+    pub push: Option<crate::push::PushSettings>,
 }
 
 impl std::fmt::Debug for Config {
@@ -213,6 +216,7 @@ impl Config {
             crate::http::SiteError::AppId(_) => ConfigError::Invalid("MYOS_APP_ID"),
         })?;
         Ok(Self {
+            push: push(source)?,
             public_url: public_url(source)?,
             strava: strava(source)?,
             database_url: source
@@ -239,6 +243,31 @@ impl Config {
             job_interval_s: number(source, "MYOS_JOB_INTERVAL_S", 600)?,
             site,
         })
+    }
+}
+
+/// The push settings: none, or the VAPID key file and the contact. The key
+/// is checked here so a bad one stops the start.
+fn push(source: &impl Source) -> Result<Option<crate::push::PushSettings>, ConfigError> {
+    const KEY: &str = "MYOS_PUSH_VAPID_KEY_FILE";
+    const CONTACT: &str = "MYOS_PUSH_CONTACT";
+    match (source.get(KEY), source.get(CONTACT)) {
+        (None, None) => Ok(None),
+        (Some(path), Some(contact)) => {
+            let vapid_key_pem = std::fs::read_to_string(&path)
+                .map_err(|source| ConfigError::File { name: KEY, source })?;
+            istmo_push_sender::VapidKey::from_pkcs8_pem(&vapid_key_pem)
+                .map_err(|_| ConfigError::Invalid(KEY))?;
+            if !(contact.starts_with("mailto:") || contact.starts_with("https://")) {
+                return Err(ConfigError::Invalid(CONTACT));
+            }
+            Ok(Some(crate::push::PushSettings {
+                vapid_key_pem,
+                contact,
+            }))
+        }
+        (None, Some(_)) => Err(ConfigError::Missing(KEY)),
+        (Some(_), None) => Err(ConfigError::Missing(CONTACT)),
     }
 }
 
@@ -361,5 +390,43 @@ mod tests {
             ("MYOS_SMTP_URL", "smtps://h"),
         ]);
         assert!(Config::from_source(&half_smtp).is_err());
+        assert!(config.push.is_none());
+        let half_push = HashMap::from([
+            ("MYOS_AUTH_SECRET", secret.as_str()),
+            ("MYOS_DATABASE_URL", "x"),
+            ("MYOS_PUSH_CONTACT", "mailto:ops@example.com"),
+        ]);
+        assert!(matches!(
+            Config::from_source(&half_push),
+            Err(ConfigError::Missing("MYOS_PUSH_VAPID_KEY_FILE"))
+        ));
+    }
+
+    #[test]
+    fn push_reads_a_vapid_key_file() {
+        let secret = STANDARD.encode([3_u8; 32]);
+        let generated = istmo_push_sender::VapidKey::generate().expect("key");
+        let path = std::env::temp_dir().join(format!("myos-vapid-{}.pem", std::process::id()));
+        std::fs::write(&path, &generated.pkcs8_pem).expect("write");
+        let path_text = path.to_string_lossy().into_owned();
+        let source = HashMap::from([
+            ("MYOS_AUTH_SECRET", secret.as_str()),
+            ("MYOS_DATABASE_URL", "x"),
+            ("MYOS_PUSH_VAPID_KEY_FILE", path_text.as_str()),
+            ("MYOS_PUSH_CONTACT", "mailto:ops@example.com"),
+        ]);
+        let push = Config::from_source(&source)
+            .expect("valid")
+            .push
+            .expect("push");
+        assert_eq!(push.contact, "mailto:ops@example.com");
+        let bad_contact = HashMap::from([
+            ("MYOS_AUTH_SECRET", secret.as_str()),
+            ("MYOS_DATABASE_URL", "x"),
+            ("MYOS_PUSH_VAPID_KEY_FILE", path_text.as_str()),
+            ("MYOS_PUSH_CONTACT", "ops@example.com"),
+        ]);
+        assert!(Config::from_source(&bad_contact).is_err());
+        std::fs::remove_file(&path).expect("remove");
     }
 }

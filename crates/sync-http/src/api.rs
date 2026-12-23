@@ -391,6 +391,23 @@ impl ApiClient {
         self.empty(&Method::Delete, "/v1/account/deletion", None::<&()>, true)
     }
 
+    // Push.
+
+    /// Whether the server sends push messages, and its VAPID key.
+    pub fn push_config(&self) -> Result<myos_api::push::PushConfig, ApiError> {
+        self.json(&Method::Get, "/v1/push/config", None::<&()>, true)
+    }
+
+    /// Register this session's push target.
+    pub fn register_push(&self, request: &myos_api::push::RegisterPush) -> Result<(), ApiError> {
+        self.empty(&Method::Put, "/v1/push/target", Some(request), true)
+    }
+
+    /// Remove this session's push target.
+    pub fn unregister_push(&self) -> Result<(), ApiError> {
+        self.empty(&Method::Delete, "/v1/push/target", None::<&()>, true)
+    }
+
     /// Publish the device's summary for professionals.
     pub fn publish_summary(&self, summary: &PublishSummary) -> Result<(), ApiError> {
         self.empty(&Method::Put, "/v1/summary", Some(summary), true)

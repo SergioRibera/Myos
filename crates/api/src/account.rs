@@ -67,4 +67,7 @@ pub struct AccountExport {
     pub deliveries: Vec<DeliveryInfo>,
     /// Number of synced rows the server holds.
     pub synced_rows: i64,
+    /// Push targets of the account's sessions (never their endpoints).
+    #[serde(default)]
+    pub push_targets: Vec<crate::push::PushTargetInfo>,
 }

@@ -38,6 +38,11 @@ ureq = { version = "3.5", default-features = false, features = ["rustls", "json"
 jiff = { version = "1.0", default-features = false, features = ["std"] }
 uuid = { version = "1.29", features = ["v7"] }
 webpki-roots = "1.0"
+# Remote push to UnifiedPush and Web Push endpoints (RFC 8030 / 8291 / 8292).
+istmo-push-sender = "0.1.1-alpha.14"
+# The push sender's HTTP client, built here with a resolver that keeps
+# only public addresses and without redirects (endpoints come from devices).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"] }
 
 [lints.rust]
 missing_docs = "warn"

@@ -2,6 +2,9 @@
 //! with the `dev-auth` feature, `MYOS_DEV_TOKENS` (`token=uuid,…`) adds
 //! static development tokens.
 //!
+//! `myos-server vapid-key` prints a new VAPID key pair for remote push
+//! (the PKCS#8 PEM to keep as a secret, then the public key) and exits.
+//!
 //! `myos-server strava-subscription create|show|delete <id>` manages the
 //! Strava webhook subscription (one per application) and exits; `create`
 //! needs the server running at `MYOS_PUBLIC_URL`, since Strava calls its
@@ -37,8 +40,12 @@ enum StartError {
     Listen(#[source] std::io::Error),
     #[error("Strava setup failed")]
     Strava(#[from] myos_server::strava::StravaError),
-    #[error("usage: myos-server strava-subscription create|show|delete <id>")]
+    #[error("usage: myos-server vapid-key | strava-subscription create|show|delete <id>")]
     Usage,
+    #[error("push setup failed")]
+    Push(#[from] myos_server::push::PushSetupError),
+    #[error("cannot generate a VAPID key")]
+    Vapid(#[source] istmo_push_sender::CredentialsError),
     #[error("{0} is required for this command")]
     Needs(&'static str),
 }
@@ -87,6 +94,28 @@ fn mailer(config: &Config) -> Result<Arc<dyn Mailer>, StartError> {
     Ok(Arc::new(NoMailer))
 }
 
+/// `vapid-key`: a new key pair on standard output.
+fn print_vapid_key() -> Result<(), StartError> {
+    let generated = istmo_push_sender::VapidKey::generate().map_err(StartError::Vapid)?;
+    #[expect(clippy::print_stdout, reason = "the command's output is the key")]
+    {
+        print!("{}", generated.pkcs8_pem);
+        println!("public key: {}", generated.public_key);
+    }
+    Ok(())
+}
+
+/// The push worker, when a VAPID key is configured.
+fn start_push(state: AppState, config: &Config, db: &Db) -> Result<AppState, StartError> {
+    let Some(settings) = &config.push else {
+        tracing::warn!("no VAPID key configured: remote push is off");
+        return Ok(state);
+    };
+    let push = Arc::new(myos_server::push::Pusher::new(settings)?);
+    tokio::spawn(Arc::clone(&push).run(db.clone()));
+    Ok(state.with_push(push))
+}
+
 /// What the HTTP layer needs of the settings.
 fn http_config(config: &Config) -> HttpConfig {
     HttpConfig {
@@ -104,13 +133,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
+    // The key generator needs no other setting.
+    if std::env::args().nth(1).as_deref() == Some("vapid-key") {
+        return Ok(print_vapid_key()?);
+    }
     let mut config = Config::from_source(&Env).map_err(StartError::Config)?;
     let mut args = std::env::args().skip(1);
     if let Some(command) = args.next() {
-        if command != "strava-subscription" {
-            return Err(StartError::Usage.into());
+        match command.as_str() {
+            "strava-subscription" => strava_subscription(&config, args).await?,
+            _ => return Err(StartError::Usage.into()),
         }
-        strava_subscription(&config, args).await?;
         return Ok(());
     }
     let tls = DbTls::new(config.database_ca.as_deref()).map_err(StartError::Database)?;
@@ -171,6 +204,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         None => state,
     };
+
+    let state = start_push(state, &config, &db)?;
 
     let interval = Duration::from_secs(config.job_interval_s.max(60));
     let tombstone_days = config.tombstone_days;

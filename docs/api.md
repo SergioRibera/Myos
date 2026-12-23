@@ -111,7 +111,7 @@ signs in again. Refreshing a token of a deleted account answers `410`.
 | Route | Auth | Body | Answer |
 |---|---|---|---|
 | `GET /v1/account` | bearer | — | `AccountInfo`: user id, 32-byte account key (natural-id rewrite, `Store::attach_account`), `id_epoch`, pending deletion |
-| `GET /v1/account/export` | bearer | — | `AccountExport`: identities, sessions, profile, memberships, links and grants, consent history, read audit, deliveries, synced row count |
+| `GET /v1/account/export` | bearer | — | `AccountExport`: identities, sessions, profile, memberships, links and grants, consent history, read audit, deliveries, synced row count, push targets (provider, topics, language, times; never the endpoint or its keys) |
 | `POST /v1/account/deletion` | bearer | — | `DeletionScheduled`: due in 30 days; every link and grant ends now, writes freeze |
 | `DELETE /v1/account/deletion` | bearer | — | `204`; ended links stay ended |
 | `PUT /v1/summary` | bearer | `PublishSummary` | `204`: the device's last session day, week adherence and alerts, for professionals |
@@ -307,3 +307,50 @@ is always kept.
   `sport_type`, start, the athlete's UTC offset, elapsed seconds, distance in
   meters, average and highest heart rate, deleted. Nothing else of the
   athlete is read or kept (no names, routes, photos).
+
+## Push (`/v1/push`)
+
+A signed-in session registers where the server may wake it while the app
+is closed: a UnifiedPush endpoint (a distributor app on Android: ntfy,
+Sunup) or a browser's Web Push subscription. One target per session;
+signing out, ending the session (from any device, a reused refresh token,
+an identity removed), its refresh expiry and the account's purge remove
+it. An endpoint registered by another session (another account on the
+same device) leaves the session that had it.
+
+| Route | Auth | Body | Answer |
+|---|---|---|---|
+| `GET /v1/push/config` | bearer | — | `PushConfig`: whether the server sends push (`MYOS_PUSH_*`) and its VAPID public key (base64url), which distributors and browsers subscribe with |
+| `PUT /v1/push/target` | bearer (a session; development tokens: `forbidden`) | `RegisterPush`: provider (`unified_push`, `web_push`), endpoint (`http(s)`, at most 2048 characters), `p256dh` (65-byte P-256 point) and `auth` (16 bytes), both base64url, topics (`professionals`, `client_alerts`), language (`en`, `es`) | `204`; `provider_not_configured` without push; allowed while a deletion is pending (its reminders reach the device) |
+| `DELETE /v1/push/target` | bearer (a session) | — | `204`; `not_found` without one |
+
+What is sent, to whom and when:
+
+| Event | Recipient | Topic | When | Tap opens |
+|---|---|---|---|---|
+| A delivery (routine, plan, phases, comment, report) | the client | `professionals` | its `deliver_at`, else at once | `myos://open/professionals` |
+| A request for more data | the client | `professionals` | at once | `myos://open/professionals` |
+| An alert new in a client's summary | each professional with a live grant of the alert's category | `client_alerts` | at once, once a day at most per professional, client and alert | `myos://open/client/<client id>` |
+| The account's deletion | the account | none (always) | 7 days and 1 day before the purge | `myos://open/account-deletion` |
+
+- **Checked again before sending.** An event fans out to the targets
+  present when it is due and is checked again before every attempt: a
+  delivery answered or withdrawn, a grant revoked or expired, a link
+  ended, a request answered, an alert resolved or gone, a deletion
+  cancelled sends nothing.
+- **Content.** Neutral, lock-screen safe texts in the target's language
+  ("Tu profesional te envió algo · Ábrelo en Myos para verlo.", "Un
+  cliente tiene una alerta nueva"): no names, no titles, no health data.
+  The body is encrypted to the device (RFC 8291) and marked private, so
+  the lock screen shows the app's name only; the app reads the details
+  from the server when it opens. One notification id per event, so a
+  retry replaces rather than repeats it. Channels: `professionals`,
+  `client_alerts`, `account`.
+- **Delivery.** A worker sends due jobs (woken by deliveries, requests and
+  summaries, else every minute). `429` / `5xx` / network failures are
+  retried after the service's `Retry-After` or 30 s doubling (at most 6 h,
+  eight tries); `404` / `410` and endpoints this server never posts to
+  delete the target; anything else gives the send up. Endpoints are only
+  posted to over `https`, at public addresses (checked again after DNS
+  resolution), without following redirects. Neither endpoints, keys nor
+  texts are logged.

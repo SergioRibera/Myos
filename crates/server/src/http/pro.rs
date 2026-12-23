@@ -251,12 +251,12 @@ async fn create_delivery(
     Body(request): Body<CreateDelivery>,
 ) -> ApiResult<DeliveryInfo> {
     request.validate()?;
-    json(
-        state
-            .db
-            .create_delivery(principal.user, client, &request)
-            .await?,
-    )
+    let delivery = state
+        .db
+        .create_delivery(principal.user, client, &request)
+        .await?;
+    state.wake_push();
+    json(delivery)
 }
 
 async fn create_org(
@@ -448,12 +448,12 @@ async fn request_access(
     Body(request): Body<myos_api::links::RequestAccess>,
 ) -> ApiResult<Uuid> {
     request.validate()?;
-    json(
-        state
-            .db
-            .request_access(principal.user, client, &request)
-            .await?,
-    )
+    let id = state
+        .db
+        .request_access(principal.user, client, &request)
+        .await?;
+    state.wake_push();
+    json(id)
 }
 
 async fn archive_client(

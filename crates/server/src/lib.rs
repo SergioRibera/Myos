@@ -11,5 +11,6 @@ pub mod identity;
 pub mod limit;
 pub mod mail;
 pub mod oidc;
+pub mod push;
 pub mod secret;
 pub mod strava;

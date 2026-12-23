@@ -202,6 +202,7 @@ fn answer(state: &mut Server, method: &str, path: &str, body: &[u8]) -> (u16, St
             access_audit: Vec::new(),
             deliveries: Vec::new(),
             synced_rows: 1_204,
+            push_targets: Vec::new(),
         })),
         ("DELETE", path) if path.starts_with("/v1/grants/") => {
             if let Ok(id) = path.trim_start_matches("/v1/grants/").parse() {

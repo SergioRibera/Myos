@@ -13,6 +13,7 @@ pub mod common;
 pub mod deliveries;
 pub mod links;
 pub mod orgs;
+pub mod push;
 pub mod report;
 pub mod shares;
 pub mod strava;

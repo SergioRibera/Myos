@@ -80,6 +80,10 @@ impl Db {
             "DELETE FROM auth_nonce WHERE expires_at < now()",
             "DELETE FROM email_code WHERE created_at < now() - interval '1 day'",
             "DELETE FROM auth_refresh_used WHERE used_at < now() - interval '90 days'",
+            // Targets of sessions past their refresh expiry (ended sessions
+            // take theirs at once).
+            "DELETE FROM push_target t USING auth_session s
+             WHERE s.id = t.session_id AND s.refresh_expires_at < now()",
             "DELETE FROM auth_session
              WHERE (revoked_at < now() - interval '90 days' AND revoke_reason <> 5)
                 OR (revoked_at IS NULL AND refresh_expires_at < now() - interval '90 days')",

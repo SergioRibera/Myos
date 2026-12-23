@@ -113,6 +113,25 @@ impl Cluster {
         assert!(output.status.success(), "psql failed: {sql}");
     }
 
+    /// The single value `sql` returns, run as the superuser on `myos`.
+    pub(crate) fn scalar(&self, sql: &str) -> String {
+        let output = Command::new("psql")
+            .args([
+                "-h",
+                self.dir.to_str().unwrap(),
+                "-U",
+                "postgres",
+                "-d",
+                "myos",
+                "-tAc",
+                sql,
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "psql failed: {sql}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
     /// Connection settings of the runtime role.
     pub(crate) fn config(&self) -> tokio_postgres::Config {
         self.config_as("myos_app")
@@ -271,6 +290,8 @@ pub(crate) struct Server {
     pub(crate) mailer: MemoryMailer,
     /// Codes the fake provider exchanges.
     pub(crate) exchange: Arc<FakeExchange>,
+    /// The push sender, when started with push (its rounds run by hand).
+    pub(crate) push: Option<Arc<myos_server::push::Pusher>>,
     /// The cluster (dropped last).
     pub(crate) cluster: Cluster,
 }
@@ -297,7 +318,13 @@ impl Server {
 
     /// Server with development `tokens` and `rates`.
     pub(crate) fn start_with(tokens: DevTokens, rates: Rates) -> Option<Self> {
-        Self::start_full(tokens, rates, None).map(|(server, _)| server)
+        Self::start_full(tokens, rates, None, false).map(|(server, _)| server)
+    }
+
+    /// Server with development `tokens`, generous rates and remote push
+    /// to local endpoints (no worker: tests run rounds).
+    pub(crate) fn start_push(tokens: DevTokens) -> Option<Self> {
+        Self::start_full(tokens, generous(), None, true).map(|(server, _)| server)
     }
 
     /// Server with development `tokens`, generous rates and Strava at
@@ -306,7 +333,7 @@ impl Server {
         tokens: DevTokens,
         strava: myos_server::strava::StravaConfig,
     ) -> Option<(Self, Arc<myos_server::strava::Strava>)> {
-        Self::start_full(tokens, generous(), Some(strava))
+        Self::start_full(tokens, generous(), Some(strava), false)
             .map(|(server, strava)| (server, strava.expect("configured")))
     }
 
@@ -314,6 +341,7 @@ impl Server {
         tokens: DevTokens,
         rates: Rates,
         strava: Option<myos_server::strava::StravaConfig>,
+        push: bool,
     ) -> Option<(Self, Option<Arc<myos_server::strava::Strava>>)> {
         let cluster = Cluster::start()?;
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -357,6 +385,20 @@ impl Server {
             }
             None => state,
         };
+        let push = push.then(|| {
+            let key = istmo_push_sender::VapidKey::generate().unwrap();
+            Arc::new(
+                myos_server::push::Pusher::new_for_local_tests(&myos_server::push::PushSettings {
+                    vapid_key_pem: key.pkcs8_pem,
+                    contact: "mailto:ops@myos.example".to_owned(),
+                })
+                .unwrap(),
+            )
+        });
+        let state = match &push {
+            Some(push) => state.with_push(Arc::clone(push)),
+            None => state,
+        };
         let listener = runtime
             .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
             .unwrap();
@@ -376,6 +418,7 @@ impl Server {
                 base: format!("http://{address}"),
                 mailer,
                 exchange,
+                push,
                 cluster,
             },
             strava,

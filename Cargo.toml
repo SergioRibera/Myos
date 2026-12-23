@@ -46,8 +46,10 @@ istmo-google-sign-in  = "0.1.1-alpha.14"
 istmo-web-auth        = "0.1.1-alpha.14"
 # Device settings (the platform key-value store).
 istmo-data-store      = "0.1.1-alpha.14"
-# Reminders.
-istmo-notifications   = "0.1.1-alpha.14"
+# Reminders, and remote push through UnifiedPush (no Google services).
+istmo-notifications   = { version = "0.1.1-alpha.14", features = ["push-unifiedpush"] }
+# Opens the store page of a push distributor.
+istmo-opener          = "0.1.1-alpha.14"
 # Health Connect / HealthKit: only the record groups the app imports
 # (workouts, weigh-ins and body fat, sleep, cycle) and the weigh-ins it
 # writes back.
@@ -126,30 +128,31 @@ unused_async_trait_impl = "allow"
 # plugin, the Kotlin runtime (`android/settings.gradle.kts`) and the Swift
 # package (`ios/project.yml`) are built from that revision too.
 [patch.crates-io]
-istmo                = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-android        = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-build          = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-core           = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-ios            = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-macros         = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-plugins        = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-plugins-schema = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-share          = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-clipboard      = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-barcode-scanner = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-file-picker    = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-window         = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-data-store     = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-google-sign-in = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-haptics        = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-health         = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-i18n           = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-notifications  = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-opener         = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-web-auth       = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-back           = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-apple-sign-in  = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
-istmo-secure-storage = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
+istmo                = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-android        = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-build          = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-core           = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-ios            = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-macros         = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-plugins        = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-plugins-schema = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-share          = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-clipboard      = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-barcode-scanner = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-file-picker    = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-window         = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-data-store     = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-google-sign-in = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-haptics        = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-health         = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-i18n           = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-notifications  = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-opener         = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-web-auth       = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-back           = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-apple-sign-in  = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-secure-storage = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
+istmo-push-sender    = { git = "https://github.com/SergioRibera/istmo", rev = "bacc7fdf8d5a68d1989478dfa8bb338ba45cf3ff" }
 
 # Line tables keep backtraces readable while cutting the debug info that
 # dominates the size of `target/` for this many crates.

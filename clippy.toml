@@ -1,0 +1,2 @@
+# Product names written as prose in docs, not code.
+doc-valid-idents = ["UnifiedPush", ".."]

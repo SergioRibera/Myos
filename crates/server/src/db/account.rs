@@ -187,6 +187,8 @@ impl Db {
             // The Strava link itself goes once its tokens are revoked at
             // Strava (the Strava worker ends links of deleted accounts).
             "DELETE FROM strava_activity WHERE user_id = $1",
+            // Push targets go with their sessions below.
+            "DELETE FROM push_event WHERE recipient = $1",
         ] {
             tx.execute(sql, &[&user]).await?;
         }
@@ -317,6 +319,7 @@ impl Db {
             .query_one("SELECT count(*) FROM sync_row WHERE user_id = $1", &[&user])
             .await?
             .get(0);
+        let push_targets = super::push::load_targets(&tx, user).await?;
         tx.commit().await?;
         Ok(AccountExport {
             user_id: user,
@@ -331,6 +334,7 @@ impl Db {
             access_audit,
             deliveries,
             synced_rows,
+            push_targets,
         })
     }
 }

@@ -52,6 +52,7 @@ migration run and the runtime check.
 | `MYOS_STRAVA_WEBHOOK_SECRET` | with Strava | the webhook's last path segment (`/strava/webhook/<secret>`), 24 or more of `A-Z a-z 0-9 - _`: events carry no signature, so only who knows the URL can post them |
 | `MYOS_STRAVA_SUBSCRIPTION_ID` | no | the webhook subscription's id (shown by `strava-subscription create` / `show`); once set, events of any other subscription are refused |
 | `MYOS_STRAVA_BASE` | no | Strava's address, default `https://www.strava.com` (`http` only to a loopback address, for tests) |
+| `MYOS_PUSH_VAPID_KEY_FILE`, `MYOS_PUSH_CONTACT` | no (both or none) | remote push (`docs/api.md`, Push): the PKCS#8 PEM file of the server's VAPID key (P-256) and a `mailto:` or `https://` contact push services may reach. Keep the key: changing it makes every device subscribe again. Without them push is off and devices are told so |
 | `RUST_LOG` | no | log filter (`tracing`), e.g. `info` |
 
 A database on another host is always reached over verified TLS (rustls with
@@ -81,6 +82,26 @@ checks the handshake within two seconds). Put the id it prints in
 `MYOS_STRAVA_SUBSCRIPTION_ID` and restart. Changing the path secret means
 deleting and creating the subscription again.
 
+## Push
+
+UnifiedPush and Web Push carry the server's VAPID key (RFC 8292): some
+UnifiedPush distributors refuse messages without it, and browsers always
+do. Generate it once and keep the PEM as a secret:
+
+```sh
+myos-server vapid-key > vapid.pem        # the PEM, then "public key: …"
+# or with OpenSSL:
+openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out vapid.pem
+```
+
+Set `MYOS_PUSH_VAPID_KEY_FILE=vapid.pem` and `MYOS_PUSH_CONTACT=mailto:…`.
+The worker starts with the server; each instance claims jobs under a
+five-minute lease (`FOR UPDATE SKIP LOCKED`), so several instances never
+send the same job twice at once. No Firebase or Apple account is
+involved: UnifiedPush distributors (ntfy, Sunup; a self-hosted ntfy works
+the same) deliver to Android, and the server posts to whatever endpoint
+the device registered, only at public `https` addresses.
+
 ## Jobs
 
 Every `MYOS_JOB_INTERVAL_S` seconds, each in its own transaction under a
@@ -95,6 +116,9 @@ every job is idempotent):
 4. Tombstones older than `MYOS_TOMBSTONE_DAYS` are deleted and each
    account's horizon rises to the newest purged revision.
 5. Push receipts older than 30 days are deleted.
+
+Push targets of sessions past their refresh expiry go with the sign-in
+leftovers (step 2); ended sessions take theirs at once.
 
 ## Logs
 

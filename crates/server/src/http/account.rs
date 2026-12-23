@@ -86,6 +86,8 @@ async fn publish_summary(
 ) -> Result<StatusCode, ApiError> {
     summary.validate()?;
     state.db.publish_summary(principal.user, &summary).await?;
+    // New alerts reach the professionals who may see them.
+    state.wake_push();
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -11,6 +11,7 @@
 mod account;
 mod auth;
 mod pro;
+mod push;
 mod shares;
 mod site;
 mod strava;
@@ -92,6 +93,8 @@ pub struct AppState {
     pub config: Arc<HttpConfig>,
     /// Strava, when configured.
     pub strava: Option<Arc<crate::strava::Strava>>,
+    /// Remote push, when configured.
+    pub push: Option<Arc<crate::push::Pusher>>,
     users: Arc<UserSlots>,
     limits: Arc<Limits>,
 }
@@ -112,7 +115,22 @@ impl AppState {
             limits: Arc::new(Limits::from(config.rates)),
             config: Arc::new(config),
             strava: None,
+            push: None,
             users: Arc::default(),
+        }
+    }
+
+    /// The same state with remote push.
+    #[must_use]
+    pub fn with_push(mut self, push: Arc<crate::push::Pusher>) -> Self {
+        self.push = Some(push);
+        self
+    }
+
+    /// Something was queued for push: let the worker look now.
+    pub(crate) fn wake_push(&self) {
+        if let Some(push) = &self.push {
+            push.wake.notify_one();
         }
     }
 
@@ -347,10 +365,11 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// Writes still allowed while a deletion is pending: cancelling it,
-/// signing out.
+/// signing out, and the push target (deletion reminders reach it).
 fn allowed_while_frozen(method: &Method, path: &str) -> bool {
     *method == Method::GET
         || path == "/v1/account/deletion"
+        || path == "/v1/push/target"
         || path.starts_with("/v1/auth/sign-out")
         || (*method == Method::DELETE && path.starts_with("/v1/auth/sessions/"))
 }
@@ -423,6 +442,7 @@ pub fn router(state: AppState) -> Router {
                 .merge(pro::routes())
                 .merge(shares::routes())
                 .merge(strava::routes())
+                .merge(push::routes())
                 .layer(DefaultBodyLimit::max(myos_api::common::BODY_LIMIT)),
         )
         .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))
@@ -519,6 +539,7 @@ mod tests {
         assert!(allowed_while_frozen(&Method::POST, "/v1/auth/sign-out"));
         assert!(allowed_while_frozen(&Method::GET, "/v1/account/export"));
         assert!(!allowed_while_frozen(&Method::POST, "/v1/push"));
+        assert!(allowed_while_frozen(&Method::PUT, "/v1/push/target"));
         assert_eq!(
             status_of(myos_api::ErrorCode::AccountDeleted),
             axum::http::StatusCode::GONE
