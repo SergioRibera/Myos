@@ -1968,3 +1968,59 @@ fn answered_suggestions_are_empty_before_any_answer() {
         Screen::Empty(Empty::NothingYet)
     );
 }
+
+#[test]
+fn a_period_moves_and_a_day_log_is_read_and_deleted() {
+    use jiff::ToSpan;
+    use myos_core::cycle::{CycleDayLog, CycleSettings, Flow, Period, Toggle};
+
+    let parts = Parts::new();
+    let harness = parts.start();
+    harness
+        .app
+        .settings()
+        .set_profile(&Profile {
+            birth_year: Some(1995),
+            sex: Some(Sex::Female),
+            height: None,
+            max_heart_rate: None,
+            resting_heart_rate: None,
+            somatotype: None,
+        })
+        .unwrap();
+    let wellbeing = harness.app.wellbeing();
+    wellbeing
+        .set_cycle_settings(&CycleSettings {
+            tracking: Some(Toggle::On),
+            ..CycleSettings::default()
+        })
+        .unwrap();
+    let today = harness.app.core.clock().today();
+    let start = today.checked_sub(3.days()).unwrap();
+    wellbeing.record_period(&Period::starting(start)).unwrap();
+    let earlier = today.checked_sub(4.days()).unwrap();
+    wellbeing
+        .change_period(
+            start,
+            &Period {
+                end: Some(today),
+                ..Period::starting(earlier)
+            },
+        )
+        .unwrap();
+    let Screen::Ready(view) = wellbeing.cycle() else {
+        panic!("cycle")
+    };
+    assert_eq!(view.periods.len(), 1);
+    assert_eq!(view.periods[0].start, earlier);
+    assert_eq!(view.periods[0].end, Some(today));
+    assert_eq!(view.context, None);
+
+    assert_eq!(wellbeing.cycle_day(today).unwrap(), None);
+    let mut log = CycleDayLog::new(today);
+    log.flow = Some(Flow::Light);
+    wellbeing.log_day(&log).unwrap();
+    assert_eq!(wellbeing.cycle_day(today).unwrap(), Some(log));
+    wellbeing.delete_cycle_day(today).unwrap();
+    assert_eq!(wellbeing.cycle_day(today).unwrap(), None);
+}

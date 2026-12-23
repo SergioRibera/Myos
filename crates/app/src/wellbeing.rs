@@ -46,9 +46,14 @@ pub struct CycleView {
     pub fertile: FertileOutlook,
     /// Recorded periods, newest first.
     pub periods: Vec<Period>,
-    /// Day logs of the last cycle window.
+    /// Day logs of the last [`CYCLE_LOG_DAYS`] days.
     pub days: Vec<CycleDayLog>,
+    /// Contraception, regularity and life stage in force today.
+    pub context: Option<CycleContext>,
 }
+
+/// Days of day logs the cycle screen reads (the calendar's months).
+pub const CYCLE_LOG_DAYS: i64 = 120;
 
 /// Check-in and cycle use cases.
 #[derive(Debug)]
@@ -140,7 +145,7 @@ impl<B: Backend> Wellbeing<B> {
                 return Ok(None);
             }
             let first = today
-                .checked_sub(jiff::Span::new().days(45))
+                .checked_sub(jiff::Span::new().days(CYCLE_LOG_DAYS))
                 .unwrap_or(today);
             let span = DaySpan::new(first, today).ok_or(myos_store::Error::OutOfRange("span"))?;
             let mut periods = store.periods()?.rows;
@@ -153,6 +158,8 @@ impl<B: Backend> Wellbeing<B> {
                 outlook,
                 periods,
                 days: store.cycle_days(span)?.rows,
+                context: myos_core::cycle::context_on(&store.cycle_contexts()?.rows, today)
+                    .copied(),
             }))
         });
         match result {
@@ -209,6 +216,36 @@ impl<B: Backend> Wellbeing<B> {
         self.core
             .db
             .write("delete period", |store| store.delete_period(start))?;
+        self.publish_status();
+        Ok(())
+    }
+
+    /// Move the period that started on `start` to `period` (another start
+    /// day replaces it), in one write.
+    pub fn change_period(&self, start: Date, period: &Period) -> Result<(), AppError> {
+        self.core.db.write("change period", |store| {
+            if period.start != start {
+                store.delete_period(start)?;
+            }
+            store.record_period(period)
+        })?;
+        self.publish_status();
+        Ok(())
+    }
+
+    /// The log of `day`, if any.
+    pub fn cycle_day(&self, day: Date) -> Result<Option<CycleDayLog>, AppError> {
+        self.core.db.read("read cycle day", |store| {
+            let span = DaySpan::new(day, day).ok_or(myos_store::Error::OutOfRange("day"))?;
+            Ok(store.cycle_days(span)?.rows.pop())
+        })
+    }
+
+    /// Delete the log of `day`.
+    pub fn delete_cycle_day(&self, day: Date) -> Result<(), AppError> {
+        self.core
+            .db
+            .write("delete cycle day", |store| store.delete_cycle_day(day))?;
         self.publish_status();
         Ok(())
     }

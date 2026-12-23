@@ -228,12 +228,16 @@ fn colors(kind: Option<CycleDayKind>, palette: &Palette) -> (Color, Color) {
     }
 }
 
-/// The dashed ring of an expected period or an estimated ovulation day.
-fn dashed_ring(color: Color) -> RenderCallback {
+/// The dashed ring of an expected period or an estimated ovulation day,
+/// over the day's fill.
+fn dashed_ring(color: Color, fill: Color) -> RenderCallback {
     RenderCallback::new(move |ctx: &mut FillRenderContext| {
         if let RenderTarget::Background { canvas, .. } = &ctx.target {
             let mut paint = Paint::default();
             paint.set_anti_alias(true);
+            paint.set_style(PaintStyle::Fill);
+            paint.set_color(fill);
+            canvas.draw_oval(SkRect::new(0., 0., DOT, DOT), &paint);
             paint.set_style(PaintStyle::Stroke);
             paint.set_stroke_width(Stroke::REGULAR * 1.5);
             paint.set_color(color);
@@ -292,9 +296,20 @@ impl Component for CycleCell {
             None
         };
         let dashed = match self.kind {
-            Some(CycleDayKind::PredictedPeriod) if !self.today => Some(dashed_ring(palette.excess)),
-            Some(CycleDayKind::Ovulation) if !self.today => Some(dashed_ring(palette.deficit)),
+            Some(CycleDayKind::PredictedPeriod) if !self.today => {
+                Some(dashed_ring(palette.excess, fill))
+            }
+            Some(CycleDayKind::Ovulation) if !self.today => {
+                Some(dashed_ring(palette.deficit, fill))
+            }
             _ => None,
+        };
+        let pressed_fill = use_press_fill(fill);
+        // A dashed day paints its fill under the ring itself.
+        let circle_fill = if dashed.is_some() {
+            fill.with_a(0)
+        } else {
+            pressed_fill
         };
         let date = self.date;
         let on_press = self
@@ -307,7 +322,7 @@ impl Component for CycleCell {
             .height(Size::px(DOT))
             .center()
             .corner_radius(DOT / 2.)
-            .background(use_press_fill(fill))
+            .background(circle_fill)
             .border(press.focus_border(palette.accent, true).or(ring))
             .child(
                 label()
