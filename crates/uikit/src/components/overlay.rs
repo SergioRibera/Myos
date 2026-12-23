@@ -43,8 +43,8 @@ type OverlayEntries = Rc<RefCell<Vec<(u64, Option<Action>)>>>;
 /// The dialogs and sheets open over the window, innermost last.
 ///
 /// The app's back handling asks it first: the system back closes the
-/// innermost overlay, and Escape (which the overlay handles itself) must
-/// not also navigate. Provided once at the root with
+/// innermost overlay, and Escape (which only the innermost overlay
+/// answers, itself) must not also navigate. Provided once at the root with
 /// [`use_provide_overlays`]; without it overlays work the same and nothing
 /// is tracked.
 #[derive(Clone)]
@@ -104,9 +104,30 @@ pub fn use_overlays() -> Option<Overlays> {
     try_consume_context::<Overlays>()
 }
 
+/// An overlay's place among the open ones.
+#[derive(Clone)]
+struct OverlayEntry {
+    tracked: Option<(Overlays, u64)>,
+}
+
+impl OverlayEntry {
+    /// Whether this overlay is the innermost open one: only that one
+    /// answers Escape, so a dialog over a sheet closes alone. Untracked
+    /// overlays (no root tracker, inline previews) answer it themselves.
+    fn is_top(&self) -> bool {
+        self.tracked.as_ref().is_none_or(|(overlays, id)| {
+            overlays
+                .entries
+                .borrow()
+                .last()
+                .is_some_and(|(top, _)| top == id)
+        })
+    }
+}
+
 /// Register the overlay rendering this hook while it is mounted (window
 /// overlays only: inline previews are not open over anything).
-fn use_overlay_entry(presentation: Presentation, on_dismiss: Option<&Action>) {
+fn use_overlay_entry(presentation: Presentation, on_dismiss: Option<&Action>) -> OverlayEntry {
     let overlays = use_overlays().filter(|_| presentation == Presentation::Overlay);
     let id = use_hook({
         let overlays = overlays.clone();
@@ -130,6 +151,9 @@ fn use_overlay_entry(presentation: Presentation, on_dismiss: Option<&Action>) {
     {
         entry.1 = on_dismiss.cloned();
     }
+    let entry = OverlayEntry {
+        tracked: overlays.clone().zip(id),
+    };
     use_drop(move || {
         if let (Some(mut overlays), Some(id)) = (overlays, id) {
             overlays
@@ -140,6 +164,7 @@ fn use_overlay_entry(presentation: Presentation, on_dismiss: Option<&Action>) {
             overlays.open.set(count);
         }
     });
+    entry
 }
 
 /// Full-size layer under an overlay: a dimming layer at `dim` opacity under
@@ -230,7 +255,7 @@ const PANEL_PADDING: f32 = Space::XXL;
 
 impl Component for FloatingPanel {
     fn render(&self) -> impl IntoElement {
-        use_overlay_entry(self.presentation, self.on_dismiss.as_ref());
+        let entry = use_overlay_entry(self.presentation, self.on_dismiss.as_ref());
         let palette = use_theme().palette;
         let environment = use_environment();
         let compact = use_width_class() == WidthClass::Compact;
@@ -277,6 +302,7 @@ impl Component for FloatingPanel {
             .on_press(|e: Event<PressEventData>| e.stop_propagation())
             .on_global_key_down(move |e: Event<KeyboardEventData>| {
                 if e.key == Key::Named(NamedKey::Escape)
+                    && entry.is_top()
                     && let Some(on_escape) = &on_escape
                 {
                     on_escape.call();
@@ -630,7 +656,7 @@ impl Component for BottomSheet {
         reason = "one gesture state machine reads best in one place"
     )]
     fn render(&self) -> impl IntoElement {
-        use_overlay_entry(self.presentation, self.on_dismiss.as_ref());
+        let entry = use_overlay_entry(self.presentation, self.on_dismiss.as_ref());
         let palette = use_theme().palette;
         let environment = use_environment();
         let scope = use_hook(current_scope_id);
@@ -846,7 +872,7 @@ impl Component for BottomSheet {
                 ));
             })
             .on_global_key_down(move |e: Event<KeyboardEventData>| {
-                if e.key == Key::Named(NamedKey::Escape) && dismissible {
+                if e.key == Key::Named(NamedKey::Escape) && dismissible && entry.is_top() {
                     escape_dismiss.call();
                 }
             })

@@ -23,6 +23,7 @@ thread_local! {
     static SETUP: Cell<(ThemeMode, f32, bool)> = const { Cell::new((ThemeMode::Dark, 1., false)) };
     static DISMISSED: Cell<bool> = const { Cell::new(false) };
     static UNDONE: Cell<bool> = const { Cell::new(false) };
+    static DIALOG_CLOSED: Cell<bool> = const { Cell::new(false) };
 }
 
 fn environment() -> ui::Environment {
@@ -406,6 +407,45 @@ fn the_scrim_and_escape_dismiss_the_sheet() {
     test.press_key(Key::Named(NamedKey::Escape));
     poll(&mut test, 400);
     assert!(DISMISSED.with(Cell::get), "Escape dismisses");
+}
+
+/// A sheet with a dialog over it, both tracked at the root.
+fn stacked_app() -> Element {
+    let _overlays = ui::use_provide_overlays();
+    let mut dialog = use_state(|| true);
+    let sheet = ui::Sheet::new()
+        .title("Link an address")
+        .on_dismiss(|| DISMISSED.with(|cell| cell.set(true)))
+        .child(ui::ListRow::new("ana@example.com"));
+    let over = dialog().then(|| {
+        ui::Dialog::new("Confirm it is you", "A code goes to your address.", "Send")
+            .on_confirm(|| {})
+            .cancel("Cancel", move || {
+                DIALOG_CLOSED.with(|cell| cell.set(true));
+                dialog.set(false);
+            })
+            .into_element()
+    });
+    screen(rect().expanded().child(sheet).maybe_child(over))
+}
+
+#[test]
+fn escape_closes_only_the_innermost_overlay() {
+    SETUP.with(|cell| cell.set((ThemeMode::Dark, 1., true)));
+    DISMISSED.with(|cell| cell.set(false));
+    DIALOG_CLOSED.with(|cell| cell.set(false));
+    let mut test = support::runner(stacked_app, PHONE);
+    poll(&mut test, 400);
+    test.press_key(Key::Named(NamedKey::Escape));
+    poll(&mut test, 400);
+    assert!(DIALOG_CLOSED.with(Cell::get), "the dialog on top closes");
+    assert!(
+        !DISMISSED.with(Cell::get),
+        "the sheet under it keeps what was typed"
+    );
+    test.press_key(Key::Named(NamedKey::Escape));
+    poll(&mut test, 400);
+    assert!(DISMISSED.with(Cell::get), "then the sheet");
 }
 
 #[test]

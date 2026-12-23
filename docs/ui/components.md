@@ -103,7 +103,7 @@ and 200 %, and the stacked rows at 390 px and 200 %.
 
 | Component | Notes |
 | --- | --- |
-| `Sheet` | bottom sheet on phones, centered 560 px panel wider up; title, subtitle, pinned footer. Phones: `Detent`s Fit / Collapsed(px) / Half / Expanded, handle, header and body drag it with touch or mouse, fling to the next detent, drag below the lowest to dismiss, rubber-band past the ends, body scrolls only once expanded (dragging down from its top moves the sheet again), sits on the keyboard. Escape and scrim dismiss after the exit slide; reduced motion settles in place; `Presentation::Inline` previews start settled |
+| `Sheet` | bottom sheet on phones, centered 560 px panel wider up; title, subtitle, pinned footer. Phones: `Detent`s Fit / Collapsed(px) / Half / Expanded, handle, header and body drag it with touch or mouse, fling to the next detent, drag below the lowest to dismiss, rubber-band past the ends, body scrolls only once expanded (dragging down from its top moves the sheet again), sits on the keyboard. Escape (only the innermost open overlay answers it: a dialog over a sheet closes alone) and scrim dismiss after the exit slide; reduced motion settles in place; `Presentation::Inline` previews start settled |
 | `WhySheet` | the "¿por qué?" sheet: evidence blocks, disclaimer, dismiss reasons, confirm |
 | `Dialog` | Neutral and Destructive; icon, extra content (confirm field), cancel. Centered from measured sizes in the room the safe area and the keyboard leave; a body taller than the room scrolls and the actions stay pinned |
 | `Toast` | message, icon, one action; stays 4 s (8 s with an action) or `duration` |
