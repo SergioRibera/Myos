@@ -70,24 +70,8 @@ const MAX_AHEAD_MS: u64 = 60 * 1000;
 /// Receipts older than this are purged.
 const RECEIPT_TTL_DAYS: i32 = 30;
 
-/// Reasons a pushed op is refused.
-pub mod reject {
-    /// The op's clock (or one of its field clocks) is ahead of the server
-    /// clock. Not remembered: the same op may be retried later.
-    pub const FUTURE_CLOCK: u16 = 1;
-    /// Malformed op or payload.
-    pub const INVALID: u16 = 2;
-    /// Payload too large.
-    pub const TOO_LARGE: u16 = 3;
-    /// The op id was already used for different content.
-    pub const REPLAYED: u16 = 4;
-    /// The stored version of the row cannot be read (written by a broken
-    /// build); the op is refused instead of failing the whole batch.
-    pub const STORED_UNREADABLE: u16 = 5;
-    /// The account stores as many rows or bytes as it may and the op would
-    /// add more. Not remembered: the same op may pass once space is freed.
-    pub const QUOTA: u16 = 6;
-}
+/// Reasons a pushed op is refused, shared with the client.
+pub use myos_sync_wire::protocol::reject;
 
 /// What one account may store: rows and payload bytes (tombstones count).
 /// Ops that shrink or keep the size always pass, so an account at its
