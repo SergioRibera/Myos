@@ -1213,12 +1213,15 @@ impl Component for ConnectStep {
                 );
             }
         }
-        content.push(
-            ui::Text::new(common::t("connect-privacy"))
-                .role(ui::TextRole::Caption)
-                .tone(ui::Tone::Subtle)
-                .into_element(),
-        );
+        // What health data is asked for: only where something can ask.
+        if available || strava_offered {
+            content.push(
+                ui::Text::new(common::t("connect-privacy"))
+                    .role(ui::TextRole::Caption)
+                    .tone(ui::Tone::Subtle)
+                    .into_element(),
+            );
+        }
         let skip_shell = shell.clone();
         let done = shell;
         frame(
