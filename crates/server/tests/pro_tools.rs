@@ -34,7 +34,7 @@ const fn grant(category: GrantCategory) -> GrantRequest {
     }
 }
 
-fn ask(categories: Vec<GrantCategory>) -> CreateClientInvite {
+const fn ask(categories: Vec<GrantCategory>) -> CreateClientInvite {
     CreateClientInvite {
         org_id: None,
         categories,
@@ -95,7 +95,7 @@ fn invitation_codes_open_once_and_cannot_be_guessed() {
     assert_eq!(shown.expose().len(), 9, "two groups of four");
     // Typed loosely: lowercase, a blank instead of the dash.
     let typed = Secret(shown.expose().to_lowercase().replace('-', " "));
-    let preview = client.preview_link(&typed.clone()).unwrap();
+    let preview = client.preview_link(&typed).unwrap();
     assert_eq!(preview.professional_name, "Coach Ana");
     assert_eq!(preview.suggested_name, None);
     accept(&client, typed.clone(), vec![grant(GrantCategory::Training)]);
@@ -169,7 +169,7 @@ fn mailed_invitations_carry_the_link_the_code_and_the_name() {
     assert_eq!(server.mailer.text_count(), 2);
     let body = server.mailer.last_text("sofia@example.com").unwrap();
     assert!(
-        body.contains("Coach Ana te invita"),
+        body.contains("“Coach Ana” en Myos te invita"),
         "in the asked language"
     );
     let link = body
@@ -299,7 +299,7 @@ fn reports_need_a_grant_of_every_section() {
         on_plan_bp: Some(7_000),
     };
     assert_eq!(
-        code(coach.send_delivery(client_id, &report(vec![body.clone(), diet.clone()]))),
+        code(coach.send_delivery(client_id, &report(vec![body.clone(), diet]))),
         ErrorCode::NoGrant,
         "diet is not shared"
     );
@@ -518,5 +518,5 @@ fn alerts_keep_their_start_and_the_dashboard_times_their_resolution() {
     );
     let dashboard = coach.org_dashboard(org.id, None, 30).unwrap();
     assert_eq!(dashboard.clients_seen, 0);
-    assert!(dashboard.imbalances.is_empty());
+    assert_eq!(dashboard.imbalances, [] as [myos_api::orgs::RuleShare; 0]);
 }

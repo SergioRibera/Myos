@@ -68,12 +68,17 @@ impl std::fmt::Debug for PushSettings {
     }
 }
 
-/// Whether `ip` is a global unicast address (not loopback, private,
-/// link-local, CGNAT, unique local, documentation or mapped).
+/// Whether `ip` is a global unicast address: not loopback, private,
+/// link-local, CGNAT (`100.64.0.0/10`), benchmarking (`198.18.0.0/15`),
+/// reserved (`240.0.0.0/4`), IETF protocol assignments (`192.0.0.0/24`),
+/// unique local, documentation, discard-only (`100::/64`), mapped or
+/// translated IPv4 (`::ffff:0:0/96`, NAT64 `64:ff9b::/96` and
+/// `64:ff9b:1::/48`, 6to4 `2002::/16`, Teredo `2001::/32`), all of which
+/// could lead back into a private network.
 fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
-            let [a, b, ..] = ip.octets();
+            let [a, b, c, _] = ip.octets();
             !(ip.is_private()
                 || ip.is_loopback()
                 || ip.is_link_local()
@@ -82,16 +87,26 @@ fn is_public(ip: IpAddr) -> bool {
                 || ip.is_documentation()
                 || ip.is_multicast()
                 || a == 0
-                || (a == 100 && (64..128).contains(&b)))
+                || a >= 240
+                || (a == 100 && (64..128).contains(&b))
+                || (a == 198 && (18..20).contains(&b))
+                || (a == 192 && b == 0 && c == 0))
         }
         IpAddr::V6(ip) => {
-            let first = ip.segments()[0];
+            let segments = ip.segments();
+            let first = segments[0];
             !(ip.is_loopback()
                 || ip.is_unspecified()
                 || ip.is_multicast()
                 || (first & 0xfe00) == 0xfc00
                 || (first & 0xffc0) == 0xfe80
-                || ip.to_ipv4_mapped().is_some())
+                || ip.to_ipv4_mapped().is_some()
+                || ip.to_ipv4().is_some()
+                || first == 0x2002
+                || (first == 0x2001 && segments[1] == 0)
+                || (first == 0x2001 && segments[1] == 0x0db8)
+                || (first == 0x0064 && segments[1] == 0xff9b)
+                || (first == 0x0100 && segments[1..4] == [0, 0, 0]))
         }
     }
 }
@@ -167,6 +182,9 @@ impl Pusher {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none())
+            // A proxy from the environment would resolve hosts itself and
+            // skip the address check.
+            .no_proxy()
             .dns_resolver(Arc::new(PublicResolver {
                 allow_private: local,
             }))
@@ -384,6 +402,18 @@ mod tests {
             "fd00::1",
             "fe80::1",
             "::ffff:10.0.0.1",
+            "198.18.0.1",
+            "198.19.255.1",
+            "240.0.0.1",
+            "255.255.255.254",
+            "192.0.0.8",
+            "64:ff9b::a00:1",
+            "64:ff9b:1::1",
+            "2002:a00:1::1",
+            "2001:0:4136:e378::1",
+            "2001:db8::1",
+            "100::1",
+            "::10.0.0.1",
         ] {
             assert!(!is_public(private.parse().expect("ip")), "{private}");
         }

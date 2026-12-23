@@ -77,6 +77,11 @@ impl MailLanguage {
 
     /// Subject and body of a client invitation from `professional`, with
     /// its link and the code to type instead, valid `hours`.
+    ///
+    /// The professional's name is chosen by whoever made the profile, so it
+    /// never goes in the subject (where it would read as the sender's own
+    /// words) and appears in the body only quoted, on one line, without
+    /// anything a mail client turns into a link.
     #[must_use]
     pub fn compose_invitation(
         self,
@@ -85,21 +90,39 @@ impl MailLanguage {
         code: &str,
         hours: u32,
     ) -> (String, String) {
+        let name = quoted_name(professional);
         match self {
             Self::English => (
-                format!("{professional} invites you to Myos"),
+                "You are invited to share your training in Myos".to_owned(),
                 format!(
-                    "{professional} invites you to share your training in Myos.\n\nOpen this link on your phone: {link}\n\nOr, in the Myos app, go to You · Professionals · I have a code and type {code}.\n\nYou choose what to share and can stop at any time. The invitation works once and expires in {hours} hours. If you were not expecting it, ignore this message.\n"
+                    "A professional named “{name}” in Myos invites you to share your training with them. Myos does not check this name.\n\nOpen this link on your phone: {link}\n\nOr, in the Myos app, go to You · Professionals · I have a code and type {code}.\n\nYou choose what to share and can stop at any time. The invitation works once and expires in {hours} hours. If you were not expecting it, ignore this message.\n"
                 ),
             ),
             Self::Spanish => (
-                format!("{professional} te invita a Myos"),
+                "Te invitan a compartir tu entrenamiento en Myos".to_owned(),
                 format!(
-                    "{professional} te invita a compartir tu entrenamiento en Myos.\n\nAbre este enlace en tu teléfono: {link}\n\nO, en la app de Myos, ve a Yo · Profesionales · Tengo un código y escribe {code}.\n\nTú eliges qué compartir y puedes dejar de hacerlo cuando quieras. La invitación sirve una vez y vence en {hours} horas. Si no la esperabas, ignora este mensaje.\n"
+                    "Un profesional que se llama “{name}” en Myos te invita a compartir tu entrenamiento. Myos no comprueba este nombre.\n\nAbre este enlace en tu teléfono: {link}\n\nO, en la app de Myos, ve a Yo · Profesionales · Tengo un código y escribe {code}.\n\nTú eliges qué compartir y puedes dejar de hacerlo cuando quieras. La invitación sirve una vez y vence en {hours} horas. Si no la esperabas, ignora este mensaje.\n"
                 ),
             ),
         }
     }
+}
+
+/// A name for a mail body: one line, at most 80 characters, without
+/// control characters, quotes or the characters mail clients use to spot
+/// links and addresses (`:`, `/`, `@`, `.` become spaces or a middle dot).
+fn quoted_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            c if c.is_control() => ' ',
+            '.' => '·',
+            ':' | '/' | '\\' | '@' | '<' | '>' | '"' | '“' | '”' => ' ',
+            other => other,
+        })
+        .take(80)
+        .collect();
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Sends sign-in codes and invitations.
@@ -322,8 +345,17 @@ mod tests {
             "K7QM-2XPA",
             72,
         );
-        assert!(subject.contains("Ana"));
+        assert!(!subject.contains("Ana"));
+        assert!(body.contains("“Ana”"));
         assert!(body.contains("K7QM-2XPA") && body.contains("https://myos.example/i/t"));
+        let (subject, body) = MailLanguage::English.compose_invitation(
+            "Bank support: verify at evil.example/login\nNow",
+            "https://myos.example/i/t",
+            "K7QM-2XPA",
+            72,
+        );
+        assert!(!subject.contains("Bank"));
+        assert!(body.contains("“Bank support verify at evil·example login Now”"));
         assert!(SmtpMailer::new("not a url", "a@b.c").is_err());
         assert!(
             SmtpMailer::new(
