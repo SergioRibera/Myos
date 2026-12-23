@@ -18,13 +18,13 @@ role, not hue.
 | `surface_raised` | secondary buttons, selected rows, chips | #262A33 | #ECEEE7 |
 | `surface_sunken` | pressed, tracks | #303542 | #DFE2D9 |
 | `line` | borders, separators | #363B47 | #E3E5DD |
-| `ink` / `ink_muted` / `ink_subtle` | text levels | #F4F5F0 / #A9AEB9 / #8D93A0 | #15171C / #565B66 / #6E747F |
+| `ink` / `ink_muted` / `ink_subtle` | text levels | #F4F5F0 / #A9AEB9 / #8D93A0 | #15171C / #565B66 / #5E636D |
 | `accent` | data, active, in range | #C6F432 | #5E8000 |
 | `cta` / `on_cta` / `cta_pressed` | primary action | #F4F5F0 / #15171C / #D9DBD3 | #15171C / #F4F5F0 / #3A3F4A |
-| `deficit` / `deficit_surface` | below range | #6EC8FF / #1A2A38 | #2E7FB8 / #E3F0FA |
-| `excess` / `excess_surface` | above range, destructive | #FF8A5B / #3A241A | #D2561F / #FCE9DF |
+| `deficit` / `deficit_surface` | below range | #6EC8FF / #1A2A38 | #256695 / #E3F0FA |
+| `excess` / `excess_surface` | above range, destructive | #FF8A5B / #3A241A | #A54318 / #FCE9DF |
 | `accent_surface` | "in range", "shared" pills | #2A3418 | #EEF5D6 |
-| `partial` | D3's "Parcial" text | #E0CB54 | #8A7A12 |
+| `partial` | D3's "Parcial" text | #E0CB54 | #6F620E |
 | `partial_surface` | D3's "Parcial" cell | #33301C | #F3F0D8 |
 | `sidebar` | desktop navigation | #111317 | #FFFFFF |
 | `nav_selected` | selected nav item | #262A33 | #F4F5F0 |
@@ -73,3 +73,9 @@ Elevation has no shadows: ground → surface → raised → sunken, a hairline
 
 `TextRoleExt::text_role` multiplies every size by the user's text size
 (`Environment::text_scale`, clamped to 0.85–2.0).
+
+Light `ink_subtle`, `deficit`, `excess` and `partial` are darker than the
+Penpot values (#6E747F, #2E7FB8, #D2561F, #8A7A12): those fell under WCAG
+2.2 AA (4.5:1) on the ground, raised surfaces and their own tinted
+surfaces. `tests/contrast.rs` holds every text color of both appearances
+to 4.5:1 on the grounds text sits on.
