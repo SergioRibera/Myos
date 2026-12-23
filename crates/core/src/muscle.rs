@@ -89,6 +89,50 @@ impl Muscle {
     }
 }
 
+/// The push / pull / legs split a weekly chart groups muscles in.
+///
+/// The same sides the balance rules compare (chest against upper back,
+/// front against rear deltoids, quadriceps against hamstrings), each with
+/// the muscles that work with them. A display grouping, not a model: no
+/// range or rule reads it. Trunk and neck belong to none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MuscleGroup {
+    /// Chest, front and side deltoids, triceps.
+    Push,
+    /// Upper back, rear deltoids, trapezius, biceps, forearms.
+    Pull,
+    /// Quadriceps, hamstrings, glutes, hip abductors and adductors, calves.
+    Legs,
+}
+
+impl MuscleGroup {
+    /// Every group, in chart order.
+    pub const ALL: [Self; 3] = [Self::Push, Self::Pull, Self::Legs];
+
+    /// The group of `muscle`, if any.
+    #[must_use]
+    pub const fn of(muscle: Muscle) -> Option<Self> {
+        match muscle {
+            Muscle::Chest | Muscle::FrontDeltoids | Muscle::LateralDeltoids | Muscle::Triceps => {
+                Some(Self::Push)
+            }
+            Muscle::UpperBack
+            | Muscle::RearDeltoids
+            | Muscle::Trapezius
+            | Muscle::Biceps
+            | Muscle::Forearms => Some(Self::Pull),
+            Muscle::Quadriceps
+            | Muscle::Hamstrings
+            | Muscle::Glutes
+            | Muscle::Abductors
+            | Muscle::Adductors
+            | Muscle::Calves
+            | Muscle::Soleus => Some(Self::Legs),
+            Muscle::Neck | Muscle::Abs | Muscle::Obliques | Muscle::LowerBack => None,
+        }
+    }
+}
+
 /// How an exercise involves a muscle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MuscleRole {
@@ -219,3 +263,23 @@ crate::codes!(MuscleRole {
     Secondary = 2,
     Stabilizer = 3,
 });
+
+#[cfg(test)]
+mod group_tests {
+    use super::{Muscle, MuscleGroup};
+
+    #[test]
+    fn the_balance_rules_sides_fall_in_their_groups() {
+        for (muscle, group) in [
+            (Muscle::Chest, MuscleGroup::Push),
+            (Muscle::UpperBack, MuscleGroup::Pull),
+            (Muscle::FrontDeltoids, MuscleGroup::Push),
+            (Muscle::RearDeltoids, MuscleGroup::Pull),
+            (Muscle::Quadriceps, MuscleGroup::Legs),
+            (Muscle::Hamstrings, MuscleGroup::Legs),
+        ] {
+            assert_eq!(MuscleGroup::of(muscle), Some(group), "{muscle:?}");
+        }
+        assert_eq!(MuscleGroup::of(Muscle::LowerBack), None);
+    }
+}

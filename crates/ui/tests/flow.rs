@@ -317,3 +317,41 @@ fn onboarding_steps_continue_with_enter_and_go_back_with_escape() {
     settle(&mut test);
     assert!(shows(&test, "Build muscle"), "Escape went back to the goal");
 }
+
+#[test]
+fn the_desktop_map_shows_the_muscle_under_the_pointer_and_the_weekly_groups() {
+    use freya::prelude::AccessibilityRole;
+    let harness = start("flow-map-hover", Seed::Trained, Theme::Dark);
+    let mut nav = Nav::default();
+    nav.select(myos_ui::nav::Tab::Map);
+    let mut test = support::window(&harness, nav, support::desktop(), (1440., 900.));
+    assert!(shows(&test, "Sets per week"), "the weekly groups card");
+    assert!(shows(&test, "Push") && shows(&test, "Pull") && shows(&test, "Legs"));
+    let maps = test.query(&find::role(AccessibilityRole::Image)).all();
+    let front = maps.first().expect("the front figure");
+    let area = front.layout().area;
+    let hovered = |test: &TestingRunner| test.query(&find::text_includes(" sets · ")).count() > 0;
+    let mut found = false;
+    'scan: for row in 1..12 {
+        for column in 1..6 {
+            let at = (
+                f64::from(area.min_x() + area.width() * column as f32 / 6.),
+                f64::from(area.min_y() + area.height() * row as f32 / 12.),
+            );
+            test.move_cursor_to(at);
+            settle(&mut test);
+            if hovered(&test) {
+                found = true;
+                break 'scan;
+            }
+        }
+    }
+    assert!(found, "a muscle under the pointer shows its sets and range");
+    if let Some(dir) = support::snapshot_dir() {
+        test.render_to_file(dir.join("map-desk-hover-dark-expanded.png"));
+    }
+    // Away from the figures the popover goes.
+    test.move_cursor_to((1400., 880.));
+    settle(&mut test);
+    assert!(!hovered(&test), "gone once the pointer leaves");
+}

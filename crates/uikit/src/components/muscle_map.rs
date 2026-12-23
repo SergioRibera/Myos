@@ -301,6 +301,7 @@ pub struct MuscleMap {
     view: BodyView,
     state: MuscleMapState,
     on_region_press: Option<EventHandler<MuscleHit>>,
+    on_region_hover: Option<EventHandler<Option<MuscleHit>>>,
     layout: LayoutData,
 }
 
@@ -312,6 +313,7 @@ impl MuscleMap {
             view,
             state: MuscleMapState::default(),
             on_region_press: None,
+            on_region_hover: None,
             layout: LayoutData::default(),
         }
         .width(Size::px(220.))
@@ -331,6 +333,35 @@ impl MuscleMap {
         self.on_region_press = Some(on_region_press.into());
         self
     }
+
+    /// Called with the muscle under a pointer that moves over the map
+    /// (`None` over no muscle, or once it leaves): a fine pointer's hover.
+    #[must_use]
+    pub fn on_region_hover(
+        mut self,
+        on_region_hover: impl Into<EventHandler<Option<MuscleHit>>>,
+    ) -> Self {
+        self.on_region_hover = Some(on_region_hover.into());
+        self
+    }
+}
+
+/// The muscle of `view` at `location` (element px) on a map of `size`.
+fn hit_at(view: BodyView, size: Size2D, location: CursorPoint) -> Option<MuscleHit> {
+    let (scale, (dx, dy)) = fit(size);
+    #[expect(clippy::cast_possible_truncation, reason = "logical px fit in f32")]
+    let point = (
+        ((location.x as f32) - dx) / scale,
+        ((location.y as f32) - dy) / scale,
+    );
+    view.shapes()
+        .iter()
+        .rev()
+        .find(|shape| shape.region.is_muscle() && shape.path().contains(point))
+        .map(|shape| MuscleHit {
+            region: shape.region,
+            side: shape.side(view),
+        })
 }
 
 impl LayoutExt for MuscleMap {
@@ -417,24 +448,19 @@ impl Component for MuscleMap {
                         PressEventData::Touch(data) => data.element_location,
                         PressEventData::Keyboard(_) | PressEventData::Accessibility(_) => return,
                     };
-                    let (scale, (dx, dy)) = fit(*size.read());
-                    #[expect(clippy::cast_possible_truncation, reason = "logical px fit in f32")]
-                    let point = (
-                        ((location.x as f32) - dx) / scale,
-                        ((location.y as f32) - dy) / scale,
-                    );
-                    let hit = view
-                        .shapes()
-                        .iter()
-                        .rev()
-                        .find(|shape| shape.region.is_muscle() && shape.path().contains(point));
-                    if let Some(shape) = hit {
-                        handler.call(MuscleHit {
-                            region: shape.region,
-                            side: shape.side(view),
-                        });
+                    if let Some(hit) = hit_at(view, *size.read(), location) {
+                        handler.call(hit);
                     }
                 })
+            })
+            .map(self.on_region_hover.clone(), |el, handler| {
+                let leave = handler.clone();
+                el.on_pointer_move(move |e: Event<PointerEventData>| {
+                    if let PointerEventData::Mouse(data) = e.data() {
+                        handler.call(hit_at(view, *size.read(), data.element_location));
+                    }
+                })
+                .on_pointer_leave(move |_| leave.call(None))
             })
     }
 }

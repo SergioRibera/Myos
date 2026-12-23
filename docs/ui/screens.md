@@ -230,6 +230,9 @@ phone at 200 % text (`tests/screens.rs`).
   same workout skipped as a duplicate; an unknown file, a binary file and a
   closed picker.
 - `tests/screens.rs` (import): start, review, the match sheet, done.
+- `tests/flow.rs` (D1): the weekly groups card with its legend; the
+  pointer over the front figure shows a muscle's sets and range, and the
+  popover leaves with it.
 - `tests/catalog.rs`: language parity and every id used exists.
 - `tests/screens.rs` (check-in, cycle, suggestions): Hoy with the check-in
   not yet, imported sleep only, done; the sheet in each of those, an
@@ -341,9 +344,18 @@ phone at 200 % text (`tests/screens.rs`).
   (or adds it to the one being logged).
 - DB5's "descarga" band over the chart is not drawn: the trend shows
   estimates per day, and the plan's phases are on DB6.
-- D1's stacked push / pull / legs bars are replaced by the weekly ranges:
-  no grouping of muscles into push, pull and legs exists in the core.
-  D1's "Sugerido para hoy" session is Hoy's (DB1).
+- D1's "Series por semana" stacks push, pull and legs per week for the
+  last eight (`Training::group_weeks`, `myos_core::muscle::MuscleGroup`):
+  the sides the balance rules compare (chest / upper back, front / rear
+  deltoids, quadriceps / hamstrings) with the muscles that work with them;
+  trunk and neck belong to none. It is a display grouping (documented in
+  `docs/science/volume-ranges.md` §5), not a model. The weekly ranges stay
+  under it. D1's "Sugerido para hoy" session is Hoy's (DB1).
+- D1's popover follows the pointer over a muscle (kit
+  `MuscleMap::on_region_hover`, mouse only): the muscle, its sets against
+  the range, a track with the value and the range, and what is left; it
+  sits under the legend (where the board draws it) and leaves with the
+  pointer. A click still opens MD1.
 - DB8's "Enter para continuar · Esc para volver": Enter presses a step's
   main button while it is enabled, Escape goes to the step before. A control
   reached with the keyboard (Tab) keeps Enter and Space for itself; one

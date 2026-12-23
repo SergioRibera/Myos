@@ -334,6 +334,18 @@ both sides have volume and at least one reaches four weekly minimums.
 | `BalanceQuadsHamstrings` (9) | Hamstrings vs Quadriceps | Hamstrings < 0.5 × Quadriceps | the H:Q torque ratio has limited value predicting ACL or hamstring injury [17]; the classic 0.6 is a strength ratio, not a volume ratio; 0.5 is a deliberately loose band [derived] |
 | `BalanceTrunk` (10) | Abs + Obliques vs LowerBack | one side 0 while the other reaches four weekly minimums | no evidence; squats and deadlifts load both [14] |
 
+### Push / pull / legs (display only)
+
+D1's weekly chart groups muscles into push (chest, front and lateral
+deltoids, triceps), pull (upper back, rear deltoids, trapezius, biceps,
+forearms) and legs (quadriceps, hamstrings, glutes, abductors, adductors,
+calves, soleus); abs, obliques, lower back and neck belong to none
+(`myos_core::muscle::MuscleGroup`). The sides match the balance rules
+above (upper back against chest, rear against front deltoids, hamstrings
+against quadriceps); the rest is the usual push / pull / legs split of
+training programs. It is a way to show the week, not a model: no range,
+threshold or rule reads it, and it carries no number of its own.
+
 ### 5.3 Left and right (four weeks)
 
 [convention, low]: strength asymmetry is associated with worse jump, kick

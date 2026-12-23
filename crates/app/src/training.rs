@@ -8,7 +8,7 @@ use jiff::civil::Date;
 use myos_core::analysis::Analysis;
 use myos_core::exercise::{Exercise, ExerciseId, ExerciseLookup};
 use myos_core::load::SetEquivalents;
-use myos_core::muscle::Muscle;
+use myos_core::muscle::{Muscle, MuscleGroup};
 use myos_core::records::Record;
 use myos_core::routine::{
     BlockKind, FollowMode, RoutineContent, RoutineDayId, RoutineId, RoutineItem, RoutineItemId,
@@ -43,6 +43,20 @@ pub struct NamedExercise {
     pub id: ExerciseId,
     /// Name.
     pub name: Option<String>,
+}
+
+/// One week of D1's stacked chart: set equivalents per
+/// [`MuscleGroup`] (`myos_core::muscle`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroupWeek {
+    /// The ISO week.
+    pub week: DaySpan,
+    /// Push muscles.
+    pub push: f64,
+    /// Pull muscles.
+    pub pull: f64,
+    /// Legs.
+    pub legs: f64,
 }
 
 /// How a muscle's weekly volume stands against its range.
@@ -1049,6 +1063,52 @@ impl<B: Backend> Training<B> {
                 sources,
             })
         }))
+    }
+
+    /// Set equivalents of each push / pull / legs group in each of the
+    /// last `weeks` ISO weeks, oldest first (D1's "Series por semana").
+    #[must_use]
+    pub fn group_weeks(&self, weeks: u8) -> Screen<Vec<GroupWeek>> {
+        if let Err(error) = self.refresh_derived() {
+            return Screen::Failed(error.user_error());
+        }
+        let today = self.core.clock().today();
+        let result = self.core.db.read("read weekly groups", |store| {
+            let mut out = Vec::new();
+            for back in (0..i64::from(weeks)).rev() {
+                let day = today
+                    .checked_sub(jiff::Span::new().weeks(back))
+                    .map_err(|_| myos_store::Error::OutOfRange("week"))?;
+                let report = store.cached_week(day)?;
+                let mut sets = [0.0; 3];
+                for muscle in Muscle::ALL {
+                    let Some(group) = MuscleGroup::of(muscle) else {
+                        continue;
+                    };
+                    let volume = report
+                        .as_ref()
+                        .map_or(0.0, |week| week.volume.get(muscle).total().get());
+                    if let Some(at) = MuscleGroup::ALL.iter().position(|item| *item == group)
+                        && let Some(slot) = sets.get_mut(at)
+                    {
+                        *slot += volume;
+                    }
+                }
+                out.push(GroupWeek {
+                    week: DaySpan::iso_week(day),
+                    push: sets[0],
+                    pull: sets[1],
+                    legs: sets[2],
+                });
+            }
+            Ok(out)
+        });
+        Screen::from_result_or_empty(result, |weeks: &Vec<GroupWeek>| {
+            weeks
+                .iter()
+                .all(|week| week.push + week.pull + week.legs <= 0.0)
+                .then_some(Empty::NothingInPeriod)
+        })
     }
 
     /// The exercise library: catalog and custom exercises matching

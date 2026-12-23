@@ -652,6 +652,108 @@ impl Component for BarChart {
     }
 }
 
+/// One column of [`StackedBars`]: its parts bottom first, and its label.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stack {
+    /// Parts, bottom first: value and color.
+    pub parts: Vec<(f32, Color)>,
+    /// Label under the column ("S1"), or empty.
+    pub label: Cow<'static, str>,
+}
+
+/// Columns of stacked parts scaled to the tallest column (D1 "Series por
+/// semana": push, pull and legs per week).
+#[derive(Clone, PartialEq)]
+pub struct StackedBars {
+    stacks: Vec<Stack>,
+    summary: Cow<'static, str>,
+    height: f32,
+}
+
+impl StackedBars {
+    /// Chart of `stacks`, oldest first, summarized by `summary`.
+    #[must_use]
+    pub fn new(stacks: Vec<Stack>, summary: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            stacks,
+            summary: summary.into(),
+            height: 150.,
+        }
+    }
+
+    /// Height of the tallest column (default 150).
+    #[must_use]
+    pub const fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+}
+
+impl Component for StackedBars {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let total = |stack: &Stack| -> f32 {
+            stack
+                .parts
+                .iter()
+                .map(|(value, _)| if value.is_finite() { value.max(0.) } else { 0. })
+                .sum()
+        };
+        let top = self
+            .stacks
+            .iter()
+            .map(total)
+            .fold(0_f32, f32::max)
+            .max(f32::EPSILON);
+        let height = self.height;
+        let columns = self.stacks.iter().map(|stack| {
+            // Parts are drawn top first in a column that ends at the
+            // baseline; a 2 px gap separates them as in the board.
+            let parts = stack.parts.iter().rev().filter_map(|(value, color)| {
+                let value = if value.is_finite() { value.max(0.) } else { 0. };
+                (value > 0.).then(|| {
+                    rect()
+                        .width(Size::fill())
+                        .height(Size::px((height * value / top - 2.).max(2.)))
+                        .corner_radius(4.)
+                        .background(*color)
+                        .into_element()
+                })
+            });
+            rect()
+                .width(Size::flex(1.))
+                .cross_align(Alignment::Center)
+                .spacing(Space::SM)
+                .child(
+                    rect()
+                        .width(Size::fill())
+                        .max_width(Size::px(36.))
+                        .height(Size::px(height))
+                        .main_align(Alignment::End)
+                        .spacing(2.)
+                        .children(parts),
+                )
+                .child(
+                    label()
+                        .text(stack.label.clone())
+                        .text_role(TextRole::Label)
+                        .letter_spacing(0.)
+                        .color(palette.ink_subtle)
+                        .max_lines(1),
+                )
+                .into_element()
+        });
+        rect()
+            .width(Size::fill())
+            .horizontal()
+            .content(Content::flex())
+            .spacing(Space::MD)
+            .a11y_role(AccessibilityRole::Figure)
+            .a11y_alt(self.summary.to_string())
+            .children(columns)
+    }
+}
+
 /// One muscle of [`RangeBars`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct RangeRow {

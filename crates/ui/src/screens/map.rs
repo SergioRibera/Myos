@@ -5,6 +5,7 @@ use istmo_i18n::t;
 use myos_app::Screen as Read;
 use myos_app::insights::SuggestionCard;
 use myos_app::training::{MapView, MuscleLoad, RangeStatus};
+use myos_core::muscle::Muscle;
 use myos_core::plan::{Response, SuggestionKind};
 use myos_uikit::{self as ui, IconName};
 
@@ -267,12 +268,200 @@ impl Component for DeskSessions {
     }
 }
 
+/// Weeks D1's "Series por semana" shows.
+const GROUP_WEEKS: u8 = 8;
+
+/// Width of the track in D1's popover.
+const TRACK: f32 = 168.;
+
+/// D1's popover for the muscle under the pointer: its sets this period
+/// against the range, a track with the value and the range, and what is
+/// left (board `tooltip / isquios`).
+fn hover_card(load: &MuscleLoad, judged: bool) -> Element {
+    let palette = ui::use_theme().palette;
+    let ink = palette.on_cta;
+    let sets = crate::format::sets(load.volume);
+    let line = match load.range {
+        Some((min, _, upper)) => t!(
+            "map-hover-sets-range",
+            sets = sets,
+            min = crate::format::sets(min),
+            upper = crate::format::sets(upper)
+        ),
+        None => t!("map-hover-sets", sets = sets),
+    };
+    let signal = common::signal(load.status, judged);
+    let tone = match signal {
+        ui::Signal::Deficit => palette.deficit,
+        ui::Signal::Excess => palette.excess,
+        ui::Signal::Positive | ui::Signal::Neutral => ink,
+    };
+    let track = load.range.map(|(min, _, upper)| {
+        let top = (upper * 1.25).max(load.volume).max(f64::EPSILON);
+        let at = |value: f64| (value / top).clamp(0., 1.) as f32 * TRACK;
+        rect()
+            .width(Size::px(TRACK))
+            .height(Size::px(12.))
+            .main_align(Alignment::Center)
+            .child(
+                rect()
+                    .position(Position::new_absolute().top(3.).left(0.))
+                    .width(Size::px(TRACK))
+                    .height(Size::px(6.))
+                    .corner_radius(3.)
+                    .background(palette.surface_sunken),
+            )
+            .child(
+                rect()
+                    .position(Position::new_absolute().top(3.).left(0.))
+                    .width(Size::px(at(load.volume).max(6.)))
+                    .height(Size::px(6.))
+                    .corner_radius(3.)
+                    .background(tone),
+            )
+            .child(
+                rect()
+                    .position(Position::new_absolute().top(0.).left(at(min)))
+                    .width(Size::px((at(upper) - at(min)).max(6.)))
+                    .height(Size::px(12.))
+                    .corner_radius(6.)
+                    .border(Border::new().fill(ink).width(1.5)),
+            )
+    });
+    rect()
+        .width(Size::px(196.))
+        .padding(14.)
+        .spacing(ui::Space::XS + 2.)
+        .corner_radius(16.)
+        .background(palette.cta)
+        .child(
+            label()
+                .text(crate::format::muscle(load.muscle))
+                .font_size(14.)
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .color(ink),
+        )
+        .child(
+            label()
+                .text(line)
+                .font_size(12.)
+                .font_weight(FontWeight::SEMI_BOLD)
+                .color(ink),
+        )
+        .maybe_child(track)
+        .child(
+            label()
+                .text(common::status_text(load, judged))
+                .font_size(11.)
+                .font_weight(FontWeight::BOLD)
+                .color(tone),
+        )
+        .into_element()
+}
+
+/// D1's "Series por semana": push, pull and legs stacked per week, the
+/// last eight (`myos_core::muscle::MuscleGroup`).
+#[derive(Clone, PartialEq)]
+struct DeskGroups;
+
+impl Component for DeskGroups {
+    fn render(&self) -> impl IntoElement {
+        let palette = ui::use_theme().palette;
+        let weeks = use_data(|core| core.training().group_weeks(GROUP_WEEKS));
+        let colors = [
+            (palette.ink, "map-group-push"),
+            (palette.deficit, "map-group-pull"),
+            (palette.accent, "map-group-legs"),
+        ];
+        let legend = rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(ui::Space::LG)
+            .children(colors.iter().map(|(color, id)| {
+                rect()
+                    .horizontal()
+                    .cross_align(Alignment::Center)
+                    .spacing(ui::Space::SM)
+                    .child(
+                        rect()
+                            .width(Size::px(10.))
+                            .height(Size::px(10.))
+                            .corner_radius(3.)
+                            .background(*color),
+                    )
+                    .child(
+                        ui::Text::new(common::t(id))
+                            .role(ui::TextRole::Caption)
+                            .tone(ui::Tone::Muted),
+                    )
+                    .into_element()
+            }));
+        let body = match &*weeks.read() {
+            Read::Ready(weeks) => {
+                let count = weeks.len();
+                let stacks = weeks
+                    .iter()
+                    .enumerate()
+                    .map(|(index, week)| ui::Stack {
+                        parts: vec![
+                            (week.push as f32, colors[0].0),
+                            (week.pull as f32, colors[1].0),
+                            (week.legs as f32, colors[2].0),
+                        ],
+                        label: t!("map-week-label", n = (index + 1) as i64).into(),
+                    })
+                    .collect();
+                let summary = weeks.last().map_or_else(String::new, |week| {
+                    t!(
+                        "map-groups-summary",
+                        push = crate::format::sets(week.push),
+                        pull = crate::format::sets(week.pull),
+                        legs = crate::format::sets(week.legs)
+                    )
+                });
+                rect()
+                    .width(Size::fill())
+                    .spacing(ui::Space::SM)
+                    .child(ui::StackedBars::new(stacks, summary))
+                    .child(
+                        ui::Text::new(t!("map-groups-note", n = count as i64))
+                            .role(ui::TextRole::Caption)
+                            .tone(ui::Tone::Muted),
+                    )
+                    .into_element()
+            }
+            Read::Empty(_) => ui::Text::new(common::t("map-groups-empty"))
+                .role(ui::TextRole::Body)
+                .tone(ui::Tone::Muted)
+                .into_element(),
+            Read::Failed(error) => failed(error, None),
+        };
+        ui::Card::new()
+            .width(Size::fill())
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .cross_align(Alignment::Center)
+                    .child(rect().width(Size::flex(1.)).child(
+                        ui::Text::new(common::t("map-groups-title")).role(ui::TextRole::CardTitle),
+                    ))
+                    .child(legend),
+            )
+            .child(body)
+            .into_element()
+    }
+}
+
 /// D1: the title with the period and "Registrar sesión", both figures with
-/// the legend beside what is missing, then the ranges and the latest
+/// the legend (and the hovered muscle's popover) beside what is missing,
+/// then the weekly push / pull / legs sets with the ranges, and the latest
 /// sessions.
-fn desktop(view: &MapView, controls: Element) -> Vec<Element> {
+fn desktop(view: &MapView, controls: Element, mut hovered: State<Option<Muscle>>) -> Vec<Element> {
     let mut nav = use_nav();
-    let state = map_state(&view.muscles, view.week_complete || view.weeks > 1);
+    let judged = view.week_complete || view.weeks > 1;
+    let state = map_state(&view.muscles, judged);
     let figure = |side: ui::BodyView| {
         ui::MuscleMap::new(side)
             .state(state)
@@ -283,8 +472,14 @@ fn desktop(view: &MapView, controls: Element) -> Vec<Element> {
                     nav.write().push(Route::Muscle(muscle));
                 }
             })
+            .on_region_hover(move |hit: Option<ui::MuscleHit>| {
+                hovered.set_if_modified(hit.and_then(|hit| common::muscle_of(hit.region)));
+            })
             .into_element()
     };
+    let popover = hovered()
+        .and_then(|muscle| view.muscles.iter().find(|load| load.muscle == muscle))
+        .map(|load| hover_card(load, judged));
     let rows = range_rows(view);
     vec![
         rect()
@@ -315,7 +510,7 @@ fn desktop(view: &MapView, controls: Element) -> Vec<Element> {
                                 .role(ui::TextRole::CardTitle),
                         )
                         .child(
-                            ui::Text::new(common::t("map-tap-hint"))
+                            ui::Text::new(common::t("map-hover-hint"))
                                 .role(ui::TextRole::Detail)
                                 .tone(ui::Tone::Muted),
                         )
@@ -327,7 +522,12 @@ fn desktop(view: &MapView, controls: Element) -> Vec<Element> {
                                 .cross_align(Alignment::Center)
                                 .child(figure(ui::BodyView::Front))
                                 .child(figure(ui::BodyView::Back))
-                                .child(desk_legend()),
+                                .child(
+                                    rect()
+                                        .spacing(ui::Space::LG)
+                                        .child(desk_legend())
+                                        .maybe_child(popover),
+                                ),
                         ),
                 ),
             )
@@ -339,12 +539,19 @@ fn desktop(view: &MapView, controls: Element) -> Vec<Element> {
             .content(Content::flex())
             .spacing(ui::Space::LG)
             .child(
-                rect().width(Size::flex(1.6)).child(
-                    ui::Card::new()
-                        .width(Size::fill())
-                        .child(ui::Text::new(common::t("map-ranges")).role(ui::TextRole::CardTitle))
-                        .maybe_child((!rows.is_empty()).then(|| ui::RangeBars::new(rows))),
-                ),
+                rect()
+                    .width(Size::flex(1.6))
+                    .spacing(ui::Space::LG)
+                    .child(DeskGroups)
+                    .child(
+                        ui::Card::new()
+                            .width(Size::fill())
+                            .child(
+                                ui::Text::new(common::t("map-ranges"))
+                                    .role(ui::TextRole::CardTitle),
+                            )
+                            .maybe_child((!rows.is_empty()).then(|| ui::RangeBars::new(rows))),
+                    ),
             )
             .child(rect().width(Size::flex(1.)).child(DeskSessions))
             .into_element(),
@@ -355,6 +562,7 @@ impl Component for MapScreen {
     fn render(&self) -> impl IntoElement {
         let mut nav = use_nav();
         let mut period = use_state(|| 0_usize);
+        let hovered = use_state(|| None::<Muscle>);
         let mut back_view = use_state(|| false);
         let weeks = use_reactive(&PERIODS[period().min(2)]);
         let shell = use_shell();
@@ -403,7 +611,7 @@ impl Component for MapScreen {
                             .on_press(move || nav.write().open(Sheet::Register)),
                     )
                     .into_element();
-                return page_of(common::GRID_WIDTH, desktop(view, controls));
+                return page_of(common::GRID_WIDTH, desktop(view, controls, hovered));
             }
             Read::Ready(view) => {
                 let state = map_state(&view.muscles, view.week_complete || view.weeks > 1);

@@ -35,6 +35,7 @@ pub use badge::{Avatar, AvatarSize, Badge, Signal, Tag};
 pub use button::{Button, ButtonKind, ButtonSize};
 pub use charts::{
     Bar, BarChart, HeatCell, Heatmap, LineChart, Projected, RangeBars, RangeRow, Span, Sparkline,
+    Stack, StackedBars,
 };
 pub use chip::{Chip, ChipKind, Status};
 pub use cycle_calendar::{CycleCalendar, CycleDayKind};
