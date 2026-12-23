@@ -357,10 +357,7 @@ fn week_card(home: &HomeView) -> Element {
 pub(super) fn start_health_import(shell: &crate::context::Shell) {
     let core = shell.core().clone();
     common::in_background("myos-health-import", "health import failed", move || {
-        core.health()
-            .request_access()
-            .and_then(|_| core.health().import())
-            .map(drop)
+        core.health().connect().map(drop)
     });
 }
 

@@ -1507,6 +1507,29 @@ fn health_imports_are_incremental_and_idempotent() {
 }
 
 #[test]
+fn connecting_health_needs_something_granted() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let health = harness.app.health();
+    *harness.health.refused.lock().unwrap() = true;
+    assert!(matches!(
+        health.connect(),
+        Err(AppError::Platform(
+            crate::error::PlatformError::Denied { .. }
+        ))
+    ));
+    assert!(harness.health.anchors_seen.lock().unwrap().is_empty());
+    assert!(!health.connected().unwrap());
+    *harness.health.refused.lock().unwrap() = false;
+    assert!(!health.connected().unwrap(), "allowed, nothing read yet");
+    health.connect().unwrap();
+    assert!(health.connected().unwrap());
+    // Taken back in the store's settings.
+    *harness.health.refused.lock().unwrap() = true;
+    assert!(!health.connected().unwrap());
+}
+
+#[test]
 fn reminders_schedule_two_weeks_and_follow_permission() {
     let parts = Parts::new();
     let harness = parts.start();

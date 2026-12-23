@@ -304,11 +304,7 @@ settings-cycle-forecast-basis-zero = Según tu ciclo habitual de { $days } días
 
 ## A7 Integraciones
 
-settings-health-store = Salud (Apple Salud / Health Connect)
-settings-health-not-connected = No conectado
 settings-health-actions = Salud
-settings-health-allow = Acceso
-settings-health-allow-detail = Entrenos, frecuencia cardíaca, peso, % de grasa, sueño y, si lo sigues, tu ciclo
 settings-health-import = Importar
 settings-health-import-detail = Lo nuevo desde la última importación
 settings-health-import-now = Importar ahora

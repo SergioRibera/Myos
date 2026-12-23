@@ -742,6 +742,8 @@ impl StoreOpener for Files {
 pub struct Health(
     Mutex<myos_app::health::HealthAvailability>,
     std::sync::atomic::AtomicBool,
+    /// How many times the store's page was opened.
+    std::sync::atomic::AtomicU32,
 );
 
 impl Default for Health {
@@ -749,6 +751,7 @@ impl Default for Health {
         Self(
             Mutex::new(myos_app::health::HealthAvailability::Unsupported),
             std::sync::atomic::AtomicBool::new(false),
+            std::sync::atomic::AtomicU32::new(0),
         )
     }
 }
@@ -762,6 +765,16 @@ impl Health {
     /// Refuse access from now on (the user said no).
     pub fn refuse(&self) {
         self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Grant access from now on.
+    pub fn allow(&self) {
+        self.1.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How many times the store's page was opened.
+    pub fn opened(&self) -> u32 {
+        self.2.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
@@ -777,10 +790,22 @@ impl myos_app::health::HealthSource for Health {
         &self,
         kinds: &[myos_app::health::HealthKind],
     ) -> Result<Vec<myos_app::health::HealthKind>, myos_app::health::HealthError> {
-        if self.1.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(myos_app::health::HealthError::Denied);
-        }
-        Ok(kinds.to_vec())
+        self.granted(kinds)
+    }
+    fn granted(
+        &self,
+        kinds: &[myos_app::health::HealthKind],
+    ) -> Result<Vec<myos_app::health::HealthKind>, myos_app::health::HealthError> {
+        // The store answers a refusal with nothing granted, not an error.
+        Ok(if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            kinds.to_vec()
+        })
+    }
+    fn open_provider(&self) -> Result<(), myos_app::health::HealthError> {
+        self.2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
     }
     fn changes(
         &self,
@@ -790,7 +815,7 @@ impl myos_app::health::HealthSource for Health {
     ) -> Result<myos_app::health::ChangesPage, myos_app::health::HealthError> {
         Ok(myos_app::health::ChangesPage {
             changes: Vec::new(),
-            anchor: Vec::new(),
+            anchor: vec![0],
             has_more: false,
         })
     }

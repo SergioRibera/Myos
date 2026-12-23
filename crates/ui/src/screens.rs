@@ -10,6 +10,7 @@ pub mod diet;
 mod diet_desk;
 pub mod exercise;
 pub mod first_use;
+pub mod health;
 pub mod import;
 pub mod library;
 pub mod link;

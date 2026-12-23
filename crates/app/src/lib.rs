@@ -600,6 +600,9 @@ impl<B: Backend> App<B> {
             .with_syncer(|syncer| syncer.set_foreground(foreground));
         if foreground {
             push::refresh(&self.core);
+            // What the system decides while the app is away (permissions, the
+            // health store's app) is read again.
+            self.core.db.touched();
         }
         // What Strava sent while the app was away.
         if foreground && self.strava().linked_here().unwrap_or(false) {

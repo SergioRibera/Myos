@@ -8,8 +8,8 @@ use istmo::Runtime;
 use istmo_health::{
     ActivityType, Availability, BodyFatSample, Change, ChangesRequest, ClientRecordId,
     FlowLevel as Level, FlowSample, HealthClient, HealthError as Error, HealthRecord as Record,
-    Mass, MassSample, NewRecord, PeriodSpan, Permission, RecordData, RecordKind, RecordingMethod,
-    SleepSession, SleepStageKind, SyncAnchor, Timestamp, WorkoutSession,
+    Mass, MassSample, NewRecord, PeriodSpan, Permission, PermissionStatus, RecordData, RecordKind,
+    RecordingMethod, SleepSession, SleepStageKind, SyncAnchor, Timestamp, WorkoutSession,
 };
 use myos_app::health::{
     Activity, ChangesPage, FlowLevel, HealthAvailability, HealthChange, HealthData, HealthError,
@@ -166,6 +166,20 @@ fn record(record: &Record) -> Option<HealthRecord> {
     })
 }
 
+/// Those of `kinds` whose read permission lets the app proceed.
+fn readable(kinds: &[HealthKind], statuses: &[PermissionStatus]) -> Vec<HealthKind> {
+    kinds
+        .iter()
+        .copied()
+        .filter(|kind| {
+            statuses.iter().any(|status| {
+                status.permission == Permission::Read(record_kind(*kind))
+                    && status.state.may_proceed()
+            })
+        })
+        .collect()
+}
+
 impl IstmoHealth {
     /// The store through `runtime`.
     #[must_use]
@@ -210,26 +224,33 @@ impl HealthSource for IstmoHealth {
         }
     }
 
+    fn open_provider(&self) -> Result<(), HealthError> {
+        block_on(self.client()?.open_provider())
+            .map_err(Error::from)
+            .map_err(health_error)
+    }
+
     fn request_access(&self, kinds: &[HealthKind]) -> Result<Vec<HealthKind>, HealthError> {
-        let client = self.client()?;
-        let permissions: Vec<Permission> = kinds
+        let permissions = kinds
             .iter()
             .map(|kind| Permission::Read(record_kind(*kind)))
             .chain(std::iter::once(Permission::Write(RecordKind::BodyMass)))
             .collect();
-        let statuses = block_on(client.request_permissions(permissions))
+        block_on(self.client()?.request_permissions(permissions))
+            .map(|statuses| readable(kinds, &statuses))
             .map_err(Error::from)
-            .map_err(health_error)?;
-        Ok(kinds
+            .map_err(health_error)
+    }
+
+    fn granted(&self, kinds: &[HealthKind]) -> Result<Vec<HealthKind>, HealthError> {
+        let permissions = kinds
             .iter()
-            .copied()
-            .filter(|kind| {
-                statuses.iter().any(|status| {
-                    status.permission == Permission::Read(record_kind(*kind))
-                        && status.state.may_proceed()
-                })
-            })
-            .collect())
+            .map(|kind| Permission::Read(record_kind(*kind)))
+            .collect();
+        block_on(self.client()?.permission_status(permissions))
+            .map(|statuses| readable(kinds, &statuses))
+            .map_err(Error::from)
+            .map_err(health_error)
     }
 
     fn changes(

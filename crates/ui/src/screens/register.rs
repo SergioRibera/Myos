@@ -193,17 +193,7 @@ impl Component for Register {
                     .leading(ui::Leading::Icon(IconName::Sync))
                     .trailing(ui::Trailing::Chevron)
                     .on_press(move || {
-                        let core = shell.core().clone();
-                        super::common::in_background(
-                            "myos-health-import",
-                            "health import failed",
-                            move || {
-                                core.health()
-                                    .request_access()
-                                    .and_then(|_| core.health().import())
-                                    .map(drop)
-                            },
-                        );
+                        super::today::start_health_import(&shell);
                         nav.write().close();
                     }),
             );

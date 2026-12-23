@@ -682,80 +682,21 @@ impl Component for HealthSection {
         let strava_offered = super::strava::use_strava_offered();
         let core = shell.core().clone();
         let availability = use_data(|core| core.health().availability());
-        let (access, accessing) = use_observable(|| Observable::new(Action::Idle));
         let (import, importing) = use_observable(|| Observable::new(Action::Idle));
         let (export, exporting) = use_observable(|| Observable::new(Action::Idle));
         let available = availability() == HealthAvailability::Available;
-        let signal = if available {
-            ui::Signal::Positive
-        } else {
-            ui::Signal::Neutral
-        };
         let mut children = vec![
             ui::Card::new()
                 .width(Size::fill())
-                .child(
-                    rect()
-                        .width(Size::fill())
-                        .horizontal()
-                        .content(Content::flex())
-                        .cross_align(Alignment::Center)
-                        .spacing(ui::Space::MD)
-                        .child(
-                            rect()
-                                .width(Size::flex(1.))
-                                .spacing(ui::Space::XS)
-                                .child(
-                                    ui::Text::new(common::t("settings-health-store"))
-                                        .role(ui::TextRole::CardTitle),
-                                )
-                                .child(
-                                    ui::Text::new(common::t(availability().message_id()))
-                                        .role(ui::TextRole::Detail)
-                                        .tone(ui::Tone::Muted),
-                                ),
-                        )
-                        .child(
-                            ui::Tag::new(
-                                signal,
-                                common::t(if available {
-                                    "settings-health-short-available"
-                                } else {
-                                    "settings-health-not-connected"
-                                }),
-                            )
-                            .dot(true),
-                        ),
-                )
+                .child(super::health::HealthConnect)
                 .into_element(),
         ];
         if available {
-            let access_core = core.clone();
             let import_core = core.clone();
             let export_core = core;
             children.extend(group(
                 "settings-health-actions",
                 vec![
-                    ui::ListRow::new(common::t("settings-health-allow"))
-                        .subtitle(common::t("settings-health-allow-detail"))
-                        .leading(ui::Leading::Icon(IconName::Lock))
-                        .trailing(ui::Trailing::Element(
-                            ui::Button::secondary(common::t(
-                                if matches!(*accessing.read(), Action::Done) {
-                                    "connect-done"
-                                } else {
-                                    "connect-allow"
-                                },
-                            ))
-                            .size(ui::ButtonSize::Small)
-                            .loading(matches!(*accessing.read(), Action::Running))
-                            .on_press(move || {
-                                access_core.perform(&access, |app| {
-                                    app.health().request_access().map(drop)
-                                });
-                            })
-                            .into_element(),
-                        )),
                     ui::ListRow::new(common::t("settings-health-import"))
                         .subtitle(common::t("settings-health-import-detail"))
                         .leading(ui::Leading::Icon(IconName::Download))
@@ -796,7 +737,7 @@ impl Component for HealthSection {
                     );
                 }
             }
-            for state in [&*accessing.read(), &*importing.read(), &*exporting.read()] {
+            for state in [&*importing.read(), &*exporting.read()] {
                 if let Some(error) = action_error(state) {
                     children.push(error);
                 }

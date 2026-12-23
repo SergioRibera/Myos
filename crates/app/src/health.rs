@@ -288,8 +288,13 @@ pub trait HealthSource: Send + Sync {
     fn platform(&self) -> Option<HealthPlatform>;
     /// Whether it can be used.
     fn availability(&self) -> HealthAvailability;
+    /// Open the store's app page when it is missing or out of date, its own
+    /// settings otherwise.
+    fn open_provider(&self) -> Result<(), HealthError>;
     /// Ask to read `kinds` and write weigh-ins; the kinds granted.
     fn request_access(&self, kinds: &[HealthKind]) -> Result<Vec<HealthKind>, HealthError>;
+    /// Those of `kinds` the app may read now, without asking.
+    fn granted(&self, kinds: &[HealthKind]) -> Result<Vec<HealthKind>, HealthError>;
     /// Changes of `kind` after `anchor` (`None`: from the start).
     fn changes(
         &self,
@@ -312,8 +317,14 @@ impl HealthSource for NoHealth {
     fn availability(&self) -> HealthAvailability {
         HealthAvailability::Unsupported
     }
+    fn open_provider(&self) -> Result<(), HealthError> {
+        Err(HealthError::Unavailable)
+    }
     fn request_access(&self, _kinds: &[HealthKind]) -> Result<Vec<HealthKind>, HealthError> {
         Err(HealthError::Unavailable)
+    }
+    fn granted(&self, _kinds: &[HealthKind]) -> Result<Vec<HealthKind>, HealthError> {
+        Ok(Vec::new())
     }
     fn changes(
         &self,
@@ -711,14 +722,49 @@ impl<B: Backend> Health<B> {
         self.core.platform.health.availability()
     }
 
-    /// Ask for access (cycle kinds only when cycle tracking is on).
-    pub fn request_access(&self) -> Result<Vec<HealthKind>, AppError> {
+    /// Open where the store is installed or updated, or its settings when
+    /// it is there.
+    pub fn open_provider(&self) -> Result<(), AppError> {
+        Ok(self.core.platform.health.open_provider()?)
+    }
+
+    /// Ask for access and import what is there. Granting part of it is
+    /// enough; granting nothing is [`PlatformError::Denied`].
+    pub fn connect(&self) -> Result<ImportSummary, AppError> {
+        let granted = self
+            .core
+            .platform
+            .health
+            .request_access(&self.wanted_kinds()?)?;
+        if granted.is_empty() {
+            return Err(HealthError::Denied.into());
+        }
+        self.import()
+    }
+
+    /// Whether the store was imported from on this device and still lets
+    /// the app read something. Asks the store: call it off the UI thread.
+    pub fn connected(&self) -> Result<bool, AppError> {
+        let imported = self
+            .core
+            .platform
+            .settings
+            .get(ANCHORS_KEY)?
+            .is_some_and(|anchors| !anchors.is_empty());
+        if !imported || self.availability() != HealthAvailability::Available {
+            return Ok(false);
+        }
+        let kinds = self.wanted_kinds()?;
+        Ok(!self.core.platform.health.granted(&kinds)?.is_empty())
+    }
+
+    /// What the app reads (cycle kinds only when cycle tracking is on).
+    fn wanted_kinds(&self) -> Result<Vec<HealthKind>, AppError> {
         let cycle = self.cycle_on()?;
-        let kinds: Vec<HealthKind> = HealthKind::ALL
+        Ok(HealthKind::ALL
             .into_iter()
             .filter(|kind| cycle || !kind.is_cycle())
-            .collect();
-        Ok(self.core.platform.health.request_access(&kinds)?)
+            .collect())
     }
 
     fn cycle_on(&self) -> Result<bool, AppError> {

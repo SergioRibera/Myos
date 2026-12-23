@@ -1131,41 +1131,10 @@ impl Component for ConnectStep {
         let current = self.0;
         let health = use_data(|core| core.health().availability());
         let reminders = use_data(|core| core.reminders().view().data().map(|view| view.permission));
-        let (health_action, health_state) = use_observable(|| Observable::new(Action::Idle));
         let (notify_action, notify_state) = use_observable(|| Observable::new(Action::Idle));
         let mut content = Vec::new();
         let available = matches!(health(), myos_app::health::HealthAvailability::Available);
-        let health_button = {
-            let core = shell.core().clone();
-            let action = health_action;
-            match &*health_state.read() {
-                Action::Done => ui::Button::secondary(common::t("connect-done"))
-                    .size(ui::ButtonSize::Medium)
-                    .icon(IconName::Check)
-                    .enabled(false),
-                state => ui::Button::secondary(common::t("connect-allow"))
-                    .size(ui::ButtonSize::Medium)
-                    .loading(matches!(state, Action::Running))
-                    .enabled(available)
-                    .on_press(move || {
-                        core.perform(&action, |app| {
-                            app.health().request_access()?;
-                            app.health().import().map(|_| ())
-                        });
-                    }),
-            }
-        };
-        content.push(
-            ui::ListRow::new(common::t("connect-health"))
-                .subtitle(if available {
-                    common::t("connect-health-detail")
-                } else {
-                    common::t(crate::messages::MessageId::message_id(&health()))
-                })
-                .leading(ui::Leading::Tile(IconName::Heart, ui::Signal::Neutral))
-                .trailing(ui::Trailing::Element(health_button.into_element()))
-                .into_element(),
-        );
+        content.push(super::health::HealthConnect.into_element());
         if strava_offered {
             content
                 .push(super::strava::StravaCard(super::strava::Place::Onboarding).into_element());
@@ -1200,17 +1169,8 @@ impl Component for ConnectStep {
                 .trailing(ui::Trailing::Element(notify_button.into_element()))
                 .into_element(),
         );
-        for state in [&*health_state.read(), &*notify_state.read()] {
-            if let Action::Failed(error) = state {
-                content.push(
-                    ui::Banner::new(
-                        ui::Signal::Excess,
-                        IconName::Alert,
-                        crate::messages::error_text(error),
-                    )
-                    .into_element(),
-                );
-            }
+        if let Some(error) = super::settings::action_error(&notify_state.read()) {
+            content.push(error);
         }
         // What health data is asked for: only where something can ask.
         if available || strava_offered {

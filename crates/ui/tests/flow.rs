@@ -548,3 +548,41 @@ fn a_health_import_that_fails_says_why() {
     }
     assert!(shows(&test, said), "the failure reaches a toast");
 }
+
+#[test]
+fn onboarding_connects_the_health_store_from_every_state() {
+    use myos_app::health::HealthAvailability;
+    use myos_app::settings::OnboardingStep;
+    let harness = start("onboarding-health", Seed::Fresh, Theme::Dark);
+    for step in OnboardingStep::ALL {
+        if step != OnboardingStep::Connect {
+            harness.core.settings().pass_step(step).expect("passed");
+        }
+    }
+    harness.health.set(HealthAvailability::NotInstalled);
+    let mut test = support::window(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    settle(&mut test);
+    press(&mut test, "Install");
+    assert_eq!(harness.health.opened(), 1, "the store's page opens");
+
+    // Installed meanwhile: coming back to the app shows it.
+    harness.health.set(HealthAvailability::Available);
+    harness.core.set_foreground(true);
+    settle(&mut test);
+    harness.health.refuse();
+    press(&mut test, "Connect");
+    assert!(shows(
+        &test,
+        "You didn't allow access, so nothing was imported."
+    ));
+    press(&mut test, "Open Health Connect");
+    assert_eq!(harness.health.opened(), 2, "its settings open");
+
+    harness.health.allow();
+    press(&mut test, "Try again");
+    assert!(shows(
+        &test,
+        "Connected. We imported your workouts, weight and sleep."
+    ));
+    assert!(harness.core.health().connected().expect("read"));
+}

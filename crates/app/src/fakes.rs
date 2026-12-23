@@ -244,6 +244,8 @@ pub(crate) struct FakeHealth {
     pub(crate) pages: Mutex<HashMap<HealthKind, Vec<Result<ChangesPage, HealthError>>>>,
     pub(crate) anchors_seen: Mutex<Vec<(HealthKind, Option<Vec<u8>>)>>,
     pub(crate) written: Mutex<Vec<HealthWrite>>,
+    /// The user refuses everything.
+    pub(crate) refused: Mutex<bool>,
 }
 
 impl HealthSource for FakeHealth {
@@ -254,7 +256,17 @@ impl HealthSource for FakeHealth {
         HealthAvailability::Available
     }
     fn request_access(&self, kinds: &[HealthKind]) -> Result<Vec<HealthKind>, HealthError> {
-        Ok(kinds.to_vec())
+        self.granted(kinds)
+    }
+    fn granted(&self, kinds: &[HealthKind]) -> Result<Vec<HealthKind>, HealthError> {
+        Ok(if *self.refused.lock().unwrap() {
+            Vec::new()
+        } else {
+            kinds.to_vec()
+        })
+    }
+    fn open_provider(&self) -> Result<(), HealthError> {
+        Ok(())
     }
     fn changes(
         &self,
