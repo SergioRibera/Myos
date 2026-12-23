@@ -748,7 +748,9 @@ fn client_row(card: &ClientCard, today: jiff::civil::Date, wide: bool) -> ui::Li
 
 /// The last `count` weeks of a summary's adherence (it may carry eight).
 fn last_weeks(weeks: &[Option<u32>], count: usize) -> &[Option<u32>] {
-    weeks.get(weeks.len().saturating_sub(count)..).unwrap_or(weeks)
+    weeks
+        .get(weeks.len().saturating_sub(count)..)
+        .unwrap_or(weeks)
 }
 
 /// D2's four adherence bars and the last week's percentage.

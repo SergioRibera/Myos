@@ -22,7 +22,7 @@ use crate::platform::{Credential, CredentialRequest, SignInMethod};
 use crate::state::Remote;
 
 /// Days since 1970-01-01 of a date, as the API counts them.
-fn day_number(day: jiff::civil::Date) -> Option<i32> {
+pub(crate) fn day_number(day: jiff::civil::Date) -> Option<i32> {
     day.since(jiff::civil::date(1970, 1, 1))
         .ok()
         .map(|span| span.get_days())

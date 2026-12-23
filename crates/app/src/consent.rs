@@ -119,8 +119,13 @@ pub struct Consent<B> {
     core: Arc<Core<B>>,
 }
 
-/// The token of an invitation link (`…/<token>` or the token itself).
+/// The token of an invitation link (`…/<token>`, the token itself, or the
+/// invitation's short code as typed).
 fn invitation_token(link: &str) -> Result<Secret, AppError> {
+    // A short code typed instead of the link (`K7QM-2XPA`).
+    if let Some(code) = myos_api::links::InviteCode::parse(link) {
+        return Ok(Secret(code.display()));
+    }
     let token = link
         .trim()
         .rsplit('/')

@@ -307,6 +307,12 @@ pub(crate) struct ServerState {
     pub(crate) shares: HashMap<String, RedeemedShare>,
     pub(crate) summaries: Vec<PublishSummary>,
     pub(crate) clients: Vec<ClientEntry>,
+    /// The caller's professional profile.
+    pub(crate) profile: Option<myos_api::orgs::ProfessionalProfile>,
+    /// Deliveries the caller sent, as asked.
+    pub(crate) sent: Vec<(Uuid, myos_api::deliveries::CreateDelivery)>,
+    /// Invitations mailed, as asked.
+    pub(crate) mailed: Vec<myos_api::links::EmailInvites>,
     pub(crate) calls: Vec<&'static str>,
     /// Strava: linked with this code, the activities read for the device.
     pub(crate) strava_code: Option<String>,
@@ -334,6 +340,9 @@ impl ServerState {
             shares: HashMap::new(),
             summaries: Vec::new(),
             clients: Vec::new(),
+            profile: None,
+            sent: Vec::new(),
+            mailed: Vec::new(),
             strava_code: None,
             strava_linked: false,
             strava_activities: Vec::new(),
@@ -625,6 +634,49 @@ impl Backend for FakeBackend {
             .get(token.expose())
             .cloned()
             .ok_or_else(|| server_error(404, Some(ErrorCode::ShareUnavailable)))
+    }
+    fn professional_profile(&mut self) -> Result<myos_api::orgs::ProfessionalProfile, ApiError> {
+        self.authorized("professional profile")?
+            .profile
+            .clone()
+            .ok_or_else(|| server_error(404, Some(ErrorCode::NotFound)))
+    }
+    fn send_delivery(
+        &mut self,
+        client: Uuid,
+        request: &myos_api::deliveries::CreateDelivery,
+    ) -> Result<DeliveryInfo, ApiError> {
+        let mut state = self.authorized("send delivery")?;
+        state.sent.push((client, request.clone()));
+        Ok(DeliveryInfo {
+            id: Uuid::now_v7(),
+            professional_id: state.user,
+            client_id: client,
+            kind: request.kind,
+            title: request.title.clone(),
+            content: request.content.clone(),
+            about_entity: request.about_entity,
+            about_id: request.about_id,
+            follow: request.follow,
+            deliver_at_ms: request.deliver_at_ms,
+            state: myos_api::deliveries::DeliveryState::Pending,
+            created_at_ms: 0,
+            answered_at_ms: None,
+        })
+    }
+    fn email_client_invites(
+        &mut self,
+        request: &myos_api::links::EmailInvites,
+    ) -> Result<myos_api::links::EmailInvitesSent, ApiError> {
+        let mut state = self.authorized("mail invitations")?;
+        state.mailed.push(request.clone());
+        Ok(myos_api::links::EmailInvitesSent {
+            results: request
+                .recipients
+                .iter()
+                .map(|_| Ok(Uuid::now_v7()))
+                .collect(),
+        })
     }
     fn pro_clients(&mut self) -> Result<Vec<ClientEntry>, ApiError> {
         Ok(self.authorized("clients")?.clients.clone())

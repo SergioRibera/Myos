@@ -774,6 +774,43 @@ impl Store {
         ))
     }
 
+    /// Working sets logged against `routine` (any of its versions) per
+    /// day of `span`: what D3's "Plan vs. realizado" compares with the
+    /// routine's weekday plan.
+    pub fn routine_sets_by_day(
+        &self,
+        routine: RoutineId,
+        span: myos_core::volume::DaySpan,
+    ) -> Result<std::collections::BTreeMap<jiff::civil::Date, u16>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT w.day, count(*) FROM set_entry s
+             JOIN workout_session w ON w.id = s.session_id
+             JOIN routine_version v ON v.id = w.routine_version_id
+             WHERE s.deleted_at IS NULL AND w.deleted_at IS NULL
+               AND v.routine_id = ?1 AND w.day BETWEEN ?2 AND ?3
+               AND s.routine_item_id IS NOT NULL AND s.kind <> ?4
+             GROUP BY w.day",
+        )?;
+        let rows = statement.query_map(
+            params![
+                routine.uuid().as_bytes().as_slice(),
+                crate::convert::day_number(span.first())?,
+                crate::convert::day_number(span.last())?,
+                myos_core::session::SetKind::Warmup.code(),
+            ],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )?;
+        let mut out = std::collections::BTreeMap::new();
+        for row in rows {
+            let (day, sets) = row?;
+            out.insert(
+                crate::convert::day_from_number(day)?,
+                u16::try_from(sets).unwrap_or(u16::MAX),
+            );
+        }
+        Ok(out)
+    }
+
     /// Create a share link for a live routine; the token is returned once.
     pub fn share_routine(
         &mut self,

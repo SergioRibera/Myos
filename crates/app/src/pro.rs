@@ -38,6 +38,16 @@ use crate::observe::Observable;
 use crate::state::Remote;
 use crate::training::{MuscleLoad, SessionCard, card, muscle_loads};
 
+pub mod advice;
+pub mod grid;
+pub mod invites;
+pub mod report;
+
+pub use advice::ClientAdvice;
+pub use grid::{DayMark, PlanGrid};
+pub use invites::{ImportError, ImportFile, ImportRow};
+pub use report::ReportPart;
+
 /// Days of a client's history shown.
 const CLIENT_DAYS: i64 = 28;
 /// Rows per page of a client's data.
@@ -63,6 +73,8 @@ pub struct ClientInvite {
     pub url: String,
     /// What the QR code encodes.
     pub qr_payload: String,
+    /// The short code a client types instead (`K7QM-2XPA`).
+    pub code: Option<String>,
     /// When it stops working (Unix ms).
     pub expires_at_ms: i64,
 }
@@ -92,8 +104,61 @@ pub struct ClientDetail {
     /// Next-period forecast with the estimated fertile window (cycle, full
     /// level only: a limited grant never reaches the dates it rests on).
     pub cycle_forecast: Option<Outlook>,
+    /// The followed routine's plan against what was done, four weeks
+    /// (training).
+    pub grid: Option<PlanGrid>,
+    /// Suggestions for the client's plan from their analysis (training).
+    pub advice: Option<Vec<ClientAdvice>>,
     /// The professional's private notes about the client.
     pub notes: Vec<(ClientNoteId, ClientNote)>,
+}
+
+/// Where a routine of the professional's library went (DP2's "usada por
+/// 6 clientes").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RoutineReach {
+    /// Clients who kept it or have it waiting.
+    pub clients: u32,
+    /// Of them, clients who follow its changes.
+    pub following: u32,
+}
+
+/// The reach of `routine` among the deliveries `sent`.
+#[must_use]
+pub fn routine_reach(sent: &[DeliveryInfo], routine: RoutineId) -> RoutineReach {
+    let mut clients: Vec<(Uuid, bool)> = sent
+        .iter()
+        .filter(|delivery| {
+            delivery.kind == DeliveryKind::Routine
+                && delivery.about_id == Some(routine.uuid())
+                && matches!(
+                    delivery.state,
+                    DeliveryState::Pending | DeliveryState::Accepted
+                )
+        })
+        .map(|delivery| (delivery.client_id, delivery.follow))
+        .collect();
+    clients.sort_unstable();
+    clients.dedup_by_key(|(client, _)| *client);
+    RoutineReach {
+        clients: u32::try_from(clients.len()).unwrap_or(u32::MAX),
+        following: u32::try_from(clients.iter().filter(|(_, follow)| *follow).count())
+            .unwrap_or(u32::MAX),
+    }
+}
+
+/// One client's answer to an assignment: the delivery, or why it was not
+/// sent (no live training grant, offline).
+pub type Assigned = (Uuid, Result<DeliveryInfo, AppError>);
+
+/// How a routine reaches the clients it is assigned to (DP2's "Cómo
+/// llega").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// "Seguir mis cambios": later versions reach them on their own.
+    Follow,
+    /// "Copia fija": theirs to change, never updated.
+    Copy,
 }
 
 /// Mirrors of clients' shared data, per client.
@@ -268,6 +333,7 @@ impl<B: Backend> Pro<B> {
         let url = format!("{}/{}", base.trim_end_matches('/'), created.token.expose());
         Ok(ClientInvite {
             id: created.id,
+            code: created.code.map(|code| code.expose().to_owned()),
             qr_payload: url.clone(),
             url,
             expires_at_ms: created.expires_at_ms,
@@ -419,6 +485,179 @@ impl<B: Backend> Pro<B> {
         )
     }
 
+    /// Assign one of the professional's routines to `clients` (DP2), as
+    /// a copy or following its changes, seen from the start of `start` on
+    /// the professional's clock (now when `None`). One delivery per
+    /// client; each answer is the client's own.
+    pub fn assign_routine(
+        &self,
+        routine: RoutineId,
+        clients: &[Uuid],
+        delivery: Delivery,
+        start: Option<jiff::civil::Date>,
+    ) -> Result<Vec<Assigned>, AppError> {
+        if clients.is_empty() {
+            return Err(AppError::Invalid { field: "clients" });
+        }
+        let stored = self
+            .core
+            .db
+            .read("read routine", |store| store.routine(routine))?;
+        let content = myos_store::transfer::routine_to_bytes(&stored.content)
+            .map_err(|source| AppError::store("encode routine", source))?;
+        let deliver_at_ms = match start {
+            Some(day) if day > self.core.clock().today() => {
+                let offset =
+                    jiff::tz::Offset::from_seconds(i32::from(self.core.clock().offset_min()) * 60)
+                        .unwrap_or(jiff::tz::Offset::UTC);
+                Some(
+                    offset
+                        .to_timestamp(day.to_datetime(jiff::civil::Time::midnight()))
+                        .map_err(|_| AppError::Invalid { field: "start" })?
+                        .as_millisecond(),
+                )
+            }
+            Some(_) | None => None,
+        };
+        Ok(clients
+            .iter()
+            .map(|client| {
+                let request = CreateDelivery {
+                    deliver_at_ms,
+                    follow: delivery == Delivery::Follow,
+                    kind: DeliveryKind::Routine,
+                    title: stored.name.clone(),
+                    content: Bytes(content.clone()),
+                    about_entity: None,
+                    about_id: Some(routine.uuid()),
+                };
+                (*client, self.deliver(*client, &request))
+            })
+            .collect())
+    }
+
+    /// Send a client's routine with a suggestion of DP1 applied: the
+    /// client accepts it (their routine stays as it is until they do).
+    pub fn apply_advice(
+        &self,
+        client: Uuid,
+        advice: &ClientAdvice,
+    ) -> Result<DeliveryInfo, AppError> {
+        let content = with_mirror(&self.core, client, |store, _| {
+            let routine = store
+                .routine(advice.routine)
+                .map_err(|error| AppError::store("read client routine", error))?;
+            advice::applied(&routine.content, advice).ok_or(AppError::Invalid { field: "day" })
+        })?;
+        let bytes = myos_store::transfer::routine_to_bytes(&content)
+            .map_err(|source| AppError::store("encode routine", source))?;
+        self.send(
+            client,
+            DeliveryKind::Routine,
+            advice.routine_name.clone(),
+            bytes,
+        )
+    }
+
+    /// Compose DP4's report of `client` over `period` with `parts`, from
+    /// the client's shared data; parts whose category the client does not
+    /// share are refused.
+    pub fn compose_report(
+        &self,
+        client: Uuid,
+        parts: &[ReportPart],
+        period: DaySpan,
+        comments: Vec<myos_api::report::ReportComment>,
+    ) -> Result<myos_api::report::Report, AppError> {
+        let profile = self
+            .profile()?
+            .ok_or(AppError::Invalid { field: "profile" })?;
+        let today = self.core.clock().today();
+        let language = self.core.language();
+        let (sections, entry) = with_mirror(&self.core, client, |store, entry| {
+            let shared = shared(entry);
+            if parts.iter().any(|part| !shared.contains(&part.category())) {
+                return Err(AppError::Invalid { field: "sections" });
+            }
+            let sections = report::compose(store, parts, period, today, &language)
+                .map_err(|error| AppError::store("compose report", error))?;
+            Ok((sections, entry.clone()))
+        })?;
+        // The organization's name is a courtesy line: without it the
+        // report still goes.
+        let org_name = entry.link.org_id.and_then(|org| {
+            self.core
+                .session
+                .call("read organization", |api| api.org(org))
+                .ok()
+                .map(|org| org.name)
+        });
+        let report = myos_api::report::Report {
+            version: myos_api::report::REPORT_VERSION,
+            first_day: crate::account::day_number(period.first())
+                .ok_or(AppError::Invalid { field: "period" })?,
+            last_day: crate::account::day_number(period.last())
+                .ok_or(AppError::Invalid { field: "period" })?,
+            professional_name: profile.display_name,
+            org_name,
+            client_name: entry.link.client_name,
+            sections,
+            comments,
+        };
+        report
+            .validate()
+            .map_err(|_| AppError::Invalid { field: "report" })?;
+        Ok(report)
+    }
+
+    /// Send a composed report (DP4's "Enviar a Sofía").
+    pub fn send_report(
+        &self,
+        client: Uuid,
+        title: String,
+        report: &myos_api::report::Report,
+    ) -> Result<DeliveryInfo, AppError> {
+        let bytes = report
+            .to_bytes()
+            .map_err(|_| AppError::Invalid { field: "report" })?;
+        self.send(client, DeliveryKind::Report, title, bytes)
+    }
+
+    /// Mail one invitation per row of an imported file (D4's "Importar"),
+    /// each asking for `categories`; the server mails the link and code in
+    /// `language` and keeps no address.
+    pub fn email_invites(
+        &self,
+        rows: &[ImportRow],
+        categories: Vec<GrantCategory>,
+        cycle_level: Option<CycleLevel>,
+        org: Option<Uuid>,
+        language: &str,
+    ) -> Result<myos_api::links::EmailInvitesSent, AppError> {
+        let request = myos_api::links::EmailInvites {
+            invite: CreateClientInvite {
+                org_id: org,
+                categories,
+                cycle_level,
+                expires_in_hours: myos_api::orgs::INVITE_HOURS_MAX.min(7 * 24),
+            },
+            language: Some(language.to_owned()),
+            recipients: rows
+                .iter()
+                .map(|row| myos_api::links::EmailRecipient {
+                    name: row.name.clone(),
+                    email: myos_api::Secret(row.email.clone()),
+                })
+                .collect(),
+        };
+        request
+            .validate()
+            .map_err(|_| AppError::Invalid { field: "import" })?;
+        self.core
+            .session
+            .call("mail invitations", |api| api.email_client_invites(&request))
+    }
+
     fn send(
         &self,
         client: Uuid,
@@ -435,12 +674,16 @@ impl<B: Backend> Pro<B> {
             about_entity: None,
             about_id: None,
         };
+        self.deliver(client, &request)
+    }
+
+    fn deliver(&self, client: Uuid, request: &CreateDelivery) -> Result<DeliveryInfo, AppError> {
         request
             .validate()
             .map_err(|_| AppError::Invalid { field: "delivery" })?;
         self.core
             .session
-            .call("send delivery", |api| api.send_delivery(client, &request))
+            .call("send delivery", |api| api.send_delivery(client, request))
     }
 
     /// Withdraw a pending delivery.
@@ -499,6 +742,8 @@ impl<B: Backend> Pro<B> {
 
 /// The parts of a client's detail read from their copy.
 struct Parts {
+    grid: Option<PlanGrid>,
+    advice: Option<Vec<ClientAdvice>>,
     week: Option<Vec<MuscleLoad>>,
     sessions: Option<Vec<SessionCard>>,
     weight: Option<Vec<TrendPoint>>,
@@ -507,24 +752,27 @@ struct Parts {
     cycle_forecast: Option<Outlook>,
 }
 
-/// Pull a client's new rows into their mirror and read the detail.
-fn client_detail<B: Backend>(core: &Arc<Core<B>>, client: Uuid) -> Result<ClientDetail, AppError> {
-    let entry = core
-        .session
+/// The client's live entry (link, grants, summary).
+fn client_entry<B: Backend>(core: &Core<B>, client: Uuid) -> Result<ClientEntry, AppError> {
+    core.session
         .call("read clients", Backend::pro_clients)?
         .into_iter()
         .find(|entry| entry.link.client_id == client)
         .ok_or(AppError::store(
             "read client",
             myos_store::Error::NotFound("client"),
-        ))?;
-    let categories = shared(&entry);
-    let cycle_level = entry
-        .link
-        .grants
-        .iter()
-        .find(|grant| grant.category == GrantCategory::Cycle && grant.revoked_at_ms.is_none())
-        .and_then(|grant| grant.cycle_level);
+        ))
+}
+
+/// Bring `client`'s copy up to date with the live grants and run `read`
+/// on it. A copy read under other grants is dropped and read again from
+/// scratch; one that failed half way too.
+fn with_mirror<B: Backend, T>(
+    core: &Core<B>,
+    client: Uuid,
+    read: impl FnOnce(&mut Store, &ClientEntry) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let entry = client_entry(core, client)?;
     let mut mirrors = core
         .mirrors
         .stores
@@ -543,40 +791,59 @@ fn client_detail<B: Backend>(core: &Arc<Core<B>>, client: Uuid) -> Result<Client
             store: new_mirror(core, client)?,
         });
     }
-    let pulled = match mirrors.get_mut(&client) {
-        Some(mirror) => pull(core, client, &mut mirror.store),
+    let result = match mirrors.get_mut(&client) {
+        Some(mirror) => {
+            pull(core, client, &mut mirror.store).and_then(|()| read(&mut mirror.store, &entry))
+        }
         None => Err(AppError::Invalid {
             field: "client mirror",
         }),
     };
-    let parts = pulled.and_then(|()| match mirrors.get_mut(&client) {
-        Some(mirror) => read_parts(core, &mut mirror.store, &categories, cycle_level),
-        None => Err(AppError::Invalid {
-            field: "client mirror",
-        }),
-    });
-    if parts.is_err() {
-        // A copy that failed half way is read again from scratch next time.
+    if result.is_err() {
         mirrors.remove(&client);
     }
-    drop(mirrors);
-    let parts = parts?;
+    result
+}
+
+/// Pull a client's new rows into their mirror and read the detail.
+fn client_detail<B: Backend>(core: &Arc<Core<B>>, client: Uuid) -> Result<ClientDetail, AppError> {
+    let (entry, parts) = with_mirror(core, client, |store, entry| {
+        let categories = shared(entry);
+        let cycle_level = cycle_level_of(entry);
+        Ok((
+            entry.clone(),
+            read_parts(core, store, &categories, cycle_level)?,
+        ))
+    })?;
+    let categories = shared(&entry);
     let notes = core
         .db
         .read("read notes", |store| store.client_notes(client))?;
     Ok(ClientDetail {
         client,
+        cycle_level: cycle_level_of(&entry),
         summary: entry.summary,
         shared: categories,
-        cycle_level,
         week: parts.week,
         sessions: parts.sessions,
         weight: parts.weight,
         check_ins: parts.check_ins,
         cycle: parts.cycle,
         cycle_forecast: parts.cycle_forecast,
+        grid: parts.grid,
+        advice: parts.advice,
         notes,
     })
+}
+
+/// The cycle level a live grant shares.
+fn cycle_level_of(entry: &ClientEntry) -> Option<CycleLevel> {
+    entry
+        .link
+        .grants
+        .iter()
+        .find(|grant| grant.category == GrantCategory::Cycle && grant.revoked_at_ms.is_none())
+        .and_then(|grant| grant.cycle_level)
 }
 
 /// Apply the client's rows the copy has not seen.
@@ -613,6 +880,14 @@ fn read_parts<B: Backend>(
     mirror
         .refresh_derived(&catalog, catalog.version)
         .map_err(read)?;
+    let (grid, advice) = if has(GrantCategory::Training) {
+        (
+            Some(grid::plan_grid(mirror, today).map_err(read)?),
+            Some(advice::advice(mirror, today, &core.language()).map_err(read)?),
+        )
+    } else {
+        (None, None)
+    };
     let (week, sessions) = if has(GrantCategory::Training) {
         let analysis = mirror.analyze_week(today, today, &catalog).map_err(read)?;
         let report = mirror.cached_week(today).map_err(read)?;
@@ -664,6 +939,8 @@ fn read_parts<B: Backend>(
         Some(CycleLevel::Full | CycleLevel::Limited) | None => None,
     };
     Ok(Parts {
+        grid,
+        advice,
         week,
         sessions,
         weight,

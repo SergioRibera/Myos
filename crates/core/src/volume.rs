@@ -61,6 +61,14 @@ impl DaySpan {
     pub fn contains(self, day: Date) -> bool {
         (self.first..=self.last).contains(&day)
     }
+
+    /// Every day of the span, in order.
+    pub fn days(self) -> impl Iterator<Item = Date> {
+        let last = self.last;
+        std::iter::successors(Some(self.first), move |day| {
+            day.tomorrow().ok().filter(|next| *next <= last)
+        })
+    }
 }
 
 /// Load on the two sides of one muscle. Bilateral sets credit both sides,

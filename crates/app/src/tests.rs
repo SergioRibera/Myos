@@ -25,6 +25,7 @@ use crate::consent::{Applied, GrantChoice};
 use crate::fakes::{Parts, SyncScript, offline, server_error};
 use crate::health::{ChangesPage, HealthChange, HealthData, HealthError, HealthKind, HealthRecord};
 use crate::platform::{SignInError, SignInMethod};
+use crate::pro::{Delivery, ReportPart};
 use crate::settings::OnboardingStep;
 use crate::state::{Action, Empty, Remote, Screen};
 use crate::sync::{Round, run_round};
@@ -1012,12 +1013,35 @@ fn followed_shares_take_new_versions() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one client copy, every read and send of the panel"
+)]
 fn the_professional_reads_a_clients_rows_through_an_in_memory_copy() {
     let parts = Parts::new();
     let client = signed_in(&parts);
     let core = &client.app.core;
     let today = core.clock().today();
     client.app.body().record(&weigh_in(75_000, today)).unwrap();
+    // A routine planned for today's weekday, half of it done today.
+    let training = client.app.training();
+    let mut content = routine(50.0);
+    content.days[0].weekdays = myos_core::routine::Weekdays::default().with(today.weekday());
+    let routine_id = training.create_routine("Fuerza", &content).unwrap();
+    let Screen::Ready(view) = training.routine(routine_id) else {
+        panic!("routine")
+    };
+    let item = content.days[0].blocks[0].items[0].clone();
+    let session = training
+        .start_routine_day(view.routine.version, content.days[0].id)
+        .unwrap();
+    training
+        .log_set(
+            session,
+            &SetRecord::new(item.exercise).with_lift(Mass::from_kg(50.0).unwrap(), 6),
+            Some(item.id),
+        )
+        .unwrap();
     let mut store = core.db.open_secondary().unwrap();
     let mut api = core.session.fork().unwrap();
     assert!(matches!(
@@ -1075,7 +1099,97 @@ fn the_professional_reads_a_clients_rows_through_an_in_memory_copy() {
     pro.load_client(client_id, &slot);
     let detail = slot.get().data().cloned().unwrap();
     assert!(detail.weight.is_none());
-    assert_eq!(detail.sessions.map(|sessions| sessions.len()), Some(0));
+    assert_eq!(detail.sessions.map(|sessions| sessions.len()), Some(1));
+    // Plan vs. done: the routine's day today, one set of three.
+    let grid = detail.grid.expect("training shared");
+    assert_eq!(grid.routine.as_deref(), Some("Fuerza"));
+    assert!(grid.plans_weekdays);
+    let weekday = usize::try_from(today.weekday().to_monday_zero_offset()).unwrap();
+    assert_eq!(
+        grid.weeks.last().map(|week| week[weekday]),
+        Some(crate::pro::DayMark::Partial)
+    );
+    assert!(detail.advice.is_some());
+
+    // A report asks only for what the client shares.
+    client.server.lock().unwrap().profile = Some(myos_api::orgs::ProfessionalProfile {
+        display_name: "Coach".into(),
+        kind: myos_api::orgs::ProfessionalKind::Trainer,
+    });
+    let period = DaySpan::new(
+        today.checked_sub(jiff::Span::new().days(27)).unwrap(),
+        today,
+    )
+    .unwrap();
+    assert!(matches!(
+        pro.compose_report(client_id, &[ReportPart::Body], period, Vec::new()),
+        Err(AppError::Invalid { field: "sections" })
+    ));
+    let report = pro
+        .compose_report(
+            client_id,
+            &[ReportPart::Adherence, ReportPart::Strength],
+            period,
+            vec![myos_api::report::ReportComment {
+                heading: "Lo que vimos".into(),
+                body: "Bien.".into(),
+            }],
+        )
+        .unwrap();
+    assert_eq!(report.professional_name, "Coach");
+    assert!(matches!(
+        report.sections[0],
+        myos_api::report::ReportSection::Adherence {
+            sessions: 1,
+            planned_days: Some(_),
+            ..
+        }
+    ));
+    pro.send_report(client_id, "Informe".into(), &report)
+        .unwrap();
+
+    // The professional's own routine goes to the client, following its
+    // changes, from tomorrow.
+    let own = training
+        .create_routine("Plantilla", &routine(60.0))
+        .unwrap();
+    let tomorrow = today.tomorrow().unwrap();
+    let assigned = pro
+        .assign_routine(own, &[client_id], Delivery::Follow, Some(tomorrow))
+        .unwrap();
+    let sent = assigned[0].1.as_ref().unwrap();
+    assert!(sent.follow);
+    assert_eq!(sent.about_id, Some(own.uuid()));
+    assert!(sent.deliver_at_ms.unwrap() > core.clock().now_ms());
+    assert_eq!(
+        crate::pro::routine_reach(std::slice::from_ref(sent), own),
+        crate::pro::RoutineReach {
+            clients: 1,
+            following: 1
+        }
+    );
+    let kinds: Vec<_> = client
+        .server
+        .lock()
+        .unwrap()
+        .sent
+        .iter()
+        .map(|(_, request)| request.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            myos_api::deliveries::DeliveryKind::Report,
+            myos_api::deliveries::DeliveryKind::Routine
+        ]
+    );
+
+    // An imported file is mailed as asked.
+    let file = crate::pro::invites::parse(b"name,email\nAna,ana@example.com\n").unwrap();
+    let mailed = pro
+        .email_invites(&file.rows, vec![GrantCategory::Training], None, None, "es")
+        .unwrap();
+    assert_eq!(mailed.results.len(), 1);
 
     let cards = Observable::new(Remote::Idle);
     pro.load_clients(&cards);
