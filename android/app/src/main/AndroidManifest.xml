@@ -44,6 +44,7 @@
     <data android:pathPrefix="/i/"/>
     <data android:pathPrefix="/o/"/>
     <data android:pathPrefix="/auth/apple/callback"/>
+    <data android:pathPrefix="/strava/callback"/>
 </intent-filter>
 <!-- istmo:documents:end -->
         </activity>

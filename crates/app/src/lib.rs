@@ -42,6 +42,7 @@ pub mod reminders;
 pub mod settings;
 pub mod sharing;
 pub mod state;
+pub mod strava;
 pub mod sync;
 #[cfg(test)]
 mod tests;
@@ -102,6 +103,8 @@ pub(crate) const ACCOUNT_SETTINGS: &[&str] = &[
     health::ANCHORS_KEY,
     sharing::FOLLOWED_KEY,
     settings::ONBOARDING_KEY,
+    strava::CURSOR_KEY,
+    strava::IMPORTED_KEY,
 ];
 
 /// State every use case shares.
@@ -407,6 +410,14 @@ impl<B: Backend> App<B> {
     pub fn set_foreground(&self, foreground: bool) {
         self.core
             .with_syncer(|syncer| syncer.set_foreground(foreground));
+        // What Strava sent while the app was away.
+        if foreground && self.strava().linked_here().unwrap_or(false) {
+            self.core.spawn("myos-strava", |core| {
+                if let Err(error) = strava::Strava::new(Arc::clone(core)).import() {
+                    log::warn!("Strava import failed: {error}");
+                }
+            });
+        }
     }
 
     /// The network came back or went away.
@@ -607,6 +618,12 @@ impl<B: Backend> App<B> {
     #[must_use]
     pub fn health(&self) -> health::Health<B> {
         health::Health::new(Arc::clone(&self.core))
+    }
+
+    /// Strava: link, import, unlink.
+    #[must_use]
+    pub fn strava(&self) -> strava::Strava<B> {
+        strava::Strava::new(Arc::clone(&self.core))
     }
 
     /// Reminders.

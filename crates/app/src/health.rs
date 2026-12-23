@@ -436,18 +436,18 @@ const fn flow(level: FlowLevel) -> Option<Flow> {
 }
 
 /// Importing one record into the store.
-struct Importer<'a> {
-    store: &'a mut Store,
-    catalog: &'a myos_store::catalog::Catalog,
-    source: ActivitySource,
-    measurement_source: MeasurementSource,
-    user_offset_min: i16,
-    cycle: bool,
-    summary: &'a mut ImportSummary,
+pub(crate) struct Importer<'a> {
+    pub(crate) store: &'a mut Store,
+    pub(crate) catalog: &'a myos_store::catalog::Catalog,
+    pub(crate) source: ActivitySource,
+    pub(crate) measurement_source: MeasurementSource,
+    pub(crate) user_offset_min: i16,
+    pub(crate) cycle: bool,
+    pub(crate) summary: &'a mut ImportSummary,
 }
 
 impl Importer<'_> {
-    fn record(&mut self, record: &HealthRecord) -> Result<(), myos_store::Error> {
+    pub(crate) fn record(&mut self, record: &HealthRecord) -> Result<(), myos_store::Error> {
         if record.own {
             self.summary.skipped += 1;
             return Ok(());

@@ -121,6 +121,20 @@ impl SignInProvider for FakeProvider {
             request.nonce.expose()
         ))))
     }
+    fn authorize(
+        &self,
+        request: &crate::platform::AuthorizeRequest,
+    ) -> Result<crate::platform::AuthorizationGrant, SignInError> {
+        if let Some(error) = self.refuse.lock().unwrap().take() {
+            return Err(error);
+        }
+        assert_eq!(request.scope, myos_api::strava::SCOPE);
+        Ok(crate::platform::AuthorizationGrant {
+            code: Secret("strava-code".into()),
+            redirect_uri: "https://myos.example/strava/callback".into(),
+            scope: "read,activity:read_all".into(),
+        })
+    }
 }
 
 #[derive(Default)]
@@ -294,6 +308,10 @@ pub(crate) struct ServerState {
     pub(crate) summaries: Vec<PublishSummary>,
     pub(crate) clients: Vec<ClientEntry>,
     pub(crate) calls: Vec<&'static str>,
+    /// Strava: linked with this code, the activities read for the device.
+    pub(crate) strava_code: Option<String>,
+    pub(crate) strava_linked: bool,
+    pub(crate) strava_activities: Vec<myos_api::strava::StravaActivity>,
 }
 
 impl ServerState {
@@ -316,6 +334,9 @@ impl ServerState {
             shares: HashMap::new(),
             summaries: Vec::new(),
             clients: Vec::new(),
+            strava_code: None,
+            strava_linked: false,
+            strava_activities: Vec::new(),
             calls: Vec::new(),
         }
     }
@@ -612,6 +633,59 @@ impl Backend for FakeBackend {
         limit: u32,
     ) -> Result<PullPage, ApiError> {
         Ok(self.authorized("client rows")?.page(after, limit))
+    }
+    fn strava_status(&mut self) -> Result<myos_api::strava::StravaStatus, ApiError> {
+        let state = self.authorized("strava status")?;
+        Ok(strava_status(&state))
+    }
+    fn link_strava(
+        &mut self,
+        link: &myos_api::strava::StravaLink,
+    ) -> Result<myos_api::strava::StravaStatus, ApiError> {
+        let mut state = self.authorized("link strava")?;
+        if state.strava_code.as_deref() != Some(link.code.expose()) {
+            return Err(server_error(401, Some(ErrorCode::InvalidToken)));
+        }
+        state.strava_linked = true;
+        Ok(strava_status(&state))
+    }
+    fn unlink_strava(&mut self) -> Result<(), ApiError> {
+        let mut state = self.authorized("unlink strava")?;
+        state.strava_linked = false;
+        state.strava_activities.clear();
+        Ok(())
+    }
+    fn strava_activities(
+        &mut self,
+        after: i64,
+        limit: u32,
+    ) -> Result<myos_api::strava::StravaActivities, ApiError> {
+        let state = self.authorized("strava activities")?;
+        let activities: Vec<_> = state
+            .strava_activities
+            .iter()
+            .filter(|activity| activity.rev > after)
+            .take(limit as usize)
+            .cloned()
+            .collect();
+        let next = activities.last().map_or(after, |activity| activity.rev);
+        Ok(myos_api::strava::StravaActivities { activities, next })
+    }
+}
+
+fn strava_status(state: &ServerState) -> myos_api::strava::StravaStatus {
+    myos_api::strava::StravaStatus {
+        available: true,
+        client_id: Some("1234".into()),
+        connection: state
+            .strava_linked
+            .then(|| myos_api::strava::StravaConnection {
+                connected_at_ms: 0,
+                can_read: true,
+                backfilled: true,
+                activities: u32::try_from(state.strava_activities.len()).unwrap_or(0),
+                last_read_at_ms: None,
+            }),
     }
 }
 

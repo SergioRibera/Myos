@@ -2361,3 +2361,54 @@ fn weekly_notifications_follow_the_preferences_and_gym_mode_quiets_a_session() {
         assert!(reminder_at(today_at_11), "back once the session ended");
     }
 }
+
+#[test]
+fn strava_links_in_the_browser_imports_from_a_cursor_and_unlinks() {
+    use myos_api::strava::StravaActivity;
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let strava = harness.app.strava();
+    let activity = |id: i64, rev: i64, deleted: bool| StravaActivity {
+        id,
+        rev,
+        sport: "Run".into(),
+        start_ms: 1_794_996_000_000,
+        utc_offset_s: -10_800,
+        elapsed_s: 1_800,
+        distance_m: Some(5_000.0),
+        average_bpm: Some(150),
+        max_bpm: Some(172),
+        deleted,
+    };
+    {
+        let mut server = harness.server.lock().unwrap();
+        server.strava_activities = vec![activity(1, 3, false), activity(2, 4, true)];
+    }
+    // A code the server does not know is refused.
+    assert!(strava.connect().is_err());
+    assert!(!strava.linked_here().unwrap());
+    harness.server.lock().unwrap().strava_code = Some("strava-code".into());
+    let view = strava.connect().unwrap();
+    assert!(view.status.connection.is_some());
+    assert!(strava.linked_here().unwrap());
+    assert!(
+        view.imported.last_ms.is_some(),
+        "imported right after linking"
+    );
+    assert_eq!(
+        crate::platform::KeyValue::get(&*harness.settings, crate::strava::CURSOR_KEY)
+            .unwrap()
+            .as_deref(),
+        Some("4"),
+        "the cursor moved past both"
+    );
+    // Nothing new: the next import reads from the cursor and finds nothing.
+    let again = strava.import().unwrap();
+    assert_eq!((again.sessions, again.duplicates, again.skipped), (0, 0, 0));
+    // A refused browser flow says so.
+    *harness.provider.refuse.lock().unwrap() = Some(SignInError::Cancelled);
+    assert!(matches!(strava.connect(), Err(AppError::Provider(_))));
+    strava.disconnect().unwrap();
+    assert!(!strava.linked_here().unwrap());
+    assert!(!harness.server.lock().unwrap().strava_linked);
+}

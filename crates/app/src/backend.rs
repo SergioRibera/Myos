@@ -21,6 +21,7 @@ use myos_api::orgs::{
     Organization, ProfessionalProfile, Site, UpdateMember,
 };
 use myos_api::shares::{RedeemedShare, ShareLimit, SharePreview, ShareUses};
+use myos_api::strava::{StravaActivities, StravaLink, StravaStatus};
 use myos_api::summary::{ClientSummary, PublishSummary};
 use myos_store::{PullPage, Store, SyncReport};
 use myos_sync_http::api::{ApiClient, ApiError};
@@ -232,6 +233,14 @@ backend! {
     fn set_share_limit(share: Uuid, limit: &ShareLimit) -> ();
     /// Redemptions of a share.
     fn share_uses(share: Uuid) -> ShareUses;
+    /// Whether Strava can be linked and the account's link.
+    fn strava_status() -> StravaStatus;
+    /// Link Strava with a browser flow's code.
+    fn link_strava(link: &StravaLink) -> StravaStatus;
+    /// End the Strava link.
+    fn unlink_strava() -> ();
+    /// Activities read from Strava after a cursor.
+    fn strava_activities(after: i64, limit: u32) -> StravaActivities;
 }
 
 /// The server over HTTPS.

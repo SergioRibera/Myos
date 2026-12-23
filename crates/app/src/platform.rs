@@ -106,12 +106,49 @@ pub enum SignInError {
     Failed(String),
 }
 
+/// An authorization a third party asks the user for in the browser (an
+/// OAuth authorization code flow whose code the server exchanges).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorizeRequest {
+    /// Which provider (its return link).
+    pub provider: AuthorizeProvider,
+    /// The authorization endpoint.
+    pub endpoint: String,
+    /// The client id.
+    pub client_id: String,
+    /// Scopes asked for.
+    pub scope: String,
+}
+
+/// A provider the browser flow returns from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorizeProvider {
+    /// Strava: back through `<public host>/strava/callback` on phones, a
+    /// loopback address on desktops.
+    Strava,
+}
+
+/// What the browser returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorizationGrant {
+    /// The authorization code.
+    pub code: Secret,
+    /// The redirect URI it was issued for.
+    pub redirect_uri: String,
+    /// Scopes granted (the return link's `scope`).
+    pub scope: String,
+}
+
 /// Native sign-in. Blocking: the use cases call it on a worker thread.
 pub trait SignInProvider: Send + Sync {
     /// The methods this device offers, in the order the UI lists them.
     fn methods(&self) -> Vec<SignInMethod>;
     /// Run `request.method` and return what it yields.
     fn credential(&self, request: &CredentialRequest) -> Result<Credential, SignInError>;
+    /// Ask the user to authorize a third party in the browser.
+    fn authorize(&self, _request: &AuthorizeRequest) -> Result<AuthorizationGrant, SignInError> {
+        Err(SignInError::Unavailable)
+    }
 }
 
 /// The user database and its lifecycle, which the shell owns (paths, keys,
