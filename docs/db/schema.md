@@ -1385,8 +1385,9 @@ Where `crates/store` refines or departs from the sections above.
   starting at once cannot both create a key. Database files are never
   deleted on a key signal: a lost or missing key with files present, or a
   stored key that does not open the file, moves the files (and
-  `user.db.key-id`) to `database/lost-<unix ms>/` and starts a new
-  database (`Reset::KeyLost`; `Reset::Unreadable` when the recorded
+  `user.db.key-id`) to `database/lost-<unix ms>/` (journals before
+  their database; a move that fails puts the moved files back and fails
+  the open) and starts a new database (`Reset::KeyLost`; `Reset::Unreadable` when the recorded
   fingerprint says the key is the file's own, i.e. the file is damaged).
   `user.db.key-id` holds `DatabaseKey::fingerprint` (16 hex digits of a
   domain-separated SHA-256 of the key) and is rewritten after every

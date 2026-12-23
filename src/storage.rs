@@ -278,11 +278,23 @@ pub fn open_secondary() -> Result<Store, StorageError> {
 /// removes the app data: if the key comes back (a secret store that was
 /// only unreachable), they can still be opened.
 fn set_aside_files(dir: &Path) -> Result<Option<PathBuf>, StorageError> {
-    let present: Vec<&str> = DATABASE_FILES
+    set_aside_with(dir, |from, to| std::fs::rename(from, to))
+}
+
+/// [`set_aside_files`] moving each file with `rename`. Journals (`-wal`,
+/// `-shm`) go before their database, and a move that fails puts the files
+/// already moved back: a journal is never left next to a database it does
+/// not belong to, nor a database without its journal.
+fn set_aside_with(
+    dir: &Path,
+    mut rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> Result<Option<PathBuf>, StorageError> {
+    let mut present: Vec<&str> = DATABASE_FILES
         .into_iter()
         .chain([FINGERPRINT_FILE])
         .filter(|name| dir.join(name).exists())
         .collect();
+    present.sort_by_key(|name| !(name.ends_with("-wal") || name.ends_with("-shm")));
     if present.iter().all(|name| *name == FINGERPRINT_FILE) {
         return Ok(None);
     }
@@ -299,10 +311,16 @@ fn set_aside_files(dir: &Path) -> Result<Option<PathBuf>, StorageError> {
         path: aside.clone(),
         source,
     })?;
-    for name in present {
+    for (moved, name) in present.iter().enumerate() {
         let from = dir.join(name);
-        std::fs::rename(&from, aside.join(name))
-            .map_err(|source| StorageError::SetAside { path: from, source })?;
+        if let Err(source) = rename(&from, &aside.join(name)) {
+            for back in present.iter().take(moved) {
+                if let Err(error) = rename(&aside.join(back), &dir.join(back)) {
+                    log::error!("{back} not put back after a failed set-aside: {error}");
+                }
+            }
+            return Err(StorageError::SetAside { path: from, source });
+        }
     }
     log::warn!(
         "the database could not be opened with the stored key: moved to {}",
@@ -412,6 +430,36 @@ mod tests {
         assert!(opened.reset.is_none());
         drop(opened);
         keys.current()
+    }
+
+    #[test]
+    fn a_set_aside_that_fails_midway_puts_the_files_back() {
+        let dir = TempDir::new();
+        for name in ["user.db", "user.db-wal", "user.db-shm", "user.derived.db"] {
+            std::fs::write(dir.0.join(name), name).unwrap();
+        }
+        let mut order = Vec::new();
+        let result = set_aside_with(&dir.0, |from, to| {
+            let name = from.file_name().unwrap().to_string_lossy().into_owned();
+            if name == "user.derived.db" && from.parent() == Some(dir.0.as_path()) {
+                return Err(std::io::Error::other("disk full"));
+            }
+            order.push(name);
+            std::fs::rename(from, to)
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            &order[..3],
+            ["user.db-wal", "user.db-shm", "user.db"],
+            "journals before their database"
+        );
+        for name in ["user.db", "user.db-wal", "user.db-shm", "user.derived.db"] {
+            assert_eq!(
+                std::fs::read_to_string(dir.0.join(name)).unwrap(),
+                name,
+                "{name} back in place"
+            );
+        }
     }
 
     #[test]
