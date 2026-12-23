@@ -11,7 +11,6 @@ use myos_uikit::{self as ui, IconName};
 use super::common;
 use crate::context::{use_data, use_nav, use_observable, use_shell};
 use crate::messages::MessageId as _;
-use crate::nav::Section;
 
 /// The sign-in sheet.
 #[derive(Clone, PartialEq)]
@@ -205,7 +204,6 @@ impl PartialEq for Mismatch {
 impl Component for Mismatch {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
-        let mut nav = use_nav();
         let core = shell.core().clone();
         let progress = use_observable({
             let action = self.action.clone();
@@ -214,6 +212,9 @@ impl Component for Mismatch {
         .1;
         let busy = matches!(*progress.read(), Action::Running);
         let mut confirm = use_state(|| false);
+        // The copy is made right here: during onboarding settings are not
+        // reachable, and leaving the sheet would lose the choice.
+        let mut exporting = use_state(|| false);
         let changes = use_data(|core| core.local_changes().unwrap_or_default());
         let changes = changes();
         let unsynced = (!changes.is_empty()).then(|| {
@@ -265,7 +266,10 @@ impl Component for Mismatch {
                     .expanded()
                     .height(Size::auto())
                     .enabled(!busy)
-                    .on_press(move || nav.write().open_settings(Some(Section::Export))),
+                    .on_press(move || exporting.toggle()),
+            )
+            .maybe_child(
+                exporting().then(|| super::settings_account::EncryptedExport.into_element()),
             )
             .child(
                 ui::Button::destructive(common::t("sign-in-erase-continue"))

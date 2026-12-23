@@ -946,6 +946,18 @@ fn another_accounts_data_is_kept_exported_or_erased_after_a_confirmation() {
     expect(&test, "Sign out and keep the data", "keeping is offered");
     expect(&test, "Export a copy first", "exporting is offered");
     snap(&mut test, "sign-in-mismatch");
+    // The copy is made in place (settings are out of reach while signing
+    // in during onboarding).
+    press(&mut test, "Export a copy first");
+    expect(&test, "Passphrase", "the encrypted copy opens here");
+    assert!(
+        matches!(
+            harness.core.auth_state().get(),
+            myos_app::AuthState::AccountMismatch { .. }
+        ),
+        "still on the choice"
+    );
+    press(&mut test, "Export a copy first");
     press(&mut test, "Erase and continue");
     expect(
         &test,
