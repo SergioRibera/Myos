@@ -55,7 +55,7 @@ App<B: Backend>
 | `Notifier` | reminders, weekly notices | istmo-notifications, channel `reminders` with translated texts by `platform::Topic` (`messages::notification`; the weekly ones say nothing of the week, the cycle reminder hides its content on the lock screen) (`src/shell/notifier.rs`) |
 | `PushService` | remote push: availability, registration with the server's VAPID key, distributors to suggest | istmo-notifications feature `push-unifiedpush` (UnifiedPush, no Google services; `src/shell/push.rs`); the channels pushed messages show in (`professionals`, `client_alerts`, `account`) are created with the reminders' before the first registration. Desktop and iOS report it unsupported (`UnavailablePush` on desktop; APNs is not compiled in) |
 | `health::HealthSource` | Health Connect / `HealthKit` records and change anchors | istmo-health, features `read-activity`, `read-body`, `write-body`, `read-sleep`, `read-cycle` (`src/shell/health.rs`) |
-| `StoreOpener` | second connection for sync, erase-and-reopen, catalog attach for client copies | `src/storage.rs` + `src/reference.rs` |
+| `StoreOpener` | second connection for sync (catalog attached by `Database::open_secondary`, region week start re-applied each round), erase-and-reopen, catalog attach for client copies, `open_primary` to retry a database that did not open at start | `src/storage.rs` + `src/reference.rs` |
 | `Clock` | now and the user's UTC offset | `SystemClock` (offset from istmo system info) |
 | `Executor` | worker threads | `ThreadExecutor` (`InlineExecutor` in tests) |
 | `Backend` | every server call and a sync round | `HttpBackend` (`ApiClient` + `HttpTransport`) |
@@ -117,6 +117,7 @@ App<B: Backend>
   share, clipboard (`DesktopClipboard`), file picker (`DesktopFilePicker`, the system save dialog) and the barcode scanner
   (`DesktopBarcodeScanner`, always unavailable) run in-process; anything else (native Google sign-in) is answered
   with an error by the emulator.
+- The database opens under a directory lock and never deletes files on a key signal: unreadable files move to `database/lost-<ms>/` (`docs/db/schema.md` §10). When it does not open (locked or unreachable secret store) the app starts with it closed: `App::database_open` is false, the UI shows one retry screen, `App::reopen_database` opens it and starts syncing.
 - Secrets and the database key live in istmo-secure-storage; where it reports itself unavailable (an unsigned macOS build, a Linux session without a Secret Service collection) the `myos_vault` credential store keeps serving.
 
 ## Session (`auth`)

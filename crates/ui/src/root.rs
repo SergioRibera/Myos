@@ -224,11 +224,13 @@ impl Component for Root {
         let onboarding = crate::context::use_data(|core| {
             core.settings().onboarding().map_or(None, |view| view.next)
         });
+        let database_open = crate::context::use_data(crate::context::Core::database_open);
 
         // A step after the welcome takes Escape for its own back.
         let steps_take_escape =
             onboarding().is_some_and(|step| step != myos_app::settings::OnboardingStep::Welcome);
         let body = match onboarding() {
+            _ if !database_open() => DatabaseLocked.into_element(),
             Some(step) => screens::onboarding::Onboarding::new(step).into_element(),
             None => Main.into_element(),
         };
@@ -248,6 +250,61 @@ impl Component for Root {
                 }
             })
             .child(body)
+    }
+}
+
+/// The database did not open (its key's store was locked or unreachable):
+/// nothing was discarded, and the open is retried on request.
+#[derive(Clone, PartialEq)]
+struct DatabaseLocked;
+
+impl Component for DatabaseLocked {
+    fn render(&self) -> impl IntoElement {
+        use crate::screens::common::t;
+        let shell = use_shell();
+        let mut retrying = use_state(|| false);
+        let mut failed = use_state(|| false);
+        let body = if *failed.read() {
+            t("database-locked-still")
+        } else {
+            t("database-locked-body")
+        };
+        let retry = move || {
+            if *retrying.peek() {
+                return;
+            }
+            retrying.set(true);
+            let core = shell.core().clone();
+            let (done, result) = flume::bounded(1);
+            let spawned = std::thread::Builder::new()
+                .name("myos-reopen".into())
+                .spawn(move || {
+                    let _gone = done.send(core.reopen_database().is_ok());
+                });
+            if let Err(err) = spawned {
+                log::warn!("cannot retry opening the database: {err}");
+                retrying.set(false);
+                failed.set(true);
+                return;
+            }
+            spawn(async move {
+                let opened = result.recv_async().await.unwrap_or(false);
+                retrying.set(false);
+                failed.set(!opened);
+            });
+        };
+        ui::Screen::new().child(
+            ui::ScrollArea::new().child(
+                rect()
+                    .width(Size::fill())
+                    .padding(ui::Space::XL)
+                    .main_align(Alignment::Center)
+                    .child(
+                        ui::ErrorState::new(t("error-database-unavailable"), body)
+                            .retry(t("action-retry"), retry),
+                    ),
+            ),
+        )
     }
 }
 

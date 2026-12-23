@@ -351,6 +351,22 @@ fn the_sync_connection_has_the_catalog_and_follows_the_region_week_start() {
 }
 
 #[test]
+fn a_database_that_did_not_open_at_start_opens_on_retry() {
+    let parts = Parts::new();
+    let harness = parts.start_over(None, false);
+    assert!(!harness.app.database_open());
+    let today = harness.app.core.clock().today();
+    assert!(matches!(
+        harness.app.body().record(&weigh_in(82_000, today)),
+        Err(AppError::DatabaseUnavailable)
+    ));
+
+    harness.app.reopen_database().unwrap();
+    assert!(harness.app.database_open());
+    harness.app.body().record(&weigh_in(82_000, today)).unwrap();
+}
+
+#[test]
 fn a_round_refuses_to_run_for_another_account() {
     let parts = Parts::new();
     let harness = signed_in(&parts);

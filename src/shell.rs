@@ -47,6 +47,17 @@ impl StoreOpener for DatabaseFiles {
         Ok(opened.store)
     }
 
+    fn open_primary(&self) -> Result<Store, myos_store::Error> {
+        let mut opened = storage::open().map_err(into_store)?;
+        if let Some(reset) = opened.reset {
+            log::warn!("database started over on reopen: {reset:?}");
+        }
+        if let Err(err) = crate::reference::install_catalog(&mut opened.store) {
+            log::warn!("catalog unavailable: {err}");
+        }
+        Ok(opened.store)
+    }
+
     fn attach_references(&self, store: &mut Store) -> Result<(), myos_store::Error> {
         let catalog = crate::reference::reference_dir().join("catalog.db");
         if catalog.is_file() {

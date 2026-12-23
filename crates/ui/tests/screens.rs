@@ -208,8 +208,9 @@ fn today_tab() {
     }
     let live = start("today-live", Seed::Live, Theme::Dark);
     draw(&live, "today-live-session", &Nav::default());
-    let broken = start("today-broken", Seed::Broken, Theme::Dark);
-    draw(&broken, "today-failed", &Nav::default());
+    // A database that did not open replaces every screen with its retry.
+    let locked = start("database-locked", Seed::Broken, Theme::Dark);
+    draw(&locked, "database-locked", &Nav::default());
 }
 
 #[test]
@@ -231,8 +232,6 @@ fn map_and_muscles() {
         "muscle-chest",
         &at(Tab::Map, &[Route::Muscle(Muscle::Chest)]),
     );
-    let broken = start("map-broken", Seed::Broken, Theme::Dark);
-    draw(&broken, "map-failed", &at(Tab::Map, &[]));
 }
 
 #[test]
@@ -531,8 +530,6 @@ fn routines_list_and_sheets() {
     draw(&harness, "routines-desk", &desk);
     let empty = start("routines-empty", Seed::FirstDay, Theme::Dark);
     draw(&empty, "routines-empty", &routines_at());
-    let broken = start("routines-failed", Seed::Broken, Theme::Dark);
-    draw(&broken, "routines-failed", &routines_at());
 }
 
 #[test]
@@ -768,8 +765,6 @@ fn plan_screen_states() {
     let mut why = plan_at(&[]);
     why.open(Sheet::TaperWhy);
     draw_settled(&full, "plan-taper-why", &why);
-    let broken = start("plan-broken", Seed::Broken, Theme::Dark);
-    draw(&broken, "plan-failed", &plan_at(&[]));
     draw(&full, "me-with-plan-chip", &at(Tab::Me, &[]));
 }
 
@@ -988,8 +983,6 @@ fn diet_day_states() {
     draw(&own, "diet-day-without-plan", &diet_at(&[]));
     let first = start("diet-empty", Seed::FirstDay, Theme::Dark);
     draw(&first, "diet-day-empty", &diet_at(&[]));
-    let broken = start("diet-broken", Seed::Broken, Theme::Dark);
-    draw(&broken, "diet-day-failed", &diet_at(&[]));
 }
 
 #[test]
@@ -1164,12 +1157,6 @@ fn nutrition_plan_states() {
         "nutrition-plan-editor-weekdays",
         &diet_at(&[Route::NutritionPlan, Route::NutritionPlanEditor]),
     );
-    let broken = start("plan-nutrition-broken", Seed::Broken, Theme::Dark);
-    draw(
-        &broken,
-        "nutrition-plan-failed",
-        &diet_at(&[Route::NutritionPlan]),
-    );
 }
 
 #[test]
@@ -1210,8 +1197,6 @@ fn projection_states() {
             .expect("weigh-in");
     }
     draw(&stale, "projection-stale", &diet_at(&[Route::Projection]));
-    let broken = start("projection-broken", Seed::Broken, Theme::Dark);
-    draw(&broken, "projection-failed", &diet_at(&[Route::Projection]));
 }
 
 #[test]
@@ -1264,13 +1249,6 @@ fn settings_index_and_general() {
     draw(
         &trained,
         "settings-units-imperial",
-        &settings_at(Some(Section::Units)),
-    );
-    let broken = start("settings-broken", Seed::Broken, Theme::Dark);
-    draw(&broken, "settings-index-failed", &settings_at(None));
-    draw(
-        &broken,
-        "settings-units-failed",
         &settings_at(Some(Section::Units)),
     );
 }
@@ -1410,12 +1388,6 @@ fn settings_training_sections() {
         &fresh,
         "settings-goal-recomposition",
         &settings_at(Some(Section::Goal)),
-    );
-    let broken = start("settings-training-broken", Seed::Broken, Theme::Dark);
-    draw(
-        &broken,
-        "settings-ranges-failed",
-        &settings_at(Some(Section::Ranges)),
     );
 }
 
@@ -1583,17 +1555,6 @@ fn check_in_every_state() {
     let mut nav = at(Tab::Today, &[Route::CheckIns]);
     nav.open(Sheet::CheckIn(yesterday));
     draw_settled(&trained, "check-in-sheet-earlier", &nav);
-    let broken = start("check-in-broken", Seed::Broken, Theme::Dark);
-    draw(
-        &broken,
-        "check-in-history-failed",
-        &at(Tab::Today, &[Route::CheckIns]),
-    );
-    draw_settled(
-        &broken,
-        "check-in-sheet-failed",
-        &with_sheet(Tab::Today, Sheet::CheckIn(today())),
-    );
 }
 
 /// A female profile with cycle tracking on.
@@ -1703,9 +1664,6 @@ fn cycle_every_state() {
         })
         .expect("context");
     draw(&forecast, "cycle-no-forecast", &cycle(None));
-
-    let broken = start("cycle-broken", Seed::Broken, Theme::Dark);
-    draw(&broken, "cycle-failed", &cycle(None));
 }
 
 #[test]
@@ -1766,9 +1724,6 @@ fn suggestions_every_state() {
         insights.answer(*id, Reply::Accept).expect("accept");
     }
     draw(&harness, "missing-all-answered", &missing);
-    let broken = start("suggestions-broken", Seed::Broken, Theme::Dark);
-    draw(&broken, "missing-failed", &at(Tab::Map, &[Route::Missing]));
-    draw_answered(&broken, "missing-answered-failed");
     let fresh = start("suggestions-none", Seed::FirstDay, Theme::Dark);
     draw_answered(&fresh, "missing-answered-empty");
 }
@@ -1964,12 +1919,6 @@ fn search_and_shortcuts_sheets() {
         &harness,
         "shortcuts-list",
         &settings_sheet(Section::Appearance, Sheet::Shortcuts),
-    );
-    let broken = start("search-broken", Seed::Broken, Theme::Dark);
-    draw_settled(
-        &broken,
-        "search-failed",
-        &with_sheet(Tab::Today, Sheet::Search),
     );
 }
 

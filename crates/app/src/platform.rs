@@ -166,6 +166,12 @@ pub trait StoreOpener: Send + Sync {
     /// professional panel reads. Without it volume cannot be mapped to
     /// muscles.
     fn attach_references(&self, store: &mut Store) -> Result<(), myos_store::Error>;
+    /// Open the main database again after it could not be opened at start
+    /// (a secret store that was locked or unreachable), with its reference
+    /// files attached. Openers that cannot retry keep the default.
+    fn open_primary(&self) -> Result<Store, myos_store::Error> {
+        Err(myos_store::Error::NotFound("database"))
+    }
 }
 
 /// The device clock and the user's time zone.

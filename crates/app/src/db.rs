@@ -168,6 +168,24 @@ impl Database {
         store.set_region_week_start(self.region_week_start());
     }
 
+    /// Open the database when it could not be opened at start; no-op when
+    /// it is open. Screens re-read on success.
+    pub(crate) fn reopen(&self) -> Result<(), AppError> {
+        let mut guard = self.lock();
+        if guard.is_some() {
+            return Ok(());
+        }
+        let mut store = self
+            .opener
+            .open_primary()
+            .map_err(|source| AppError::store("open the database", source))?;
+        store.set_region_week_start(self.region_week_start());
+        *guard = Some(store);
+        drop(guard);
+        self.touched();
+        Ok(())
+    }
+
     /// Erase every local row and start a fresh database.
     pub(crate) fn reset(&self) -> Result<(), AppError> {
         let mut guard = self.lock();

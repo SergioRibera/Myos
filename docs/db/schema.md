@@ -1335,8 +1335,25 @@ Where `crates/store` refines or departs from the sections above.
   a Keystore key (no StrongBox request, no user auth; needs `ndk-context`,
   so processes without an activity must not open it). The key is stored as
   hex (some stores keep only UTF-8). A stored value that cannot be decrypted
-  or decoded counts as lost: it is deleted, the database files are deleted
-  and the app reports `Reset::KeyLost` so the UI offers a restore.
+  or decoded counts as lost.
+- **Opening without losing data (`src/storage.rs`).** The key decision runs
+  under an exclusive lock on `database/.open.lock`, so two processes
+  starting at once cannot both create a key. Database files are never
+  deleted on a key signal: a lost or missing key with files present, or a
+  stored key that does not open the file, moves the files (and
+  `user.db.key-id`) to `database/lost-<unix ms>/` and starts a new
+  database (`Reset::KeyLost`; `Reset::Unreadable` when the recorded
+  fingerprint says the key is the file's own, i.e. the file is damaged).
+  `user.db.key-id` holds `DatabaseKey::fingerprint` (16 hex digits of a
+  domain-separated SHA-256 of the key) and is rewritten after every
+  successful open. An empty secure store with an unreachable vault
+  (`StoredKey::Unconfirmed`) and an existing file is
+  `StorageError::KeyUnreachable`; secret stores that fail or are
+  unavailable are errors too. In every error case nothing is touched: the
+  app starts with the database closed, every screen is replaced by the
+  "Your data can't be opened" state, and "Try again" calls
+  `App::reopen_database` (`StoreOpener::open_primary`), which also starts
+  syncing a signed-in account.
 - **Database location.** Android `istmo::path::state_dir()` (=
   `noBackupFilesDir`), elsewhere `data_local_dir()`, under `database/`.
   Backups: Android `res/xml/data_extraction_rules.xml` + `backup_rules.xml`
@@ -1533,7 +1550,10 @@ Where `crates/store` refines or departs from the sections above.
 - **App sync (`src/sync.rs`).** The account (server, user, token, account
   key) lives in the credential store (`sync-account`); `MYOS_SYNC_ACCOUNT`
   (`server|user|token|key-hex`) is a development fallback. A `myos-sync`
-  thread opens its own connection (`storage::open_secondary`) and runs
+  thread opens its own connection (`storage::open_secondary`, with the
+  catalog attached and the region's week start re-applied before each
+  round; `Store::refresh_derived` refuses a catalog-less rebuild of a cache
+  built with a catalog) and runs
   `sync_once` every 5 min or on `App::request_sync`, backing off 30 s → 30
   min on failure; a refused token stops it with `SignInRequired`.
 - **Sync server (`crates/server`).** axum + `tokio-postgres` / deadpool.

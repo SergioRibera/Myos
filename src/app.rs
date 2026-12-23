@@ -324,7 +324,16 @@ impl App {
             log::error!("{warning}");
         }
         let (store, reset, storage_error) = match storage::open() {
-            Ok(Opened { store, reset }) => (Some(store), reset, None),
+            Ok(Opened {
+                store,
+                reset,
+                set_aside,
+            }) => {
+                if let Some(aside) = set_aside {
+                    log::warn!("previous database kept at {}", aside.display());
+                }
+                (Some(store), reset, None)
+            }
             Err(err) => {
                 log::error!("cannot open the database: {}", chain(&err));
                 (None, None, Some(err))

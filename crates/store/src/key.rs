@@ -28,6 +28,26 @@ impl DatabaseKey {
         &self.bytes
     }
 
+    /// A short public identifier of this key (16 hex digits of a domain
+    /// separated SHA-256): kept next to the database file, it tells "this
+    /// key never opened this file" apart from "the file is damaged". It
+    /// reveals nothing usable about the key.
+    #[must_use]
+    pub fn fingerprint(&self) -> String {
+        use sha2::Digest as _;
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(b"myos database key fingerprint v1");
+        hasher.update(self.bytes.as_slice());
+        let digest = hasher.finalize();
+        let mut text = String::with_capacity(16);
+        for byte in digest.iter().take(8) {
+            text.push(char::from(HEX[usize::from(byte >> 4)]));
+            text.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        }
+        text
+    }
+
     /// `x'<hex>'` raw-key literal, wiped on drop.
     pub(crate) fn raw_literal(&self) -> Zeroizing<String> {
         const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -145,5 +165,27 @@ impl DatabaseKey {
         statement.push_str(&self.raw_literal());
         statement.push_str("\";");
         statement
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DatabaseKey;
+
+    #[test]
+    fn fingerprints_tell_keys_apart_and_stay_stable() {
+        let mut raw = [7_u8; 32];
+        let key = DatabaseKey::take(&mut raw);
+        let mut same = [7_u8; 32];
+        assert_eq!(
+            key.fingerprint(),
+            DatabaseKey::take(&mut same).fingerprint()
+        );
+        let mut other = [8_u8; 32];
+        assert_ne!(
+            key.fingerprint(),
+            DatabaseKey::take(&mut other).fingerprint()
+        );
+        assert_eq!(key.fingerprint().len(), 16);
     }
 }

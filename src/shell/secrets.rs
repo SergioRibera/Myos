@@ -43,6 +43,10 @@ pub enum StoredKey {
     Key(DatabaseKey),
     /// Nothing stored.
     Missing,
+    /// Nothing in the secure store, and the credential store of earlier
+    /// builds (which may still hold the key) could not be checked: not
+    /// proof that the key is gone.
+    Unconfirmed,
     /// Something was stored but cannot be read back as a key (restored
     /// backup, lost Keystore key). It has been deleted: the database it
     /// protected can never be opened again.
@@ -306,7 +310,7 @@ impl Secrets {
     /// Move the database key from the vault, if it is there.
     fn move_key(&self, key: &SecretKey) -> Result<StoredKey, SecretsError> {
         let Some(vault) = vault()? else {
-            return Ok(StoredKey::Missing);
+            return Ok(StoredKey::Unconfirmed);
         };
         match vault.load().map_err(SecretsError::Vault)? {
             Stored::Key(stored) => {
@@ -347,9 +351,11 @@ impl Secrets {
                 Ok(()) => {
                     return match self.database_key()? {
                         StoredKey::Key(key) => Ok(key),
-                        StoredKey::Missing | StoredKey::Lost => Err(SecretsError::Secure(
-                            SecureStorageError::Backend("stored key not found".into()),
-                        )),
+                        StoredKey::Missing | StoredKey::Unconfirmed | StoredKey::Lost => {
+                            Err(SecretsError::Secure(SecureStorageError::Backend(
+                                "stored key not found".into(),
+                            )))
+                        }
                     };
                 }
                 Err(error) if self.unavailable(&error) => {}

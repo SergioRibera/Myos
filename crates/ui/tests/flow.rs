@@ -355,3 +355,28 @@ fn the_desktop_map_shows_the_muscle_under_the_pointer_and_the_weekly_groups() {
     settle(&mut test);
     assert!(!hovered(&test), "gone once the pointer leaves");
 }
+
+#[test]
+fn a_database_that_did_not_open_is_retried_and_nothing_is_lost_meanwhile() {
+    let harness = start("locked", Seed::Broken, Theme::Dark);
+    let mut test = support::window(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    assert!(shows(&test, "Your data can't be opened on this device."));
+    assert!(!shows(&test, "Start session"), "no screen works without it");
+    press(&mut test, "Try again");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !shows(
+        &test,
+        "Still locked. Unlock your device or your keyring and try again in a moment. Nothing was deleted.",
+    ) && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(20));
+        settle(&mut test);
+    }
+    assert!(
+        shows(
+            &test,
+            "Still locked. Unlock your device or your keyring and try again in a moment. Nothing was deleted."
+        ),
+        "the retry reports that it is still locked"
+    );
+}

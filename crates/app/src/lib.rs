@@ -400,6 +400,29 @@ impl<B: Backend> App<B> {
         Self { core }
     }
 
+    /// Whether the user database is open (it is not when the secret store
+    /// holding its key was locked or unreachable at start).
+    #[must_use]
+    pub fn database_open(&self) -> bool {
+        self.core.db.is_open()
+    }
+
+    /// Try to open the database again ([`App::database_open`] was false);
+    /// a signed-in account starts syncing once it opens.
+    pub fn reopen_database(&self) -> Result<(), AppError> {
+        if self.core.db.is_open() {
+            return Ok(());
+        }
+        self.core.db.reopen()?;
+        settings::move_device_habits(&self.core);
+        if self.core.session.user().is_some()
+            && let Err(error) = self.core.connect()
+        {
+            log::warn!("sync not started: {error}");
+        }
+        Ok(())
+    }
+
     /// Local data changed: re-read device screens.
     #[must_use]
     pub fn changes(&self) -> Observable<u64> {

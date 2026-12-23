@@ -315,6 +315,9 @@ impl StoreOpener for TempStores {
         self.attached.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
+    fn open_primary(&self) -> Result<Store, myos_store::Error> {
+        Store::open(self.dir.join("user.db"), &self.key)
+    }
 }
 
 /// A clock the test moves.
@@ -893,6 +896,11 @@ impl Parts {
 
     /// Start the app, with the sync thread when `autosync`.
     pub(crate) fn start_with(&self, autosync: bool) -> Harness {
+        self.start_over(Some(self.stores.open()), autosync)
+    }
+
+    /// Start the app on `store` (`None`: the database did not open).
+    pub(crate) fn start_over(&self, store: Option<Store>, autosync: bool) -> Harness {
         let provider = Arc::new(FakeProvider::default());
         *provider.subject.lock().unwrap() = self.server.state.lock().unwrap().user.to_string();
         let notifier = Arc::new(FakeNotifier::default());
@@ -919,7 +927,7 @@ impl Parts {
                 state: self.server.state.clone(),
                 token: None,
             },
-            Some(self.stores.open()),
+            store,
             platform,
             "en",
             autosync,
