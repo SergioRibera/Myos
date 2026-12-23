@@ -120,6 +120,7 @@ and 200 %, and the stacked rows at 390 px and 200 %.
 | `StepProgress` | done / current / pending segments |
 | `WeekStrip` | Done, Partial, Planned, Empty, Rest; today, selected |
 | `LineChart` | trend with records, tooltip, shaded spans; projection with a band and dashed estimate |
+| `Sparkline` | small trend without axes (Yo's weight card): ink line, last value as an accent dot, 62 px high |
 | `BarChart` | per-period bars with a dashed target band |
 | `RangeBars` | volume per muscle against its range with status |
 | `Heatmap` | cohort grid with values, or compact calendar |

@@ -33,7 +33,7 @@ pub use alert_card::{AlertCard, AlertKind};
 pub use badge::{Avatar, AvatarSize, Badge, Signal, Tag};
 pub use button::{Button, ButtonKind, ButtonSize};
 pub use charts::{
-    Bar, BarChart, HeatCell, Heatmap, LineChart, Projected, RangeBars, RangeRow, Span,
+    Bar, BarChart, HeatCell, Heatmap, LineChart, Projected, RangeBars, RangeRow, Span, Sparkline,
 };
 pub use chip::{Chip, ChipKind, Status};
 pub use icon_button::{IconButton, IconButtonKind};

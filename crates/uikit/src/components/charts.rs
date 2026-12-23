@@ -421,6 +421,102 @@ impl Component for LineChart {
     }
 }
 
+/// A small trend without axes (Yo's weight card): the line in ink and the
+/// last value as an accent dot.
+#[derive(Clone, PartialEq)]
+pub struct Sparkline {
+    values: Vec<f32>,
+    summary: Cow<'static, str>,
+    height: f32,
+}
+
+impl Sparkline {
+    /// Line through `values` (oldest first), summarized for screen readers
+    /// by `summary`.
+    #[must_use]
+    pub fn new(values: Vec<f32>, summary: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            values,
+            summary: summary.into(),
+            height: 62.,
+        }
+    }
+
+    /// Height (default 62, Penpot's weight card).
+    #[must_use]
+    pub const fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+}
+
+impl Component for Sparkline {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let values: Vec<f32> = self
+            .values
+            .iter()
+            .copied()
+            .filter(|value| value.is_finite())
+            .collect();
+        let (low, high) = values
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(low, high), value| {
+                (low.min(*value), high.max(*value))
+            });
+        let line = palette.ink;
+        let dot = palette.accent;
+        let painter = RenderCallback::new(move |ctx: &mut FillRenderContext| {
+            let RenderTarget::Background { canvas, .. } = &ctx.target else {
+                return;
+            };
+            if values.len() < 2 {
+                return;
+            }
+            let radius = 4.;
+            let width = 2f32.mul_add(-radius, ctx.size.width).max(1.);
+            let height = 2f32.mul_add(-radius, ctx.size.height).max(1.);
+            let span = (high - low).max(f32::EPSILON);
+            #[expect(clippy::cast_precision_loss, reason = "a handful of points")]
+            let step = width / (values.len() - 1) as f32;
+            let point = |index: usize, value: f32| {
+                #[expect(clippy::cast_precision_loss, reason = "a handful of points")]
+                let x = (index as f32).mul_add(step, radius);
+                let y = height.mul_add(1. - (value - low) / span, radius);
+                (x, y)
+            };
+            let mut path = PathBuilder::new();
+            for (index, value) in values.iter().enumerate() {
+                let (x, y) = point(index, *value);
+                if index == 0 {
+                    path.move_to((x, y));
+                } else {
+                    path.line_to((x, y));
+                }
+            }
+            let mut stroke = Paint::default();
+            stroke.set_anti_alias(true);
+            stroke.set_style(PaintStyle::Stroke);
+            stroke.set_stroke_width(2.);
+            stroke.set_stroke_cap(PaintCap::Round);
+            stroke.set_color(line);
+            canvas.draw_path(&path.detach(), &stroke);
+            if let Some(value) = values.last() {
+                let (x, y) = point(values.len() - 1, *value);
+                stroke.set_style(PaintStyle::Fill);
+                stroke.set_color(dot);
+                canvas.draw_circle((x, y), radius, &stroke);
+            }
+        });
+        rect()
+            .width(Size::fill())
+            .height(Size::px(self.height))
+            .background(painter)
+            .a11y_role(AccessibilityRole::Figure)
+            .a11y_alt(self.summary.to_string())
+    }
+}
+
 /// One bar of a [`BarChart`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bar {
