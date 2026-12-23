@@ -169,6 +169,7 @@ struct Scenario {
     overrides: Vec<RangeOverride>,
     today: Date,
     availability: Vec<DayAvailability>,
+    effort_deload: bool,
 }
 
 impl Scenario {
@@ -184,6 +185,7 @@ impl Scenario {
             // Tuesday after the evaluated week: it is complete.
             today: date(2026, 11, 24),
             availability: Vec::new(),
+            effort_deload: true,
         }
     }
 
@@ -240,6 +242,7 @@ impl Scenario {
             model: RangeModel::ReferenceV1,
             today: self.today,
             availability: &self.availability,
+            effort_deload: self.effort_deload,
         });
         for finding in &analysis.findings {
             check(finding);
@@ -1384,6 +1387,10 @@ fn effort_rising_at_the_same_load_suggests_a_lighter_week() {
     assert_eq!(finding.input(InputKey::LiftsRising), Some(2));
     assert_eq!(finding.input(InputKey::RirThisWeek), Some(1_000));
     assert_eq!(finding.input(InputKey::RirBefore), Some(3_000));
+
+    // The user turned the earlier deload off: nothing proposed.
+    scenario.effort_deload = false;
+    assert!(!fires(&scenario.analyze(), Rule::EffortRising));
 
     // Heavier this week: harder sets are expected, no finding.
     let mut heavier = Scenario::new();

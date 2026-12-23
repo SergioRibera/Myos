@@ -249,11 +249,15 @@ phone at 200 % text (`tests/screens.rs`).
   accepted (`routine.owner_name`, from the links the client can read);
   routines accepted before, or while the links cannot be read, show "De tu
   profesional".
-- DB6's "Adelantar descarga si el RPE sube 2 semanas seguidas" is shown as
-  a note, not a switch: the rule behind it (`EffortRising`,
-  `docs/science/volume-ranges.md`) always runs, never notifies, and its
-  suggestion can be dismissed like any other. A switch would need a synced
-  preference no rule reads yet.
+- DB6's "Adelantar descarga" switch (also on P1, and on the empty plan) is
+  the synced `Preferences::effort_deload`: on (the default), the
+  `EffortRising` rule proposes an earlier deload as a suggestion; off, the
+  analysis does not raise it and its open suggestions stop waiting
+  (`docs/science/volume-ranges.md`). It never notifies either way (a
+  conventional rule with low confidence). The title says "el esfuerzo"
+  instead of the board's "el RPE": the rule reads reps in reserve, shown
+  as RIR or RPE by the user's scale, and compares this week with the three
+  before, not "two weeks in a row".
 - Intensity is described in words per phase ("intensidad moderada", "más
   peso, menos series"): no RPE targets per phase are cited in
   `docs/science`, so the boards' "RPE 7–8" is not shown. Volume shares come

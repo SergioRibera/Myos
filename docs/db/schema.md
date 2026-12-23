@@ -193,7 +193,8 @@ CREATE TABLE preferences (
   train_modalities INTEGER,                                  -- 0009: Modality bits (code - 1); NULL = unanswered
   train_days    INTEGER CHECK (train_days BETWEEN 1 AND 7),  -- 0009: training days per week
   unit_length   INTEGER,                                     -- 0012: LengthUnit code; NULL = inches with miles, else cm
-  unit_swim     INTEGER                                      -- 0012: SwimUnit code; NULL = meters
+  unit_swim     INTEGER,                                     -- 0012: SwimUnit code; NULL = meters
+  effort_deload INTEGER CHECK (effort_deload IN (0, 1))      -- 0013: earlier deload on rising effort; NULL = on
   -- sync columns + field_hlc
 ) STRICT;
 ```
@@ -1762,3 +1763,11 @@ Where `crates/store` refines or departs from the sections above.
   force; resetting deletes the row (tombstone), professionals' rows stay.
   The server keeps preferences as an opaque payload, so there is no server
   column to mirror; `tests/sync.rs` carries both units between devices.
+- **Earlier deload on rising effort (migration 0013,
+  `0013_effort_deload.sql`).** `preferences.effort_deload` (payload tag 23
+  of entity 5, pinned in `tests/golden/payload_tags.txt`, merged per field)
+  is DB6's switch; NULL reads as on. `AnalysisInput::effort_deload` gates
+  the `EffortRising` rule (not raised while off), and
+  `Store::open_suggestions` leaves out that rule's suggestions while it is
+  off, so turning it off clears one already waiting. Opaque on the server
+  like the rest of the preferences.

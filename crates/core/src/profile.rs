@@ -345,6 +345,9 @@ pub struct Preferences {
     pub gym_mode: bool,
     /// What the user trains and how often; `None` until answered.
     pub habits: Option<TrainingHabits>,
+    /// Whether sets getting harder at the same loads propose an earlier
+    /// deload (the analysis rule `EffortRising`); on by default.
+    pub effort_deload: bool,
 }
 
 /// What the user trains and how often (onboarding, settings). Synced with
@@ -379,7 +382,8 @@ impl Default for TrainingHabits {
     }
 }
 
-// Manual: every notification is on by default, which a derive cannot say.
+// Manual: every notification and the effort deload are on by default, which
+// a derive cannot say.
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -395,6 +399,7 @@ impl Default for Preferences {
             notifications: crate::reminder::all_notifications(),
             gym_mode: false,
             habits: None,
+            effort_deload: true,
         }
     }
 }

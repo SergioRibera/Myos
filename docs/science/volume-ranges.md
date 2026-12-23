@@ -363,7 +363,7 @@ neutral intensity: share × effort factor, so "hard fractional sets".
 | `TaperIntensityDrop` (18) | taper: for more than half of the main lifts trained this week and in the four before, the heaviest load fell below 0.9 × the earlier heaviest | [5] (intensity kept), evidence/moderate; the 0.9 band is [derived] |
 | `DeloadDue` (19) | a plan accumulation phase in its 6th week or later | [27] (~5.6 weeks between deloads), convention/low; no evidence for a fixed interval |
 
-| `EffortRising` (20) | not in calibration, deload or taper: for more than half of the lifts with ≥ 2 rated working sets both this week and in the three weeks before, mean RIR fell by ≥ 1 while the heaviest load did not rise; kind deload | convention/low, never notifies: reps in reserve as a fatigue signal is coaching practice built on the RIR scale (`records.md` [3]); no outcome trial behind the threshold |
+| `EffortRising` (20) | not in calibration, deload or taper: for more than half of the lifts with ≥ 2 rated working sets both this week and in the three weeks before, mean RIR fell by ≥ 1 while the heaviest load did not rise; kind deload | convention/low, never notifies: reps in reserve as a fatigue signal is coaching practice built on the RIR scale (`records.md` [3]); no outcome trial behind the threshold. Raised only while the user keeps "Adelantar la descarga" on (Mi plan, `Preferences::effort_deload`, synced, on by default); turned off, its open suggestions stop waiting. The switch changes no number of the rule |
 
 **Capacity (rule version 2).** `VolumeBelowMin`, `StrengthFrequency`,
 `HealthFrequency` and `SessionsForTarget` read the week's training

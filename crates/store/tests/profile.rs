@@ -116,6 +116,20 @@ fn length_and_swim_units_are_chosen_apart_from_distances() {
 }
 
 #[test]
+fn the_earlier_deload_on_rising_effort_is_on_until_turned_off() {
+    let mut store = store();
+    assert!(store.preferences().unwrap().effort_deload, "on by default");
+    let off = Preferences {
+        effort_deload: false,
+        ..Preferences::default()
+    };
+    store.set_preferences(&off).unwrap();
+    assert!(!store.preferences().unwrap().effort_deload);
+    store.set_preferences(&Preferences::default()).unwrap();
+    assert!(store.preferences().unwrap().effort_deload);
+}
+
+#[test]
 fn training_habits_round_trip_with_the_preferences() {
     use myos_core::code::CodeSet;
     use myos_core::exercise::Modality;

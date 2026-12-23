@@ -595,3 +595,44 @@ fn answered_suggestions_list_answers_and_running_snoozes() {
     assert_eq!(answer.reason, Some(ResponseReason::Injury));
     assert!(chest_suggestion(&store, later).is_none());
 }
+
+#[test]
+fn an_earlier_deload_for_rising_effort_waits_only_while_it_is_on() {
+    use myos_core::analysis::{Explanation, Finding};
+    use myos_core::profile::Preferences;
+
+    let (mut store, gym) = trained();
+    let mut analysis = analysis(&store, &gym);
+    let template = analysis.findings.first().cloned().unwrap();
+    analysis.findings = vec![Finding {
+        rule: Rule::EffortRising,
+        kind: Rule::EffortRising.kind(),
+        subject: Subject::Week,
+        explanation: Explanation::EffortRising {
+            rising: 2,
+            compared: 2,
+            rir_now_milli: 1_000,
+            rir_before_milli: 3_000,
+        },
+        inputs: Vec::new(),
+        ..template
+    }];
+    store.record_findings(&analysis, at(0)).unwrap();
+    let effort = |store: &Store| {
+        store
+            .open_suggestions(at(1), date(2026, 11, 24))
+            .unwrap()
+            .iter()
+            .any(|item| item.suggestion.rule == Rule::EffortRising.code())
+    };
+    assert!(effort(&store), "on by default: it waits");
+    store
+        .set_preferences(&Preferences {
+            effort_deload: false,
+            ..Preferences::default()
+        })
+        .unwrap();
+    assert!(!effort(&store), "turned off: it no longer waits");
+    store.set_preferences(&Preferences::default()).unwrap();
+    assert!(effort(&store));
+}

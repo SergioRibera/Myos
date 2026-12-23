@@ -458,6 +458,7 @@ impl Store {
             model: RangeModel::default(),
             today,
             availability: &availability,
+            effort_deload: self.preferences()?.effort_deload,
         }))
     }
 
@@ -691,7 +692,8 @@ impl Store {
 
     /// Suggestions waiting for the user on `today`: the newest of each rule
     /// and subject, unanswered or with a snooze that ended by `now`, for a
-    /// week at most [`OPEN_DAYS`] before the current one. Newest first.
+    /// week at most [`OPEN_DAYS`] before the current one; an earlier deload
+    /// for rising effort only while the user keeps it on. Newest first.
     pub fn open_suggestions(
         &self,
         now: Timestamp,
@@ -702,6 +704,8 @@ impl Store {
             .checked_sub(SignedDuration::from_hours((OPEN_DAYS + 21) * 24))
             .unwrap_or(Timestamp::UNIX_EPOCH);
         let read = self.suggestions_since(since)?;
+        // Turned off after it was raised: the earlier deload stops waiting.
+        let effort_deload = self.preferences()?.effort_deload;
         let mut seen = BTreeSet::new();
         let mut open = Vec::new();
         let mut capacity: BTreeMap<Date, Vec<DayAvailability>> = BTreeMap::new();
@@ -713,6 +717,9 @@ impl Store {
                 continue;
             }
             if current - day_number(context.week)? > OPEN_DAYS {
+                continue;
+            }
+            if !effort_deload && suggestion.rule == Rule::EffortRising.code() {
                 continue;
             }
             let waiting = match answer {

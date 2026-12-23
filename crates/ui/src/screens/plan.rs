@@ -564,13 +564,62 @@ fn column(view: &PlanOverview) -> Vec<Element> {
         );
     }
     children.push(add_event_button(false));
-    children.push(
-        ui::Text::new(common::t("plan-effort-note"))
-            .role(ui::TextRole::Detail)
-            .tone(ui::Tone::Muted)
-            .into_element(),
-    );
+    children.push(EffortDeload.into_element());
     children
+}
+
+/// DB6's "Adelantar descarga" switch: whether sets getting harder at the
+/// same weights propose an earlier deload (`Preferences::effort_deload`,
+/// synced).
+#[derive(Clone, PartialEq)]
+struct EffortDeload;
+
+impl Component for EffortDeload {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let on = use_data(|core| {
+            core.settings()
+                .view()
+                .data()
+                .is_none_or(|view| view.preferences.effort_deload)
+        });
+        let palette = ui::use_theme().palette;
+        rect()
+            .width(Size::fill())
+            .padding((ui::Space::SM + 2., 14.))
+            .horizontal()
+            .content(Content::flex())
+            .cross_align(Alignment::Center)
+            .spacing(ui::Space::MD)
+            .corner_radius(ui::Radius::ROW)
+            .border(
+                Border::new()
+                    .fill(palette.line)
+                    .width(1.)
+                    .alignment(BorderAlignment::Inner),
+            )
+            .child(
+                rect()
+                    .width(Size::flex(1.))
+                    .spacing(ui::Space::XS)
+                    .child(
+                        ui::Text::new(common::t("plan-effort-deload"))
+                            .role(ui::TextRole::BodyStrong),
+                    )
+                    .child(
+                        ui::Text::new(common::t("plan-effort-deload-detail"))
+                            .role(ui::TextRole::Caption)
+                            .tone(ui::Tone::Muted),
+                    ),
+            )
+            .child(ui::Switch::new(on()).on_toggle(move || {
+                // Read when pressed: the handler outlives the render.
+                super::settings_general::change_preferences(&shell, |preferences| {
+                    preferences.effort_deload = !preferences.effort_deload;
+                });
+            }))
+            .into_element()
+    }
 }
 
 /// The span the DB6 timeline covers: from two weeks before today (or the
@@ -921,11 +970,7 @@ fn now_facts(view: &PlanOverview) -> Element {
             alerts_fact(current.kind),
         ))
         .maybe_child(next)
-        .child(
-            ui::Text::new(common::t("plan-effort-note"))
-                .role(ui::TextRole::Caption)
-                .tone(ui::Tone::Muted),
-        )
+        .child(EffortDeload)
         .into_element()
 }
 
@@ -1032,7 +1077,7 @@ impl Component for PlanScreen {
                 children.extend(column(view));
                 page(children)
             }
-            Read::Empty(_) => page(vec![bar, empty_card()]),
+            Read::Empty(_) => page(vec![bar, empty_card(), EffortDeload.into_element()]),
             Read::Failed(error) => page(vec![bar, failed(error, None)]),
         }
     }

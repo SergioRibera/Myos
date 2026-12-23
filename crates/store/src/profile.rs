@@ -219,13 +219,21 @@ impl Store {
     pub fn preferences(&self) -> Result<Preferences, Error> {
         type Codes = [Option<i64>; 8];
         type Habits = (Option<i64>, Option<i64>);
-        type Columns = (Codes, Option<String>, Option<i64>, bool, Habits);
+        type Columns = (
+            Codes,
+            Option<String>,
+            Option<i64>,
+            bool,
+            Habits,
+            Option<bool>,
+        );
         let read: Option<Columns> = self
             .conn()
             .query_row(
                 "SELECT theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
                         unit_length, unit_swim,
-                        locale, notifications, gym_mode, train_modalities, train_days
+                        locale, notifications, gym_mode, train_modalities, train_days,
+                        effort_deload
                  FROM preferences WHERE id = ?1 AND deleted_at IS NULL",
                 [ids::PREFERENCES.as_bytes().as_slice()],
                 |row| {
@@ -239,13 +247,14 @@ impl Store {
                         row.get(9)?,
                         row.get(10)?,
                         (row.get(11)?, row.get(12)?),
+                        row.get(13)?,
                     ))
                 },
             )
             .optional()?;
         Ok(read.map_or_else(
             Preferences::default,
-            |(codes, locale, notifications, gym_mode, (modalities, days))| {
+            |(codes, locale, notifications, gym_mode, (modalities, days), effort_deload)| {
                 let distance_unit: DistanceUnit = decode_code(codes[2]).unwrap_or_default();
                 Preferences {
                     theme: decode_code(codes[0]).unwrap_or_default(),
@@ -267,6 +276,7 @@ impl Store {
                     }),
                     gym_mode,
                     habits: decode_habits(modalities, days),
+                    effort_deload: effort_deload.unwrap_or(true),
                 }
             },
         ))
@@ -291,9 +301,9 @@ impl Store {
                 "INSERT INTO preferences
                    (id, theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
                     locale, hlc, node, local_seq, notifications, gym_mode,
-                    train_modalities, train_days, unit_length, unit_swim)
+                    train_modalities, train_days, unit_length, unit_swim, effort_deload)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                         ?16, ?17)
+                         ?16, ?17, ?18)
                  ON CONFLICT (id) DO UPDATE SET
                    theme = excluded.theme, unit_mass = excluded.unit_mass,
                    unit_distance = excluded.unit_distance, unit_energy = excluded.unit_energy,
@@ -302,7 +312,8 @@ impl Store {
                    local_seq = excluded.local_seq, notifications = excluded.notifications,
                    gym_mode = excluded.gym_mode, train_modalities = excluded.train_modalities,
                    train_days = excluded.train_days, unit_length = excluded.unit_length,
-                   unit_swim = excluded.unit_swim, deleted_at = NULL",
+                   unit_swim = excluded.unit_swim, effort_deload = excluded.effort_deload,
+                   deleted_at = NULL",
                 params![
                     id.as_bytes().as_slice(),
                     preferences.theme.code(),
@@ -323,6 +334,7 @@ impl Store {
                     preferences.habits.map(|habits| habits.days_per_week),
                     preferences.length_unit.code(),
                     preferences.swim_unit.code(),
+                    preferences.effort_deload,
                 ],
             )?;
             sync::enqueue(tx, Entity::Preferences, id, op, stamp)

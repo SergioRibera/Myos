@@ -164,6 +164,9 @@ pub struct AnalysisInput<'a, L: ExerciseLookup + ?Sized> {
     /// with it: cycle-derived capacity is applied on the device afterwards
     /// with [`adjust_for_capacity`].
     pub availability: &'a [DayAvailability],
+    /// Whether rising effort at the same loads proposes an earlier deload
+    /// ([`Rule::EffortRising`]); the user's `Preferences::effort_deload`.
+    pub effort_deload: bool,
 }
 
 /// What the low-capacity days of a week do to its deficit and frequency
@@ -1304,8 +1307,12 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
     /// and in the three before, mean reps in reserve dropped by at least
     /// [`EFFORT_RISE_RIR`] while the heaviest load did not go up, on most
     /// compared lifts. A coaching signal of accumulated fatigue, outside
-    /// deloads and tapers.
+    /// deloads and tapers, raised only while the user keeps
+    /// [`AnalysisInput::effort_deload`] on.
     fn effort_rule(&self, out: &mut Vec<Finding>) {
+        if !self.input.effort_deload {
+            return;
+        }
         if matches!(
             self.phase.kind,
             PhaseKind::Deload | PhaseKind::Taper | PhaseKind::Calibration

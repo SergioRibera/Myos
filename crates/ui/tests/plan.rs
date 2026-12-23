@@ -282,3 +282,35 @@ fn hoy_follows_the_plan_and_the_check_in_is_saved() {
     assert!(live.routine_day.is_some(), "the session follows the day");
     assert!(shows(&test, "Empuje"));
 }
+
+#[test]
+fn the_earlier_deload_switch_is_kept_in_the_preferences() {
+    let harness = start("plan-effort", Seed::Trained, Theme::Dark);
+    let mut test = support::window(&harness, plan_nav(), support::phone(1.), (390., 844.));
+    let preferences = || {
+        harness
+            .core
+            .settings()
+            .view()
+            .data()
+            .map(|view| view.preferences.effort_deload)
+    };
+    assert_eq!(preferences(), Some(true), "on by default");
+    let row = in_view(
+        &mut test,
+        "Bring the deload forward when effort rises at the same weights",
+    );
+    let switch = test
+        .query(&find::role(freya::prelude::AccessibilityRole::Switch))
+        .all()
+        .into_iter()
+        .map(|node| node.center())
+        .min_by(|a, b| (a.y - row.y).abs().total_cmp(&(b.y - row.y).abs()))
+        .expect("the switch beside it");
+    test.click_at(switch);
+    settle(&mut test);
+    assert_eq!(preferences(), Some(false), "turned off and saved");
+    test.click_at(switch);
+    settle(&mut test);
+    assert_eq!(preferences(), Some(true), "on again");
+}

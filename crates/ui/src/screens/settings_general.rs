@@ -22,7 +22,10 @@ use crate::nav::{Section, Sheet};
 use crate::platform::Haptic;
 
 /// Save `change` applied to the stored preferences.
-fn change_preferences(shell: &crate::context::Shell, change: impl FnOnce(&mut Preferences)) {
+pub(crate) fn change_preferences(
+    shell: &crate::context::Shell,
+    change: impl FnOnce(&mut Preferences),
+) {
     let settings = shell.core().settings();
     let Some(mut preferences) = settings.view().data().map(|view| view.preferences.clone()) else {
         common::toast(common::t("settings-save-failed"));
