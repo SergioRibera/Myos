@@ -473,3 +473,21 @@ fn a_phone_leaves_the_professional_panel_and_its_back_stays_inside() {
     );
     assert!(shows(&test, "History"), "back where the personal side was");
 }
+
+#[test]
+fn a_health_import_that_fails_says_why() {
+    let harness = start("health-refused", Seed::FirstDay, Theme::Dark);
+    harness
+        .health
+        .set(myos_app::health::HealthAvailability::Available);
+    harness.health.refuse();
+    let mut test = support::window(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    press(&mut test, "Import history");
+    let said = "Permission was denied. You can allow it in the system settings.";
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !shows(&test, said) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        settle(&mut test);
+    }
+    assert!(shows(&test, said), "the failure reaches a toast");
+}

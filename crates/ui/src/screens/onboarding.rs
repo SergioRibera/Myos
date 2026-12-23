@@ -104,10 +104,7 @@ fn pass(shell: &Shell, mut current: State<OnboardingStep>, step: OnboardingStep)
                 current.set(next);
             }
         }
-        Err(err) => {
-            log::warn!("onboarding step not saved: {err}");
-            shell.haptic(Haptic::Warning);
-        }
+        Err(err) => common::report(shell, "onboarding step not saved", &err),
     }
 }
 
@@ -552,7 +549,7 @@ impl Component for GoalStep {
                     };
                     match save.core().settings().set_goal(period) {
                         Ok(()) => pass(&save, current, OnboardingStep::Goal),
-                        Err(err) => log::warn!("goal not saved: {err}"),
+                        Err(err) => common::report(&save, "goal not saved", &err),
                     }
                 },
                 chosen().is_some(),
@@ -770,7 +767,7 @@ impl Component for TrainingStep {
                         .and_then(|()| settings.set_goal(period));
                     match result {
                         Ok(()) => pass(&save, current, OnboardingStep::Training),
-                        Err(err) => log::warn!("training habits not saved: {err}"),
+                        Err(err) => common::report(&save, "training habits not saved", &err),
                     }
                 },
                 level().is_some() && !now.modalities.is_empty(),
@@ -866,7 +863,7 @@ impl Component for StartStep {
                     let Some(point) = chosen() else { return };
                     match save.core().settings().set_starting_point(point) {
                         Ok(()) => pass(&save, current, OnboardingStep::StartingPoint),
-                        Err(err) => log::warn!("starting point not saved: {err}"),
+                        Err(err) => common::report(&save, "starting point not saved", &err),
                     }
                 },
                 chosen().is_some(),
@@ -987,7 +984,7 @@ impl Component for EquipmentStep {
                     };
                     match result {
                         Ok(()) => pass(&save, current, OnboardingStep::Equipment),
-                        Err(err) => log::warn!("equipment not saved: {err}"),
+                        Err(err) => common::report(&save, "equipment not saved", &err),
                     }
                 },
                 none() || !have.is_empty(),
@@ -1113,7 +1110,8 @@ impl Component for BodyStep {
                             note: None,
                         };
                         if let Err(err) = save.core().body().record(&measurement) {
-                            log::warn!("weight not saved: {err}");
+                            common::report(&save, "weight not saved", &err);
+                            return;
                         }
                     }
                     pass(&save, current, OnboardingStep::Body);

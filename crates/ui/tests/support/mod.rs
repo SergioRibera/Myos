@@ -712,13 +712,17 @@ impl StoreOpener for Files {
 /// A health store whose availability the test sets (none at first);
 /// access is granted and there is nothing to import.
 #[derive(Debug)]
-pub struct Health(Mutex<myos_app::health::HealthAvailability>);
+pub struct Health(
+    Mutex<myos_app::health::HealthAvailability>,
+    std::sync::atomic::AtomicBool,
+);
 
 impl Default for Health {
     fn default() -> Self {
-        Self(Mutex::new(
-            myos_app::health::HealthAvailability::Unsupported,
-        ))
+        Self(
+            Mutex::new(myos_app::health::HealthAvailability::Unsupported),
+            std::sync::atomic::AtomicBool::new(false),
+        )
     }
 }
 
@@ -726,6 +730,11 @@ impl Health {
     /// Report `availability` from now on.
     pub fn set(&self, availability: myos_app::health::HealthAvailability) {
         *self.0.lock().expect("lock") = availability;
+    }
+
+    /// Refuse access from now on (the user said no).
+    pub fn refuse(&self) {
+        self.1.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -741,6 +750,9 @@ impl myos_app::health::HealthSource for Health {
         &self,
         kinds: &[myos_app::health::HealthKind],
     ) -> Result<Vec<myos_app::health::HealthKind>, myos_app::health::HealthError> {
+        if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(myos_app::health::HealthError::Denied);
+        }
         Ok(kinds.to_vec())
     }
     fn changes(

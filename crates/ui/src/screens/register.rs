@@ -12,7 +12,6 @@ use myos_uikit::{self as ui, IconName};
 use super::common;
 use crate::context::{Shell, use_data, use_nav, use_shell};
 use crate::nav::{LibraryPurpose, Nav, Route, Sheet};
-use crate::platform::Haptic;
 
 /// The register sheet.
 #[derive(Clone, PartialEq)]
@@ -36,8 +35,7 @@ pub fn begin(
     if live.is_none()
         && let Err(err) = training.start_session()
     {
-        log::warn!("cannot start a session: {err}");
-        shell.haptic(Haptic::Warning);
+        super::common::report(shell, "cannot start a session", &err);
         return;
     }
     let mut nav = nav.write();
@@ -196,20 +194,16 @@ impl Component for Register {
                     .trailing(ui::Trailing::Chevron)
                     .on_press(move || {
                         let core = shell.core().clone();
-                        let spawned = std::thread::Builder::new()
-                            .name("myos-health-import".into())
-                            .spawn(move || {
-                                if let Err(err) = core
-                                    .health()
+                        super::common::in_background(
+                            "myos-health-import",
+                            "health import failed",
+                            move || {
+                                core.health()
                                     .request_access()
                                     .and_then(|_| core.health().import())
-                                {
-                                    log::warn!("health import failed: {err}");
-                                }
-                            });
-                        if let Err(err) = spawned {
-                            log::warn!("cannot start the health import: {err}");
-                        }
+                                    .map(drop)
+                            },
+                        );
                         nav.write().close();
                     }),
             );

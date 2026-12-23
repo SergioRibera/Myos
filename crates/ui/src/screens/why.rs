@@ -148,7 +148,7 @@ impl Component for Why {
                             .answer(id, Reply::NotApplicable(Some(reason)))
                         {
                             Ok(()) => shell.haptic(Haptic::Success),
-                            Err(err) => log::warn!("answer failed: {err}"),
+                            Err(err) => common::report(&shell, "answer failed", &err),
                         }
                         nav.write().close();
                     });

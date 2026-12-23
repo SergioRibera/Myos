@@ -208,6 +208,45 @@ pub fn toast(text: impl Into<String>) {
     }
 }
 
+/// A failed action the user started: logged, a warning haptic, and the
+/// reason in the nearest toast host.
+pub fn report(shell: &crate::context::Shell, what: &str, error: &myos_app::AppError) {
+    log::warn!("{what}: {error}");
+    shell.haptic(crate::platform::Haptic::Warning);
+    toast(crate::messages::error_text(&error.user_error()));
+}
+
+/// Run `job` on a worker thread named `name`; a failure reaches the
+/// nearest toast host from the UI thread. Call from an event handler.
+pub fn in_background(
+    name: &'static str,
+    what: &'static str,
+    job: impl FnOnce() -> Result<(), myos_app::AppError> + Send + 'static,
+) {
+    let toaster = ui::use_toaster();
+    let (done, failed) = flume::bounded::<UserError>(1);
+    let spawned = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            if let Err(error) = job() {
+                log::warn!("{what}: {error}");
+                let _gone = done.send(error.user_error());
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("{what}: cannot start: {error}");
+        toast(t("error-unexpected"));
+        return;
+    }
+    spawn(async move {
+        if let Ok(error) = failed.recv_async().await
+            && let Some(toaster) = toaster
+        {
+            toaster.show(ui::Toast::new(crate::messages::error_text(&error)).icon(IconName::Alert));
+        }
+    });
+}
+
 /// A back bar for a secondary screen.
 #[must_use]
 pub fn nav_bar(title: impl Into<String>) -> ui::NavBar {

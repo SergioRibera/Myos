@@ -255,7 +255,9 @@ impl Component for Root {
                 let signing_in = nav.read().sheet() == Some(&Sheet::SignIn);
                 rect()
                     .expanded()
-                    .child(screens::onboarding::Onboarding::new(step))
+                    .child(
+                        ui::ToastHost::default().child(screens::onboarding::Onboarding::new(step)),
+                    )
                     .maybe_child(signing_in.then(|| screens::sheet(&Sheet::SignIn)))
                     .into_element()
             }

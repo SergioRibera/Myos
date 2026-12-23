@@ -17,6 +17,12 @@ system themselves.
 | Formatting | `src/format.rs` | Numbers, loads in the user's unit, dates, durations, muscle / equipment / level / kind names through istmo-i18n. |
 | Messages | `src/messages.rs`, `locales/{en,es}/{myos,screens}.ftl` | Use-case errors, empty states, notices; every screen string. The build refuses a language missing a message; `tests/catalog.rs` checks every id the sources use exists in every language. |
 
+Actions the user starts never fail silently: `common::report` logs, plays
+the warning haptic and shows the reason in the nearest toast host (the app
+and onboarding each have one); work on a worker thread (the health import)
+goes through `common::in_background`, which brings a failure back to the UI
+thread's toast. A success haptic only follows a success.
+
 Widths follow `docs/ui/responsive.md`: the floating tab bar under 600 px,
 the rail to 1023 px, the sidebar (with the sync status in its footer)
 from 1024 px. Pages keep a 760 px reading column on tablets and desktops;

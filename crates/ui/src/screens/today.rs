@@ -260,20 +260,12 @@ fn week_card(home: &HomeView) -> Element {
 /// Ask for the health store and import from it, off the UI thread.
 pub(super) fn start_health_import(shell: &crate::context::Shell) {
     let core = shell.core().clone();
-    let spawned = std::thread::Builder::new()
-        .name("myos-health-import".into())
-        .spawn(move || {
-            if let Err(err) = core
-                .health()
-                .request_access()
-                .and_then(|_| core.health().import())
-            {
-                log::warn!("health import failed: {err}");
-            }
-        });
-    if let Err(err) = spawned {
-        log::warn!("cannot start the health import: {err}");
-    }
+    common::in_background("myos-health-import", "health import failed", move || {
+        core.health()
+            .request_access()
+            .and_then(|_| core.health().import())
+            .map(drop)
+    });
 }
 
 /// The empty map card of the first day (E1).
@@ -323,16 +315,16 @@ pub(super) fn suggestion_card(card: &SuggestionCard) -> Element {
     let accept = shell.clone();
     let dismiss = shell;
     ui::SuggestionCard::new(suggestion::title(card), suggestion::body(card))
-        .on_accept(move || {
-            if let Err(err) = accept.core().insights().answer(id, Reply::Accept) {
-                log::warn!("answer failed: {err}");
-            }
-            accept.haptic(Haptic::Success);
-        })
+        .on_accept(
+            move || match accept.core().insights().answer(id, Reply::Accept) {
+                Ok(()) => accept.haptic(Haptic::Success),
+                Err(err) => common::report(&accept, "answer failed", &err),
+            },
+        )
         .on_explain(move || nav.write().open(Sheet::Why(id)))
         .on_dismiss(move || {
             if let Err(err) = dismiss.core().insights().answer(id, Reply::Ignore(None)) {
-                log::warn!("answer failed: {err}");
+                common::report(&dismiss, "answer failed", &err);
             }
         })
         .into_element()
@@ -372,8 +364,7 @@ pub fn start_session(shell: &crate::context::Shell, mut nav: State<Nav>) {
     if live.is_none()
         && let Err(err) = training.start_session()
     {
-        log::warn!("cannot start a session: {err}");
-        shell.haptic(Haptic::Warning);
+        common::report(shell, "cannot start a session", &err);
         return;
     }
     nav.write().push(Route::Live);

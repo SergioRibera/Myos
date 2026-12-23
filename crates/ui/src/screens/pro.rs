@@ -425,7 +425,7 @@ impl Component for ModeSwitch {
         .expanded()
         .on_press(move || {
             if let Err(err) = shell.core().settings().set_panel_mode(target) {
-                log::warn!("the panel mode was not changed: {err}");
+                common::report(&shell, "the panel mode was not changed", &err);
             }
         })
     }

@@ -428,7 +428,8 @@ impl Component for CalibrationScreen {
                     return;
                 }
                 if let Err(err) = finish_shell.core().plan().finish_calibration() {
-                    log::warn!("cannot finish the calibration session: {err}");
+                    common::report(&finish_shell, "cannot finish the calibration session", &err);
+                    return;
                 }
                 finish_shell.haptic(Haptic::Success);
                 nav.write().back();
