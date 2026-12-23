@@ -6,6 +6,7 @@ use super::Action;
 use super::layout::strut;
 use super::press::use_press;
 use super::states::Spinner;
+use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::theme::use_theme;
@@ -209,6 +210,27 @@ impl LayoutExt for Button {
 
 impl ContainerExt for Button {}
 
+/// A button drawn under the platform's minimum target (the small size)
+/// takes the target's height, the drawing centered in it; the caller's
+/// layout moves to the outer box.
+fn within_target(body: Rect, layout: &LayoutData, height: f32, target: f32) -> Rect {
+    if height >= target {
+        return body;
+    }
+    let fills = !matches!(layout.layout.width, Size::Inner);
+    rect()
+        .layout(layout.clone())
+        .height(Size::auto())
+        .horizontal()
+        .cross_align(Alignment::Center)
+        .child(strut(target))
+        .child(
+            body.margin(0.)
+                .position(Position::default())
+                .maybe(fills, |el| el.width(Size::fill())),
+        )
+}
+
 impl Component for Button {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
@@ -293,6 +315,12 @@ impl Component for Button {
             .border(border)
             .child(strut(Space::XS.mul_add(-2., height)))
             .child(content);
+        let body = within_target(
+            body,
+            &self.layout,
+            height,
+            use_environment().pointer.min_target(),
+        );
         let body = body.a11y_builder({
             let loading = self.loading;
             move |node| {

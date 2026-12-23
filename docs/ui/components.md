@@ -17,9 +17,9 @@ the keyboard ring.
 
 | Component | Variants and states |
 | --- | --- |
-| `Button` (Botón) | kind: Primary, Secondary, Ghost, Destructive, Plain · size: Large 60, Regular 56, Medium 40, Small 28 · icon · pressed, focus, disabled, loading (spinner, busy, input blocked) |
+| `Button` (Botón) | kind: Primary, Secondary, Ghost, Destructive, Plain · size: Large 60, Regular 56, Medium 40, Small 28 (drawn at that height; sizes under the platform minimum take its height, 48 Android / 44 elsewhere, the drawing centered) · icon · pressed, focus, disabled, loading (spinner, busy, input blocked) |
 | `IconButton` | kind: Filled, Raised, Plain, Outlined · selected · dot (`Signal`) · disabled · any diameter, hit area ≥ platform minimum |
-| `Chip` (Chip) | Neutral, Selected, Status(Deficit / Excess / InRange) · icon (accent when pressable, muted as metadata) · count · outlined · disabled |
+| `Chip` (Chip) | Neutral, Selected, Status(Deficit / Excess / InRange) · icon (accent when pressable, muted as metadata) · count · outlined · disabled · a pressable chip takes the platform's minimum target height, the 32 px drawing centered |
 
 ## Navigation
 

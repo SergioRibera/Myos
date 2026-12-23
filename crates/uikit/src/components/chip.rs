@@ -4,6 +4,7 @@ use freya::prelude::*;
 
 use super::Action;
 use super::press::use_press;
+use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::theme::use_theme;
@@ -202,6 +203,17 @@ impl Component for Chip {
             AccessibilityRole::Button
         } else {
             AccessibilityRole::Label
+        };
+        // A pressable chip is drawn at its height but takes the platform's
+        // minimum target, centered on the drawing.
+        let target = use_environment().pointer.min_target();
+        let body = if self.on_press.is_some() && height < target {
+            rect()
+                .height(Size::px(target))
+                .main_align(Alignment::Center)
+                .child(body)
+        } else {
+            body
         };
         let body = body.a11y_builder(move |node| {
             if selected {

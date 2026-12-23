@@ -44,10 +44,7 @@ fn text_colors_reach_aa_on_their_backgrounds() {
         for (text, color, own) in texts {
             for (ground, background) in grounds.into_iter().chain(own.map(|own| ("own", own))) {
                 let ratio = contrast(color, background);
-                assert!(
-                    ratio >= 4.5,
-                    "{name}: {text} on {ground} is {ratio:.2}:1"
-                );
+                assert!(ratio >= 4.5, "{name}: {text} on {ground} is {ratio:.2}:1");
             }
         }
     }
