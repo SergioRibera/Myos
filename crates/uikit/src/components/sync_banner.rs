@@ -4,6 +4,7 @@ use freya::prelude::*;
 
 use super::Action;
 use super::button::Button;
+use super::states::Spinner;
 use crate::icon::{Icon, IconName};
 use crate::motion::use_number_transition;
 use crate::theme::use_theme;
@@ -14,10 +15,11 @@ use crate::tokens::{Motion, Stroke, TextRole, TextRoleExt};
 pub enum SyncStatus {
     /// Everything uploaded.
     UpToDate,
-    /// Uploading; `progress` in `0.0..=1.0`.
+    /// Uploading; `progress` in `0.0..=1.0` when the caller knows it, a
+    /// spinner when it does not (never a made-up fraction).
     Syncing {
-        /// Fraction done.
-        progress: f32,
+        /// Fraction done, if known.
+        progress: Option<f32>,
     },
     /// No connection; changes wait on the device.
     Offline,
@@ -73,7 +75,7 @@ impl Component for SyncBanner {
             SyncStatus::Error => (IconName::Alert, palette.excess, palette.ink),
         };
         let progress = match self.status {
-            SyncStatus::Syncing { progress } => Some(progress.clamp(0., 1.)),
+            SyncStatus::Syncing { progress } => progress.map(|done| done.clamp(0., 1.)),
             SyncStatus::UpToDate | SyncStatus::Offline | SyncStatus::Error => None,
         };
         let progress_width = use_number_transition(progress.unwrap_or(0.) * 100., Motion::BASE);
@@ -129,6 +131,10 @@ impl Component for SyncBanner {
                             .background(palette.accent),
                     )
             }))
+            .maybe_child(
+                matches!(self.status, SyncStatus::Syncing { progress: None })
+                    .then(|| Spinner::new().size(18.).color(palette.accent)),
+            )
             .maybe_child(retry)
             .a11y_role(AccessibilityRole::Status)
     }

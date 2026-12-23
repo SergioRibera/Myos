@@ -190,7 +190,9 @@ pub fn cards() -> Element {
             t("gallery-synced"),
         ))
         .child(ui::SyncBanner::new(
-            ui::SyncStatus::Syncing { progress: 0.6 },
+            ui::SyncStatus::Syncing {
+                progress: Some(0.6),
+            },
             t("gallery-syncing"),
         ))
         .child(ui::SyncBanner::new(

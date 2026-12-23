@@ -510,7 +510,7 @@ impl Component for SyncFooter {
         let phase = sync.read().phase.clone();
         let status = match phase {
             SyncPhase::Idle => ui::SyncStatus::UpToDate,
-            SyncPhase::Syncing => ui::SyncStatus::Syncing { progress: 0.5 },
+            SyncPhase::Syncing => ui::SyncStatus::Syncing { progress: None },
             SyncPhase::Offline | SyncPhase::NotSignedIn => ui::SyncStatus::Offline,
             SyncPhase::Failing { .. } | SyncPhase::UpdateRequired | SyncPhase::SignInRequired => {
                 ui::SyncStatus::Error

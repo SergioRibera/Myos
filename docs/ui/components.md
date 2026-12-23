@@ -108,7 +108,7 @@ and 200 %, and the stacked rows at 390 px and 200 %.
 | `Dialog` | Neutral and Destructive; icon, extra content (confirm field), cancel. Centered from measured sizes in the room the safe area and the keyboard leave; a body taller than the room scrolls and the actions stay pinned |
 | `Toast` | message, icon, one action; stays 4 s (8 s with an action) or `duration` |
 | `ToastHost`, `Toaster` | hosts toasts over the app content: `use_toaster().show(toast)`, bottom center above the tab bar, safe area and keyboard, rises and fades in and out (fade only with reduced motion), replaces the one on screen, action press dismisses |
-| `SyncBanner` (Banner de sincronización) | Al día, Sincronizando (progress), Sin conexión, Error with retry |
+| `SyncBanner` (Banner de sincronización) | Al día, Sincronizando (a bar for a known fraction, a spinner when unknown: the app never reports a made-up one), Sin conexión, Error with retry |
 | `Banner` | Card and Pill styles, any `Signal`, optional action |
 | `EmptyState` | icon or element art, vertical or horizontal, action, secondary, note |
 | `ErrorState` | message and retry |

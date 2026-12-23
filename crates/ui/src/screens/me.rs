@@ -409,7 +409,7 @@ impl Component for Me {
                         common::t(status.phase.message_id()),
                     ),
                     SyncPhase::Syncing => (
-                        ui::SyncStatus::Syncing { progress: 0.5 },
+                        ui::SyncStatus::Syncing { progress: None },
                         common::t(status.phase.message_id()),
                     ),
                     SyncPhase::Offline | SyncPhase::NotSignedIn => (
