@@ -678,6 +678,8 @@ pub struct Opened {
     pub links: Option<Receiver<Route>>,
     /// Where tapped push notifications lead.
     pub destinations: Option<flume::Receiver<myos_api::push::PushDestination>>,
+    /// Where the app's own tapped notifications lead.
+    pub reminders: Option<flume::Receiver<myos_app::platform::LocalDestination>>,
     /// Pushed messages that arrived while the app was on screen.
     pub notices: Option<flume::Receiver<myos_ui::PushNotice>>,
 }
@@ -715,6 +717,7 @@ impl StartedShell {
                 links: links(opened.links),
                 back: back(runtime),
                 destinations: opened.destinations,
+                reminders: opened.reminders,
                 notices: opened.notices,
             },
         }

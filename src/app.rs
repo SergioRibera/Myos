@@ -21,7 +21,7 @@ use istmo_i18n::{I18n, SystemFollower};
 use myos_api::auth::{DeviceInfo, Platform as Os};
 use myos_api::push::PushDestination;
 use myos_app::links::{PublicLinks, Route};
-use myos_app::platform::{KeyValue, SystemClock, ThreadExecutor};
+use myos_app::platform::{KeyValue, LocalDestination, SystemClock, ThreadExecutor};
 use myos_app::{HttpBackend, Platform};
 use myos_store::catalog::ReferenceInfo;
 use uuid::Uuid;
@@ -198,11 +198,12 @@ fn device_name(runtime: &Arc<Runtime>) -> Option<String> {
 
 /// Route the links the app is opened with (istmo deep links) on a thread:
 /// shared links and invitations to `routes`, tapped push notifications to
-/// `destinations`.
+/// `destinations`, the app's own to `reminders`.
 fn open_links(
     runtime: &Arc<Runtime>,
     links: PublicLinks,
     destinations: flume::Sender<PushDestination>,
+    reminders: flume::Sender<LocalDestination>,
 ) -> Option<Receiver<Route>> {
     let stream = DeepLinks::from_runtime(runtime)
         .inspect_err(|err| log::warn!("links do not open the app: {err}"))
@@ -215,6 +216,12 @@ fn open_links(
             while let Ok(link) = stream.recv() {
                 if let Some(destination) = PushDestination::parse(&link.uri) {
                     if destinations.send(destination).is_err() {
+                        log::debug!("the screens are gone");
+                    }
+                    continue;
+                }
+                if let Some(destination) = LocalDestination::parse(&link.uri) {
+                    if reminders.send(destination).is_err() {
                         log::debug!("the screens are gone");
                     }
                     continue;
@@ -264,6 +271,8 @@ pub struct App {
     settings: Arc<DataStoreSettings>,
     /// Tapped push notifications, for the screens.
     destinations: Option<flume::Receiver<PushDestination>>,
+    /// Where the app's own tapped notifications lead.
+    reminders: Option<flume::Receiver<LocalDestination>>,
     /// Pushed messages that arrived while the app was on screen.
     notices: Option<flume::Receiver<myos_ui::PushNotice>>,
 }
@@ -385,9 +394,11 @@ impl App {
         let (notice, notices) = flume::unbounded();
         crate::shell::push::follow(&runtime, &core, notifier, foreground, notice);
         let (destination, destinations) = flume::unbounded();
+        let (reminder, reminders) = flume::unbounded();
         let mut app = Self {
-            opened: open_links(&runtime, config.links.clone(), destination),
+            opened: open_links(&runtime, config.links.clone(), destination, reminder),
             destinations: Some(destinations),
+            reminders: Some(reminders),
             notices: Some(notices),
             theme: ThemePreferenceClient::from_runtime(&runtime)
                 .inspect_err(|err| log::warn!("system theme unavailable: {err}"))
@@ -621,6 +632,7 @@ impl App {
             crate::ui::Opened {
                 links: self.opened.take(),
                 destinations: self.destinations.take(),
+                reminders: self.reminders.take(),
                 notices: self.notices.take(),
             },
             Arc::clone(&self.settings),

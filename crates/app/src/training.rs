@@ -595,7 +595,10 @@ impl<B: Backend> Training<B> {
     ) -> Result<(), AppError> {
         self.core.db.write("save how the session felt", |store| {
             store.set_session_feeling(session, feeling)
-        })
+        })?;
+        crate::reminders::Reminders::new(Arc::clone(&self.core))
+            .feeling_changed(session, feeling.is_some());
+        Ok(())
     }
 
     /// Delete a session and its sets.
@@ -603,6 +606,7 @@ impl<B: Backend> Training<B> {
         self.core
             .db
             .write("delete session", |store| store.delete_session(session))?;
+        crate::reminders::Reminders::new(Arc::clone(&self.core)).feeling_changed(session, true);
         self.session_changed();
         Ok(())
     }

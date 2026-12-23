@@ -179,6 +179,10 @@ impl Notifier for FakeNotifier {
             .retain(|n| !n.id.starts_with(prefix));
         Ok(())
     }
+    fn cancel(&self, id: &str) -> Result<(), PlatformError> {
+        self.scheduled.lock().unwrap().retain(|n| n.id != id);
+        Ok(())
+    }
 }
 
 /// A push service with a settable availability and endpoint.

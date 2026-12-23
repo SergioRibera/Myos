@@ -580,9 +580,11 @@ fn onboarding_connects_the_health_store_from_every_state() {
 
     harness.health.allow();
     press(&mut test, "Try again");
-    assert!(shows(
-        &test,
-        "Connected. We imported your workouts, weight and sleep."
-    ));
+    assert!(shows(&test, "Connected. Your data is in Myos."));
     assert!(harness.core.health().connected().expect("read"));
+
+    // Without an account, a new visit still knows.
+    let mut again = support::window(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    settle(&mut again);
+    assert!(shows(&again, "Connected. Your data is in Myos."));
 }

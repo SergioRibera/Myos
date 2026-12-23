@@ -10,6 +10,8 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use myos_api::Secret;
 use myos_api::auth::Provider;
+use myos_core::reminder::ReminderKind;
+use myos_core::session::SessionId;
 use myos_store::Store;
 use zeroize::Zeroizing;
 
@@ -273,11 +275,81 @@ pub struct Notification {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Topic {
     /// A reminder the user set.
-    Reminder(myos_core::reminder::ReminderKind),
+    Reminder(ReminderKind),
     /// Monday morning: the week's suggestions are there to look at.
     WeeklySuggestions,
     /// Sunday evening: the week's summary is there to look at.
     WeeklySummary,
+    /// A finished session nobody said how it felt.
+    SessionFeeling {
+        /// The session.
+        session: SessionId,
+        /// Its training day.
+        day: Date,
+    },
+}
+
+impl Topic {
+    /// Where tapping the notification leads; `None` just opens the app.
+    #[must_use]
+    pub const fn destination(self) -> Option<LocalDestination> {
+        match self {
+            Self::Reminder(ReminderKind::CheckIn) => Some(LocalDestination::CheckIn),
+            Self::SessionFeeling { session, day } => {
+                Some(LocalDestination::Summary { session, day })
+            }
+            Self::Reminder(
+                ReminderKind::Workout
+                | ReminderKind::Meals
+                | ReminderKind::WeighIn
+                | ReminderKind::PeriodSoon,
+            )
+            | Self::WeeklySuggestions
+            | Self::WeeklySummary => None,
+        }
+    }
+}
+
+/// Where a tapped local notification leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalDestination {
+    /// Today's check-in.
+    CheckIn,
+    /// The summary of a session, where it asks how it felt.
+    Summary {
+        /// The session.
+        session: SessionId,
+        /// Its training day.
+        day: Date,
+    },
+}
+
+impl LocalDestination {
+    /// The link the notification opens.
+    #[must_use]
+    pub fn url(self) -> String {
+        match self {
+            Self::CheckIn => "myos://open/check-in".to_owned(),
+            Self::Summary { session, day } => {
+                format!("myos://open/summary/{}/{day}", session.uuid())
+            }
+        }
+    }
+
+    /// The destination of `url` (written by [`Self::url`]); `None` for
+    /// anything else.
+    #[must_use]
+    pub fn parse(url: &str) -> Option<Self> {
+        let rest = url.trim().strip_prefix("myos://open/")?;
+        if rest == "check-in" {
+            return Some(Self::CheckIn);
+        }
+        let (session, day) = rest.strip_prefix("summary/")?.split_once('/')?;
+        Some(Self::Summary {
+            session: uuid::Uuid::parse_str(session).ok()?.into(),
+            day: day.parse().ok()?,
+        })
+    }
 }
 
 /// Whether the app may notify.
@@ -303,6 +375,8 @@ pub trait Notifier: Send + Sync {
     fn schedule(&self, notification: &Notification) -> Result<(), PlatformError>;
     /// Cancel every notification whose id starts with `prefix`.
     fn cancel_prefixed(&self, prefix: &str) -> Result<(), PlatformError>;
+    /// Take back the notification `id`, scheduled or already shown.
+    fn cancel(&self, id: &str) -> Result<(), PlatformError>;
 }
 
 /// What the device holds after registering for remote push: where the
@@ -387,5 +461,26 @@ impl PushService for NoPush {
 
     fn distributors(&self) -> Vec<Distributor> {
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_links_of_the_app_are_local_destinations() {
+        assert_eq!(
+            LocalDestination::parse(&LocalDestination::CheckIn.url()),
+            Some(LocalDestination::CheckIn)
+        );
+        for other in [
+            "https://open/check-in",
+            "myos://open/other",
+            "myos://open/summary/not-an-id/2027-03-03",
+            "myos://open/summary/00000000-0000-0000-0000-000000000007/someday",
+        ] {
+            assert_eq!(LocalDestination::parse(other), None, "{other}");
+        }
     }
 }

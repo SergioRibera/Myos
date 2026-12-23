@@ -691,6 +691,9 @@ impl Notifier for Quiet {
     fn cancel_prefixed(&self, _prefix: &str) -> Result<(), PlatformError> {
         Ok(())
     }
+    fn cancel(&self, _id: &str) -> Result<(), PlatformError> {
+        Ok(())
+    }
 }
 
 /// How far the clock of the apps in this test binary moved past

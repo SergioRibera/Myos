@@ -324,6 +324,9 @@ impl Notifier for Silent {
     fn cancel_prefixed(&self, _prefix: &str) -> Result<(), PlatformError> {
         Ok(())
     }
+    fn cancel(&self, _id: &str) -> Result<(), PlatformError> {
+        Ok(())
+    }
 }
 
 struct Files {

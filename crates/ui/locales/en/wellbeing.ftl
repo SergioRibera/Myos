@@ -1,11 +1,17 @@
 ## Daily check-in
 
-check-in-title = How are you today?
-check-in-title-day = How were you · { $day }
+check-in-title = How did you wake up today?
+check-in-title-day = How did you wake up? · { $day }
+check-in-title-done = You told us how you woke up
 check-in-subtitle = Answer what you want to: it helps us read your week, and a lighter day never counts as a shortfall.
-check-in-body = Tell us your energy, sleep and how your body feels.
-check-in-tell = Tell us
+check-in-body = Your daily check-in, before training: how you slept, your energy and how your body feels.
+check-in-tell = Answer
 check-in-change = Change
+check-in-offer = Want a reminder every morning at { $time }?
+check-in-offer-accept = Remind me
+check-in-offer-decline = Not now
+check-in-offer-done = Done: we remind you every morning at { $time }.
+check-in-offer-time = Change the time
 check-in-energy = Energy
 check-in-energy-1 = Drained
 check-in-energy-2 = Low

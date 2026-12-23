@@ -125,14 +125,24 @@ impl<B: Backend> Wellbeing<B> {
             .db
             .write("save check-in", |store| store.set_check_in(check_in))?;
         self.publish_status();
+        self.reminder_follows(check_in.day);
         Ok(())
+    }
+
+    /// The reminder of today's check-in follows whether it is answered.
+    fn reminder_follows(&self, day: Date) {
+        if day == self.core.clock().today() {
+            crate::reminders::Reminders::new(Arc::clone(&self.core)).check_in_changed();
+        }
     }
 
     /// Delete the check-in of `day`.
     pub fn delete_check_in(&self, day: Date) -> Result<(), AppError> {
         self.core
             .db
-            .write("delete check-in", |store| store.delete_check_in(day))
+            .write("delete check-in", |store| store.delete_check_in(day))?;
+        self.reminder_follows(day);
+        Ok(())
     }
 
     /// The cycle screen; [`Empty::NotEnabled`] when the profile does not

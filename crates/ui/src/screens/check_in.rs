@@ -1,4 +1,4 @@
-//! The daily check-in ("¿Cómo llegas?"): the card Hoy shows, the sheet
+//! The daily check-in ("¿Cómo amaneciste hoy?"): the card Hoy shows, the sheet
 //! that asks for energy, mood, stress, soreness and sleep, and the earlier
 //! days with what each one left for training.
 
@@ -8,16 +8,17 @@ use std::time::Duration;
 use freya::prelude::*;
 use istmo_i18n::t;
 use jiff::civil::Date;
-use myos_app::Screen as Read;
+use myos_app::platform::NotificationPermission;
 use myos_app::wellbeing::CheckInView;
+use myos_app::{Action, Observable, PlatformError, Screen as Read};
 use myos_core::wellbeing::{
     Capacity, CapacityReason, CheckInSource, DailyCheckIn, DayAvailability, Score,
 };
 use myos_uikit::{self as ui, IconName};
 
 use super::common::{self, failed, nav_bar, page};
-use crate::context::{use_data, use_nav, use_shell};
-use crate::nav::{Route, Sheet};
+use crate::context::{use_data, use_nav, use_observable, use_shell};
+use crate::nav::{Route, Section, Sheet};
 use crate::platform::Haptic;
 
 /// Days of earlier check-ins listed.
@@ -204,9 +205,11 @@ fn capacity_tag(availability: &DayAvailability) -> ui::Tag {
     )
 }
 
-/// The check-in card of a day on Hoy (P5's "¿Cómo llegas?" too): asks
-/// when nothing is answered, else what was answered with what it leaves
-/// for training; opens the sheet and, with `true`, the earlier days.
+/// The check-in card of a day on Hoy (P5's too).
+///
+/// It asks when nothing is answered, else shows what was answered with
+/// what it leaves for training; opens the sheet and, with `true`, offers
+/// to be reminded of it and leads to the earlier days.
 #[derive(Clone, PartialEq)]
 pub struct CheckInCard(pub bool);
 
@@ -222,9 +225,10 @@ impl Component for CheckInCard {
                 availability,
                 ..
             }) if !check_in.is_empty() => {
-                let text = if imported_sleep(check_in)
-                    && Rating::ALL.iter().all(|r| r.get(check_in).is_none())
-                {
+                // A night from the health store alone answers nothing yet.
+                let only_imported = imported_sleep(check_in)
+                    && Rating::ALL.iter().all(|r| r.get(check_in).is_none());
+                let text = if only_imported {
                     t!(
                         "check-in-imported-sleep",
                         sleep = check_in.sleep.map(sleep_text).unwrap_or_default()
@@ -233,7 +237,7 @@ impl Component for CheckInCard {
                     // Hoy keeps it short; the earlier days screen shows it all.
                     summary(check_in, if history { 3 } else { usize::MAX })
                 };
-                (text, true, availability.clone())
+                (text, !only_imported, availability.clone())
             }
             Read::Ready(_) | Read::Empty(_) => (common::t("check-in-body"), false, None),
             Read::Failed(error) => (crate::messages::error_text(error), false, None),
@@ -253,8 +257,12 @@ impl Component for CheckInCard {
                             .width(Size::flex(1.))
                             .spacing(ui::Space::XS)
                             .child(
-                                ui::Text::new(common::t("check-in-title"))
-                                    .role(ui::TextRole::BodyStrong),
+                                ui::Text::new(common::t(if answered {
+                                    "check-in-title-done"
+                                } else {
+                                    "check-in-title"
+                                }))
+                                .role(ui::TextRole::BodyStrong),
                             )
                             .child(
                                 ui::Text::new(body)
@@ -273,6 +281,7 @@ impl Component for CheckInCard {
                         .on_press(move || nav.write().open(Sheet::CheckIn(today))),
                     ),
             )
+            .maybe_child((history && answered).then_some(ReminderOffer))
             .maybe_child(history.then(|| {
                 ui::Button::plain(common::t("check-in-history-open"))
                     .size(ui::ButtonSize::Small)
@@ -281,6 +290,107 @@ impl Component for CheckInCard {
             }))
             .into_element()
     }
+}
+
+/// Once the check-in is answered: whether to be reminded of it every
+/// morning. The permission is asked only on yes; declined, it does not come
+/// back. Nothing when there is nothing to offer.
+#[derive(Clone, PartialEq)]
+struct ReminderOffer;
+
+impl Component for ReminderOffer {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let (accept, accepting) = use_observable(|| Observable::new(Action::Idle));
+        let offered = use_data(|core| {
+            core.reminders().offers_check_in().unwrap_or_else(|err| {
+                log::warn!("cannot tell whether the check-in has a reminder: {err}");
+                false
+            })
+        });
+        let time = morning_time();
+        let state = accepting.read().clone();
+        if matches!(state, Action::Done) {
+            return rect()
+                .width(Size::fill())
+                .spacing(ui::Space::XS)
+                .child(
+                    ui::Text::new(t!("check-in-offer-done", time = time))
+                        .role(ui::TextRole::Detail)
+                        .tone(ui::Tone::Muted),
+                )
+                .child(
+                    ui::Button::plain(common::t("check-in-offer-time"))
+                        .size(ui::ButtonSize::Small)
+                        .on_press(move || {
+                            nav.write().open_settings(Some(Section::Notifications));
+                        }),
+                )
+                .into_element();
+        }
+        if !offered() {
+            return rect().into_element();
+        }
+        let ask = shell.core().clone();
+        let decline = shell;
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::SM)
+            .child(
+                ui::Text::new(t!("check-in-offer", time = time))
+                    .role(ui::TextRole::Detail)
+                    .tone(ui::Tone::Muted),
+            )
+            .maybe_child(super::settings::action_error(&state))
+            .child(
+                rect()
+                    .horizontal()
+                    .spacing(ui::Space::SM)
+                    .child(
+                        ui::Button::secondary(common::t("check-in-offer-accept"))
+                            .size(ui::ButtonSize::Small)
+                            .icon(IconName::Bell)
+                            .loading(matches!(state, Action::Running))
+                            .on_press(move || remind_check_in(&ask, &accept)),
+                    )
+                    .child(
+                        ui::Button::plain(common::t("check-in-offer-decline"))
+                            .size(ui::ButtonSize::Small)
+                            .on_press(move || {
+                                if let Err(err) = decline.core().reminders().decline_check_in() {
+                                    common::report(&decline, "offer not declined", &err);
+                                }
+                            }),
+                    ),
+            )
+            .into_element()
+    }
+}
+
+/// The time the morning reminder starts with, as the user reads times.
+pub(super) fn morning_time() -> String {
+    crate::format::time_of_day(super::settings_general::minute_of(
+        myos_app::reminders::MORNING_CHECK_IN,
+    ))
+}
+
+/// Turn the morning reminder on, asking for the permission; refused is a
+/// failure of `action`.
+pub(super) fn remind_check_in(core: &crate::context::Core, action: &Observable<Action>) {
+    core.perform(action, |app| match app.reminders().remind_check_in()? {
+        NotificationPermission::Granted => Ok(()),
+        NotificationPermission::NotDetermined | NotificationPermission::Denied => {
+            Err(PlatformError::Denied {
+                service: "notifications",
+            }
+            .into())
+        }
+        NotificationPermission::Unsupported => Err(PlatformError::Unavailable {
+            service: "notifications",
+        }
+        .into()),
+    });
 }
 
 /// Index on the scale of a stored rating.

@@ -603,6 +603,12 @@ impl<B: Backend> App<B> {
             // What the system decides while the app is away (permissions, the
             // health store's app) is read again.
             self.core.db.touched();
+            // Two weeks are scheduled ahead: opening the app moves them on.
+            self.core.spawn("myos-reminders", |core| {
+                if let Err(error) = reminders::Reminders::new(Arc::clone(core)).reschedule() {
+                    log::warn!("reminders not scheduled: {error}");
+                }
+            });
         }
         // What Strava sent while the app was away.
         if foreground && self.strava().linked_here().unwrap_or(false) {

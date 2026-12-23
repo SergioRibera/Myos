@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use freya_testing::TestingRunner;
 use freya_testing::prelude::find;
+use myos_app::platform::{LocalDestination, NotificationPermission};
 use myos_core::cycle::{CycleSettings, Period, Toggle};
 use myos_core::profile::{Profile, Sex, Theme};
 use myos_ui::nav::{Nav, Route, Tab};
@@ -68,9 +69,10 @@ fn the_daily_check_in_is_answered_from_hoy_and_cleared() {
     let mut test = support::window(&harness, Nav::default(), calm_phone(), (390., 844.));
     assert!(shows(
         &test,
-        "Tell us your energy, sleep and how your body feels."
+        "Your daily check-in, before training: how you slept, your energy and how your body feels."
     ));
-    press(&mut test, "Tell us");
+    assert!(!shows(&test, "Remind me"), "offered once it is answered");
+    press(&mut test, "Answer");
     assert!(shows(&test, "Not logged"), "no sleep yet");
     press(&mut test, "Drained");
     // Sleep: 7 h from nothing, then half an hour less.
@@ -96,6 +98,16 @@ fn the_daily_check_in_is_answered_from_hoy_and_cleared() {
     // Energy 1 is a day to go easy, shown on Hoy with what was answered.
     assert!(shows(&test, "Day to go easy"), "{:?}", texts(&test));
     assert!(shows_part(&test, "Energy 1/5"));
+    assert!(shows(&test, "You told us how you woke up"));
+
+    // Now it offers to ask every morning; the permission is asked on yes.
+    assert_eq!(
+        harness.core.reminders().permission(),
+        NotificationPermission::NotDetermined
+    );
+    press(&mut test, "Remind me");
+    assert!(shows_part(&test, "Done: we remind you every morning at"));
+    assert!(harness.core.reminders().reminds_check_in().expect("read"));
 
     press(&mut test, "Earlier days");
     assert!(shows(&test, "How you've been"));
@@ -220,4 +232,57 @@ fn a_logged_period_gives_a_forecast_and_cycles_give_the_fertile_estimate() {
         .expect("logged");
     assert_eq!(log.flow, Some(myos_core::cycle::Flow::Medium));
     assert_eq!(log.symptoms, [myos_core::cycle::Symptom::Cramps]);
+}
+
+#[test]
+fn tapped_notifications_open_the_check_in_and_the_session_summary() {
+    let harness = start("wellbeing-taps", Seed::Trained, Theme::Dark);
+    let (tap, taps) = flume::unbounded();
+    let feeds = myos_ui::Feeds {
+        reminders: Some(taps),
+        ..myos_ui::Feeds::default()
+    };
+    let mut nav = Nav::default();
+    nav.select(Tab::Me);
+    let mut test = support::window_with(&harness, nav, calm_phone(), (390., 844.), feeds);
+    tap.send(LocalDestination::CheckIn).expect("open");
+    settle(&mut test);
+    assert!(shows(&test, "How did you wake up today?"));
+    assert!(shows(&test, "Drained"), "the sheet asks");
+
+    let training = harness.core.training();
+    let history = training.history(myos_core::volume::DaySpan::iso_week(today()));
+    let last = history.data().expect("sessions")[0].clone();
+    tap.send(LocalDestination::Summary {
+        session: last.id,
+        day: last.day,
+    })
+    .expect("open");
+    settle(&mut test);
+    assert!(!shows(&test, "Drained"), "the sheet gave way");
+    assert!(shows(&test, "See and edit the sets"), "{:?}", texts(&test));
+}
+
+#[test]
+fn a_declined_reminder_is_not_offered_again_and_settings_still_has_it() {
+    use myos_core::wellbeing::{DailyCheckIn, Score};
+    let harness = start("wellbeing-decline", Seed::Trained, Theme::Dark);
+    let mut check_in = DailyCheckIn::new(today());
+    check_in.energy = Score::new(4);
+    harness
+        .core
+        .wellbeing()
+        .save_check_in(&check_in)
+        .expect("saved");
+    let mut test = support::window(&harness, Nav::default(), calm_phone(), (390., 844.));
+    press(&mut test, "Not now");
+    assert!(!shows(&test, "Remind me"));
+
+    let mut nav = Nav::default();
+    nav.open_settings(Some(myos_ui::nav::Section::Notifications));
+    let mut test = support::window(&harness, nav, calm_phone(), (390., 844.));
+    assert!(shows_part(&test, "Suggested"));
+    press(&mut test, "Morning check-in");
+    assert!(harness.core.reminders().reminds_check_in().expect("read"));
+    assert!(!shows_part(&test, "Suggested"), "a reminder of its own now");
 }

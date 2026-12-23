@@ -530,7 +530,7 @@ fn weekday_short(day: Weekday) -> String {
     crate::format::weekday_short(date)
 }
 
-fn minute_of(time: jiff::civil::Time) -> u16 {
+pub(super) fn minute_of(time: jiff::civil::Time) -> u16 {
     u16::try_from(time.hour()).unwrap_or(0) * 60 + u16::try_from(time.minute()).unwrap_or(0)
 }
 
@@ -574,6 +574,7 @@ impl Component for NotificationsSection {
         let shell = use_shell();
         let mut nav = use_nav();
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
+        let suggest = action.clone();
         let view = use_data(move |core| {
             let _asked = progress.read().clone();
             core.reminders().view()
@@ -581,6 +582,11 @@ impl Component for NotificationsSection {
         let rest_alarm = use_data(|core| {
             core.settings()
                 .toggle(DeviceToggle::RestAlarm)
+                .unwrap_or(true)
+        });
+        let feeling_on = use_data(|core| {
+            core.settings()
+                .toggle(DeviceToggle::FeelingReminder)
                 .unwrap_or(true)
         });
         let permission = use_data(move |core| {
@@ -645,6 +651,21 @@ impl Component for NotificationsSection {
                 Vec::new()
             }
         };
+        // The morning check-in is offered until there is one.
+        let suggested = (!reminders
+            .iter()
+            .any(|(_, reminder)| reminder.kind == ReminderKind::CheckIn))
+        .then(|| {
+            let core = shell.core().clone();
+            ui::ListRow::new(kind_name(ReminderKind::CheckIn))
+                .subtitle(t!(
+                    "settings-reminder-suggested",
+                    schedule =
+                        schedule_text(&Schedule::Daily(myos_app::reminders::MORNING_CHECK_IN))
+                ))
+                .trailing(ui::Trailing::Switch(false))
+                .on_press(move || super::check_in::remind_check_in(&core, &suggest))
+        });
         let mut rows: Vec<ui::ListRow> = reminders
             .into_iter()
             .filter(|(_, reminder)| reminder.kind != ReminderKind::PeriodSoon || female)
@@ -697,6 +718,26 @@ impl Component for NotificationsSection {
                     ))
             })
             .collect();
+        rows.extend(suggested);
+        let feeling_shell = shell.clone();
+        rows.push(
+            ui::ListRow::new(common::t("settings-reminder-feeling"))
+                .subtitle(common::t("settings-reminder-feeling-detail"))
+                .trailing(ui::Trailing::Switch(feeling_on()))
+                .on_press(move || {
+                    let settings = feeling_shell.core().settings();
+                    match settings.set_toggle(DeviceToggle::FeelingReminder, !feeling_on()) {
+                        Ok(()) => {
+                            feeling_shell.haptic(Haptic::Selection);
+                            reschedule(&feeling_shell);
+                        }
+                        Err(err) => {
+                            log::warn!("session question not changed: {err}");
+                            common::toast(crate::messages::error_text(&err.user_error()));
+                        }
+                    }
+                }),
+        );
         rows.push(
             ui::ListRow::new(common::t("settings-reminder-add"))
                 .leading(ui::Leading::Icon(IconName::Plus))

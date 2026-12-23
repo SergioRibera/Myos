@@ -39,12 +39,7 @@ pub(crate) fn open_destination(
         | PushDestination::AccountDeletion
         | PushDestination::AccountSecurity => PanelMode::Personal,
     };
-    let settings = shell.core().settings();
-    if settings.panel_mode().unwrap_or_default() != mode
-        && let Err(err) = settings.set_panel_mode(mode)
-    {
-        log::warn!("the panel mode was not changed: {err}");
-    }
+    show_panel(shell, mode);
     let mut nav = nav.write();
     match destination {
         PushDestination::Professionals => nav.open_settings(Some(Section::Professionals)),
@@ -55,6 +50,31 @@ pub(crate) fn open_destination(
         PushDestination::Client(client) => nav.open_pro_client(client),
         PushDestination::AccountDeletion => nav.open_settings(Some(Section::DeleteAccount)),
         PushDestination::AccountSecurity => nav.open_settings(Some(Section::Account)),
+    }
+}
+
+/// Show the `mode` side of the app.
+fn show_panel(shell: &crate::context::Shell, mode: myos_app::settings::PanelMode) {
+    let settings = shell.core().settings();
+    if settings.panel_mode().unwrap_or_default() != mode
+        && let Err(err) = settings.set_panel_mode(mode)
+    {
+        log::warn!("the panel mode was not changed: {err}");
+    }
+}
+
+/// Open where one of the app's own notifications leads.
+fn open_reminder(
+    shell: &crate::context::Shell,
+    mut nav: State<Nav>,
+    destination: myos_app::platform::LocalDestination,
+) {
+    use myos_app::platform::LocalDestination;
+    show_panel(shell, myos_app::settings::PanelMode::Personal);
+    let mut nav = nav.write();
+    match destination {
+        LocalDestination::CheckIn => nav.open(Sheet::CheckIn(shell.core().today())),
+        LocalDestination::Summary { session, day } => nav.push(Route::Summary(session, day)),
     }
 }
 
@@ -155,6 +175,10 @@ impl Component for Root {
                 let tap_shell = shell.clone();
                 follow(feeds.destinations, move |destination| {
                     open_destination(&tap_shell, nav, destination);
+                });
+                let reminder_shell = shell.clone();
+                follow(feeds.reminders, move |destination| {
+                    open_reminder(&reminder_shell, nav, destination);
                 });
                 follow(feeds.notices, move |notice| nav.write().show_notice(notice));
                 let mut changes = shell.core().changes().subscribe();

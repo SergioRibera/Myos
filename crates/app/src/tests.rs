@@ -1559,6 +1559,144 @@ fn reminders_schedule_two_weeks_and_follow_permission() {
 }
 
 #[test]
+fn the_morning_check_in_is_offered_once_and_not_asked_twice_a_day() {
+    use crate::platform::NotificationPermission;
+    use crate::platform::Topic;
+    use crate::reminders::MORNING_CHECK_IN;
+    use myos_core::wellbeing::{DailyCheckIn, Score};
+    let parts = Parts::new();
+    let harness = parts.start();
+    let reminders = harness.app.reminders();
+    let today = harness.app.today();
+    let offset = jiff::tz::Offset::from_seconds(i32::from(harness.app.offset_min()) * 60).unwrap();
+    let days = || {
+        harness
+            .notifier
+            .scheduled
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| n.topic == Topic::Reminder(ReminderKind::CheckIn))
+            .map(|n| offset.to_datetime(n.at).date())
+            .collect::<Vec<_>>()
+    };
+
+    // Refused: nothing is added, and it can still be offered.
+    *harness.notifier.denied.lock().unwrap() = true;
+    assert!(reminders.offers_check_in().unwrap());
+    assert_eq!(
+        reminders.remind_check_in().unwrap(),
+        NotificationPermission::Denied
+    );
+    assert!(!reminders.reminds_check_in().unwrap());
+    assert!(reminders.offers_check_in().unwrap());
+
+    *harness.notifier.denied.lock().unwrap() = false;
+    reminders.remind_check_in().unwrap();
+    assert!(reminders.reminds_check_in().unwrap());
+    assert!(!reminders.offers_check_in().unwrap());
+    let (id, reminder) = reminders.view().data().unwrap().reminders[0].clone();
+    assert_eq!(reminder.schedule, Schedule::Daily(MORNING_CHECK_IN));
+
+    // Moved to the last minute of the day and paused; turning it on again
+    // keeps the time.
+    let late = Reminder {
+        schedule: Schedule::Daily(jiff::civil::time(23, 59, 0, 0)),
+        enabled: false,
+        ..reminder
+    };
+    reminders.update(id, &late).unwrap();
+    assert!(!reminders.offers_check_in().unwrap(), "paused on purpose");
+    reminders.remind_check_in().unwrap();
+    let view = reminders.view();
+    assert_eq!(
+        view.data().unwrap().reminders,
+        [(
+            id,
+            Reminder {
+                enabled: true,
+                ..late
+            }
+        )]
+    );
+    assert_eq!(days().first(), Some(&today));
+
+    // Answered: today stays quiet, tomorrow asks. Cleared: today asks.
+    let wellbeing = harness.app.wellbeing();
+    let mut check_in = DailyCheckIn::new(today);
+    check_in.energy = Score::new(4);
+    wellbeing.save_check_in(&check_in).unwrap();
+    assert_eq!(days().first(), Some(&today.tomorrow().unwrap()));
+    wellbeing.delete_check_in(today).unwrap();
+    assert_eq!(days().first(), Some(&today));
+
+    // Declined after deleting it: not offered again.
+    reminders.delete(id).unwrap();
+    assert!(reminders.offers_check_in().unwrap());
+    reminders.decline_check_in().unwrap();
+    assert!(!reminders.offers_check_in().unwrap());
+}
+
+#[test]
+fn a_finished_session_asks_how_it_felt_until_it_is_answered() {
+    use crate::platform::{LocalDestination, Topic};
+    use crate::settings::DeviceToggle;
+    use myos_core::session::Feeling;
+    let parts = Parts::new();
+    let harness = parts.start();
+    let training = harness.app.training();
+    let day = harness.app.today();
+    let asked = || {
+        harness
+            .notifier
+            .scheduled
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| matches!(n.topic, Topic::SessionFeeling { .. }))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let empty = training.start_session().unwrap();
+    training.end_session(empty).unwrap();
+    assert_eq!(asked(), [], "nothing was logged");
+    training.delete_session(empty).unwrap();
+
+    let session = training.start_session().unwrap();
+    let set = SetRecord::new(Id::generate()).with_lift(Mass::from_kg(60.0).unwrap(), 8);
+    training.log_set(session, &set, None).unwrap();
+    assert_eq!(asked(), [], "still training");
+    training.end_session(session).unwrap();
+    let [question] = asked().try_into().unwrap();
+    assert!(question.at > harness.app.now());
+    let destination = question.topic.destination().unwrap();
+    assert_eq!(destination, LocalDestination::Summary { session, day });
+    assert_eq!(
+        LocalDestination::parse(&destination.url()),
+        Some(destination)
+    );
+
+    training.set_feeling(session, Some(Feeling::Hard)).unwrap();
+    assert_eq!(asked(), [], "answered");
+    training.set_feeling(session, None).unwrap();
+    assert_eq!(asked().len(), 1, "cleared");
+
+    let settings = harness.app.settings();
+    settings
+        .set_toggle(DeviceToggle::FeelingReminder, false)
+        .unwrap();
+    harness.app.reminders().reschedule().unwrap();
+    assert_eq!(asked(), [], "switched off");
+    settings
+        .set_toggle(DeviceToggle::FeelingReminder, true)
+        .unwrap();
+    harness.app.reminders().reschedule().unwrap();
+    assert_eq!(asked().len(), 1);
+    training.delete_session(session).unwrap();
+    assert_eq!(asked(), [], "deleted");
+}
+
+#[test]
 fn passing_an_onboarding_step_tells_screens_to_read_again() {
     let parts = Parts::new();
     let harness = parts.start();

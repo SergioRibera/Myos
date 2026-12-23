@@ -136,6 +136,9 @@ pub enum DeviceToggle {
     Haptics,
     /// The notification when the rest timer ends (on by default).
     RestAlarm,
+    /// The question about a finished session left unanswered (on by
+    /// default).
+    FeelingReminder,
 }
 
 impl DeviceToggle {
@@ -143,6 +146,7 @@ impl DeviceToggle {
         match self {
             Self::Haptics => "haptics",
             Self::RestAlarm => "rest-alarm",
+            Self::FeelingReminder => "feeling-reminder",
         }
     }
 }

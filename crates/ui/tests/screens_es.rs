@@ -626,7 +626,7 @@ fn wellbeing_in_spanish() {
     sheet.open(Sheet::CheckIn(today));
     let shown = draw(&harness, "check-in-sheet", &sheet);
     for text in [
-        "¿Cómo llegas?",
+        "¿Cómo amaneciste hoy?",
         "Energía",
         "Cómo dormiste",
         "Ánimo",

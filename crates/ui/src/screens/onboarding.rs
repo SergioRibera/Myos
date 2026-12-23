@@ -1120,6 +1120,40 @@ impl Component for BodyStep {
     }
 }
 
+/// O6's reminders: the morning check-in and the question after training,
+/// turned on with the permission asked then.
+fn morning_row(
+    shell: &crate::context::Shell,
+    action: &Observable<Action>,
+    state: &Action,
+    on: bool,
+) -> Element {
+    let button = if on {
+        ui::Button::secondary(common::t("connect-done"))
+            .size(ui::ButtonSize::Medium)
+            .icon(IconName::Check)
+            .enabled(false)
+    } else {
+        let (core, action) = (shell.core().clone(), action.clone());
+        ui::Button::secondary(common::t("connect-allow"))
+            .size(ui::ButtonSize::Medium)
+            .loading(matches!(state, Action::Running))
+            .on_press(move || super::check_in::remind_check_in(&core, &action))
+    };
+    ui::ListRow::new(common::t("connect-notifications"))
+        .subtitle(if on {
+            common::t("connect-notifications-on")
+        } else {
+            t!(
+                "connect-notifications-detail",
+                time = super::check_in::morning_time()
+            )
+        })
+        .leading(ui::Leading::Tile(IconName::Bell, ui::Signal::Neutral))
+        .trailing(ui::Trailing::Element(button.into_element()))
+        .into_element()
+}
+
 /// O6.
 #[derive(Clone, PartialEq)]
 struct ConnectStep(State<OnboardingStep>);
@@ -1130,8 +1164,8 @@ impl Component for ConnectStep {
         let strava_offered = super::strava::use_strava_offered();
         let current = self.0;
         let health = use_data(|core| core.health().availability());
-        let reminders = use_data(|core| core.reminders().view().data().map(|view| view.permission));
         let (notify_action, notify_state) = use_observable(|| Observable::new(Action::Idle));
+        let reminding = use_data(|core| core.reminders().reminds_check_in().unwrap_or(false));
         let mut content = Vec::new();
         let available = matches!(health(), myos_app::health::HealthAvailability::Available);
         content.push(super::health::HealthConnect.into_element());
@@ -1139,39 +1173,21 @@ impl Component for ConnectStep {
             content
                 .push(super::strava::StravaCard(super::strava::Place::Onboarding).into_element());
         }
-        let notify_button = {
-            let core = shell.core().clone();
-            let action = notify_action;
-            let granted = matches!(
-                reminders(),
-                Some(myos_app::platform::NotificationPermission::Granted)
-            );
-            if granted || matches!(&*notify_state.read(), Action::Done) {
-                ui::Button::secondary(common::t("connect-done"))
-                    .size(ui::ButtonSize::Medium)
-                    .icon(IconName::Check)
-                    .enabled(false)
-            } else {
-                ui::Button::secondary(common::t("connect-allow"))
-                    .size(ui::ButtonSize::Medium)
-                    .loading(matches!(&*notify_state.read(), Action::Running))
-                    .on_press(move || {
-                        core.perform(&action, |app| {
-                            app.reminders().request_permission().map(|_| ())
-                        });
-                    })
-            }
-        };
-        content.push(
-            ui::ListRow::new(common::t("connect-notifications"))
-                .subtitle(common::t("connect-notifications-detail"))
-                .leading(ui::Leading::Tile(IconName::Bell, ui::Signal::Neutral))
-                .trailing(ui::Trailing::Element(notify_button.into_element()))
-                .into_element(),
-        );
+        content.push(morning_row(
+            &shell,
+            &notify_action,
+            &notify_state.read(),
+            reminding(),
+        ));
         if let Some(error) = super::settings::action_error(&notify_state.read()) {
             content.push(error);
         }
+        content.push(
+            ui::Text::new(common::t("connect-notifications-more"))
+                .role(ui::TextRole::Caption)
+                .tone(ui::Tone::Subtle)
+                .into_element(),
+        );
         // What health data is asked for: only where something can ask.
         if available || strava_offered {
             content.push(

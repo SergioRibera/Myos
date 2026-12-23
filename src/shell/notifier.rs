@@ -126,6 +126,10 @@ impl IstmoNotifier {
         let shown = Shown::new(&notification.id, text(title))
             .and_then(|shown| shown.with_body(text(body)).with_channel(CHANNEL))
             .map_err(|err| failed(&err))?;
+        let shown = match notification.topic.destination() {
+            Some(destination) => shown.with_url(destination.url()),
+            None => shown,
+        };
         Ok(match notification.topic {
             Topic::Reminder(ReminderKind::PeriodSoon) => {
                 shown.with_lock_screen(LockScreen::HideContent)
@@ -137,7 +141,8 @@ impl IstmoNotifier {
                 | ReminderKind::WeighIn,
             )
             | Topic::WeeklySuggestions
-            | Topic::WeeklySummary => shown,
+            | Topic::WeeklySummary
+            | Topic::SessionFeeling { .. } => shown,
         })
     }
 }
@@ -150,18 +155,6 @@ impl IstmoNotifier {
     /// The plugin is missing or refused the channels.
     pub fn ensure_channels(&self) -> Result<(), PlatformError> {
         self.ensure_channel(self.client()?)
-    }
-
-    /// Remove a shown notification (a push answered in the app instead).
-    ///
-    /// # Errors
-    /// The plugin is missing, the id is malformed or the removal failed.
-    pub fn cancel(&self, id: &str) -> Result<(), PlatformError> {
-        let client = self.client()?;
-        let id = istmo_notifications::NotificationId::try_from(id).map_err(|err| failed(&err))?;
-        block_on(client.cancel(id))
-            .map_err(NotificationError::from)
-            .map_err(platform_error)
     }
 
     /// Notify at `at` that the rest is over, replacing the previous rest.
@@ -191,12 +184,7 @@ impl IstmoNotifier {
     ///
     /// The plugin refused.
     pub fn cancel_rest(&self) -> Result<(), PlatformError> {
-        let client = self.client()?;
-        let id =
-            istmo_notifications::NotificationId::try_from(REST_ID).map_err(|err| failed(&err))?;
-        block_on(client.cancel(id))
-            .map_err(NotificationError::from)
-            .map_err(platform_error)
+        self.cancel(REST_ID)
     }
 }
 
@@ -253,6 +241,14 @@ impl Notifier for IstmoNotifier {
         }
         Ok(())
     }
+
+    fn cancel(&self, id: &str) -> Result<(), PlatformError> {
+        let client = self.client()?;
+        let id = istmo_notifications::NotificationId::try_from(id).map_err(|err| failed(&err))?;
+        block_on(client.cancel(id))
+            .map_err(NotificationError::from)
+            .map_err(platform_error)
+    }
 }
 
 #[cfg(test)]
@@ -286,6 +282,26 @@ mod tests {
         })
         .expect("valid");
         assert_eq!(summary.title, text("notify-summary-title"));
+        assert_eq!(summary.url, None);
+        let topic = Topic::SessionFeeling {
+            session: uuid::Uuid::from_u128(7).into(),
+            day: jiff::civil::date(2027, 1, 15),
+        };
+        let feeling = IstmoNotifier::shown(&Notification {
+            id: format!("feeling:{}", uuid::Uuid::from_u128(7)),
+            topic,
+            at,
+        })
+        .expect("valid");
+        assert!(feeling.validate().is_ok());
+        assert_eq!(
+            feeling
+                .url
+                .as_deref()
+                .and_then(myos_app::platform::LocalDestination::parse),
+            topic.destination(),
+            "a tap opens that session's summary"
+        );
     }
 
     #[test]

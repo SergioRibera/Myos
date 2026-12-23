@@ -224,6 +224,9 @@ pub const fn notification(topic: myos_app::platform::Topic) -> (&'static str, &'
             ("notify-suggestions-title", "notify-suggestions-body")
         }
         myos_app::platform::Topic::WeeklySummary => ("notify-summary-title", "notify-summary-body"),
+        myos_app::platform::Topic::SessionFeeling { .. } => {
+            ("reminder-feeling-title", "reminder-feeling-body")
+        }
     }
 }
 
@@ -436,6 +439,10 @@ mod tests {
         for topic in [
             myos_app::platform::Topic::WeeklySuggestions,
             myos_app::platform::Topic::WeeklySummary,
+            myos_app::platform::Topic::SessionFeeling {
+                session: uuid::Uuid::nil().into(),
+                day: jiff::civil::Date::constant(2026, 11, 18),
+            },
         ] {
             ids.extend(<[&str; 2]>::from(notification(topic)));
         }

@@ -2,7 +2,7 @@
 //!
 //! The calibration week and today's tests (P3), a week of reduced volume
 //! with today's sets (P5), the day of a professional's routine (P6), and
-//! the "¿Cómo llegas?" sheet.
+//! the check-in's sheet.
 
 use freya::prelude::*;
 use istmo_i18n::t;

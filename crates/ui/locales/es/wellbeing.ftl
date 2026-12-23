@@ -1,11 +1,17 @@
 ## Registro del día
 
-check-in-title = ¿Cómo llegas?
-check-in-title-day = ¿Cómo llegaste? · { $day }
+check-in-title = ¿Cómo amaneciste hoy?
+check-in-title-day = ¿Cómo amaneciste? · { $day }
+check-in-title-done = Ya nos contaste cómo amaneciste
 check-in-subtitle = Responde lo que quieras: nos ayuda a leer tu semana, y un día más liviano nunca cuenta como déficit.
-check-in-body = Cuéntanos tu energía, tu sueño y cómo sientes el cuerpo.
-check-in-tell = Contar
+check-in-body = Tu check-in de cada día, antes de entrenar: cómo dormiste, tu energía y cómo sientes el cuerpo.
+check-in-tell = Responder
 check-in-change = Cambiar
+check-in-offer = ¿Te lo recordamos cada mañana a las { $time }?
+check-in-offer-accept = Recordármelo
+check-in-offer-decline = Ahora no
+check-in-offer-done = Listo: te lo recordamos cada mañana a las { $time }.
+check-in-offer-time = Cambiar la hora
 check-in-energy = Energía
 check-in-energy-1 = Agotado
 check-in-energy-2 = Bajo

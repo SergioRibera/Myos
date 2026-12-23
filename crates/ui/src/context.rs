@@ -26,6 +26,8 @@ pub struct Feeds {
     pub back: Option<flume::Receiver<()>>,
     /// Pushed notifications tapped (where they lead).
     pub destinations: Option<flume::Receiver<myos_api::push::PushDestination>>,
+    /// The app's own notifications tapped (where they lead).
+    pub reminders: Option<flume::Receiver<myos_app::platform::LocalDestination>>,
     /// Pushed messages that arrived while the app was on screen.
     pub notices: Option<flume::Receiver<PushNotice>>,
 }

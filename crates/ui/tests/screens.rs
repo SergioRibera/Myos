@@ -124,6 +124,45 @@ fn onboarding_every_step() {
 }
 
 #[test]
+fn onboarding_connect_states() {
+    use myos_app::health::HealthAvailability;
+    let harness = start("onboarding-connect", Seed::Fresh, Theme::Dark);
+    for step in OnboardingStep::ALL {
+        if step != OnboardingStep::Connect {
+            harness.core.settings().pass_step(step).expect("passed");
+        }
+    }
+    for (state, name) in [
+        (HealthAvailability::NotInstalled, "missing"),
+        (HealthAvailability::UpdateRequired, "update"),
+        (HealthAvailability::Available, "ready"),
+    ] {
+        harness.health.set(state);
+        draw(
+            &harness,
+            &format!("onboarding-connect-{name}"),
+            &Nav::default(),
+        );
+    }
+    harness.core.health().connect().expect("connected");
+    harness.core.reminders().remind_check_in().expect("on");
+    draw(&harness, "onboarding-connect-connected", &Nav::default());
+}
+
+#[test]
+fn today_with_the_check_in_answered() {
+    let harness = start("today-check-in", Seed::Trained, Theme::Dark);
+    let mut check_in = myos_core::wellbeing::DailyCheckIn::new(today());
+    check_in.energy = myos_core::wellbeing::Score::new(4);
+    harness
+        .core
+        .wellbeing()
+        .save_check_in(&check_in)
+        .expect("saved");
+    draw(&harness, "today-check-in-answered", &Nav::default());
+}
+
+#[test]
 fn onboarding_goal_recomposition() {
     let harness = start("onboarding-recomposition", Seed::Fresh, Theme::Dark);
     let settings = harness.core.settings();

@@ -241,7 +241,7 @@ fn hoy_follows_the_plan_and_the_check_in_is_saved() {
     settle(&mut test);
     assert!(shows(&test, "DELOAD WEEK") && shows(&test, "Tirón · deload version"));
     assert!(shows(&test, "2 × 6–8 (was 4)"));
-    press(&mut test, "Tell us");
+    press(&mut test, "Answer");
     // Energy "Good", then stress "A little" (the first scale offering it).
     press(&mut test, "Good");
     press(&mut test, "A little");

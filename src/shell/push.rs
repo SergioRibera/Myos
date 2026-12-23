@@ -18,7 +18,7 @@ use istmo_notifications::push::{
 use myos_api::Secret;
 use myos_api::push::PushDestination;
 use myos_app::platform::{
-    Distributor, PushAvailability, PushRegisterError, PushRegistration, PushService,
+    Distributor, Notifier as _, PushAvailability, PushRegisterError, PushRegistration, PushService,
 };
 
 use super::block_on;
