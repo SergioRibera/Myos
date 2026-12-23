@@ -858,30 +858,38 @@ impl Store {
             (known, marks.epoch),
             (Some(known), Some(epoch)) if known != *epoch.as_bytes()
         );
-        if let Some(epoch) = marks.epoch
-            && known != Some(*epoch.as_bytes())
-        {
-            self.conn().execute(
-                "UPDATE sync_state SET server_epoch = ?1 WHERE k = 1",
-                [epoch.as_bytes().as_slice()],
-            )?;
-        }
         if !changed && marks.cursor_ahead.is_none() {
+            if let Some(epoch) = marks.epoch
+                && known != Some(*epoch.as_bytes())
+            {
+                self.conn().execute(
+                    "UPDATE sync_state SET server_epoch = ?1 WHERE k = 1",
+                    [epoch.as_bytes().as_slice()],
+                )?;
+            }
             return Ok(false);
         }
-        self.resend_everything()?;
+        self.resend_everything(marks.epoch)?;
         report.rolled_back = true;
         Ok(true)
     }
 
     /// Queue every row again (live ones as upserts, tombstones as deletes:
     /// a delete the server kept still wins), forget the revisions the server
-    /// gave, and read the feed from the start.
-    fn resend_everything(&mut self) -> Result<(), Error> {
+    /// gave, and read the feed from the start. The server's new `epoch` is
+    /// kept in the same transaction: a resend that fails leaves the old
+    /// one, so the next round detects the restore again.
+    fn resend_everything(&mut self, epoch: Option<Uuid>) -> Result<(), Error> {
         let tx = self
             .conn_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let now = now_ms();
+        if let Some(epoch) = epoch {
+            tx.execute(
+                "UPDATE sync_state SET server_epoch = ?1 WHERE k = 1",
+                [epoch.as_bytes().as_slice()],
+            )?;
+        }
         for spec in spec::TABLES {
             let entity = spec.entity.code();
             let rows: Vec<([u8; 16], i64, bool)> = tx
@@ -1448,6 +1456,63 @@ mod tests {
                 horizon: 0,
             })
         }
+    }
+
+    /// [`Quiet`] behind a server that reports a data epoch.
+    struct WithEpoch {
+        quiet: Quiet,
+        epoch: Uuid,
+    }
+
+    impl Transport for WithEpoch {
+        type Error = std::io::Error;
+
+        fn push(&mut self, batch: &PushBatch) -> Result<PushResponse, Self::Error> {
+            self.quiet.push(batch)
+        }
+
+        fn pull(&mut self, stream: u16, after: i64, limit: u32) -> Result<PullPage, Self::Error> {
+            self.quiet.pull(stream, after, limit)
+        }
+
+        fn marks(&self) -> ServerMarks {
+            ServerMarks {
+                epoch: Some(self.epoch),
+                cursor_ahead: None,
+            }
+        }
+    }
+
+    #[test]
+    fn a_restore_seen_while_resending_fails_is_seen_again() {
+        let mut store = device();
+        store
+            .start_session(SessionDraft {
+                started_at: Timestamp::from_second(1_795_000_000).unwrap(),
+                day: date(2026, 11, 18),
+                tz_offset_min: 0,
+                origin: SessionOrigin::Manual,
+            })
+            .unwrap();
+        let mut server = WithEpoch {
+            quiet: Quiet { pushed: Vec::new() },
+            epoch: Uuid::from_u128(1),
+        };
+        store.sync_once(&mut server).unwrap();
+        // The server comes back from a backup; queueing the rows again
+        // fails (a full disk).
+        server.epoch = Uuid::from_u128(2);
+        store
+            .conn()
+            .execute_batch(
+                "CREATE TEMP TRIGGER full BEFORE INSERT ON sync_outbox
+                 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END;",
+            )
+            .unwrap();
+        assert!(store.sync_once(&mut server).is_err());
+        store.conn().execute_batch("DROP TRIGGER full;").unwrap();
+        let report = store.sync_once(&mut server).unwrap();
+        assert!(report.rolled_back, "the restore is still detected");
     }
 
     fn device() -> Store {

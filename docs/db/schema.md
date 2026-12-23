@@ -1339,7 +1339,9 @@ Where `crates/store` refines or departs from the sections above.
     tombstones as deletes, so a delete the server kept still wins), clears
     `server_rev`, reads the feed from 0 without erasing rows that do not
     come back, and pushes again in the same `sync_once`
-    (`SyncReport::rolled_back`). The first epoch seen is only recorded.
+    (`SyncReport::rolled_back`). The first epoch seen is only recorded; a
+    changed one is recorded in the same transaction as the requeue, so a
+    requeue that fails is detected again next round.
   - Remote applies bump `local_seq`; a row leaving a `day` records it in the
     local `derived_touched_day` so the derived cache recomputes it.
   - Clock: offset to the server clamped to ±24 h; remote clocks more than
