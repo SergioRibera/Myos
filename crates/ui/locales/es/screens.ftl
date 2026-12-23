@@ -293,7 +293,7 @@ live-finish-body = { $count ->
     [one] { $count } serie registrada. Puedes agregar o editar series después.
    *[other] { $count } series registradas. Puedes agregar o editar series después.
 }
-live-offline = Sin conexión · se guarda en el teléfono
+live-offline = Sin conexión · se guarda en este dispositivo
 live-exercise-of = Ejercicio { $current } de { $total }
 live-exercise-overline = Ejercicio { $current } de { $total }
 live-how = Cómo
@@ -601,7 +601,7 @@ onboarding-body-sex = Sexo para estimar rangos
 sex-female = Mujer
 sex-male = Hombre
 sex-other = Prefiero no decir
-onboarding-body-private = Se guarda cifrado en tu teléfono. Solo se comparte si tú lo autorizas.
+onboarding-body-private = Se guarda cifrado en este dispositivo. Solo se comparte si tú lo autorizas.
 onboarding-connect-title = Trae lo que ya mediste
 onboarding-connect-subtitle = Importa entrenamientos de tu reloj o apps. Así el mapa no empieza vacío.
 connect-health = Salud
