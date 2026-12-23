@@ -366,6 +366,9 @@ pub struct ClientEntry {
     /// ("Plan: Martina + Ana (nutri)").
     #[serde(default)]
     pub team: Vec<crate::orgs::Colleague>,
+    /// Alerts the caller marked resolved (until they clear and come back).
+    #[serde(default)]
+    pub resolved: Vec<crate::summary::AlertKind>,
 }
 
 #[cfg(test)]

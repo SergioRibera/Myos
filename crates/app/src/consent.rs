@@ -239,7 +239,27 @@ impl<B: Backend> Consent<B> {
             let consent = Self {
                 core: Arc::clone(core),
             };
+            // Taken without asking only while the professional still has a
+            // live link with a live grant of the delivery's category; else it
+            // waits for the user.
+            let links = core.session.call("read links", Backend::links)?;
+            let sendable = |delivery: &DeliveryInfo| {
+                links.iter().any(|link| {
+                    link.professional_id == delivery.professional_id
+                        && link.ended_at_ms.is_none()
+                        && link.grants.iter().any(|grant| {
+                            grant.category == delivery.kind.category()
+                                && grant.revoked_at_ms.is_none()
+                                && grant
+                                    .expires_at_ms
+                                    .is_none_or(|at| at > core.clock().now_ms())
+                        })
+                })
+            };
             for delivery in &mut received {
+                if !sendable(delivery) {
+                    continue;
+                }
                 let followed = match (delivery.follow, delivery.about_id, delivery.state) {
                     (true, Some(upstream), DeliveryState::Pending) => core
                         .db

@@ -48,6 +48,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/v1/orgs/{org}/dashboard", get(dashboard))
         .route("/v1/pro/clients/{client}/requests", post(request_access))
         .route("/v1/pro/clients/{client}/archive", post(archive_client))
+        .route(
+            "/v1/pro/clients/{client}/alerts/{kind}",
+            post(resolve_alert).delete(reopen_alert),
+        )
 }
 
 async fn profile(
@@ -369,5 +373,33 @@ async fn archive_client(
     Params(client): Params<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     state.db.archive_client(principal.user, client).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn alert_kind(code: i16) -> Result<myos_api::summary::AlertKind, ApiError> {
+    myos_api::summary::AlertKind::from_code(code).ok_or(ApiError(ErrorCode::InvalidRequest))
+}
+
+async fn resolve_alert(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params((client, kind)): Params<(Uuid, i16)>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .db
+        .resolve_alert(principal.user, client, alert_kind(kind)?, true)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reopen_alert(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params((client, kind)): Params<(Uuid, i16)>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .db
+        .resolve_alert(principal.user, client, alert_kind(kind)?, false)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }

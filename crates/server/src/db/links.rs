@@ -194,7 +194,17 @@ pub(super) async fn load_deliveries(
         &format!(
             "SELECT {DELIVERY_COLUMNS} FROM delivery
              WHERE (professional_id = $1
-                    OR client_id = $1 AND (deliver_at IS NULL OR deliver_at <= now()))
+                    OR client_id = $1 AND (deliver_at IS NULL OR deliver_at <= now())
+                       -- Pending ones only while the sender may still send
+                       -- them: a live link with a live grant of their
+                       -- category.
+                       AND (state <> 1 OR EXISTS (
+                         SELECT 1 FROM consent_grant g
+                         JOIN client_link l ON l.id = g.link_id AND l.ended_at IS NULL
+                         WHERE g.client_id = delivery.client_id
+                           AND g.professional_id = delivery.professional_id
+                           AND g.category = delivery_category(delivery.kind)
+                           AND grant_live(g))))
                AND ($2::uuid IS NULL OR id = $2)
              ORDER BY created_at DESC LIMIT 500"
         ),
@@ -557,6 +567,12 @@ impl Db {
                     .is_none_or(|ended| ended >= cutoff && !link.archived)
             })
             .collect();
+        let resolutions = tx
+            .query(
+                "SELECT client_id, kind FROM alert_resolution WHERE professional_id = $1",
+                &[&professional],
+            )
+            .await?;
         let mut teams = Vec::with_capacity(links.len());
         for link in &links {
             let team: Vec<Colleague> = tx
@@ -598,10 +614,16 @@ impl Db {
                         summary.client_id == link.client_id && link.ended_at_ms.is_none()
                     })
                     .cloned();
+                let resolved = resolutions
+                    .iter()
+                    .filter(|row| row.get::<_, Uuid>(0) == link.client_id)
+                    .filter_map(|row| AlertKind::from_code(row.get(1)))
+                    .collect();
                 ClientEntry {
                     link,
                     summary,
                     team,
+                    resolved,
                 }
             })
             .collect())
@@ -743,6 +765,8 @@ impl Db {
             ],
         )
         .await?;
+        tx.execute("SELECT alert_resolution_clear($1)", &[&kinds])
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -864,6 +888,36 @@ impl Db {
             .get(0);
         tx.commit().await?;
         Ok(id)
+    }
+
+    /// The professional marks a client's alert resolved, or opens it again.
+    pub(crate) async fn resolve_alert(
+        &self,
+        professional: Uuid,
+        client_id: Uuid,
+        kind: AlertKind,
+        resolved: bool,
+    ) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        if resolved {
+            tx.execute(
+                "INSERT INTO alert_resolution (professional_id, client_id, kind)
+                 VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+                &[&professional, &client_id, &kind.code()],
+            )
+            .await?;
+        } else {
+            tx.execute(
+                "DELETE FROM alert_resolution
+                 WHERE professional_id = $1 AND client_id = $2 AND kind = $3",
+                &[&professional, &client_id, &kind.code()],
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// The client answers a request for more data.

@@ -980,7 +980,16 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
         .publish_summary(&PublishSummary {
             last_session_day: Some(20_400),
             week_adherence_bp: Some(8_100),
-            alerts: Vec::new(),
+            alerts: vec![
+                Alert {
+                    kind: AlertKind::Imbalance,
+                    value: 2,
+                },
+                Alert {
+                    kind: AlertKind::DietOffPlan,
+                    value: 4,
+                },
+            ],
             goal: Some(2),
             adherence_weeks: vec![Some(9_000), None, Some(7_000), Some(8_100)],
             map: vec![myos_api::summary::MapCell {
@@ -994,6 +1003,29 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
     assert_eq!(summary.goal, Some(2));
     assert_eq!(summary.adherence_weeks[1], None);
     assert_eq!(summary.map[0].level, 2);
+    assert_eq!(
+        summary
+            .alerts
+            .iter()
+            .map(|alert| alert.kind)
+            .collect::<Vec<_>>(),
+        [AlertKind::Imbalance],
+        "the diet alert stays out without a diet grant"
+    );
+
+    // An alert marked resolved stays so until a summary clears it.
+    coach
+        .resolve_alert(client_id, AlertKind::Imbalance, true)
+        .unwrap();
+    assert_eq!(
+        coach.pro_clients().unwrap()[0].resolved,
+        [AlertKind::Imbalance]
+    );
+    assert_eq!(
+        code(stranger.resolve_alert(Uuid::now_v7(), AlertKind::Imbalance, true)),
+        ErrorCode::Forbidden,
+        "not someone who is not a client"
+    );
 
     // Asking for diet once; the client declines; not again.
     let asked = coach
@@ -1080,6 +1112,15 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
     // it.
     let dashboard = coach.org_dashboard(org.id, None).unwrap();
     assert_eq!(dashboard.active_clients, 1);
+    let row = dashboard
+        .trainers
+        .iter()
+        .find(|row| row.user_id == coach_id)
+        .unwrap();
+    assert_eq!(
+        row.alerts, 1,
+        "alerts of categories nobody may read are not counted"
+    );
     assert_eq!(dashboard.trainers.len(), 2);
     assert_eq!(dashboard.cohorts.len(), 5);
     assert_eq!(

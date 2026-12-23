@@ -1031,6 +1031,7 @@ fn the_professional_reads_a_clients_rows_through_an_in_memory_copy() {
 
     // The same fake server answers the professional with those rows.
     let entry = |categories: &[GrantCategory]| myos_api::links::ClientEntry {
+        resolved: Vec::new(),
         team: Vec::new(),
         link: myos_api::links::LinkInfo {
             archived: false,
@@ -1127,6 +1128,7 @@ fn only_a_full_cycle_grant_shows_the_forecast_and_fertile_window() {
         Round::Synced { .. }
     ));
     let entry = |level| myos_api::links::ClientEntry {
+        resolved: Vec::new(),
         team: Vec::new(),
         link: myos_api::links::LinkInfo {
             archived: false,
@@ -2421,4 +2423,79 @@ fn strava_links_in_the_browser_imports_from_a_cursor_and_unlinks() {
     strava.disconnect().unwrap();
     assert!(!strava.linked_here().unwrap());
     assert!(!harness.server.lock().unwrap().strava_linked);
+}
+
+#[test]
+fn followed_routines_update_on_their_own_only_while_shared() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let consent = harness.app.consent();
+    let asked = myos_api::links::LinkPreview {
+        professional_id: Uuid::from_u128(77),
+        professional_name: "Coach".into(),
+        professional_kind: myos_api::orgs::ProfessionalKind::Trainer,
+        org_name: None,
+        categories: vec![myos_api::GrantCategory::Training],
+        cycle_level: None,
+        expires_at_ms: 0,
+    };
+    consent
+        .accept(
+            "https://myos.example/i/invite-ok",
+            &asked,
+            &[GrantChoice::everything()[0]],
+        )
+        .unwrap();
+    let me = harness.app.core.session.user().unwrap();
+    let upstream = Uuid::now_v7();
+    let version = |load: f64| DeliveryInfo {
+        deliver_at_ms: None,
+        follow: true,
+        id: Uuid::now_v7(),
+        professional_id: Uuid::from_u128(77),
+        client_id: me,
+        kind: DeliveryKind::Routine,
+        title: "Fuerza".into(),
+        content: Bytes(myos_store::transfer::routine_to_bytes(&routine(load)).unwrap()),
+        about_entity: None,
+        about_id: Some(upstream),
+        state: DeliveryState::Pending,
+        created_at_ms: 0,
+        answered_at_ms: None,
+    };
+    let first = version(40.0);
+    let Applied::Routine(routine_id) = consent.accept_delivery(&first).unwrap() else {
+        panic!("routine");
+    };
+    let stored = |harness: &crate::fakes::Harness| {
+        harness
+            .app
+            .core
+            .db
+            .read("r", |store| store.routine(routine_id))
+            .unwrap()
+    };
+    assert_eq!(stored(&harness).follow, FollowMode::Follow);
+    // A new version while the link and the grant live: taken at once.
+    let second = version(45.0);
+    harness.server.lock().unwrap().deliveries = vec![second.clone()];
+    let slot = Observable::new(Remote::Idle);
+    consent.load_deliveries(&slot);
+    assert!(harness.server.lock().unwrap().accepted.contains(&second.id));
+    let load =
+        |harness: &crate::fakes::Harness| stored(harness).content.days[0].blocks[0].items[0].load;
+    assert_eq!(
+        load(&harness),
+        routine(45.0).days[0].blocks[0].items[0].load
+    );
+    // The link ended: a later version waits for the user.
+    harness.server.lock().unwrap().links[0].ended_at_ms = Some(1);
+    let third = version(50.0);
+    harness.server.lock().unwrap().deliveries = vec![third.clone()];
+    consent.load_deliveries(&slot);
+    assert!(!harness.server.lock().unwrap().accepted.contains(&third.id));
+    assert_eq!(
+        load(&harness),
+        routine(45.0).days[0].blocks[0].items[0].load
+    );
 }

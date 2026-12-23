@@ -224,8 +224,9 @@ ALTER TABLE org_site ADD COLUMN address text
   CHECK (address IS NULL OR length(address) BETWEEN 1 AND 120);
 
 -- DP5: counts and rates of an organization (or one site: clients of its
--- members) for owners and admins. Summaries count only where a member
--- holds a live training grant.
+-- members) for owners and admins. Every part of a summary counts only
+-- where a member holds a live grant of its category: adherence, the last
+-- session and kinds need training; each alert needs its own category.
 CREATE FUNCTION org_dashboard(p_org uuid, p_site uuid) RETURNS jsonb
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -246,7 +247,7 @@ BEGIN
     SELECT * FROM links WHERE ended_at IS NULL
   ), seen AS (
     SELECT DISTINCT ON (live.client_id) live.client_id, live.professional_id,
-           s.last_session_day, s.week_adherence_bp, s.adherence_weeks, s.alert_kinds, s.kinds
+           s.last_session_day, s.week_adherence_bp, s.adherence_weeks, s.kinds
     FROM live
     JOIN public.client_summary s ON s.client_id = live.client_id
     JOIN public.consent_grant g
@@ -299,10 +300,28 @@ BEGIN
                     'user_id', m.user_id, 'display_name', p.display_name, 'kind', p.kind,
                     'site_id', m.site_id,
                     'clients', (SELECT count(*) FROM live WHERE live.professional_id = m.user_id),
-                    'adherence_bp', (SELECT avg(seen.week_adherence_bp)::integer FROM seen
-                                     WHERE seen.professional_id = m.user_id),
-                    'alerts', (SELECT coalesce(sum(cardinality(seen.alert_kinds)), 0) FROM seen
-                               WHERE seen.professional_id = m.user_id),
+                    -- Only the member's own clients whose training they may read.
+                    'adherence_bp', (SELECT avg(s.week_adherence_bp)::integer
+                                     FROM live
+                                     JOIN public.client_summary s ON s.client_id = live.client_id
+                                     WHERE live.professional_id = m.user_id
+                                       AND EXISTS (SELECT 1 FROM public.consent_grant g
+                                                   WHERE g.client_id = live.client_id
+                                                     AND g.professional_id = m.user_id
+                                                     AND g.category = 1
+                                                     AND public.grant_live(g))),
+                    -- Each alert only where the member holds a live grant of
+                    -- its category for that client.
+                    'alerts', (SELECT count(*)
+                               FROM live
+                               JOIN public.client_summary s ON s.client_id = live.client_id
+                               CROSS JOIN LATERAL unnest(s.alert_kinds) AS a (k)
+                               WHERE live.professional_id = m.user_id
+                                 AND EXISTS (SELECT 1 FROM public.consent_grant g
+                                             WHERE g.client_id = live.client_id
+                                               AND g.professional_id = m.user_id
+                                               AND g.category = public.alert_category(a.k)
+                                               AND public.grant_live(g))),
                     'deliveries_30d', (SELECT count(*) FROM public.delivery d
                                        WHERE d.professional_id = m.user_id
                                          AND d.created_at > now() - interval '30 days'))
@@ -316,6 +335,38 @@ BEGIN
   ) INTO v_result;
   RETURN v_result;
 END $$;
+
+-- A professional marks a client's alert resolved; it stays resolved until
+-- the client's device publishes a summary without that alert.
+CREATE TABLE alert_resolution (
+  professional_id uuid        NOT NULL,
+  client_id       uuid        NOT NULL,
+  kind            smallint    NOT NULL CHECK (kind BETWEEN 1 AND 32767),
+  resolved_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (professional_id, client_id, kind)
+);
+ALTER TABLE alert_resolution ENABLE ROW LEVEL SECURITY;
+ALTER TABLE alert_resolution FORCE ROW LEVEL SECURITY;
+CREATE POLICY own ON alert_resolution TO myos_runtime
+  USING (professional_id = nullif(current_setting('app.user_id', true), '')::uuid)
+  WITH CHECK (professional_id = nullif(current_setting('app.user_id', true), '')::uuid
+              AND EXISTS (SELECT 1 FROM client_link l
+                          WHERE l.client_id = alert_resolution.client_id
+                            AND l.professional_id = alert_resolution.professional_id
+                            AND l.ended_at IS NULL));
+CREATE POLICY definer ON alert_resolution TO CURRENT_USER USING (true) WITH CHECK (true);
+GRANT SELECT, INSERT, DELETE ON alert_resolution TO myos_runtime;
+
+-- The caller (a client) published a summary with `p_kinds`: resolutions of
+-- alerts that cleared go.
+CREATE FUNCTION alert_resolution_clear(p_kinds smallint[]) RETURNS void
+  LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+    DELETE FROM public.alert_resolution
+    WHERE client_id = public.consent_caller() AND NOT (kind = ANY (p_kinds))
+  $$;
+
+REVOKE ALL ON FUNCTION alert_resolution_clear(smallint[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION alert_resolution_clear(smallint[]) TO myos_runtime;
 
 REVOKE ALL ON FUNCTION client_link_set_name(uuid, text), client_link_archive(uuid),
   access_request_create(uuid, smallint, smallint), access_request_answer(uuid, boolean),

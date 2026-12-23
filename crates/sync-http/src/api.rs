@@ -820,6 +820,25 @@ impl ApiClient {
         )
     }
 
+    /// Mark a client's alert resolved (`true`) or open again.
+    pub fn resolve_alert(
+        &self,
+        client: Uuid,
+        kind: myos_api::summary::AlertKind,
+        resolved: bool,
+    ) -> Result<(), ApiError> {
+        self.empty(
+            if resolved {
+                &Method::Post
+            } else {
+                &Method::Delete
+            },
+            &format!("/v1/pro/clients/{client}/alerts/{}", kind.code()),
+            None::<&()>,
+            true,
+        )
+    }
+
     /// The professional asks a client for one more category (once).
     pub fn request_access(
         &self,

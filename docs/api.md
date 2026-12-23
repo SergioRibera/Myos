@@ -49,6 +49,10 @@ Every route of `crates/server`. Request and response types are in
   sign-in, refresh and share previews: 20 in a burst, 10 a minute. Per
   account: 300 in a burst, 600 a minute, at most 4 requests in flight. 64
   requests run at once in total. Each response carries `x-request-id`.
+- **Pending deliveries.** The client sees a pending delivery only while the
+  sender keeps a live link with a live grant of the delivery's category;
+  answered ones stay listed. The app takes a new version of a followed
+  routine without asking only under the same condition.
 - **Frozen accounts.** While a deletion is pending only reads, cancelling
   the deletion and signing out are accepted; other writes get `423`.
 
@@ -172,6 +176,7 @@ are the present and stay visible); `expires_at_ms` ends the grant.
 | `GET /v1/pro/alerts` | professional | — | `[ClientSummary]` with alerts (audited) |
 | `POST /v1/pro/clients/{client}/requests` | professional | `RequestAccess` | the request's id; `conflict` when the category is shared or was asked before on this link (a declined one is not asked again) |
 | `POST /v1/pro/clients/{client}/archive` | professional | — | `204`: the client's ended links leave the list |
+| `POST` / `DELETE /v1/pro/clients/{client}/alerts/{kind}` | professional (live link) | — | `204`: the alert is marked resolved (listed in `ClientEntry.resolved`) or open again; a resolution goes when the client's device publishes a summary without that alert |
 
 `GET /v1/pro/clients` also lists links that ended in the last 180 days
 until the professional archives them (no summary: D5's "dejó de
@@ -211,7 +216,7 @@ category (routine, periodization, comment: training; nutrition plan: diet).
 | `DELETE /v1/orgs/{org}/invites/{invite}` | owner, admin | — | `204` |
 | `POST /v1/orgs/invites/accept` | professional | `TokenRequest` | `Organization` |
 | `GET /v1/orgs/{org}/metrics` | owner, admin | — | `OrgMetrics` (counts only) |
-| `GET /v1/orgs/{org}/dashboard?site=<id>` | owner, admin | — | `OrgDashboard` (DP5): active clients now and 30 days ago, 90-day retention now and a month before, adherence this week and last, clients without a session in 7 days, five monthly cohorts, kinds trained, each member's clients, adherence, open alerts and deliveries of 30 days, clients per site; counts and rates only, summaries only where a member holds a live training grant |
+| `GET /v1/orgs/{org}/dashboard?site=<id>` | owner, admin | — | `OrgDashboard` (DP5): active clients now and 30 days ago, 90-day retention now and a month before, adherence this week and last, clients without a session in 7 days, five monthly cohorts, kinds trained, each member's clients, adherence, open alerts and deliveries of 30 days, clients per site; counts and rates only: adherence, last sessions and kinds only where a member holds a live training grant for the client, each alert only where the member holds a live grant of its own category |
 
 Rules: only the owner manages admins; nobody becomes or stops being the
 owner through the API; admins remove trainers; the owner never leaves. An
