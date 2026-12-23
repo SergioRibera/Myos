@@ -373,6 +373,10 @@ pub enum Sheet {
     Period(Option<Date>),
     /// Contraception, regularity and life stage behind the forecast.
     CycleContext,
+    /// When a suggestion comes back ("Más tarde").
+    Snooze(SuggestionId),
+    /// Why a suggestion does not apply ("No aplica").
+    NotApplicable(SuggestionId),
 }
 
 /// The routine to show beside the list once unsaved changes are discarded

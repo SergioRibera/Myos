@@ -2,9 +2,9 @@
 //! "¿por qué?" sheet lists, and the reasons it can be dismissed with.
 
 use istmo_i18n::t;
-use myos_app::insights::SuggestionCard;
+use myos_app::insights::{AnsweredCard, SuggestionCard};
 use myos_core::analysis::{AsymmetryMeasure, BalancePair, Explanation};
-use myos_core::plan::{PhaseKind, ResponseReason, SuggestionKind};
+use myos_core::plan::{Answer, PhaseKind, Response, ResponseReason, Suggestion, SuggestionKind};
 use myos_core::profile::Goal;
 use myos_core::ranges::Basis;
 
@@ -206,11 +206,40 @@ pub fn explanation(explanation: &Explanation) -> String {
     }
 }
 
+/// A suggestion as the screens word it, open or answered.
+pub trait Suggested {
+    /// The stored suggestion.
+    fn suggestion(&self) -> &Suggestion;
+    /// Why, when this build can read it.
+    fn explanation(&self) -> Option<&Explanation>;
+}
+
+impl Suggested for SuggestionCard {
+    fn suggestion(&self) -> &Suggestion {
+        &self.suggestion
+    }
+
+    fn explanation(&self) -> Option<&Explanation> {
+        self.explanation.as_ref()
+    }
+}
+
+impl Suggested for AnsweredCard {
+    fn suggestion(&self) -> &Suggestion {
+        &self.suggestion
+    }
+
+    fn explanation(&self) -> Option<&Explanation> {
+        self.explanation.as_ref()
+    }
+}
+
 /// The title of a suggestion card.
 #[must_use]
-pub fn title(card: &SuggestionCard) -> String {
-    let subject = card.suggestion.muscle.map(muscle);
-    match (card.suggestion.kind, subject) {
+pub fn title(card: &impl Suggested) -> String {
+    let suggestion = card.suggestion();
+    let subject = suggestion.muscle.map(muscle);
+    match (suggestion.kind, subject) {
         (SuggestionKind::Deficit, Some(name)) => t!("suggestion-deficit", muscle = name),
         (SuggestionKind::Excess, Some(name)) => t!("suggestion-excess", muscle = name),
         (SuggestionKind::Spike, Some(name)) => t!("suggestion-spike", muscle = name),
@@ -229,9 +258,8 @@ pub fn title(card: &SuggestionCard) -> String {
 /// The card body: the explanation, or a line for a suggestion a newer
 /// app wrote.
 #[must_use]
-pub fn body(card: &SuggestionCard) -> String {
-    card.explanation
-        .as_ref()
+pub fn body(card: &impl Suggested) -> String {
+    card.explanation()
         .map_or_else(|| crate::CATALOG.text("suggestion-newer"), explanation)
 }
 
@@ -248,8 +276,8 @@ pub fn basis(basis: Option<Basis>) -> String {
 
 /// How sure the suggestion is (the stored confidence, basis points).
 #[must_use]
-pub fn confidence(card: &SuggestionCard) -> String {
-    let share = f64::from(card.suggestion.confidence.basis_points()) / 10_000.0;
+pub fn confidence(card: &impl Suggested) -> String {
+    let share = f64::from(card.suggestion().confidence.basis_points()) / 10_000.0;
     let id = if share >= 0.75 {
         "why-confidence-high"
     } else if share >= 0.5 {
@@ -261,8 +289,46 @@ pub fn confidence(card: &SuggestionCard) -> String {
 }
 
 /// The reasons a suggestion can be dismissed with, in display order.
-pub const DISMISS_REASONS: [(ResponseReason, &str); 3] = [
+pub const DISMISS_REASONS: [(ResponseReason, &str); 4] = [
     (ResponseReason::Injury, "why-dismiss-injury"),
     (ResponseReason::TrainedElsewhere, "why-dismiss-elsewhere"),
     (ResponseReason::NotMyGoal, "why-dismiss-not-goal"),
+    (ResponseReason::Other, "why-dismiss-other"),
 ];
+
+/// The words of a dismissal reason.
+#[must_use]
+pub fn reason_name(reason: ResponseReason) -> String {
+    crate::CATALOG.text(match reason {
+        ResponseReason::Injury => "why-dismiss-injury",
+        ResponseReason::TrainedElsewhere => "why-dismiss-elsewhere",
+        ResponseReason::NotMyGoal => "why-dismiss-not-goal",
+        ResponseReason::Other => "why-dismiss-other",
+    })
+}
+
+/// How a suggestion was answered and when ("Lo harás · 12 nov",
+/// "Pospuesta hasta el 15 nov", "No aplica · tengo una lesión").
+#[must_use]
+pub fn answer_text(answer: &Answer, offset_min: i16) -> String {
+    let day = |at: jiff::Timestamp| {
+        let offset = jiff::tz::Offset::from_seconds(i32::from(offset_min) * 60)
+            .unwrap_or(jiff::tz::Offset::UTC);
+        crate::format::day_overline(offset.to_datetime(at).date())
+    };
+    match answer.response {
+        Response::Accepted => t!("suggestion-answer-accepted", day = day(answer.at)),
+        Response::Ignored => t!("suggestion-answer-ignored", day = day(answer.at)),
+        Response::NotApplicable => match answer.reason {
+            Some(reason) => t!(
+                "suggestion-answer-not-applicable-reason",
+                reason = reason_name(reason)
+            ),
+            None => t!("suggestion-answer-not-applicable", day = day(answer.at)),
+        },
+        Response::Snoozed => t!(
+            "suggestion-answer-snoozed",
+            day = day(answer.snooze_until.unwrap_or(answer.at))
+        ),
+    }
+}

@@ -1636,3 +1636,117 @@ fn cycle_every_state() {
     let broken = start("cycle-broken", Seed::Broken, Theme::Dark);
     draw(&broken, "cycle-failed", &cycle(None));
 }
+
+#[test]
+fn suggestions_every_state() {
+    use myos_app::insights::Reply;
+    use myos_core::plan::ResponseReason;
+    let harness = start("suggestions", Seed::Suggestions, Theme::Dark);
+    let open: Vec<_> = harness
+        .core
+        .insights()
+        .suggestions()
+        .data()
+        .map(|cards| {
+            cards
+                .iter()
+                .map(|card| (card.id, card.suggestion.muscle))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(open.len() >= 4, "open suggestions");
+    let missing = at(Tab::Map, &[Route::Missing]);
+    draw(&harness, "today-suggestions", &Nav::default());
+    draw(&harness, "missing-open", &missing);
+    if let Some(muscle) = open.iter().find_map(|(_, muscle)| *muscle) {
+        draw(
+            &harness,
+            "muscle-with-suggestion",
+            &at(Tab::Map, &[Route::Muscle(muscle)]),
+        );
+    }
+    let mut snooze = missing.clone();
+    snooze.open(Sheet::Snooze(open[0].0));
+    draw_settled(&harness, "suggestion-snooze-sheet", &snooze);
+    let mut not_applicable = missing.clone();
+    not_applicable.open(Sheet::NotApplicable(open[0].0));
+    draw_settled(&harness, "suggestion-not-applicable-sheet", &not_applicable);
+    // The answered tab, empty and then with each kind of answer.
+    let insights = harness.core.insights();
+    let tomorrow = today().tomorrow().expect("tomorrow");
+    insights.answer(open[0].0, Reply::Accept).expect("accept");
+    insights
+        .answer(open[1].0, Reply::Ignore(None))
+        .expect("ignore");
+    insights
+        .answer(open[2].0, Reply::SnoozeUntilDay(tomorrow))
+        .expect("snooze");
+    insights
+        .answer(
+            open[3].0,
+            Reply::NotApplicable(Some(ResponseReason::TrainedElsewhere)),
+        )
+        .expect("not applicable");
+    draw_answered(&harness, "missing-answered");
+    let mut answered_why = missing.clone();
+    answered_why.open(Sheet::Why(open[3].0));
+    draw_settled(&harness, "why-sheet-answered", &answered_why);
+    for (id, _) in &open[4..] {
+        insights.answer(*id, Reply::Accept).expect("accept");
+    }
+    draw(&harness, "missing-all-answered", &missing);
+    let broken = start("suggestions-broken", Seed::Broken, Theme::Dark);
+    draw(&broken, "missing-failed", &at(Tab::Map, &[Route::Missing]));
+    draw_answered(&broken, "missing-answered-failed");
+    let fresh = start("suggestions-none", Seed::FirstDay, Theme::Dark);
+    draw_answered(&fresh, "missing-answered-empty");
+}
+
+/// One render of a screen: theme, its name, the width's name, the
+/// environment and the window size.
+type Run = (
+    Theme,
+    &'static str,
+    &'static str,
+    myos_uikit::Environment,
+    (f32, f32),
+);
+
+/// M6's answered tab (chosen by pressing it) in both themes, every width
+/// and at 200 % text.
+fn draw_answered(harness: &Harness, name: &str) {
+    let nav = at(Tab::Map, &[Route::Missing]);
+    let mut runs: Vec<Run> = Vec::new();
+    for (theme, theme_name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+        for (width, size) in SIZES {
+            let environment = if width == "expanded" {
+                support::desktop()
+            } else {
+                support::phone(1.)
+            };
+            runs.push((theme, theme_name, width, environment, size));
+        }
+    }
+    runs.push((
+        Theme::Dark,
+        "dark",
+        "compact-200",
+        support::phone(2.),
+        (390., 844.),
+    ));
+    for (theme, theme_name, width, environment, size) in runs {
+        set_theme(harness, theme);
+        let mut test = support::window(harness, nav.clone(), environment, size);
+        let tab = test
+            .query(&freya_testing::find::text("Answered"))
+            .all()
+            .first()
+            .map(freya_testing::TestingNode::center)
+            .expect("the answered tab");
+        test.click_at(tab);
+        test.poll_n(std::time::Duration::from_millis(16), 8);
+        test.sync_and_update();
+        check(&mut test, &format!("{name}-{theme_name}-{width}"));
+    }
+    set_theme(harness, Theme::Dark);
+}

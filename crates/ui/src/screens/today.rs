@@ -298,7 +298,8 @@ fn first_day_card() -> Element {
         .into_element()
 }
 
-fn suggestion_card(card: &SuggestionCard) -> Element {
+/// A suggestion as Hoy and MD1 show it: will do, why, not now.
+pub(super) fn suggestion_card(card: &SuggestionCard) -> Element {
     let shell = use_shell();
     let mut nav = use_nav();
     let id = card.id;
@@ -434,7 +435,24 @@ impl Component for Today {
                     _ => None,
                 };
                 let suggestion = match &*suggestions.read() {
-                    Read::Ready(cards) => cards.first().map(suggestion_card),
+                    Read::Ready(cards) => cards.first().map(|card| {
+                        let count = cards.len();
+                        // Keyed: the next suggestion gets its own handlers.
+                        rect()
+                            .width(Size::fill())
+                            .key(card.id.uuid().to_string())
+                            .spacing(ui::Space::XS)
+                            .child(suggestion_card(card))
+                            // More than one waits: M6 lists them all.
+                            .maybe_child((count > 1).then(|| {
+                                rect().width(Size::fill()).center().child(
+                                    ui::Button::plain(super::answer::count_text(count))
+                                        .size(ui::ButtonSize::Small)
+                                        .on_press(move || nav.write().push(Route::Missing)),
+                                )
+                            }))
+                            .into_element()
+                    }),
                     Read::Empty(_) | Read::Failed(_) => None,
                 };
                 // A routine being followed: the main action starts its next

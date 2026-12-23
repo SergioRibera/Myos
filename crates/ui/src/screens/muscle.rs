@@ -9,7 +9,7 @@ use myos_core::muscle::Muscle;
 use myos_uikit::{self as ui, IconName, RegionState};
 
 use super::common::{self, failed, nav_bar, page, region};
-use crate::context::{use_nav, use_revision, use_shell};
+use crate::context::{use_data, use_nav, use_revision, use_shell};
 use crate::nav::{LibraryPurpose, Route};
 
 /// One muscle.
@@ -242,6 +242,12 @@ impl Component for MuscleScreen {
             let _seen = *revision.read();
             shell.core().training().muscle(*target.read())
         });
+        let open = use_data(move |core| match core.insights().suggestions() {
+            Read::Ready(cards) => cards
+                .into_iter()
+                .find(|card| card.suggestion.muscle == Some(muscle)),
+            Read::Empty(_) | Read::Failed(_) => None,
+        });
         let mut flipped = use_state(|| false);
         let base = best_view(muscle);
         let view = match (base, flipped()) {
@@ -260,6 +266,16 @@ impl Component for MuscleScreen {
         match &*detail.read() {
             Read::Ready(detail) => {
                 children.push(hero(muscle, detail, view));
+                // This muscle's open suggestion, with its "¿por qué?".
+                if let Some(card) = &*open.read() {
+                    children.push(
+                        rect()
+                            .width(Size::fill())
+                            .key(card.id.uuid().to_string())
+                            .child(super::today::suggestion_card(card))
+                            .into_element(),
+                    );
+                }
                 children.push(weeks_chart(detail));
                 children.push(ui::SectionHeader::new(common::t("muscle-sources")).into_element());
                 children.push(sources(detail));

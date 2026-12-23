@@ -711,6 +711,9 @@ pub enum Seed {
     Diet,
     /// [`Seed::Diet`] without the plan: the user's own meals only.
     DietOwn,
+    /// [`Seed::Trained`] with last week's findings recorded as open
+    /// suggestions (deficits, imbalances).
+    Suggestions,
 }
 
 /// The own routine of [`Seed::Routines`]: Empuje, Tirón (row and RDL as a
@@ -1289,6 +1292,21 @@ fn seed(store: &mut Store, seed: Seed, theme: Theme) {
     weigh(store, date(2026, 11, 18), 78_400);
     if matches!(seed, Seed::Routines | Seed::RoutineLive) {
         seed_routines(store, seed == Seed::RoutineLive);
+    }
+    if seed == Seed::Suggestions {
+        let catalog = store.catalog().expect("catalog");
+        store
+            .refresh_derived(&catalog, catalog.version)
+            .expect("derived");
+        let last_week = today()
+            .checked_sub(jiff::Span::new().weeks(1))
+            .expect("last week");
+        let analysis = store
+            .analyze_week(last_week, today(), &catalog)
+            .expect("analysis");
+        store
+            .record_findings(&analysis, Timestamp::from_millisecond(NOW_MS).expect("now"))
+            .expect("findings");
     }
     if seed == Seed::Live {
         let now = Timestamp::from_millisecond(NOW_MS).expect("now");

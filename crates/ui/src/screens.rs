@@ -1,5 +1,6 @@
 //! Every screen and sheet, and which one a route shows.
 
+pub mod answer;
 pub mod calibration;
 pub mod check_in;
 pub mod common;
@@ -148,5 +149,7 @@ pub fn sheet(sheet: &Sheet) -> Element {
             .child(cycle::PeriodSheet(*start))
             .into_element(),
         Sheet::CycleContext => cycle::CycleContextSheet.into_element(),
+        Sheet::Snooze(id) => answer::SnoozeSheet(*id).into_element(),
+        Sheet::NotApplicable(id) => answer::NotApplicableSheet(*id).into_element(),
     }
 }

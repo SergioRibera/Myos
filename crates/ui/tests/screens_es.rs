@@ -704,3 +704,46 @@ fn wellbeing_in_spanish() {
     context.open(Sheet::CycleContext);
     draw(&harness, "cycle-context", &context);
 }
+
+#[test]
+fn suggestions_in_spanish() {
+    support::interface_language("es");
+    let harness = start_in(
+        "suggestions-es",
+        Seed::Suggestions,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let open: Vec<_> = harness
+        .core
+        .insights()
+        .suggestions()
+        .data()
+        .map(|cards| cards.iter().map(|card| card.id).collect())
+        .unwrap_or_default();
+    let mut missing = Nav::default();
+    missing.select(Tab::Map);
+    missing.push(Route::Missing);
+    let shown = draw(&harness, "missing-open", &missing);
+    for text in [
+        "Lo hago",
+        "Más tarde",
+        "Ahora no",
+        "No aplica",
+        "Respondidas",
+    ] {
+        assert!(shown.iter().any(|shown| shown == text), "{text} on M6");
+    }
+    let mut snooze = missing.clone();
+    snooze.open(Sheet::Snooze(open[0]));
+    draw(&harness, "suggestion-snooze", &snooze);
+    let mut reason = missing.clone();
+    reason.open(Sheet::NotApplicable(open[0]));
+    draw(&harness, "suggestion-not-applicable", &reason);
+    let shown = draw(&harness, "today-suggestions", &Nav::default());
+    assert!(
+        shown.iter().any(|text| text.starts_with("Ver las ")),
+        "Hoy links to every suggestion"
+    );
+}

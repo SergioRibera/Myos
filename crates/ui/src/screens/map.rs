@@ -3,9 +3,9 @@
 use freya::prelude::*;
 use istmo_i18n::t;
 use myos_app::Screen as Read;
-use myos_app::insights::{Reply, SuggestionCard};
+use myos_app::insights::SuggestionCard;
 use myos_app::training::{MapView, MuscleLoad, RangeStatus};
-use myos_core::plan::SuggestionKind;
+use myos_core::plan::{Response, SuggestionKind};
 use myos_uikit::{self as ui, IconName};
 
 use super::common::{self, failed, map_state, nav_bar, page};
@@ -291,6 +291,16 @@ fn kind_tag(card: &SuggestionCard) -> ui::Tag {
     common::tag(common::t(id), signal)
 }
 
+/// One suggestion on M6, with its own hooks.
+#[derive(Clone, PartialEq)]
+struct MissingCard(SuggestionCard);
+
+impl Component for MissingCard {
+    fn render(&self) -> impl IntoElement {
+        missing_card(&self.0)
+    }
+}
+
 fn missing_card(card: &SuggestionCard) -> Element {
     let shell = use_shell();
     let mut nav = use_nav();
@@ -325,36 +335,7 @@ fn missing_card(card: &SuggestionCard) -> Element {
             (!exercises.is_empty()).then(|| ui::SectionHeader::new(common::t("missing-suggested"))),
         )
         .children(exercises)
-        .child(
-            rect()
-                .width(Size::fill())
-                .horizontal()
-                .content(Content::flex())
-                .spacing(ui::Space::SM)
-                .child(
-                    rect().width(Size::flex(1.)).child(
-                        ui::Button::secondary(common::t("why-open"))
-                            .size(ui::ButtonSize::Medium)
-                            .icon(IconName::Info)
-                            .on_press(move || nav.write().open(Sheet::Why(id))),
-                    ),
-                )
-                .child(
-                    rect().width(Size::flex(1.)).child(
-                        ui::Button::ghost(common::t("why-not-for-me"))
-                            .size(ui::ButtonSize::Medium)
-                            .on_press(move || {
-                                if let Err(err) = shell
-                                    .core()
-                                    .insights()
-                                    .answer(id, Reply::NotApplicable(None))
-                                {
-                                    log::warn!("answer failed: {err}");
-                                }
-                            }),
-                    ),
-                ),
-        )
+        .child(super::answer::answers(&shell, nav, id))
         .maybe_child(muscle.map(|muscle| {
             ui::Button::plain(common::t("missing-exercises-for"))
                 .size(ui::ButtonSize::Small)
@@ -370,7 +351,76 @@ impl Component for Missing {
     fn render(&self) -> impl IntoElement {
         let mut nav = use_nav();
         let suggestions = use_data(|core| core.insights().suggestions());
-        let mut children = vec![nav_bar(common::t("missing-title")).into_element()];
+        let answered = use_data(|core| core.insights().answered());
+        let mut tab = use_state(|| 0_usize);
+        let offset = use_shell().core().offset_min();
+        let open_count = match &*suggestions.read() {
+            Read::Ready(cards) => cards.len(),
+            Read::Empty(_) | Read::Failed(_) => 0,
+        };
+        let mut children = vec![
+            nav_bar(common::t("missing-title")).into_element(),
+            ui::SegmentedControl::new(
+                vec![
+                    t!("missing-tab-open", count = open_count as i64).into(),
+                    common::t("missing-tab-answered").into(),
+                ],
+                tab(),
+            )
+            .on_select(move |index: usize| tab.set(index))
+            .into_element(),
+        ];
+        if tab() == 1 {
+            match &*answered.read() {
+                Read::Ready(cards) => {
+                    children.push(
+                        ui::Text::new(t!(
+                            "missing-answered-subtitle",
+                            days = myos_app::insights::ANSWERED_DAYS
+                        ))
+                        .role(ui::TextRole::Detail)
+                        .tone(ui::Tone::Muted)
+                        .into_element(),
+                    );
+                    let rows = cards.iter().map(|card| {
+                        let id = card.id;
+                        ui::ListRow::new(suggestion::title(card))
+                            .subtitle(suggestion::answer_text(&card.answer, offset))
+                            .leading(ui::Leading::Tile(
+                                match card.answer.response {
+                                    Response::Accepted => IconName::Check,
+                                    Response::Ignored => IconName::Close,
+                                    Response::Snoozed => IconName::Clock,
+                                    Response::NotApplicable => IconName::Info,
+                                },
+                                ui::Signal::Neutral,
+                            ))
+                            .trailing(ui::Trailing::Chevron)
+                            .on_press(move || nav.write().open(Sheet::Why(id)))
+                            .into_element()
+                    });
+                    children.push(
+                        ui::Card::new()
+                            .width(Size::fill())
+                            .children(rows)
+                            .into_element(),
+                    );
+                }
+                Read::Empty(_) => children.push(
+                    ui::Card::new()
+                        .child(
+                            ui::EmptyState::new(
+                                common::t("missing-answered-empty-title"),
+                                common::t("missing-answered-empty-body"),
+                            )
+                            .art(ui::EmptyArt::Icon(IconName::Check)),
+                        )
+                        .into_element(),
+                ),
+                Read::Failed(error) => children.push(failed(error, None)),
+            }
+            return page(children);
+        }
         match &*suggestions.read() {
             Read::Ready(cards) if !cards.is_empty() => {
                 children.push(
@@ -379,8 +429,33 @@ impl Component for Missing {
                         .tone(ui::Tone::Muted)
                         .into_element(),
                 );
-                children.extend(cards.iter().map(missing_card));
+                // Keyed by suggestion: a card that takes another's place
+                // after an answer gets its own handlers.
+                children.extend(cards.iter().map(|card| {
+                    rect()
+                        .width(Size::fill())
+                        .key(card.id.uuid().to_string())
+                        .child(MissingCard(card.clone()))
+                        .into_element()
+                }));
             }
+            Read::Ready(_) | Read::Empty(_) if answered.read().data().is_some() => children.push(
+                // Everything answered: nothing waits.
+                ui::Card::new()
+                    .child(
+                        ui::EmptyState::new(
+                            common::t("missing-all-answered-title"),
+                            common::t("missing-all-answered-body"),
+                        )
+                        .art(ui::EmptyArt::Icon(IconName::Check))
+                        .action(
+                            common::t("missing-all-answered-action"),
+                            None,
+                            move || tab.set(1),
+                        ),
+                    )
+                    .into_element(),
+            ),
             Read::Ready(_) | Read::Empty(_) => children.push(
                 // E3: nothing to compare yet.
                 ui::Card::new()
