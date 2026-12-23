@@ -72,7 +72,7 @@ spec:
       containers:
         - name: ntfy
           # Pin a version (and its digest) in the overlay.
-          image: binwiederhier/ntfy:v2.11.0
+          image: binwiederhier/ntfy:v2.39.0
           args: ["serve", "--config", "/etc/ntfy/server.yml"]
           ports:
             - name: http
