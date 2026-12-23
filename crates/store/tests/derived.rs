@@ -568,3 +568,29 @@ fn weeks_follow_the_chosen_first_day_and_changing_it_rebuilds_them() {
         date(2026, 11, 14)
     );
 }
+
+#[test]
+fn a_cache_built_with_a_catalog_is_not_rebuilt_without_one() {
+    let mut store = store();
+    let bench = catalog_bench();
+    let exercises = catalog(std::slice::from_ref(&bench));
+    train(&mut store, date(2026, 11, 3), bench.id, 100.0, 5);
+    store.refresh_derived(&exercises, 7).unwrap();
+    let before = store.cached_week(date(2026, 11, 3)).unwrap().unwrap();
+
+    let missing = store.refresh_derived(&HashMap::new(), 0);
+    assert!(
+        matches!(missing, Err(myos_store::Error::NotFound("catalog"))),
+        "{missing:?}"
+    );
+    assert_eq!(
+        store.cached_week(date(2026, 11, 3)).unwrap().unwrap(),
+        before,
+        "the cached weeks stay as the catalog computed them"
+    );
+
+    // A database that never had a catalog still refreshes without one.
+    let mut bare = self::store();
+    train(&mut bare, date(2026, 11, 3), bench.id, 100.0, 5);
+    assert!(bare.refresh_derived(&HashMap::new(), 0).unwrap().full);
+}

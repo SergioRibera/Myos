@@ -160,9 +160,11 @@ pub trait StoreOpener: Send + Sync {
     /// Erase `store` (files and key) and open a fresh, empty database: sign
     /// out with local erase, and the account deleted on the server.
     fn reset(&self, store: Store) -> Result<Store, myos_store::Error>;
-    /// Attach the reference files (catalog) to another database: the
-    /// in-memory copy of a client's shared data the professional panel
-    /// reads. Without it client volume cannot be mapped to muscles.
+    /// Attach the reference files (catalog) to another connection: the
+    /// sync connection (it rebuilds derived caches for the published
+    /// summary) and the in-memory copy of a client's shared data the
+    /// professional panel reads. Without it volume cannot be mapped to
+    /// muscles.
     fn attach_references(&self, store: &mut Store) -> Result<(), myos_store::Error>;
 }
 

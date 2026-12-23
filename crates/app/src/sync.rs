@@ -347,6 +347,7 @@ impl<B: Backend> Worker<B> {
                 continue;
             }
             self.set_phase(SyncPhase::Syncing);
+            self.db.follow(&mut store);
             let round = run_round(&self.session, &mut api, &mut store, self.account);
             if matches!(round, Round::AccountChanged) {
                 // The status belongs to whichever sync runs for the new

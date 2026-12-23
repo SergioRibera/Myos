@@ -370,6 +370,13 @@ impl Store {
     /// catalog exercises (the user's own come from the store) and
     /// `catalog_version` identifies it: a different version rebuilds
     /// everything.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] (`"catalog"`) when `catalog_version` is 0 (no
+    /// catalog attached) while the cache was built with a catalog: a
+    /// connection that lost its catalog would otherwise rebuild every week
+    /// with unknown exercises.
     pub fn refresh_derived(
         &mut self,
         catalog: &(impl ExerciseLookup + ?Sized),
@@ -379,6 +386,9 @@ impl Store {
         let heart = self.profile()?.heart_rate();
         let week_start = self.week_start()?;
         let conn = self.conn();
+        if catalog_version == 0 && meta(conn, "catalog")?.is_some_and(|built| built != 0) {
+            return Err(Error::NotFound("catalog"));
+        }
         let current: i64 =
             conn.query_row("SELECT local_seq FROM sync_state WHERE k = 1", [], |row| {
                 row.get(0)

@@ -328,6 +328,29 @@ fn the_sync_thread_syncs_on_start_and_after_writes() {
 }
 
 #[test]
+fn the_sync_connection_has_the_catalog_and_follows_the_region_week_start() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let core = &harness.app.core;
+    let before = parts
+        .stores
+        .attached
+        .load(std::sync::atomic::Ordering::SeqCst);
+    let mut store = core.db.open_secondary().unwrap();
+    assert_eq!(
+        parts
+            .stores
+            .attached
+            .load(std::sync::atomic::Ordering::SeqCst),
+        before + 1,
+        "derived caches built on the sync connection need the catalog"
+    );
+    core.db.set_region_week_start(jiff::civil::Weekday::Sunday);
+    core.db.follow(&mut store);
+    assert_eq!(store.week_start().unwrap(), jiff::civil::Weekday::Sunday);
+}
+
+#[test]
 fn a_round_refuses_to_run_for_another_account() {
     let parts = Parts::new();
     let harness = signed_in(&parts);

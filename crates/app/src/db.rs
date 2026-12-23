@@ -60,7 +60,7 @@ impl Database {
         self.touched();
     }
 
-    fn region_week_start(&self) -> jiff::civil::Weekday {
+    pub(crate) fn region_week_start(&self) -> jiff::civil::Weekday {
         *self
             .region_week_start
             .lock()
@@ -146,14 +146,26 @@ impl Database {
             .update(|revision| *revision = revision.wrapping_add(1));
     }
 
-    /// A second connection for background work.
+    /// A second connection for background work, with the reference files
+    /// attached (derived caches built on it need the catalog) and the
+    /// region's week start. Call [`Database::follow`] before each use: the
+    /// region can change while it is open.
     pub(crate) fn open_secondary(&self) -> Result<Store, AppError> {
         let mut store = self
             .opener
             .open_secondary()
             .map_err(|source| AppError::store("open sync connection", source))?;
-        store.set_region_week_start(self.region_week_start());
+        self.opener
+            .attach_references(&mut store)
+            .map_err(|source| AppError::store("attach references", source))?;
+        self.follow(&mut store);
         Ok(store)
+    }
+
+    /// Bring a connection from [`Database::open_secondary`] up to the
+    /// settings the main connection follows (the region's week start).
+    pub(crate) fn follow(&self, store: &mut Store) {
+        store.set_region_week_start(self.region_week_start());
     }
 
     /// Erase every local row and start a fresh database.

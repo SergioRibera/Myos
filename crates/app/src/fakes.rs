@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jiff::Timestamp;
@@ -277,6 +277,8 @@ impl HealthSource for FakeHealth {
 pub(crate) struct TempStores {
     pub(crate) dir: PathBuf,
     key: DatabaseKey,
+    /// Connections that had their reference files attached.
+    pub(crate) attached: AtomicU32,
 }
 
 impl TempStores {
@@ -286,6 +288,7 @@ impl TempStores {
         Self {
             dir,
             key: DatabaseKey::generate().unwrap(),
+            attached: AtomicU32::new(0),
         }
     }
 
@@ -309,6 +312,7 @@ impl StoreOpener for TempStores {
         Store::open(self.dir.join("user.db"), &self.key)
     }
     fn attach_references(&self, _store: &mut Store) -> Result<(), myos_store::Error> {
+        self.attached.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 }
