@@ -395,6 +395,26 @@ fn called(server: &Shared, method: &str, path: &str) -> bool {
 }
 
 #[test]
+fn vibration_is_offered_only_where_the_device_vibrates() {
+    let harness = start("settings-vibration", Seed::Trained, Theme::Dark);
+    let test = phone(&harness, settings(Some(Section::Appearance)));
+    expect(&test, "Vibration", "a phone offers vibration");
+    drop(test);
+    harness.recorder.without_vibration();
+    let test = support::window(
+        &harness,
+        settings(Some(Section::Appearance)),
+        support::desktop(),
+        (1280., 1200.),
+    );
+    assert!(
+        !shows(&test, "Vibration"),
+        "a device that does not vibrate does not offer it: {:?}",
+        texts(&test)
+    );
+}
+
+#[test]
 fn units_changed_in_settings_re_render_the_loads() {
     let harness = start("settings-units", Seed::Trained, Theme::Dark);
     let mut test = phone(&harness, settings(Some(Section::Units)));

@@ -125,6 +125,11 @@ pub trait UiPlatform {
     /// Whether this device has a camera scanner (phones); desktops offer
     /// typing the code instead.
     fn can_scan(&self) -> bool;
+    /// Whether this device vibrates (phones): the vibration setting is
+    /// offered only then.
+    fn can_vibrate(&self) -> bool {
+        true
+    }
     /// Open the camera scanner for `kind` with `prompt` over it; the
     /// outcome arrives on the receiver.
     fn scan(&self, kind: ScanKind, prompt: &str) -> flume::Receiver<ScanOutcome>;
@@ -177,6 +182,7 @@ pub struct Recorder {
     calls: Rc<RefCell<Vec<Recorded>>>,
     navigation: Rc<RefCell<Option<String>>>,
     no_scanner: Rc<Cell<bool>>,
+    no_vibration: Rc<Cell<bool>>,
     scans: Rc<RefCell<VecDeque<ScanOutcome>>>,
     saves: Rc<RefCell<VecDeque<SaveOutcome>>>,
     opens: Rc<RefCell<VecDeque<OpenOutcome>>>,
@@ -197,6 +203,11 @@ impl Recorder {
     /// Act as a device without a camera scanner (a desktop).
     pub fn without_scanner(&self) {
         self.no_scanner.set(true);
+    }
+
+    /// Play a device that does not vibrate (a desktop).
+    pub fn without_vibration(&self) {
+        self.no_vibration.set(true);
     }
 
     /// The next scan ends with `outcome` (scans with nothing queued are
@@ -271,6 +282,10 @@ impl UiPlatform for Recorder {
 
     fn can_scan(&self) -> bool {
         !self.no_scanner.get()
+    }
+
+    fn can_vibrate(&self) -> bool {
+        !self.no_vibration.get()
     }
 
     fn scan(&self, kind: ScanKind, prompt: &str) -> flume::Receiver<ScanOutcome> {

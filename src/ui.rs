@@ -432,6 +432,11 @@ impl UiPlatform for ShellPlatform {
         cfg!(any(target_os = "android", target_os = "ios"))
     }
 
+    fn can_vibrate(&self) -> bool {
+        // istmo's desktop haptics host plays nothing.
+        cfg!(any(target_os = "android", target_os = "ios"))
+    }
+
     fn scan(&self, kind: ScanKind, prompt: &str) -> flume::Receiver<ScanOutcome> {
         let (reply, outcome) = flume::bounded(1);
         self.send(Command::Scan {

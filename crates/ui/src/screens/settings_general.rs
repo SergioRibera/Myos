@@ -133,6 +133,18 @@ impl Component for AppearanceSection {
         let desk = environment.pointer == ui::Pointer::Fine && !compact;
         let mut nav = use_nav();
         let density = density_name(density());
+        // Only where the device vibrates.
+        let vibration = toggle_shell.platform().can_vibrate().then(|| {
+            ui::ListRow::new(common::t("settings-vibration"))
+                .subtitle(common::t("settings-vibration-detail"))
+                .trailing(ui::Trailing::Switch(haptics_on))
+                .on_press(move || {
+                    if let Err(err) = toggle_shell.set_haptics(!toggle_shell.haptics_on()) {
+                        log::warn!("vibration not changed: {err}");
+                        common::toast(crate::messages::error_text(&err.user_error()));
+                    }
+                })
+        });
         let mut desk_rows = Vec::new();
         if desk {
             desk_rows.push(
@@ -166,15 +178,6 @@ impl Component for AppearanceSection {
                             "settings-off"
                         })
                     )),
-                ui::ListRow::new(common::t("settings-vibration"))
-                    .subtitle(common::t("settings-vibration-detail"))
-                    .trailing(ui::Trailing::Switch(haptics_on))
-                    .on_press(move || {
-                        if let Err(err) = toggle_shell.set_haptics(!toggle_shell.haptics_on()) {
-                            log::warn!("vibration not changed: {err}");
-                            common::toast(crate::messages::error_text(&err.user_error()));
-                        }
-                    }),
                 // The sidebar's "Panel profesional" switch, also here.
                 ui::ListRow::new(common::t("settings-panel-mode"))
                     .subtitle(common::t("settings-panel-mode-detail"))
@@ -192,6 +195,7 @@ impl Component for AppearanceSection {
                     }),
             ]
             .into_iter()
+            .chain(vibration)
             .chain(desk_rows)
             .collect(),
         ));
