@@ -10,7 +10,7 @@ system themselves.
 | Piece | File | What it does |
 | --- | --- | --- |
 | Root | `src/root.rs` | Provides the environment (istmo theme preference, safe area, keyboard), the appearance (the user's `Preferences::theme` over the system's), the data revision, the navigation; follows the shell's feeds (environment, links, system back) and the language; picks onboarding or the app; Escape and the back keys go back. |
-| Navigation | `src/nav.rs` | Four tab roots (Hoy, Mapa, Progreso, Yo), one back stack per tab, one sheet at a time, the live session's planned exercises, the routine editor's draft (kept while exercises are picked; back, Escape or the tab root ask before unsaved changes are lost). `Nav::encode` / `decode` keep it across a process restart (the shell stores it in the device settings); share tokens are never written down. Links (`myos://` and the public `https` host) open on Hoy. |
+| Navigation | `src/nav.rs` | Four tab roots (Hoy, Mapa, Progreso, Yo), one back stack per tab (the routines and the plan open on Yo's stack, `open_routines` / `open_plan`), one sheet at a time, the live session's planned exercises, the routine editor's draft (kept while exercises are picked; back, Escape or the tab root ask before unsaved changes are lost). `Nav::encode` / `decode` keep it across a process restart (the shell stores it in the device settings); share tokens are never written down. Links (`myos://` and the public `https` host) open on Hoy. |
 | Context | `src/context.rs` | `Shell` (use cases, device services, public links), `use_data` (a read that re-runs when local data changes), `use_observable` (a use-case observable as state). |
 | Device services | `src/platform.rs` | `UiPlatform`: haptics (set logged, stepper steps and limits, sign-in), system back on/off and the default back, the rest timer's notification, the saved navigation. `Recorder` records calls for tests. |
 | Formatting | `src/format.rs` | Numbers, loads in the user's unit, dates, durations, muscle / equipment / level / kind names through istmo-i18n. |
@@ -39,7 +39,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Equipo | `Equipment` | O4 | pieces chosen or "sin equipo"; saved as the default equipment profile |
 | Tu cuerpo | `Body` | O5 | optional (skip); year refused under 16 with the field's error |
 | Conectar | `Connect` | O6 | health available / unavailable (its availability message), allowed; notifications asked, granted; each explained before the system asks; failures as banners |
-| Hoy | tab root | M1, DB1 | with a routine being followed the main action starts its next day ("Empezar B · Tirón"); ready (week strip, muscle week with goal ring and legend, suggestion, start or resume session); first day (E1: empty map, import when the health store is available; the "Para empezar" card with the starter routine's split, level, ≈ minutes, exercises per session and equipment, opening its preview; once saved, "Tu rutina" and the main button starts its day 1 with the day's exercises planned; a banner when nothing in the catalog fits the equipment; no card without a goal or a catalog, or after the user deleted it); notices (no catalog, no goal); failed |
+| Hoy | tab root | M1, DB1, P3, P5, P6 | leads with the plan, in this order (`plan().today_focus()`, deterministic): a calibration phase in force (P3: "Calibración · semana 1 de 2", the strength and bodyweight test counts, today's tests from the followed routine or the first listed, "Empezar test" opens P4, "Saltar calibración" ends the phase yesterday; without a routine "Elige qué medir" opens the library to pick one; all of today's done), else a deload or taper week (P5: from a plan phase or an event's taper window; the volume share and its bar, the next routine day with today's sets "2 × 6–8 (antes 4)", "¿Cómo llegas?" with the day's check-in, the main button starts that day with the reduced sets), else the next day of a professional's routine (P6: the routine being followed when it came from a professional, or one accepted and not started; the professional's name kept when the routine was accepted, else "De tu profesional"; 32 px thumbnails, the suggestion under it, "Empezar Día B · Tirón", no starter card next to it), else the ordinary screen. The map card gives way to the plan's cards in P3 and P5 (and the suggestion too). Ordinary: with a routine being followed the main action starts its next day ("Empezar B · Tirón"); ready (week strip, muscle week with goal ring and legend, suggestion, start or resume session); first day (E1: empty map, import when the health store is available; the "Para empezar" card with the starter routine's split, level, ≈ minutes, exercises per session and equipment, opening its preview; once saved, "Tu rutina" and the main button starts its day 1 with the day's exercises planned; a banner when nothing in the catalog fits the equipment; no card without a goal or a catalog, or after the user deleted it); notices (no catalog, no goal); failed |
 | Rutina para empezar | `Sheet::Starter` | E1 (follows "Para empezar") | offer: days with their exercises, sets × reps and rest, slots nothing fits for (named), assumed three days, estimate note, Crear rutina (a failed save as a banner); created: the saved days and Empezar día 1; nothing to show (`docs/science/starter-routine.md`) |
 | Registrar | `Sheet::Register` | M2 | kinds (kit `KindTile`, 102 px at 100 %, two a row; one a row above 130 % text; each opens the live session and the library for that kind), recent sessions with repeat, import from the health store when available |
 | ¿Por qué? | `Sheet::Why` | S1 | explanation, logged volume (estimated part), range, the goal's energy and protein guidance when it has one (Recomposición), basis, confidence, dismiss reasons; answered elsewhere |
@@ -53,18 +53,25 @@ phone at 200 % text (`tests/screens.rs`).
 | Ejercicio en la rutina | `Sheet::RoutineItem` | (follows R2) | sets, reps from / up to, rest (none or 15 s steps), effort target (none, RIR 0–4, RPE 6–10), progression (none, double, load, effort), note (inline error when long), move up / down (out of and past supersets), superset with the next / split, remove |
 | Día de la rutina | `Sheet::RoutineDay` | (follows R2) | name (inline error when long), remove the day |
 | Compartir rutina | `Route::RoutineShare` | R5 | sign-in required (signed out); what they get (copy or follow) and the loads switch; offline banner (the link works once synced); created: the QR code, the link shown once with Copiar (istmo-clipboard) and Compartir enlace (istmo-share's sheet), create another; links made before with active / turned off / expired, uses (loading, offline, failed, read), a limit (none, 1, 5, 20) and turning one off (confirm); failed creation as a banner |
-| Sesión en vivo | `Route::Live` | M3, R7 | following a routine day: the day's name as the title, its items in order (with the sets done, it resumes at the first item with sets left), "Objetivo: 4 × 6–8 · RPE 8 · 2 min" and the item's note, the planned sets still to do as pending rows, sets tied to the item, the rest timer starting at the item's rest; strength (steppers, sides, RIR / RPE, superset), cardio and swimming (time, distance, stroke), set rows (previous session, edit, delete), rest timer with its notification, offline pill, finish dialog; no exercise yet; no session (finished elsewhere) |
-| Biblioteca | `Route::Library` | R3, E6 | browse, for a muscle, pick for the session (multi-select, add N); filters (muscle, my equipment, kind); no match (E6); no catalog |
+| Sesión en vivo | `Route::Live` | M3, R7 | following a routine day: the day's name as the title, its items in order (with the sets done, it resumes at the first item with sets left), "Objetivo: 4 × 6–8 · RPE 8 · 2 min" and the item's note (in a deload or taper week the reduced sets with the routine's own, "2 × 6–8 · RPE 8 · 2 min (antes 4)"), the planned sets still to do as pending rows, sets tied to the item, the rest timer starting at the item's rest; strength (steppers, sides, RIR / RPE, superset), cardio and swimming (time, distance, stroke), set rows (previous session, edit, delete), rest timer with its notification, offline pill, finish dialog; no exercise yet; no session (finished elsewhere) |
+| Biblioteca | `Route::Library` | R3, E6 | browse, for a muscle, pick for the session (multi-select, add N), pick the exercise to test in a calibration phase (strength first, a row opens P4); filters (muscle, my equipment, kind); no match (E6); no catalog |
 | Ficha de ejercicio | `Route::Exercise` | R4 (Cómo se hace), DB3 | tabs Cómo se hace / Músculos / Tu historial (stacked one a row above 150 % text); how: numbered steps in the interface language, steps only in English (note above them), no steps for the exercise, catalog from before steps (they come with an update), unknown exercise; the source line says when the steps are translated by Myos; muscles on the body map, kind / equipment / level, your history (1RM, chart, records), variants for your equipment; never done; gone |
 | Técnica | `Sheet::Technique` | R7 | opened by "Cómo" on the live session: body map, steps as dotted lines (same states as R4), your last time, Cambiar (variants for your equipment in place of the steps; the chosen one takes a planned exercise's place, or comes next after one with sets) and Ver ficha (R4); unknown exercise (no body map) |
 | Resumen | `Route::Summary` | M4 | muscles it added with status, duration / sets / tonnage, the routine day it followed with its planned sets done ("B · Tirón · 10 de 12 series"), the most notable record highlighted as in Penpot ("Nuevo récord": an improvement before a first record, loads before reps and session volume; value with its reps, "+5 kg vs." the record it beat) above the feeling, the other records listed after it so the feeling stays on a 390 × 844 phone's first screen, "¿Cómo te sentiste?" (Liviano / Bien / Duro / Al límite: saved on press, the same answer again clears it; unanswered, answered; a failed save as a toast) |
 | Progreso | tab root | M7, DB5 | exercise chips, estimated 1RM and chart, records, latest sessions; no history (E4) |
 | Historial | `Route::History` | (follows M7) | by week, each session with how it felt once answered; empty |
 | Sesión | `Route::Session` | (follows M3) | how it felt (answer or change it later, same scale as M4), sets by exercise, edit sheet (steppers, effort, delete), delete session dialog; gone |
-| Yo | tab root | M8, E5 | the "Rutinas" chip under the title; weight (weigh-in sheet, trend after three weigh-ins), account (sign in / sync status), shared with (E5) |
+| Yo | tab root | M8, E5 | the "Rutinas" and "Mi plan" chips under the title; weight (weigh-in sheet, trend after three weigh-ins), account (sign in / sync status), shared with (E5) |
 | Cuenta | `Sheet::SignIn` | — | providers offered by the device, mailed code (send, verify), progress, failure, another account's data (erase and continue), signed in |
 | Pesaje | `Sheet::WeighIn` | — | stepper in the user's unit; save failure |
 | Apariencia | `Sheet::Appearance` | A1 | Sistema / Claro / Oscuro |
+| Mi plan | `Route::Plan` (Yo's "Mi plan" chip, the rail and sidebar) | P1, DB6 | the "Ahora" card (the phase in force from the plan, an event's taper or a trip, or ordinary training; "Acumulación · semana 3 de 4", volume share and intensity in words, how far the phase went); the timeline of phases and events by day (milestone circles on a line measured to each block, past ones checked and dimmed, the current outlined; a phase opens its sheet, an event opens P2); open proposals for upcoming events whose taper or trip is not planned (Aceptar adds the phases, Ajustar opens the event, ¿Por qué? the taper sheet); no events ahead; rows from a newer app (banner); empty plan (what a plan is, add an event or a phase); failed; the effort note. Expanded (DB6): title with the event it builds toward and "Agregar evento", the timeline as bars per week with the planned volume as dashed steps and today's line, the "Ahora" facts (volume, intensity, map ranges, alerts) with the next phase, the events with the proposals |
+| Opciones del plan | `Sheet::PlanActions` | (follows P1's gear) | add a phase, add an event, skip the calibration while one is in force |
+| Fase | `Sheet::Phase` | (follows P1) | new or saved phase: kind chips, from / to with the kit calendar, its length, volume 50–150 % (5 % steps), the kind's explanation; ends before it starts (inline, save off); delete with a confirm; gone |
+| Puesta a punto: ¿por qué? | `Sheet::TaperWhy` | (follows P2, DB6) | the taper windows from the ranges (14 / 7 days), trips at maintenance, the source (Bosquet et al. 2007) |
+| Evento | `Route::Event` | P2 | new or saved: name (falls back to the kind's name; too long inline), kind chips (Pelea, Carrera, Competencia de fuerza, Partido, Prueba, Viaje / vacaciones, Otro), date with "en 9 semanas" and the kit calendar (a new event cannot be in the past), a trip's last day and its days, priority (Principal, Secundario, Sin cambios; not for trips), the proposal before it (the taper and the phases from today or after the ones planned, "Ajustar semanas" 1–3, "Agregar estas fases a mi plan" on by default) or a note when the plan already reaches the date; errors after a refused save (in the past, ends before it starts, trip longer than 60 days); delete with a confirm; gone |
+| Test de calibración | `Route::Calibration` (no tab bar) | P4 | "Test de fuerza" / "Test con tu peso" and "1 de 4", the exercise, the protocol (10 reps leaving 2 in reserve), "Cómo se hace" (R7 sheet), today's attempts with how each went ("Muy fácil (podías 14+)"), the next attempt (load and reps steppers in the user's unit, starting from the last attempt's next load or the best 1RM), "¿Cuántas más podrías haber hecho?" (kit `ScaleSelector` 0–4+), save attempt, the estimate ("20 kg · 1RM ≈ 28 kg", "≈ estimado", a hint when too easy or at the limit), next exercise / finish (ends the session when it only holds attempts), skip this exercise; unknown exercise |
+| ¿Cómo llegas? | `Sheet::CheckIn` | (follows P5) | energy and muscle soreness on 1–5 scales, saved as the day's check-in (unanswered, answered) |
 | Enlace | `Route::Link` | R6 | routine share preview (copy or follow, save; saved, "Ver mis rutinas" opens R1 where it is listed under Guardadas), professional invitation (only the categories asked for, cycle as its own switch, accept), organization invitation (join); loading, offline, failed, sign-in required, done |
 
 ## Tests
@@ -120,4 +127,55 @@ phone at 200 % text (`tests/screens.rs`).
   are written by `tests/routines.rs` (dark, phone).
 - `tests/screens_es.rs` (routines): R1, R2 and its item sheet, the actions
   sheet, R5 signed out and M3 with a routine day in Spanish.
+- `tests/plan.rs`: an event added from the empty plan (a name past 120
+  characters refused in place, nothing saved), its proposed two-week taper
+  adjusted to three weeks and saved with its phases (the taper ends on the
+  event, nothing left to propose); a calibration test started from Hoy
+  (P4 opens on the first test, an attempt at RIR 2 is a logged set and a
+  calibration result, the estimate shows, next and skipped exercises up to
+  "4 of 4", the session with only attempts ends); Hoy switching from the
+  own routine to a deload week (reduced sets, the check-in saved from its
+  sheet), to the calibration week, back to the deload week when it is
+  skipped and to the ordinary week, and a professional's routine starting
+  its day.
+- `tests/screens.rs` (plan): P1 / DB6 empty, without events, full (past
+  phase and event, current, upcoming, a trip, a proposal), its sheets,
+  failed; P2 new (covered by the plan and with a proposal), saved, a past
+  event, gone; Hoy in calibration (with and without a routine), deload
+  (with and without a routine, checked in), a taper from an event, a
+  professional's routine with and without the name; P4 fresh, with
+  attempts, bodyweight, unknown; the library picking what to test.
+- `tests/screens_es.rs` (plan): P1, P2 saved and new with its proposal,
+  the taper sheet, P3, P4, P5 and its check-in sheet, P6 in Spanish.
 - `tests/catalog.rs`: language parity and every id used exists.
+
+## Plan screens: decisions
+
+- What Hoy leads with is one use case (`Planning::today_focus`), in a fixed
+  order: calibration, then a deload or taper week, then a professional's
+  routine, then the ordinary screen. A calibration week asks for tests, so
+  it comes first; a reduced week changes the sets of whatever routine is
+  followed, a professional's one included.
+- The professional's name is stored with the routine when the delivery is
+  accepted (`routine.owner_name`, from the links the client can read);
+  routines accepted before, or while the links cannot be read, show "De tu
+  profesional".
+- DB6's "Adelantar descarga si el RPE sube 2 semanas seguidas" is shown as
+  a note, not a switch: the rule behind it (`EffortRising`,
+  `docs/science/volume-ranges.md`) always runs, never notifies, and its
+  suggestion can be dismissed like any other. A switch would need a synced
+  preference no rule reads yet.
+- Intensity is described in words per phase ("intensidad moderada", "más
+  peso, menos series"): no RPE targets per phase are cited in
+  `docs/science`, so the boards' "RPE 7–8" is not shown. Volume shares come
+  from the range model's phase factors (taper 50 %, the boards' 40 % is
+  inside Bosquet's 41–60 % cut but not the model's number).
+- DB6's "armado con Martina" needs the professional behind a phase
+  (`plan_phase.set_by_user_id`), which periodization deliveries do not set
+  yet; the subtitle names the event the plan builds toward.
+- Mobility and endurance tests (P3's "Resistencia" and "Movilidad" tiles)
+  are not offered: the calibration model only has a validated way to read
+  strength tests (`docs/science/calibration.md`), so the tiles show
+  strength and bodyweight counts.
+- Trips are events (`EventKind::Travel`, with a last day): the plan keeps
+  them at maintenance, never tapers for them.
