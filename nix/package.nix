@@ -53,6 +53,7 @@ let
     libXcursor
     libXrandr
     libXi
+    libXfixes
   ];
 
   unwrapped = pkgs.rustPlatform.buildRustPackage {

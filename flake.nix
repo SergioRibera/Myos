@@ -192,6 +192,7 @@
             libXcursor
             libXrandr
             libXi
+            libXfixes
             nodejs
             pnpm
             # Sync server tests start a throwaway cluster (initdb / pg_ctl).
@@ -214,6 +215,8 @@
               libXcursor
               libXrandr
               libXi
+              # winit's X11 backend opens it at start.
+              libXfixes
             ]
           );
         };
