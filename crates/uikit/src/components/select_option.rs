@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use freya::prelude::*;
 
 use super::Action;
+use super::fit;
 use super::press::use_press;
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
@@ -111,14 +112,15 @@ impl Component for SelectOption {
                     .text(self.title.clone())
                     .text_role(TextRole::BodyStrong)
                     .color(palette.ink)
-                    .max_lines(1),
+                    .max_lines(fit::use_lines(2))
+                    .text_overflow(TextOverflow::Ellipsis),
             )
             .maybe_child(self.description.clone().map(|description| {
                 label()
                     .text(description)
                     .text_role(TextRole::Caption)
                     .color(palette.ink_subtle)
-                    .max_lines(2)
+                    .max_lines(fit::use_lines(4))
                     .text_overflow(TextOverflow::Ellipsis)
             }));
         let check = if self.selected {

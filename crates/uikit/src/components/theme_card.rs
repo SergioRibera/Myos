@@ -3,7 +3,9 @@ use std::borrow::Cow;
 use freya::prelude::*;
 
 use super::Action;
+use super::fit;
 use super::press::use_press;
+use crate::environment::use_environment;
 use crate::motion::use_press_fill;
 use crate::theme::ThemeMode;
 use crate::theme::use_theme;
@@ -84,10 +86,19 @@ fn preview_pane(palette: &Palette, width: Size, bar: f32, accent: bool) -> Rect 
         }))
 }
 
+/// Width of a card; narrower where the row has less room.
+const WIDTH: f32 = 110.;
+
 impl Component for ThemeCard {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
         let press = use_press();
+        let mut width = use_state(|| WIDTH);
+        let size = fit::font_size(
+            &self.label,
+            TextRole::BodyStrong.style().size * use_environment().clamped_text_scale(),
+            2f32.mul_add(-Space::MD, width()),
+        );
         let preview = rect()
             .width(Size::fill())
             .height(Size::px(84.))
@@ -129,7 +140,11 @@ impl Component for ThemeCard {
                     .alignment(BorderAlignment::Inner),
             );
         let body = rect()
-            .width(Size::px(110.))
+            .width(Size::fill())
+            .max_width(Size::px(WIDTH))
+            .on_sized(move |e: Event<SizedEventData>| {
+                width.set_if_modified(e.area.width());
+            })
             .padding(Space::MD)
             .spacing(10.)
             .cross_align(Alignment::Center)
@@ -150,6 +165,8 @@ impl Component for ThemeCard {
                 label()
                     .text(self.label.clone())
                     .text_role(TextRole::BodyStrong)
+                    .font_size(size)
+                    .max_lines(1)
                     .color(palette.ink),
             )
             .child(radio)

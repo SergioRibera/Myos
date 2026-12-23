@@ -3,14 +3,21 @@ use std::borrow::Cow;
 use freya::prelude::*;
 
 use super::Action;
+use super::fit;
 use super::press::use_press;
+use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::theme::use_theme;
 use crate::tokens::{Dimen, Radius, Space, TextRole, TextRoleExt};
 
+/// Room of a [`Stepper`] its value cannot use: both buttons, the padding
+/// and a gap on each side of the value.
+const VALUE_INSET: f32 = 2. * (Dimen::TOUCH + Space::XS + Space::XS);
+
 /// − value + control for weight, reps and portions (Penpot component
-/// `Stepper`). The caller owns the value and formats it ("24 kg").
+/// `Stepper`). The caller owns the value and formats it ("24 kg"); a value
+/// that does not fit is drawn smaller, never cut.
 #[derive(Clone, PartialEq)]
 pub struct Stepper {
     value: Cow<'static, str>,
@@ -76,9 +83,17 @@ impl ContainerExt for Stepper {}
 impl Component for Stepper {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
+        let mut width = use_state(|| None::<f32>);
+        let size = TextRole::Title2.style().size * use_environment().clamped_text_scale();
+        let size = width().map_or(size, |width| {
+            fit::font_size(&self.value, size, VALUE_INSET.mul_add(-1., width))
+        });
         rect()
             .layout(self.layout.clone())
             .height(Size::px(Dimen::BUTTON))
+            .on_sized(move |e: Event<SizedEventData>| {
+                width.set_if_modified(Some(e.area.width()));
+            })
             .padding(Space::XS)
             .horizontal()
             .content(Content::flex())
@@ -95,6 +110,7 @@ impl Component for Stepper {
                     .width(Size::flex(1.))
                     .text(self.value.clone())
                     .text_role(TextRole::Title2)
+                    .font_size(size)
                     .font_tabular()
                     .text_align(TextAlign::Center)
                     .color(palette.ink)

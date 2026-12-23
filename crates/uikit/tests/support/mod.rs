@@ -7,6 +7,8 @@
     reason = "each test binary uses a different subset of the helpers"
 )]
 
+pub mod cut;
+
 use std::collections::HashMap;
 
 use freya::engine::prelude::{AlphaType, ColorType, ImageInfo, SkData, SkImage, raster_n32_premul};

@@ -26,7 +26,15 @@ pub struct FieldArea {
     pub top: f32,
     /// Bottom edge, logical px from the window top.
     pub bottom: f32,
+    /// The fixed item of a [`crate::PageFrame`] the field sits in, counted
+    /// from the top. Such a field is always in view: a [`ScrollArea`] does
+    /// not move for it.
+    pub pinned: Option<usize>,
 }
+
+/// Marks a subtree as the fixed item `.0` of a [`crate::PageFrame`].
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct PinnedItem(pub(crate) usize);
 
 /// The text field being typed in, shared from the root.
 #[derive(Clone, Copy, PartialEq)]
@@ -73,6 +81,7 @@ pub(crate) struct FieldTracker {
     id: AccessibilityId,
     area: State<Option<(f32, f32)>>,
     active: Option<ActiveField>,
+    pinned: Option<usize>,
 }
 
 impl FieldTracker {
@@ -91,6 +100,7 @@ impl FieldTracker {
                 id: self.id,
                 top,
                 bottom,
+                pinned: self.pinned,
             }));
         }
     }
@@ -104,6 +114,7 @@ pub(crate) fn use_field_tracker(id: AccessibilityId) -> FieldTracker {
         id,
         area: use_state(|| None),
         active: try_consume_context::<ActiveField>(),
+        pinned: try_consume_context::<PinnedItem>().map(|item| item.0),
     };
     use_side_effect_with_deps(&focused, move |focused| {
         let Some(ActiveField(mut slot)) = tracker.active else {
@@ -226,7 +237,8 @@ impl Component for ScrollArea {
             .unwrap_or_else(|| use_scroll_controller(ScrollConfig::default));
         let mut viewport = use_state(|| (0f32, 0f32));
         let active = try_consume_context::<ActiveField>();
-        let field = active.and_then(|active| *active.0.read());
+        let scrolled = |field: &FieldArea| field.pinned.is_none();
+        let field = active.and_then(|active| *active.0.read()).filter(scrolled);
         let keyboard = use_environment().keyboard_height();
         #[expect(
             clippy::cast_possible_truncation,
@@ -240,7 +252,7 @@ impl Component for ScrollArea {
         // The callback is kept from the first render: read the current
         // field and room through their states.
         use_side_effect_with_deps(&deps, move |_| {
-            let field = active.and_then(|active| *active.0.peek());
+            let field = active.and_then(|active| *active.0.peek()).filter(scrolled);
             let (Some(field), visible) = (field, *viewport.peek()) else {
                 return;
             };
@@ -274,6 +286,7 @@ mod tests {
             id: AccessibilityId(1),
             top,
             bottom,
+            pinned: None,
         }
     }
 

@@ -11,6 +11,7 @@ use istmo_i18n::{Date, I18n, Time, Weekday};
 
 use super::Action;
 use super::badge::Signal;
+use super::fit;
 use super::icon_button::{IconButton, IconButtonKind};
 use super::inputs::SegmentedControl;
 use super::press::use_press;
@@ -85,17 +86,12 @@ impl Component for PickerField {
         } else {
             rest
         };
-        let body = rect()
-            .width(Size::fill())
-            .height(Size::px(TextRole::BodyStrong.control_height(Dimen::FIELD)))
-            .padding((0., Space::LG))
+        let content = rect()
+            .width(Size::flex(1.))
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
             .spacing(Space::MD)
-            .corner_radius(Radius::FIELD)
-            .background(use_press_fill(fill))
-            .border(press.focus_border(palette.accent, true))
             .child(Icon::new(self.icon).size(22.).color(palette.ink_muted))
             .child(
                 label()
@@ -107,7 +103,7 @@ impl Component for PickerField {
                     } else {
                         palette.ink
                     })
-                    .max_lines(1)
+                    .max_lines(fit::use_lines(2))
                     .text_overflow(TextOverflow::Ellipsis),
             )
             .maybe_child(self.hint.clone().map(|hint| {
@@ -118,6 +114,20 @@ impl Component for PickerField {
                     .color(palette.ink_subtle)
                     .max_lines(1)
             }));
+        let body = rect()
+            .width(Size::fill())
+            .padding((Space::XS, Space::LG))
+            .horizontal()
+            .content(Content::flex())
+            .cross_align(Alignment::Center)
+            .corner_radius(Radius::FIELD)
+            .background(use_press_fill(fill))
+            .border(press.focus_border(palette.accent, true))
+            .child(super::layout::strut(2f32.mul_add(
+                -Space::XS,
+                TextRole::BodyStrong.control_height(Dimen::FIELD),
+            )))
+            .child(content);
         press.wire(
             body,
             AccessibilityRole::Button,

@@ -13,7 +13,7 @@ use myos_uikit::{self as ui, IconName, ThemeMode};
 
 /// Every label below is in capitals, so its ink is cap height to baseline.
 const ROW: &str = "REMINDERS";
-const VALUE: &str = "SYSTEM";
+const VALUE: &str = "KG";
 const SWITCH_ROW: &str = "NOTIFY ME";
 const SUBTITLED: &str = "BEST SET";
 const HEADER: &str = "GENERAL";

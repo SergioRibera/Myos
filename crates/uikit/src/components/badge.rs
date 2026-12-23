@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use freya::prelude::*;
 
+use super::layout::strut;
 use crate::theme::use_theme;
 use crate::tokens::{Palette, Space, TextRole, TextRoleExt};
 
@@ -138,14 +139,10 @@ impl Component for Tag {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
         let height = TextRole::Caption.control_height(28.);
-        rect()
-            .height(Size::px(height))
-            .padding((0., Space::MD, 0., if self.dot { 10. } else { Space::MD }))
+        let content = rect()
             .horizontal()
             .cross_align(Alignment::Center)
             .spacing(6.)
-            .corner_radius(height / 2.)
-            .background(self.signal.surface(palette))
             .maybe_child(self.dot.then(|| {
                 rect()
                     .width(Size::px(7.))
@@ -159,8 +156,22 @@ impl Component for Tag {
                     .text_role(TextRole::Caption)
                     .font_weight(700)
                     .color(self.signal.label(palette))
-                    .max_lines(1),
-            )
+                    .max_lines(3)
+                    .text_overflow(TextOverflow::Ellipsis),
+            );
+        rect()
+            .padding((
+                Space::XS,
+                Space::MD,
+                Space::XS,
+                if self.dot { 10. } else { Space::MD },
+            ))
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .corner_radius(height / 2.)
+            .background(self.signal.surface(palette))
+            .child(strut(Space::XS.mul_add(-2., height)))
+            .child(content)
             .a11y_role(AccessibilityRole::Label)
     }
 }

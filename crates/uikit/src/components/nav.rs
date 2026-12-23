@@ -3,7 +3,9 @@ use std::borrow::Cow;
 use freya::prelude::*;
 
 use super::Action;
+use super::fit;
 use super::icon_button::IconButton;
+use super::layout::strut;
 use super::press::use_press;
 use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
@@ -19,6 +21,7 @@ pub struct TabItem {
     label: Cow<'static, str>,
     active: bool,
     on_press: Option<Action>,
+    label_size: Option<f32>,
 }
 
 impl TabItem {
@@ -30,6 +33,7 @@ impl TabItem {
             label: label.into(),
             active: false,
             on_press: None,
+            label_size: None,
         }
     }
 
@@ -48,6 +52,9 @@ impl TabItem {
     }
 }
 
+/// Icon, gap and padding above and below the label of a tab.
+const ICON_ROOM: f32 = 36.;
+
 impl Component for TabItem {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
@@ -65,18 +72,22 @@ impl Component for TabItem {
             .text_role(TextRole::Label)
             .letter_spacing(0.)
             .font_weight(weight)
-            .text_align(TextAlign::Center)
             .color(ink);
+        let size = self.label_size.unwrap_or_else(|| {
+            TextRole::Label.style().size * use_environment().clamped_text_scale()
+        });
+        let text = text.font_size(size);
+        let label_height = size * 1.4;
         // At the default size the item is Penpot's 72 x 64 box. Larger text
-        // sizes it to its label, which may take a second line, so the label
-        // is never cut.
+        // sizes it to its label, which the bar keeps small enough to fit
+        // beside the others, so the label is never cut.
         let body = if large {
             // The touch-target minimum sits on an outer box: a centered
             // label is painted centered in its parent's width, so the box
             // around it must hug it.
             rect()
                 .min_width(Size::px(Dimen::TOUCH))
-                .min_height(Size::px(64.))
+                .height(Size::px(64f32.max(label_height + ICON_ROOM)))
                 .center()
                 .child(
                     rect()
@@ -84,7 +95,7 @@ impl Component for TabItem {
                         .cross_align(Alignment::Center)
                         .spacing(Space::XS)
                         .child(Icon::new(self.icon).color(icon))
-                        .child(text.max_lines(2)),
+                        .child(text.max_lines(1)),
                 )
         } else {
             rect()
@@ -94,7 +105,11 @@ impl Component for TabItem {
                 .center()
                 .spacing(Space::XS)
                 .child(Icon::new(self.icon).color(icon))
-                .child(text.width(Size::fill()).max_lines(1))
+                .child(
+                    text.width(Size::fill())
+                        .text_align(TextAlign::Center)
+                        .max_lines(1),
+                )
         }
         .corner_radius(Space::LG)
         .border(press.focus_border(palette.accent, true))
@@ -143,6 +158,33 @@ impl TabBar {
     }
 }
 
+impl TabBar {
+    /// The size every label fits at, the same for all of them.
+    fn use_label_size(&self, large: bool) -> f32 {
+        let size = TextRole::Label.style().size * use_environment().clamped_text_scale();
+        let window = Platform::get().current_window().root_size.read().width;
+        let center = if self.center.is_some() {
+            CENTER_SIZE
+        } else {
+            0.
+        };
+        let room = 2f32.mul_add(-(Space::LG + Space::SM), window) - center;
+        #[expect(clippy::cast_precision_loss, reason = "a handful of tabs")]
+        let count = self.tabs.len().max(1) as f32;
+        if large {
+            // Items hug their labels: together they share the bar.
+            let ems: f32 = self.tabs.iter().map(|tab| fit::ems(&tab.label)).sum();
+            // (its round ends, and a gap between items, stay clear).
+            let room = (2. * Space::SM).mul_add(-count, room) - Space::LG;
+            return size.min(room / ems.max(1.));
+        }
+        let slot = (room / count).min(72.);
+        self.tabs
+            .iter()
+            .fold(size, |size, tab| fit::font_size(&tab.label, size, slot))
+    }
+}
+
 impl Component for TabBar {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
@@ -150,7 +192,16 @@ impl Component for TabBar {
         let half = self.tabs.len().div_ceil(2);
         let (leading, trailing) = self.tabs.split_at(half);
         let large = large_text();
-        let slot = if large { hugging_slot } else { even_slot };
+        let label_size = self.use_label_size(large);
+        let slot = |tab: &TabItem| {
+            let mut tab = tab.clone();
+            tab.label_size = Some(label_size);
+            if large {
+                hugging_slot(tab)
+            } else {
+                even_slot(tab)
+            }
+        };
         let bar = if large {
             // Items sized to their labels, spread over the bar; the bar
             // grows with them.
@@ -175,13 +226,13 @@ impl Component for TabBar {
                 .alignment(BorderAlignment::Inner),
         )
         .a11y_role(AccessibilityRole::TabList)
-        .children(leading.iter().cloned().map(slot))
+        .children(leading.iter().map(slot))
         .maybe_child(
             self.center
                 .clone()
                 .map(|(name, on_press)| CenterAction { name, on_press }),
         )
-        .children(trailing.iter().cloned().map(slot));
+        .children(trailing.iter().map(slot));
         rect()
             .width(Size::fill())
             .padding((0., Space::LG, bottom, Space::LG))
@@ -210,6 +261,9 @@ fn large_text() -> bool {
     use_environment().clamped_text_scale() > 1.
 }
 
+/// Diameter of the [`CenterAction`].
+const CENTER_SIZE: f32 = 52.;
+
 /// The round call-to-action in the middle of the [`TabBar`] and at the top
 /// of the [`crate::NavRail`].
 #[derive(Clone, PartialEq)]
@@ -220,14 +274,13 @@ pub(super) struct CenterAction {
 
 impl Component for CenterAction {
     fn render(&self) -> impl IntoElement {
-        const SIZE: f32 = 52.;
         let palette = use_theme().palette;
         let press = use_press();
         let body = rect()
-            .width(Size::px(SIZE))
-            .height(Size::px(SIZE))
+            .width(Size::px(CENTER_SIZE))
+            .height(Size::px(CENTER_SIZE))
             .center()
-            .corner_radius(SIZE / 2.)
+            .corner_radius(CENTER_SIZE / 2.)
             .background(use_press_fill(if press.active() {
                 palette.cta_pressed
             } else {
@@ -293,27 +346,45 @@ impl NavBar {
 impl Component for NavBar {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
+        let mut room = use_state(|| None::<f32>);
+        let size = TextRole::Title2.style().size * use_environment().clamped_text_scale();
+        // Words stay whole: the longest one fits beside the actions.
+        let size = room().map_or(size, |room| {
+            size.min(room / fit::longest_word(&self.title).max(1.))
+        });
         rect()
             .width(Size::fill())
-            .height(Size::px(Dimen::BUTTON))
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
-            .spacing(Space::MD)
-            .maybe_child(self.on_back.clone().map(|on_press| {
-                IconButton::new(IconName::Back, self.back_label.clone()).on_press(on_press)
-            }))
+            .child(strut(Dimen::BUTTON))
             .child(
-                label()
+                rect()
                     .width(Size::flex(1.))
-                    .text(self.title.clone())
-                    .text_role(TextRole::Title2)
-                    .color(palette.ink)
-                    .max_lines(1)
-                    .text_overflow(TextOverflow::Ellipsis)
-                    .a11y_role(AccessibilityRole::Heading),
+                    .horizontal()
+                    .content(Content::flex())
+                    .cross_align(Alignment::Center)
+                    .spacing(Space::MD)
+                    .maybe_child(self.on_back.clone().map(|on_press| {
+                        IconButton::new(IconName::Back, self.back_label.clone()).on_press(on_press)
+                    }))
+                    .child(
+                        label()
+                            .width(Size::flex(1.))
+                            .on_sized(move |e: Event<SizedEventData>| {
+                                room.set_if_modified(Some(e.area.width()));
+                            })
+                            .text(self.title.clone())
+                            .text_role(TextRole::Title2)
+                            .font_size(size)
+                            .line_height(TextRole::Title2.style().line_height)
+                            .color(palette.ink)
+                            .max_lines(fit::use_lines(2))
+                            .text_overflow(TextOverflow::Ellipsis)
+                            .a11y_role(AccessibilityRole::Heading),
+                    )
+                    .children(self.trailing.clone()),
             )
-            .children(self.trailing.clone())
     }
 }
 
@@ -387,11 +458,20 @@ impl Component for LargeTitle {
                 .text(text.clone())
                 .text_role(TextRole::Body)
                 .color(palette.ink_subtle)
-                .max_lines(2)
+                .max_lines(fit::use_lines(3))
                 .text_overflow(TextOverflow::Ellipsis)
         });
+        // Large text on a phone: the actions go under the title, which
+        // would break inside its words beside them.
+        let stacked = compact
+            && !self.trailing.is_empty()
+            && use_environment().clamped_text_scale() >= fit::STACKED_FROM;
         let heading = rect()
-            .width(Size::flex(1.))
+            .width(if stacked {
+                Size::fill()
+            } else {
+                Size::flex(1.)
+            })
             .spacing(if compact { Space::XS } else { 2. })
             .maybe_child(overline)
             .child(
@@ -401,11 +481,25 @@ impl Component for LargeTitle {
                     .text_role(title_role)
                     .line_height(title_role.style().line_height)
                     .color(palette.ink)
-                    .max_lines(2)
+                    .max_lines(fit::use_lines(2))
                     .text_overflow(TextOverflow::Ellipsis)
                     .a11y_role(AccessibilityRole::Heading),
             )
             .maybe_child(subtitle);
+        if stacked {
+            return rect()
+                .width(Size::fill())
+                .spacing(Space::MD)
+                .child(heading)
+                .child(
+                    rect()
+                        .width(Size::fill())
+                        .horizontal()
+                        .content(Content::wrap_spacing(Space::SM))
+                        .spacing(Space::MD)
+                        .children(self.trailing.clone()),
+                );
+        }
         rect()
             .width(Size::fill())
             .horizontal()

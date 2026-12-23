@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use freya::prelude::*;
 
 use super::Action;
+use super::fit;
 use super::press::use_press;
 use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
@@ -698,6 +699,9 @@ impl Component for KeyCap {
     }
 }
 
+/// Room around the label of a segment.
+const SEGMENT_INSET: f32 = Space::SM;
+
 /// How a [`SegmentedControl`] marks its selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum SegmentedStyle {
@@ -710,8 +714,8 @@ pub enum SegmentedStyle {
 }
 
 /// Two to five mutually exclusive views of the same content ("Semana · Mes
-/// · 3 meses"). Above 150 % text, three or more options stack one a row so
-/// no label is cut.
+/// · 3 meses"). Options that do not fit side by side take several rows of
+/// equal columns, so no label is cut.
 #[derive(Clone, PartialEq)]
 pub struct SegmentedControl {
     options: Vec<Cow<'static, str>>,
@@ -772,14 +776,25 @@ impl ContainerExt for SegmentedControl {}
 impl Component for SegmentedControl {
     fn render(&self) -> impl IntoElement {
         let fill = super::layout::use_fill();
-        let stacked = self.options.len() > 2 && use_environment().clamped_text_scale() > 1.5;
+        let mut width = use_state(|| None::<f32>);
+        let count = self.options.len();
+        let size = TextRole::Detail.style().size * use_environment().clamped_text_scale();
+        let widths: Vec<f32> = self
+            .options
+            .iter()
+            .map(|text| fit::ems(text).mul_add(size, SEGMENT_INSET))
+            .collect();
+        let columns = width().map_or(count, |width| {
+            fit::columns(&widths, 2f32.mul_add(-Space::XS, width))
+        });
+        let rows = count > columns;
         let height = TextRole::Detail.control_height(Dimen::SEGMENTED);
-        let segments = self.options.iter().enumerate().map(|(index, text)| {
+        let mut segments = self.options.iter().enumerate().map(|(index, text)| {
             Segment {
                 label: text.clone(),
                 selected: index == self.selected,
                 enabled: !self.disabled.contains(&index),
-                stacked: stacked.then_some(Space::XS.mul_add(-2., height)),
+                row: rows.then_some(Space::XS.mul_add(-2., height)),
                 style: self.style,
                 on_press: self
                     .on_select
@@ -788,18 +803,39 @@ impl Component for SegmentedControl {
             }
             .into_element()
         });
-        if stacked {
+        let measure = move |e: Event<SizedEventData>| {
+            width.set_if_modified(Some(e.area.width()));
+        };
+        if rows {
+            let lines: Vec<Element> = (0..count.div_ceil(columns.max(1)))
+                .map(|line| {
+                    let cells: Vec<Element> = segments.by_ref().take(columns).collect();
+                    // A short last row keeps the column width.
+                    let empty = columns - cells.len();
+                    rect()
+                        .key(line)
+                        .width(Size::fill())
+                        .horizontal()
+                        .content(Content::flex())
+                        .children(cells)
+                        .children((0..empty).map(|_| rect().width(Size::flex(1.)).into_element()))
+                        .into_element()
+                })
+                .collect();
             return rect()
                 .layout(self.layout.clone())
+                .height(Size::auto())
+                .on_sized(measure)
                 .padding(Space::XS)
                 .spacing(Space::XS)
                 .corner_radius(height / 2.)
                 .background(fill)
                 .a11y_role(AccessibilityRole::RadioGroup)
-                .children(segments);
+                .children(lines);
         }
         rect()
             .layout(self.layout.clone())
+            .on_sized(measure)
             .height(Size::px(height))
             .padding(Space::XS)
             .horizontal()
@@ -816,8 +852,8 @@ struct Segment {
     label: Cow<'static, str>,
     selected: bool,
     enabled: bool,
-    /// Height of the segment when the options stack one a row.
-    stacked: Option<f32>,
+    /// Height of the segment when the options take several rows.
+    row: Option<f32>,
     style: SegmentedStyle,
     on_press: Option<Action>,
 }
@@ -832,13 +868,9 @@ impl Component for Segment {
             (false, _) if press.active() => (palette.surface_raised, palette.ink_muted),
             (false, _) => (palette.surface_raised.with_a(0), palette.ink_subtle),
         };
-        let (width, height) = self
-            .stacked
-            .map_or((Size::flex(1.), Size::fill()), |height| {
-                (Size::fill(), Size::px(height))
-            });
+        let height = self.row.map_or(Size::fill(), Size::px);
         let body = rect()
-            .width(width)
+            .width(Size::flex(1.))
             .height(height)
             .center()
             .corner_radius(16.)

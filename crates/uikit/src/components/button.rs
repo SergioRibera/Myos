@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use freya::prelude::*;
 
 use super::Action;
+use super::fit;
 use super::layout::strut;
 use super::press::use_press;
 use super::states::Spinner;
@@ -231,6 +232,28 @@ fn within_target(body: Rect, layout: &LayoutData, height: f32, target: f32) -> R
         )
 }
 
+impl Button {
+    /// The label: centered lines when the caller set a width, else one line
+    /// while it fits in a row of the window.
+    fn text(&self, role: TextRole, ink: Color, padding: f32, wraps: bool) -> Label {
+        let text = label().text(self.label.clone()).text_role(role).color(ink);
+        if wraps {
+            text.width(Size::fill())
+                .text_align(TextAlign::Center)
+                .max_lines(fit::use_lines(2))
+                .text_overflow(TextOverflow::Ellipsis)
+        } else if fit::use_overflows_row(
+            &self.label,
+            role.style().size * use_environment().clamped_text_scale(),
+            2. * padding,
+        ) {
+            text.max_lines(3).text_overflow(TextOverflow::Ellipsis)
+        } else {
+            text.max_lines(1)
+        }
+    }
+}
+
 impl Component for Button {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
@@ -261,7 +284,8 @@ impl Component for Button {
         // Width, margin and position come from the caller; height and
         // padding belong to the size variant. A text-only button given a
         // width (as `.expanded()`) wraps a long label to two centered lines
-        // and grows instead of overflowing; others keep one line.
+        // and grows instead of overflowing; others keep one line while it fits
+        // in a row of the window.
         let start = if self.loading {
             Some(
                 Spinner::new()
@@ -279,18 +303,7 @@ impl Component for Button {
         };
         let wraps =
             start.is_none() && !matches!(self.layout.layout.width, Size::Inner | Size::FillMinimum);
-        let text = label()
-            .text(self.label.clone())
-            .text_role(role)
-            .color(colors.ink);
-        let text = if wraps {
-            text.width(Size::fill())
-                .text_align(TextAlign::Center)
-                .max_lines(2)
-                .text_overflow(TextOverflow::Ellipsis)
-        } else {
-            text.max_lines(1)
-        };
+        let text = self.text(role, colors.ink, padding, wraps);
         let content = rect()
             .horizontal()
             .cross_align(Alignment::Center)

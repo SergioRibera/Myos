@@ -555,8 +555,7 @@ impl Component for UnderlineTabs {
         let palette = use_theme().palette;
         rect()
             .width(Size::fill())
-            .horizontal()
-            .spacing(Space::XXXL)
+            .height(Size::px(Dimen::ICON_BUTTON))
             .border(
                 Border::new()
                     .fill(palette.line)
@@ -564,7 +563,16 @@ impl Component for UnderlineTabs {
                     .alignment(BorderAlignment::Inner),
             )
             .a11y_role(AccessibilityRole::TabList)
-            .children(self.tabs.iter().cloned().map(IntoElement::into_element))
+            // Tabs past the edge scroll into reach.
+            .child(
+                ScrollView::new()
+                    .direction(Direction::Horizontal)
+                    .show_scrollbar(false)
+                    .width(Size::fill())
+                    .height(Size::fill())
+                    .spacing(Space::XXXL)
+                    .children(self.tabs.iter().cloned().map(IntoElement::into_element)),
+            )
     }
 }
 

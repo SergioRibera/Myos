@@ -7,9 +7,11 @@ use freya::prelude::*;
 
 use super::Action;
 use super::badge::{Avatar, Signal};
+use super::fit;
 use super::layout::strut;
 use super::press::use_press;
 use super::switch::Switch;
+use crate::environment::use_environment;
 use crate::environment::{Density, use_row_density};
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
@@ -243,6 +245,9 @@ impl ListRow {
     }
 }
 
+/// Padding, icon and chevron beside the title and value of a row.
+const VALUE_INSET: f32 = 60.;
+
 impl ListRow {
     fn leading_element(&self, palette: &Palette) -> Option<Element> {
         self.leading.clone().map(|leading| match leading {
@@ -290,6 +295,33 @@ impl ListRow {
         }
     }
 
+    /// Large text may leave no room for two columns: the value then goes
+    /// under the title.
+    fn stacks(&self) -> bool {
+        let scale = use_environment().clamped_text_scale();
+        scale >= fit::STACKED_FROM
+            && self.value.as_ref().is_some_and(|value| {
+                fit::use_overflows_row(
+                    &format!("{} {value}", self.title),
+                    TextRole::BodyStrong.style().size * scale,
+                    VALUE_INSET,
+                )
+            })
+    }
+
+    /// The value, on the trailing side or under the title.
+    fn value_element(&self, palette: &Palette) -> Option<Label> {
+        self.value.clone().map(|value| {
+            label()
+                .text(value)
+                .text_role(TextRole::Detail)
+                .font_weight(600)
+                .color(palette.ink_subtle)
+                .max_lines(fit::use_lines(2))
+                .text_overflow(TextOverflow::Ellipsis)
+        })
+    }
+
     fn trailing_element(&self, palette: &Palette) -> Option<Element> {
         match &self.trailing {
             Trailing::None => None,
@@ -330,6 +362,12 @@ impl Component for ListRow {
             palette.ink
         };
         let leading = self.leading_element(palette);
+        let value = self.value_element(palette);
+        let (value, value_below) = if self.stacks() {
+            (None, value)
+        } else {
+            (value.map(|value| value.max_width(Size::percent(40.))), None)
+        };
         let text = rect()
             .width(Size::flex(1.))
             .spacing(2.)
@@ -340,9 +378,10 @@ impl Component for ListRow {
                     .text_role(TextRole::BodyStrong)
                     .font_weight(if self.subtitle.is_some() { 700 } else { 600 })
                     .color(ink)
-                    .max_lines(2)
+                    .max_lines(fit::use_lines(3))
                     .text_overflow(TextOverflow::Ellipsis),
             )
+            .maybe_child(value_below)
             .maybe_child(self.subtitle.clone().map(|subtitle| {
                 label()
                     .width(Size::fill())
@@ -352,19 +391,9 @@ impl Component for ListRow {
                         self.subtitle_signal
                             .map_or(palette.ink_subtle, |signal| signal.ink(palette)),
                     )
-                    .max_lines(2)
+                    .max_lines(fit::use_lines(6))
                     .text_overflow(TextOverflow::Ellipsis)
             }));
-        let value = self.value.clone().map(|value| {
-            label()
-                .max_width(Size::percent(40.))
-                .text(value)
-                .text_role(TextRole::Detail)
-                .font_weight(600)
-                .color(palette.ink_subtle)
-                .max_lines(1)
-                .text_overflow(TextOverflow::Ellipsis)
-        });
         let trailing = self.trailing_element(palette);
         let outline = self.selected.then(|| {
             Border::new()

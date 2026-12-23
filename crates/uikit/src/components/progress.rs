@@ -8,7 +8,9 @@ use freya::engine::prelude::{Paint, PaintCap, PaintStyle, PathEffect, Rect as Sk
 use freya::prelude::*;
 
 use super::Action;
+use super::fit;
 use super::press::use_press;
+use crate::environment::use_environment;
 use crate::motion::{use_number_transition, use_press_fill};
 use crate::responsive::{WidthClass, use_width_class};
 use crate::theme::use_theme;
@@ -134,6 +136,22 @@ impl Component for ProgressRing {
             }
         });
         let large = size >= 96.;
+        let scale = use_environment().clamped_text_scale();
+        // The text sits inside the hole of the ring; the caption, off its
+        // middle, has less room.
+        let hole = 2f32.mul_add(-stroke, size);
+        let figure = self.center.as_deref().map(|text| {
+            let role = if large {
+                TextRole::Headline
+            } else {
+                TextRole::BodyStrong
+            };
+            fit::font_size(text, role.style().size * scale, hole * 0.88).min(hole * 0.42)
+        });
+        let small = self.caption.as_deref().map(|text| {
+            let size = TextRole::Label.style().size * scale;
+            fit::font_size(text, size, hole * 0.78).min(hole * 0.24)
+        });
         rect()
             .width(Size::px(size))
             .height(Size::px(size))
@@ -153,6 +171,9 @@ impl Component for ProgressRing {
                     } else {
                         TextRole::BodyStrong
                     })
+                    .maybe(figure.is_some(), |el| {
+                        el.font_size(figure.unwrap_or_default())
+                    })
                     .font_weight(800)
                     .font_tabular()
                     .color(palette.ink)
@@ -162,6 +183,9 @@ impl Component for ProgressRing {
                 label()
                     .text(caption)
                     .text_role(TextRole::Label)
+                    .maybe(small.is_some(), |el| {
+                        el.font_size(small.unwrap_or_default())
+                    })
                     .letter_spacing(0.)
                     .font_weight(600)
                     .color(palette.ink_subtle)

@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use freya::prelude::*;
 
 use super::Action;
+use super::fit;
 use super::press::use_press;
 use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
@@ -169,9 +170,19 @@ impl Component for Chip {
             ChipKind::Neutral | ChipKind::Selected => None,
         };
         let height = TextRole::Tag.control_height(Dimen::CHIP);
+        let text = self.count.map_or_else(
+            || self.label.clone(),
+            |count| Cow::Owned(format!("{} {count}", self.label)),
+        );
+        // One line keeps the label's own width, so a row of chips wraps
+        // instead of squeezing the last one.
+        let size = TextRole::Tag.style().size * use_environment().clamped_text_scale();
+        let long = fit::use_overflows_row(&text, size, 2. * Space::MD);
         let body = rect()
-            .height(Size::px(height))
-            .padding((0., Space::MD))
+            // A chip as wide as a row goes to a row of its own.
+            .maybe(long, |el| el.width(Size::px(fit::use_row())))
+            .maybe(!long, |el| el.height(Size::px(height)))
+            .padding((if long { Space::XS } else { 0. }, Space::MD))
             .horizontal()
             .cross_align(Alignment::Center)
             .spacing(6.)
@@ -191,13 +202,11 @@ impl Component for Chip {
             }))
             .child(
                 label()
-                    .text(self.count.map_or_else(
-                        || self.label.clone(),
-                        |count| Cow::Owned(format!("{} {count}", self.label)),
-                    ))
+                    .text(text)
                     .text_role(TextRole::Tag)
                     .color(ink)
-                    .max_lines(1),
+                    .max_lines(if long { 3 } else { 1 })
+                    .maybe(long, |l| l.text_overflow(TextOverflow::Ellipsis)),
             );
         let role = if self.on_press.is_some() {
             AccessibilityRole::Button
