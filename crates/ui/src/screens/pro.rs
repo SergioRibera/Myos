@@ -446,11 +446,10 @@ impl Component for ProSignedOut {
                 common::t("pro-signed-out-body"),
             )
             .art(ui::EmptyArt::Icon(IconName::Users))
+            .action(common::t("pro-sign-in"), None, move || {
+                nav.write().open(crate::nav::Sheet::SignIn);
+            })
             .into_element(),
-            ui::Button::primary(common::t("pro-sign-in"))
-                .size(ui::ButtonSize::Large)
-                .on_press(move || nav.write().open(crate::nav::Sheet::SignIn))
-                .into_element(),
         ];
         children.extend(personal_switch(class));
         common::page(children)
