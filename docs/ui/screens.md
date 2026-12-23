@@ -265,6 +265,15 @@ phone at 200 % text (`tests/screens.rs`).
 - `tests/flow.rs` (D1): the weekly groups card with its legend; the
   pointer over the front figure shows a muscle's sets and range, and the
   popover leaves with it.
+- `tests/loading.rs`: the loading state of every screen that reads the
+  server, drawn while the read is held back (`support::Deferred`, an
+  executor that queues jobs until released, after a sign-in against
+  `support::server::TestServer`): the account and professionals settings,
+  R1's pending routines, R5's link uses, R6's routine and invitation
+  previews (an organization's invitation reads nothing until joined);
+  both themes, three widths and 200 % text, as
+  `<screen>-loading-<theme>-<width>.png`. Device reads are synchronous and
+  have no loading state.
 - `tests/catalog.rs`: language parity and every id used exists.
 - `tests/screens.rs` (check-in, cycle, suggestions): Hoy with the check-in
   not yet, imported sleep only, done; the sheet in each of those, an

@@ -8,6 +8,8 @@
     reason = "items shared by test binaries through `mod support`"
 )]
 
+pub mod server;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -1375,6 +1377,68 @@ pub fn start_threaded(name: &str, seed_with: Seed, theme: Theme, base: &str) -> 
         CatalogFile::Current,
         Arc::new(myos_app::platform::ThreadExecutor),
     )
+}
+
+/// Server work held back while it is held: jobs wait in a queue until
+/// [`Deferred::release`], so a screen can be drawn while its read is
+/// still loading. Unheld, jobs run inline.
+#[derive(Default)]
+pub struct Deferred {
+    held: std::sync::atomic::AtomicBool,
+    queue: Mutex<Vec<myos_app::platform::Job>>,
+}
+
+impl Deferred {
+    /// Hold every job from now on.
+    pub fn hold(&self) {
+        self.held.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Run the held jobs and every later one inline.
+    pub fn release(&self) {
+        self.held.store(false, std::sync::atomic::Ordering::SeqCst);
+        let jobs = std::mem::take(&mut *self.queue.lock().expect("lock"));
+        for job in jobs {
+            job();
+        }
+    }
+
+    /// Jobs waiting.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        self.queue.lock().expect("lock").len()
+    }
+}
+
+impl myos_app::platform::Executor for Deferred {
+    fn spawn(&self, _name: &'static str, job: myos_app::platform::Job) {
+        if self.held.load(std::sync::atomic::Ordering::SeqCst) {
+            self.queue.lock().expect("lock").push(job);
+        } else {
+            job();
+        }
+    }
+}
+
+/// [`start_with_server`] whose server work can be held back
+/// ([`Deferred`]): the loading state of every remote read can be drawn.
+pub fn start_deferred(
+    name: &str,
+    seed_with: Seed,
+    theme: Theme,
+    base: &str,
+) -> (Harness, Arc<Deferred>) {
+    let deferred = Arc::new(Deferred::default());
+    let harness = start_on(
+        name,
+        seed_with,
+        theme,
+        base,
+        "es",
+        CatalogFile::Current,
+        deferred.clone(),
+    );
+    (harness, deferred)
 }
 
 fn start_with(
