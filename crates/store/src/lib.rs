@@ -58,7 +58,7 @@ pub use replication::{
     PAYLOAD_VERSION, PROTO, PullPage, PushBatch, PushOp, PushOutcome, PushResponse, PushResult,
     RemoteRow, STREAM_OWN, SyncReport, Transport,
 };
-pub use routines::{RoutineSummary, ShareToken, StarterRoutine, StoredRoutine};
+pub use routines::{RoutineActivity, RoutineSummary, ShareToken, StarterRoutine, StoredRoutine};
 pub use sync::{Entity, Op, OutboxEntry};
 pub use training::{LiveSession, SessionDraft, SessionTimes, SessionsRead, SetsRead, StoredSet};
 pub use wellbeing::{CycleUnavailable, MAX_STATUS_DAYS, Rows};

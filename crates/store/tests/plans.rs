@@ -127,6 +127,7 @@ fn custom_foods_round_trip() {
 fn routine_content(sets: u16) -> RoutineContent {
     RoutineContent {
         days: vec![RoutineDay {
+            id: myos_core::id::Id::generate(),
             name: "Empuje".into(),
             blocks: vec![RoutineBlock {
                 kind: BlockKind::Superset,
@@ -141,6 +142,7 @@ fn routine_content(sets: u16) -> RoutineContent {
                     load: Mass::from_kg(50.0),
                     progression: Progression::DoubleProgression,
                     step: Mass::from_kg(2.5),
+                    note: None,
                 }],
             }],
         }],

@@ -14,7 +14,6 @@ use myos_api::links::{AcceptLink, AddGrant, AuditEntry, GrantRequest, LinkInfo, 
 use myos_api::{CycleLevel, GrantCategory, Secret};
 use myos_core::id::Id;
 use myos_core::nutrition::PlanHeader;
-use myos_core::routine::FollowMode;
 
 use crate::Core;
 use crate::backend::Backend;
@@ -268,9 +267,9 @@ impl<B: Backend> Consent<B> {
                     }
                 })?;
                 let routine = self.core.db.write("receive routine", |store| {
-                    store.receive_routine(
+                    store.receive_delivered_routine(
                         &delivery.title,
-                        FollowMode::Copy,
+                        delivery.professional_id,
                         Id::from(delivery.id),
                         &content,
                     )

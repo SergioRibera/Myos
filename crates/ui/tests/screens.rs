@@ -254,7 +254,7 @@ fn logging() {
     cardio.plan(exercise(support::RUN));
     draw(&live, "live-cardio-planned", &cardio);
     let fresh = start("live-empty", Seed::Trained, Theme::Dark);
-    fresh.core.training().start_session(None).expect("session");
+    fresh.core.training().start_session().expect("session");
     draw(&fresh, "live-empty", &at(Tab::Today, &[Route::Live]));
     let trained = start("summary", Seed::Trained, Theme::Dark);
     let monday = jiff::civil::date(2026, 11, 16);

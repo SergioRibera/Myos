@@ -79,6 +79,8 @@ pub struct LiveSession {
     pub started_at: Timestamp,
     /// The routine version it follows, if any.
     pub routine_version: Option<myos_core::routine::RoutineVersionId>,
+    /// The day of that routine it follows, when it said.
+    pub routine_day: Option<myos_core::routine::RoutineDayId>,
 }
 
 /// When a session started and ended.
@@ -430,12 +432,14 @@ impl Store {
         Ok(Id::from(id))
     }
 
-    /// Start a session from a routine version: sets logged with
-    /// [`Store::log_routine_set`] then count toward its adherence.
+    /// Start a session from a routine version, following `day` of it when
+    /// given: sets logged with [`Store::log_routine_set`] then count toward
+    /// its adherence.
     pub fn start_routine_session(
         &mut self,
         draft: SessionDraft,
         version: myos_core::routine::RoutineVersionId,
+        day: Option<myos_core::routine::RoutineDayId>,
     ) -> Result<SessionId, Error> {
         let id = self.write(|tx, stamp| {
             let id = insert_session(
@@ -449,8 +453,13 @@ impl Store {
                 stamp,
             )?;
             tx.execute(
-                "UPDATE workout_session SET routine_version_id = ?2 WHERE id = ?1",
-                params![blob(id), blob(version.uuid())],
+                "UPDATE workout_session SET routine_version_id = ?2, routine_day_id = ?3
+                 WHERE id = ?1",
+                params![
+                    blob(id),
+                    blob(version.uuid()),
+                    day.map(|day| *day.uuid().as_bytes())
+                ],
             )?;
             // Queued again so the payload carries the routine.
             sync::enqueue(tx, Entity::WorkoutSession, id, Op::Upsert, stamp)?;
@@ -689,7 +698,7 @@ impl Store {
         let row = self
             .conn()
             .query_row(
-                "SELECT id, day, started_at, routine_version_id FROM workout_session
+                "SELECT id, day, started_at, routine_version_id, routine_day_id FROM workout_session
                  WHERE deleted_at IS NULL AND ended_at IS NULL AND import_batch_id IS NULL
                    AND started_at >= ?1
                  ORDER BY started_at DESC, id DESC LIMIT 1",
@@ -700,11 +709,12 @@ impl Store {
                         row.get::<_, i64>(1)?,
                         row.get::<_, i64>(2)?,
                         row.get::<_, Option<[u8; 16]>>(3)?,
+                        row.get::<_, Option<[u8; 16]>>(4)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((id, day, started_at, version)) = row else {
+        let Some((id, day, started_at, version, routine_day)) = row else {
             return Ok(None);
         };
         Ok(Some(LiveSession {
@@ -713,6 +723,38 @@ impl Store {
             started_at: Timestamp::from_millisecond(started_at)
                 .map_err(|_| Error::OutOfRange("started_at"))?,
             routine_version: version.map(|version| Id::from(Uuid::from_bytes(version))),
+            routine_day: routine_day.map(|day| Id::from(Uuid::from_bytes(day))),
+        }))
+    }
+
+    /// The routine version and day a session follows (`None` for a session
+    /// that follows none).
+    pub fn session_routine(
+        &self,
+        session: SessionId,
+    ) -> Result<
+        Option<(
+            myos_core::routine::RoutineVersionId,
+            Option<myos_core::routine::RoutineDayId>,
+        )>,
+        Error,
+    > {
+        type Routine = (Option<[u8; 16]>, Option<[u8; 16]>);
+        let row: Option<Routine> = self
+            .conn()
+            .query_row(
+                "SELECT routine_version_id, routine_day_id FROM workout_session
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                [blob(session.uuid())],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let (version, day) = row.ok_or(Error::NotFound("session"))?;
+        Ok(version.map(|version| {
+            (
+                Id::from(Uuid::from_bytes(version)),
+                day.map(|day| Id::from(Uuid::from_bytes(day))),
+            )
         }))
     }
 

@@ -6,8 +6,9 @@
 
 use std::time::Duration;
 
-use crate::exercise::ExerciseId;
+use crate::exercise::{ExerciseId, ExerciseLookup};
 use crate::id::Id;
+use crate::muscle::{Muscle, MuscleRole};
 use crate::session::{Rir, Rpe};
 use crate::units::Mass;
 
@@ -20,6 +21,10 @@ pub type RoutineVersionId = Id<RoutineContent>;
 /// Identifier of an item inside a routine, stable across versions so logged
 /// sets can point at what they fulfilled.
 pub type RoutineItemId = Id<RoutineItem>;
+
+/// Identifier of a day inside a routine, stable across versions so a
+/// session can say which day it followed.
+pub type RoutineDayId = Id<RoutineDay>;
 
 /// Marker for routine ids.
 #[derive(Debug, Clone, Copy)]
@@ -112,6 +117,27 @@ pub struct RoutineItem {
     pub progression: Progression,
     /// Load step for load-based progressions.
     pub step: Option<Mass>,
+    /// What to keep in mind ("pausa abajo", "agarre neutro").
+    pub note: Option<String>,
+}
+
+impl RoutineItem {
+    /// `sets` working sets of `exercise` with no other target.
+    #[must_use]
+    pub fn new(exercise: ExerciseId, sets: u16) -> Self {
+        Self {
+            id: Id::generate(),
+            exercise,
+            sets,
+            reps: None,
+            effort: None,
+            rest: None,
+            load: None,
+            progression: Progression::None,
+            step: None,
+            note: None,
+        }
+    }
 }
 
 /// Exercises performed together.
@@ -126,8 +152,10 @@ pub struct RoutineBlock {
 }
 
 /// One training day of a routine.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoutineDay {
+    /// Stable id across versions.
+    pub id: RoutineDayId,
     /// Day name ("Empuje", "Piernas").
     pub name: String,
     /// Blocks, in order.
@@ -258,5 +286,427 @@ impl RoutineAdherence {
             days: u16::try_from(content.days.len()).unwrap_or(u16::MAX),
             sets_bp,
         }
+    }
+}
+
+/// Longest routine or day name, in characters.
+pub const MAX_NAME_CHARS: usize = 120;
+/// Longest item note, in characters.
+pub const MAX_NOTE_CHARS: usize = 500;
+
+/// Which way an item moves in a day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Move {
+    /// Toward the start of the day.
+    Up,
+    /// Toward the end of the day.
+    Down,
+}
+
+/// Where an item sits in a day: its block and its place in the block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ItemPlace {
+    /// Block index.
+    pub block: usize,
+    /// Index inside the block.
+    pub index: usize,
+}
+
+impl RoutineDay {
+    /// An empty day named `name` with a fresh id.
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            id: Id::generate(),
+            name: name.into(),
+            blocks: Vec::new(),
+        }
+    }
+
+    /// Every item of the day, in order.
+    pub fn items(&self) -> impl Iterator<Item = &RoutineItem> + '_ {
+        self.blocks.iter().flat_map(|block| &block.items)
+    }
+
+    /// Where `item` is.
+    #[must_use]
+    pub fn place(&self, item: RoutineItemId) -> Option<ItemPlace> {
+        self.blocks.iter().enumerate().find_map(|(block, items)| {
+            items
+                .items
+                .iter()
+                .position(|candidate| candidate.id == item)
+                .map(|index| ItemPlace { block, index })
+        })
+    }
+
+    /// The item `item`, to change its targets.
+    pub fn item_mut(&mut self, item: RoutineItemId) -> Option<&mut RoutineItem> {
+        self.blocks
+            .iter_mut()
+            .flat_map(|block| &mut block.items)
+            .find(|candidate| candidate.id == item)
+    }
+
+    /// Append `items`, each in a block of its own.
+    pub fn push(&mut self, items: impl IntoIterator<Item = RoutineItem>) {
+        self.blocks
+            .extend(items.into_iter().map(|item| RoutineBlock {
+                kind: BlockKind::Single,
+                rest: None,
+                items: vec![item],
+            }));
+    }
+
+    /// Remove `item`; a superset left with one exercise becomes a single
+    /// block, an empty block goes away. `false` when it was not here.
+    pub fn remove(&mut self, item: RoutineItemId) -> bool {
+        let Some(place) = self.place(item) else {
+            return false;
+        };
+        self.blocks[place.block].items.remove(place.index);
+        self.tidy();
+        true
+    }
+
+    /// Move `item` one step. A single block swaps with its neighbour block
+    /// (a whole superset moves past it as one); inside a superset the item
+    /// swaps with its neighbour, and at the superset's edge it leaves the
+    /// superset to stand on its own just outside it. `false` when it cannot
+    /// move further.
+    pub fn move_item(&mut self, item: RoutineItemId, direction: Move) -> bool {
+        let Some(place) = self.place(item) else {
+            return false;
+        };
+        let len = self.blocks[place.block].items.len();
+        let moved = if len == 1 {
+            match direction {
+                Move::Up if place.block > 0 => {
+                    self.blocks.swap(place.block, place.block - 1);
+                    true
+                }
+                Move::Down if place.block + 1 < self.blocks.len() => {
+                    self.blocks.swap(place.block, place.block + 1);
+                    true
+                }
+                Move::Up | Move::Down => false,
+            }
+        } else {
+            match direction {
+                Move::Up if place.index > 0 => {
+                    self.blocks[place.block]
+                        .items
+                        .swap(place.index, place.index - 1);
+                }
+                Move::Down if place.index + 1 < len => {
+                    self.blocks[place.block]
+                        .items
+                        .swap(place.index, place.index + 1);
+                }
+                Move::Up | Move::Down => {
+                    let alone = self.blocks[place.block].items.remove(place.index);
+                    let at = match direction {
+                        Move::Up => place.block,
+                        Move::Down => place.block + 1,
+                    };
+                    self.blocks.insert(
+                        at,
+                        RoutineBlock {
+                            kind: BlockKind::Single,
+                            rest: None,
+                            items: vec![alone],
+                        },
+                    );
+                }
+            }
+            true
+        };
+        self.tidy();
+        moved
+    }
+
+    /// Move block `from` to position `to` (dragging a row; a superset moves
+    /// as one). Out-of-range positions are clamped; `false` when nothing
+    /// moved.
+    pub fn move_block(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.blocks.len() {
+            return false;
+        }
+        let to = to.min(self.blocks.len() - 1);
+        if from == to {
+            return false;
+        }
+        let block = self.blocks.remove(from);
+        self.blocks.insert(to, block);
+        true
+    }
+
+    /// Join block `block` with the next one into a superset. `false` when
+    /// there is no next block.
+    pub fn group_with_next(&mut self, block: usize) -> bool {
+        if block + 1 >= self.blocks.len() {
+            return false;
+        }
+        let next = self.blocks.remove(block + 1);
+        let joined = &mut self.blocks[block];
+        joined.items.extend(next.items);
+        joined.kind = BlockKind::Superset;
+        true
+    }
+
+    /// Split block `block` into one block per exercise. `false` when it
+    /// already was a single exercise.
+    pub fn ungroup(&mut self, block: usize) -> bool {
+        let Some(joined) = self.blocks.get(block) else {
+            return false;
+        };
+        if joined.items.len() < 2 {
+            return false;
+        }
+        let joined = self.blocks.remove(block);
+        for (offset, item) in joined.items.into_iter().enumerate() {
+            self.blocks.insert(
+                block + offset,
+                RoutineBlock {
+                    kind: BlockKind::Single,
+                    rest: None,
+                    items: vec![item],
+                },
+            );
+        }
+        true
+    }
+
+    /// Set equivalents the day's working sets give each muscle [estimate]:
+    /// each item's sets times its exercise's share on the muscle
+    /// (stabilizers count nothing), the way the starter routine counts its
+    /// plan. Exercises `lookup` does not know count nothing. Largest first.
+    #[must_use]
+    pub fn planned_volume(&self, lookup: &(impl ExerciseLookup + ?Sized)) -> Vec<(Muscle, f64)> {
+        let mut volume: std::collections::BTreeMap<Muscle, u64> = std::collections::BTreeMap::new();
+        for item in self.items() {
+            let Some(exercise) = lookup.exercise(item.exercise) else {
+                continue;
+            };
+            for target in &exercise.targets {
+                if target.role == MuscleRole::Stabilizer {
+                    continue;
+                }
+                *volume.entry(target.muscle).or_default() +=
+                    u64::from(item.sets) * u64::from(target.share().basis_points());
+            }
+        }
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "set counts times basis points stay far below 2^52"
+        )]
+        let mut out: Vec<(Muscle, f64)> = volume
+            .into_iter()
+            .map(|(muscle, bp)| (muscle, bp as f64 / 10_000.0))
+            .collect();
+        out.sort_by(|a, b| b.1.total_cmp(&a.1));
+        out
+    }
+
+    fn tidy(&mut self) {
+        self.blocks.retain(|block| !block.items.is_empty());
+        for block in &mut self.blocks {
+            if block.items.len() == 1 {
+                block.kind = BlockKind::Single;
+            }
+        }
+    }
+}
+
+/// Something that keeps a routine from being saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RoutineProblem {
+    /// The routine has no name.
+    NameEmpty,
+    /// The name is longer than [`MAX_NAME_CHARS`].
+    NameTooLong,
+    /// The routine has no days.
+    NoDays,
+    /// A day has no exercises.
+    EmptyDay(RoutineDayId),
+    /// A day's name is longer than [`MAX_NAME_CHARS`].
+    DayNameTooLong(RoutineDayId),
+    /// An item's note is longer than [`MAX_NOTE_CHARS`].
+    NoteTooLong(RoutineItemId),
+    /// An item has no sets.
+    NoSets(RoutineItemId),
+    /// An item's rep range goes down.
+    RepsReversed(RoutineItemId),
+}
+
+impl RoutineContent {
+    /// Index of day `day`.
+    #[must_use]
+    pub fn day_index(&self, day: RoutineDayId) -> Option<usize> {
+        self.days.iter().position(|candidate| candidate.id == day)
+    }
+
+    /// What keeps this content, saved as `name`, from being a routine one
+    /// can follow; empty when it can be saved.
+    #[must_use]
+    pub fn problems(&self, name: &str) -> Vec<RoutineProblem> {
+        let mut problems = Vec::new();
+        let name_chars = name.trim().chars().count();
+        if name_chars == 0 {
+            problems.push(RoutineProblem::NameEmpty);
+        } else if name_chars > MAX_NAME_CHARS {
+            problems.push(RoutineProblem::NameTooLong);
+        }
+        if self.days.is_empty() {
+            problems.push(RoutineProblem::NoDays);
+        }
+        for day in &self.days {
+            if day.name.chars().count() > MAX_NAME_CHARS {
+                problems.push(RoutineProblem::DayNameTooLong(day.id));
+            }
+            if day.blocks.iter().all(|block| block.items.is_empty()) {
+                problems.push(RoutineProblem::EmptyDay(day.id));
+            }
+            for item in day.items() {
+                if item.sets == 0 {
+                    problems.push(RoutineProblem::NoSets(item.id));
+                }
+                if item.reps.is_some_and(|(min, max)| min > max) {
+                    problems.push(RoutineProblem::RepsReversed(item.id));
+                }
+                if item
+                    .note
+                    .as_deref()
+                    .is_some_and(|note| note.chars().count() > MAX_NOTE_CHARS)
+                {
+                    problems.push(RoutineProblem::NoteTooLong(item.id));
+                }
+            }
+        }
+        problems
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(n: u128) -> RoutineItem {
+        let mut item = RoutineItem::new(Id::from(uuid::Uuid::from_u128(n)), 3);
+        item.id = Id::from(uuid::Uuid::from_u128(100 + n));
+        item
+    }
+
+    fn order(day: &RoutineDay) -> Vec<(u128, BlockKind)> {
+        day.blocks
+            .iter()
+            .flat_map(|block| {
+                block
+                    .items
+                    .iter()
+                    .map(move |item| (item.exercise.uuid().as_u128(), block.kind))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn supersets_group_move_as_one_and_split() {
+        let mut day = RoutineDay::new("B");
+        day.push([item(1), item(2), item(3), item(4)]);
+        assert!(day.group_with_next(1));
+        assert_eq!(
+            order(&day),
+            [
+                (1, BlockKind::Single),
+                (2, BlockKind::Superset),
+                (3, BlockKind::Superset),
+                (4, BlockKind::Single)
+            ]
+        );
+        // A single block jumps the whole superset.
+        assert!(day.move_item(item(4).id, Move::Up));
+        assert_eq!(order(&day)[1], (4, BlockKind::Single));
+        // Inside the superset the item swaps; at its edge it leaves.
+        assert!(day.move_item(item(3).id, Move::Up));
+        assert_eq!(
+            order(&day)[2..4],
+            [(3, BlockKind::Superset), (2, BlockKind::Superset)]
+        );
+        assert!(day.move_item(item(2).id, Move::Down));
+        assert_eq!(
+            order(&day),
+            [
+                (1, BlockKind::Single),
+                (4, BlockKind::Single),
+                (3, BlockKind::Single),
+                (2, BlockKind::Single)
+            ],
+            "a superset of one is a single block again"
+        );
+        assert!(!day.move_item(item(1).id, Move::Up), "nowhere to go");
+        assert!(day.group_with_next(0));
+        assert!(day.move_block(0, 5), "a drag past the end lands last");
+        assert_eq!(
+            order(&day)[2..],
+            [(1, BlockKind::Superset), (4, BlockKind::Superset)]
+        );
+        assert!(day.ungroup(2));
+        assert!(!day.ungroup(2));
+        assert!(day.remove(item(1).id));
+        assert_eq!(day.items().count(), 3);
+    }
+
+    #[test]
+    fn a_days_volume_counts_shares_and_skips_stabilizers() {
+        use crate::muscle::MuscleTarget;
+        let row = crate::exercise::Exercise {
+            id: Id::from(uuid::Uuid::from_u128(1)),
+            modality: crate::exercise::Modality::Strength,
+            activity: None,
+            targets: vec![
+                MuscleTarget::new(Muscle::UpperBack, MuscleRole::Primary),
+                MuscleTarget::new(Muscle::Biceps, MuscleRole::Secondary),
+                MuscleTarget::new(Muscle::Abs, MuscleRole::Stabilizer),
+            ],
+            movement: crate::movement::MovementSet::EMPTY,
+            equipment: crate::equipment::EquipmentSet::EMPTY,
+            level: None,
+        };
+        let mut day = RoutineDay::new("B");
+        day.push([item(1), item(9)]);
+        let volume = day.planned_volume(&[row][..]);
+        assert_eq!(
+            volume.len(),
+            2,
+            "unknown exercises and stabilizers count nothing"
+        );
+        assert_eq!(volume[0], (Muscle::UpperBack, 3.0));
+        assert!(volume[1].1 > 0.0 && volume[1].1 < 3.0);
+    }
+
+    #[test]
+    fn problems_name_what_blocks_saving() {
+        let mut content = RoutineContent::default();
+        assert_eq!(
+            content.problems(" "),
+            [RoutineProblem::NameEmpty, RoutineProblem::NoDays]
+        );
+        let mut day = RoutineDay::new("A");
+        let empty = day.id;
+        content.days.push(day.clone());
+        day = RoutineDay::new("B");
+        let mut bad = item(1);
+        bad.reps = Some((10, 8));
+        bad.note = Some("x".repeat(MAX_NOTE_CHARS + 1));
+        day.push([bad.clone()]);
+        content.days.push(day);
+        assert_eq!(
+            content.problems("PPL"),
+            [
+                RoutineProblem::EmptyDay(empty),
+                RoutineProblem::RepsReversed(bad.id),
+                RoutineProblem::NoteTooLong(bad.id)
+            ]
+        );
     }
 }

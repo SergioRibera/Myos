@@ -337,7 +337,7 @@ pub fn start_session(shell: &crate::context::Shell, mut nav: State<Nav>) {
     let training = shell.core().training();
     let live = training.live_session().ok().flatten();
     if live.is_none()
-        && let Err(err) = training.start_session(None)
+        && let Err(err) = training.start_session()
     {
         log::warn!("cannot start a session: {err}");
         shell.haptic(Haptic::Warning);

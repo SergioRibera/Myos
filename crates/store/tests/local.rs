@@ -37,6 +37,7 @@ fn notifications_default_to_all_and_round_trip() {
 fn content() -> RoutineContent {
     RoutineContent {
         days: vec![RoutineDay {
+            id: myos_core::id::Id::generate(),
             name: "A".to_owned(),
             blocks: vec![RoutineBlock {
                 kind: BlockKind::Single,
@@ -51,6 +52,7 @@ fn content() -> RoutineContent {
                     load: Mass::from_kg(80.0),
                     progression: Progression::LinearLoad,
                     step: Mass::from_kg(2.5),
+                    note: None,
                 }],
             }],
         }],

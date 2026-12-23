@@ -211,7 +211,10 @@ pub fn start_first_day(
     let training = shell.core().training();
     let live = training.live_session().ok().flatten();
     if live.is_none() {
-        if let Err(err) = training.start_session(Some(version)) {
+        let Some(first) = content.days.first() else {
+            return;
+        };
+        if let Err(err) = training.start_routine_day(version, first.id) {
             log::warn!("cannot start the routine's first day: {err}");
             shell.haptic(Haptic::Warning);
             return;

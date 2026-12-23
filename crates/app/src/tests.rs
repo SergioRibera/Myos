@@ -56,6 +56,7 @@ fn weigh_in(grams: i64, day: jiff::civil::Date) -> BodyMeasurement {
 fn routine(load_kg: f64) -> RoutineContent {
     RoutineContent {
         days: vec![RoutineDay {
+            id: myos_core::id::Id::generate(),
             name: "A".into(),
             blocks: vec![RoutineBlock {
                 items: vec![RoutineItem {
@@ -68,6 +69,7 @@ fn routine(load_kg: f64) -> RoutineContent {
                     load: Mass::from_kg(load_kg),
                     progression: Progression::None,
                     step: None,
+                    note: None,
                 }],
                 ..RoutineBlock::default()
             }],
@@ -428,13 +430,13 @@ fn logging_a_session_shows_in_history_and_the_session_screen() {
 
     let changes = harness.app.changes();
     let before = changes.version();
-    let session = training.start_session(None).unwrap();
+    let session = training.start_session().unwrap();
     let exercise = Id::generate();
     let set = SetRecord::new(exercise).with_lift(Mass::from_kg(60.0).unwrap(), 8);
     let set_id = training.log_set(session, &set, None).unwrap();
     assert!(changes.version() > before, "writes tell screens to re-read");
     let today = harness.app.core.clock().today();
-    let Screen::Ready(view) = training.session(session, today, None) else {
+    let Screen::Ready(view) = training.session(session, today) else {
         panic!("session")
     };
     assert_eq!(view.groups.len(), 1);
@@ -457,7 +459,7 @@ fn how_a_session_felt_shows_in_history_the_session_and_its_summary() {
     let parts = Parts::new();
     let harness = parts.start();
     let training = harness.app.training();
-    let session = training.start_session(None).unwrap();
+    let session = training.start_session().unwrap();
     let set = SetRecord::new(Id::generate()).with_lift(Mass::from_kg(60.0).unwrap(), 8);
     training.log_set(session, &set, None).unwrap();
     training.end_session(session).unwrap();
@@ -479,7 +481,7 @@ fn how_a_session_felt_shows_in_history_the_session_and_its_summary() {
         panic!("history")
     };
     assert_eq!(history[0].feeling, Some(Feeling::Hard));
-    let Screen::Ready(view) = training.session(session, today, None) else {
+    let Screen::Ready(view) = training.session(session, today) else {
         panic!("session")
     };
     assert_eq!(view.card.feeling, Some(Feeling::Hard));
@@ -488,7 +490,7 @@ fn how_a_session_felt_shows_in_history_the_session_and_its_summary() {
     }
 
     training.set_feeling(session, None).unwrap();
-    let Screen::Ready(view) = training.session(session, today, None) else {
+    let Screen::Ready(view) = training.session(session, today) else {
         panic!("session")
     };
     assert_eq!(view.card.feeling, None, "cleared");
@@ -624,7 +626,8 @@ fn a_routine_day_reports_its_progress() {
     };
     let version = view.routine.version;
     let item = content.days[0].blocks[0].items[0].clone();
-    let session = training.start_session(Some(version)).unwrap();
+    let day_id = content.days[0].id;
+    let session = training.start_routine_day(version, day_id).unwrap();
     training
         .log_set(
             session,
@@ -633,11 +636,80 @@ fn a_routine_day_reports_its_progress() {
         )
         .unwrap();
     let today = harness.app.core.clock().today();
-    let Screen::Ready(view) = training.session(session, today, Some((version, 0))) else {
+    let Screen::Ready(view) = training.session(session, today) else {
         panic!("session")
     };
     let plan = view.plan.unwrap();
+    assert_eq!((plan.day_id, plan.days), (day_id, 1));
     assert_eq!((plan.items[0].done, plan.items[0].item.sets), (1, 3));
+    assert_eq!((plan.done_sets(), plan.planned_sets()), (1, 3));
+    assert_eq!(
+        plan.item_for(item.exercise).map(|planned| planned.item.id),
+        Some(item.id)
+    );
+    assert!(
+        training
+            .start_routine_day(version, myos_core::id::Id::generate())
+            .is_err(),
+        "a day the version does not have"
+    );
+}
+
+#[test]
+fn the_routine_list_follows_the_day_last_trained() {
+    use crate::training::RoutineOrigin;
+    let parts = Parts::new();
+    let harness = parts.start();
+    let training = harness.app.training();
+    let mut content = routine(50.0);
+    let mut second = content.days[0].clone();
+    second.id = myos_core::id::Id::generate();
+    second.name = "B".into();
+    second.blocks[0].items[0].id = myos_core::id::Id::generate();
+    content.days.push(second);
+    assert!(
+        training.save_routine_edit(None, " ", &content).is_err(),
+        "no name"
+    );
+    let id = training.save_routine_edit(None, "AB", &content).unwrap();
+    let Screen::Ready(list) = training.routine_list() else {
+        panic!("list")
+    };
+    assert_eq!(list.active, None, "never trained");
+    let card = list.card(id).unwrap().clone();
+    assert_eq!(
+        (card.origin, card.days.len(), card.exercises),
+        (RoutineOrigin::Own, 2, 2)
+    );
+    training
+        .start_routine_day(card.version, card.days[0].id)
+        .unwrap();
+    let Screen::Ready(list) = training.routine_list() else {
+        panic!("list")
+    };
+    let active = list.active.unwrap();
+    assert_eq!((active.routine, active.next_day, active.week), (id, 1, 1));
+    assert_eq!(list.card(id).unwrap().sessions, 1);
+
+    // Renaming alone keeps the version; changed content adds one.
+    training
+        .save_routine_edit(Some(id), "AB 2", &content)
+        .unwrap();
+    let Screen::Ready(view) = training.routine(id) else {
+        panic!("routine")
+    };
+    assert_eq!(
+        (view.routine.name.as_str(), view.routine.number),
+        ("AB 2", 1)
+    );
+    content.days.pop();
+    training
+        .save_routine_edit(Some(id), "AB 2", &content)
+        .unwrap();
+    let Screen::Ready(view) = training.routine(id) else {
+        panic!("routine")
+    };
+    assert_eq!(view.routine.number, 2);
 }
 
 #[test]

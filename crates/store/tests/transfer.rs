@@ -13,6 +13,7 @@ use myos_store::{DatabaseKey, Error, Store};
 fn content(load_kg: f64) -> RoutineContent {
     RoutineContent {
         days: vec![RoutineDay {
+            id: myos_core::id::Id::generate(),
             name: "Push".into(),
             blocks: vec![RoutineBlock {
                 items: vec![RoutineItem {
@@ -25,6 +26,7 @@ fn content(load_kg: f64) -> RoutineContent {
                     load: Mass::from_kg(load_kg),
                     progression: Progression::None,
                     step: None,
+                    note: None,
                 }],
                 ..RoutineBlock::default()
             }],

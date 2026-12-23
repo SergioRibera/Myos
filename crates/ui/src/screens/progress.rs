@@ -368,7 +368,7 @@ impl Component for SessionDetail {
         let view = use_memo(move || {
             let _seen = *revision.read();
             let (session, day) = *key.read();
-            view_shell.core().training().session(session, day, None)
+            view_shell.core().training().session(session, day)
         });
         let settings = use_data(|core| core.settings().view());
         let (units, scale) = match &*settings.read() {

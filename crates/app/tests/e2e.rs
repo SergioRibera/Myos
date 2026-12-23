@@ -413,6 +413,7 @@ fn synced(app: &App<HttpBackend>) {
 fn base_routine() -> RoutineContent {
     RoutineContent {
         days: vec![RoutineDay {
+            id: myos_core::id::Id::generate(),
             name: "A".into(),
             blocks: vec![RoutineBlock {
                 items: vec![RoutineItem {
@@ -425,6 +426,7 @@ fn base_routine() -> RoutineContent {
                     load: None,
                     progression: Progression::None,
                     step: None,
+                    note: None,
                 }],
                 ..RoutineBlock::default()
             }],
@@ -450,7 +452,7 @@ fn log_day(client: &App<HttpBackend>) {
         })
         .unwrap();
     let training = client.training();
-    let session = training.start_session(None).unwrap();
+    let session = training.start_session().unwrap();
     training
         .log_set(
             session,

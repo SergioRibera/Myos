@@ -1191,11 +1191,36 @@ Where `crates/store` refines or departs from the sections above.
   instead of creating another; otherwise a session (origin wearable, with
   its end) and its sets are created.
 - **Routine sessions and adherence.** `start_routine_session(draft,
-  version)` (origin routine, `routine_version_id`), `log_routine_set(session,
-  set, item)` (`routine_item_id`), `routine_adherence(version, span)` =
-  `RoutineAdherence::compute`: working sets per item against the planned
-  sets (capped per item), days of the routine with any item logged.
-  `routine_day_id` stays empty: an item already says which day it is in.
+  version, day)` (origin routine, `routine_version_id`, and the followed
+  day's id in `routine_day_id`, the synced column the schema already had),
+  `log_routine_set(session, set, item)` (`routine_item_id`),
+  `session_routine(session)` (version and day a session follows),
+  `live_session` returns `routine_day` too, `routine_adherence(version,
+  span)` = `RoutineAdherence::compute`: working sets per item against the
+  planned sets (capped per item), days of the routine with any item logged.
+  `routine_activity()` per live routine trained: first and latest day, the
+  latest session's version and day, session count (the routine list's
+  "active" routine and the day that comes next).
+- **Routine content: day ids and item notes.** Day records gain tag 3 (the
+  day's id, 16 bytes, stable across versions like item ids) and item
+  records tag 12 (`note`, text, at most 500 characters). Content written
+  before day ids reads each day with `legacy_day_id(index)` (UUID v5 of
+  `myos-routine-day-<index>`: the same on every read and device, unique
+  inside a routine); the editor's next save writes it out. Duplicate day
+  ids are refused like duplicate item ids. The content stays an opaque
+  blob to the server (`strip_loads` keeps unknown tags), so no server
+  change and no migration. `RoutineContent::problems(name)` (core) names
+  what blocks a save (no name, no days, a day without exercises, long
+  names and notes, no sets, a reversed rep range); `RoutineDay` holds the
+  editor's operations (`push`, `remove`, `move_item` up / down across and
+  out of supersets, `move_block` for drags, `group_with_next`, `ungroup`)
+  and `planned_volume(lookup)` (set equivalents per muscle the day's
+  working sets give, stabilizers excluded: the editor's estimated impact).
+- **Routines a professional sent.** `receive_delivered_routine(name,
+  professional, delivery, content)` stores an accepted routine delivery as
+  a copy with `owner_user_id` = the professional (a synced column of
+  `routine` that was unused); `RoutineSummary::from_professional` reads it,
+  so lists tell them from the user's own and from shared links.
 - **Migration 0006 (`0006_week_range.sql`).** `week_range` (entity 33,
   training category, natural id `HMAC(user_key, week_day ‖ muscle)`): per
   complete analysed week and muscle, the range in force (range and load

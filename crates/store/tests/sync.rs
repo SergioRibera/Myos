@@ -1045,6 +1045,7 @@ fn the_starter_routine_is_made_once_per_user_on_every_device() {
 
     let content = RoutineContent {
         days: vec![RoutineDay {
+            id: myos_core::id::Id::generate(),
             name: "Full body A".into(),
             blocks: vec![RoutineBlock {
                 items: vec![RoutineItem {
@@ -1057,6 +1058,7 @@ fn the_starter_routine_is_made_once_per_user_on_every_device() {
                     load: None,
                     progression: myos_core::routine::Progression::DoubleProgression,
                     step: None,
+                    note: None,
                 }],
                 ..RoutineBlock::default()
             }],

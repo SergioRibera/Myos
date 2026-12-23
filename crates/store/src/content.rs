@@ -2,10 +2,11 @@
 //!
 //! - Nutrients: tag = `Nutrient` code, value = amount (joules / mg).
 //! - Lists: a record whose tag `n` (from 1) holds element `n`.
-//! - Routine content: `1 days[]`; day `1 name, 2 blocks[]`; block `1 kind,
-//!   2 rest_ms, 3 items[]`; item `1 id, 2 exercise, 3 sets, 4 reps_min,
-//!   5 reps_max, 6 rir, 7 rpe_half, 8 rest_ms, 9 load_g, 10 progression,
-//!   11 step_g`.
+//! - Routine content: `1 days[]`; day `1 name, 2 blocks[], 3 id`; block
+//!   `1 kind, 2 rest_ms, 3 items[]`; item `1 id, 2 exercise, 3 sets,
+//!   4 reps_min, 5 reps_max, 6 rir, 7 rpe_half, 8 rest_ms, 9 load_g,
+//!   10 progression, 11 step_g, 12 note`. A day without an id (content
+//!   saved before days had one) reads with [`legacy_day_id`].
 
 use std::time::Duration;
 
@@ -141,11 +142,14 @@ fn encode_item(item: &RoutineItem) -> Tlv {
         .put_opt_uint(9, item.load.map(|load| u64::from(load.grams())))
         .put_uint(10, u64::from(item.progression.code()))
         .put_opt_uint(11, item.step.map(|step| u64::from(step.grams())));
+    if let Some(note) = &item.note {
+        record.put_text(12, note);
+    }
     record
 }
 
 fn decode_item(record: &Tlv) -> Result<RoutineItem, TlvError> {
-    known_tags(record, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])?;
+    known_tags(record, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])?;
     let reps = match (narrow::<u16>(record, 4)?, narrow::<u16>(record, 5)?) {
         (Some(min), Some(max)) if min <= max => Some((min, max)),
         (None, None) => None,
@@ -171,7 +175,18 @@ fn decode_item(record: &Tlv) -> Result<RoutineItem, TlvError> {
         load: narrow::<u32>(record, 9)?.map(Mass::from_grams),
         progression: code_at(record, 10)?.unwrap_or_default(),
         step: narrow::<u32>(record, 11)?.map(Mass::from_grams),
+        note: record.text(12)?.map(str::to_owned),
     })
+}
+
+/// Id of the day at `index` of content saved before days had ids: the
+/// same on every read and every device, unique inside one routine.
+#[must_use]
+pub(crate) fn legacy_day_id(index: usize) -> Uuid {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_OID,
+        format!("myos-routine-day-{index}").as_bytes(),
+    )
 }
 
 /// Encode a routine version's content.
@@ -196,6 +211,7 @@ pub(crate) fn encode_routine(content: &RoutineContent) -> Result<Vec<u8>, Error>
         let mut record = Tlv::default();
         record.put_text(1, &day.name);
         put_list(&mut record, 2, blocks)?;
+        record.put_bytes(3, day.id.uuid().as_bytes());
         days.push(record);
     }
     let mut record = Tlv::default();
@@ -213,8 +229,8 @@ pub(crate) fn decode_routine(bytes: &[u8]) -> Result<RoutineContent, TlvError> {
     let record = Tlv::decode(bytes, ROUTINE_LIMIT)?;
     known_tags(&record, &[1])?;
     let mut content = RoutineContent::default();
-    for day in list(&record, 1)? {
-        known_tags(&day, &[1, 2])?;
+    for (index, day) in list(&record, 1)?.into_iter().enumerate() {
+        known_tags(&day, &[1, 2, 3])?;
         let mut blocks = Vec::new();
         for block in list(&day, 2)? {
             known_tags(&block, &[1, 2, 3])?;
@@ -228,7 +244,12 @@ pub(crate) fn decode_routine(bytes: &[u8]) -> Result<RoutineContent, TlvError> {
                 items,
             });
         }
+        let id = match day.bytes(3) {
+            Some(_) => uuid_at(&day, 3)?,
+            None => legacy_day_id(index),
+        };
         content.days.push(RoutineDay {
+            id: Id::from(id),
             name: day.text(1)?.unwrap_or_default().to_owned(),
             blocks,
         });
@@ -253,10 +274,12 @@ mod tests {
             load: Mass::from_kg(60.0),
             progression: Progression::DoubleProgression,
             step: Mass::from_kg(2.5),
+            note: Some("Pausa abajo".into()),
         };
         RoutineContent {
             days: vec![
                 RoutineDay {
+                    id: Id::generate(),
                     name: "Empuje".into(),
                     blocks: vec![
                         RoutineBlock {
@@ -275,11 +298,27 @@ mod tests {
                     ],
                 },
                 RoutineDay {
+                    id: Id::generate(),
                     name: "Piernas".into(),
                     blocks: Vec::new(),
                 },
             ],
         }
+    }
+
+    #[test]
+    fn days_saved_without_an_id_read_with_a_stable_one() -> Result<(), Error> {
+        let mut day = Tlv::default();
+        day.put_text(1, "A");
+        let mut root = Tlv::default();
+        put_list(&mut root, 1, [day.clone(), day])?;
+        let bytes = root.encode();
+        let first = decode_routine(&bytes).map_err(Error::Payload)?;
+        let again = decode_routine(&bytes).map_err(Error::Payload)?;
+        assert_eq!(first, again);
+        assert_ne!(first.days[0].id, first.days[1].id);
+        assert_eq!(first.days[0].id.uuid(), legacy_day_id(0));
+        Ok(())
     }
 
     #[test]

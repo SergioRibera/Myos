@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use myos_core::code::Code;
 use myos_core::id::Id;
-use myos_core::routine::{FollowMode, RoutineContent, RoutineId, RoutineVersionId};
+use myos_core::routine::{FollowMode, RoutineContent, RoutineDayId, RoutineId, RoutineVersionId};
 use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -45,12 +45,34 @@ pub struct RoutineSummary {
     /// Relation to where it came from; `None` for a code this build does not
     /// know.
     pub follow: Option<FollowMode>,
+    /// A professional sent it (a delivery the user accepted).
+    pub from_professional: bool,
 }
 
-const MAX_NAME: usize = 120;
+/// How a routine has been trained: what the routine list shows as active
+/// and which day comes next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoutineActivity {
+    /// The routine.
+    pub routine: RoutineId,
+    /// Day of its first session.
+    pub first_day: jiff::civil::Date,
+    /// Day of its latest session.
+    pub last_day: jiff::civil::Date,
+    /// When its latest session started.
+    pub last_started_at: jiff::Timestamp,
+    /// The version that session followed.
+    pub last_version: RoutineVersionId,
+    /// The routine day that session followed, when it said.
+    pub last_routine_day: Option<RoutineDayId>,
+    /// Sessions that followed it.
+    pub sessions: u32,
+}
+
+const MAX_NAME: usize = myos_core::routine::MAX_NAME_CHARS;
 
 fn check_name(name: &str) -> Result<(), Error> {
-    if !name.is_empty() && name.chars().count() <= MAX_NAME {
+    if !name.trim().is_empty() && name.chars().count() <= MAX_NAME {
         Ok(())
     } else {
         Err(Error::OutOfRange("routine name"))
@@ -58,6 +80,12 @@ fn check_name(name: &str) -> Result<(), Error> {
 }
 
 fn check_content(content: &RoutineContent) -> Result<(), Error> {
+    let mut days = HashSet::new();
+    for day in &content.days {
+        if !days.insert(day.id) {
+            return Err(Error::OutOfRange("duplicate routine day id"));
+        }
+    }
     let mut seen = HashSet::new();
     for item in content.items() {
         if !seen.insert(item.id) {
@@ -70,6 +98,13 @@ fn check_content(content: &RoutineContent) -> Result<(), Error> {
             && min > max
         {
             return Err(Error::OutOfRange("routine item reps"));
+        }
+        if item
+            .note
+            .as_deref()
+            .is_some_and(|note| note.chars().count() > myos_core::routine::MAX_NOTE_CHARS)
+        {
+            return Err(Error::OutOfRange("routine item note"));
         }
     }
     for day in &content.days {
@@ -340,6 +375,36 @@ impl Store {
         followed_version: RoutineVersionId,
         content: &RoutineContent,
     ) -> Result<RoutineId, Error> {
+        self.receive(name, follow, followed_version, content, None)
+    }
+
+    /// Store a routine a professional sent: like [`Store::receive_routine`]
+    /// as a copy, with `professional` as its owner, so lists can tell it
+    /// from the user's own and from shared links.
+    pub fn receive_delivered_routine(
+        &mut self,
+        name: &str,
+        professional: Uuid,
+        delivery: RoutineVersionId,
+        content: &RoutineContent,
+    ) -> Result<RoutineId, Error> {
+        self.receive(
+            name,
+            FollowMode::Copy,
+            delivery,
+            content,
+            Some(professional),
+        )
+    }
+
+    fn receive(
+        &mut self,
+        name: &str,
+        follow: FollowMode,
+        followed_version: RoutineVersionId,
+        content: &RoutineContent,
+        owner: Option<Uuid>,
+    ) -> Result<RoutineId, Error> {
         check_name(name)?;
         check_content(content)?;
         let bytes = encode_routine(content)?;
@@ -347,8 +412,12 @@ impl Store {
         let id = self.write(|tx, stamp| {
             let id = insert_routine(tx, name, follow, None, &bytes, stamp)?;
             tx.execute(
-                "UPDATE routine SET followed_version_id = ?2 WHERE id = ?1",
-                params![id.as_bytes().as_slice(), followed.as_bytes().as_slice()],
+                "UPDATE routine SET followed_version_id = ?2, owner_user_id = ?3 WHERE id = ?1",
+                params![
+                    id.as_bytes().as_slice(),
+                    followed.as_bytes().as_slice(),
+                    owner.map(|owner| *owner.as_bytes()),
+                ],
             )?;
             Ok(id)
         })?;
@@ -487,8 +556,8 @@ impl Store {
     pub fn routines(&self) -> Result<Vec<RoutineSummary>, Error> {
         self.conn()
             .prepare_cached(
-                "SELECT id, name, follow_mode FROM routine WHERE deleted_at IS NULL
-                 ORDER BY name COLLATE NOCASE, id",
+                "SELECT id, name, follow_mode, owner_user_id IS NOT NULL FROM routine
+                 WHERE deleted_at IS NULL ORDER BY name COLLATE NOCASE, id",
             )?
             .query_map([], |row| {
                 Ok(RoutineSummary {
@@ -497,10 +566,60 @@ impl Store {
                     follow: u16::try_from(row.get::<_, i64>(2)?)
                         .ok()
                         .and_then(FollowMode::from_code),
+                    from_professional: row.get(3)?,
                 })
             })?
             .collect::<Result<_, _>>()
             .map_err(Error::from)
+    }
+
+    /// How each live routine has been trained, for the routines that
+    /// sessions followed: first and latest day, the latest session's
+    /// version and routine day, and how many sessions.
+    pub fn routine_activity(&self) -> Result<Vec<RoutineActivity>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT v.routine_id, min(w.day), count(*),
+               (SELECT w2.id FROM workout_session w2
+                JOIN routine_version v2 ON v2.id = w2.routine_version_id
+                WHERE v2.routine_id = v.routine_id AND w2.deleted_at IS NULL
+                ORDER BY w2.started_at DESC, w2.id DESC LIMIT 1)
+             FROM workout_session w
+             JOIN routine_version v ON v.id = w.routine_version_id
+             JOIN routine r ON r.id = v.routine_id AND r.deleted_at IS NULL
+             WHERE w.deleted_at IS NULL
+             GROUP BY v.routine_id",
+        )?;
+        let heads = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, [u8; 16]>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, [u8; 16]>(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut out = Vec::with_capacity(heads.len());
+        for (routine, first_day, sessions, latest) in heads {
+            let (last_day, started_at, version, day): (i64, i64, [u8; 16], Option<[u8; 16]>) =
+                self.conn().query_row(
+                    "SELECT day, started_at, routine_version_id, routine_day_id
+                     FROM workout_session WHERE id = ?1",
+                    [latest.as_slice()],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )?;
+            out.push(RoutineActivity {
+                routine: Id::from(Uuid::from_bytes(routine)),
+                first_day: crate::convert::day_from_number(first_day)?,
+                last_day: crate::convert::day_from_number(last_day)?,
+                last_started_at: jiff::Timestamp::from_millisecond(started_at)
+                    .map_err(|_| Error::OutOfRange("started_at"))?,
+                last_version: Id::from(Uuid::from_bytes(version)),
+                last_routine_day: day.map(|day| Id::from(Uuid::from_bytes(day))),
+                sessions: u32::try_from(sessions).unwrap_or(u32::MAX),
+            });
+        }
+        Ok(out)
     }
 }
 

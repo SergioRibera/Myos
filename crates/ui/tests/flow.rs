@@ -62,7 +62,7 @@ fn a_session_is_logged_from_start_to_summary() {
     let view = harness
         .core
         .training()
-        .session(live.id, live.day, None)
+        .session(live.id, live.day)
         .data()
         .cloned()
         .expect("session");
@@ -116,7 +116,7 @@ fn a_session_is_logged_from_start_to_summary() {
         harness
             .core
             .training()
-            .session(live.id, live.day, None)
+            .session(live.id, live.day)
             .data()
             .and_then(|view| view.card.feeling)
     };
@@ -174,7 +174,7 @@ fn the_technique_sheet_opens_over_the_session_and_logging_goes_on() {
         harness
             .core
             .training()
-            .session(live.id, live.day, None)
+            .session(live.id, live.day)
             .data()
             .map(|view| view.card.sets)
             .expect("session")

@@ -39,10 +39,12 @@ fn content() -> RoutineContent {
         load: Mass::from_kg(100.0),
         progression: Progression::LinearLoad,
         step: Mass::from_kg(2.5),
+        note: None,
     };
     RoutineContent {
         days: vec![
             RoutineDay {
+                id: myos_core::id::Id::generate(),
                 name: "Pierna".into(),
                 blocks: vec![RoutineBlock {
                     kind: BlockKind::Single,
@@ -51,6 +53,7 @@ fn content() -> RoutineContent {
                 }],
             },
             RoutineDay {
+                id: myos_core::id::Id::generate(),
                 name: "Empuje".into(),
                 blocks: vec![RoutineBlock {
                     kind: BlockKind::Single,

@@ -276,7 +276,7 @@ impl Component for LiveLoaded {
         let view = use_memo(move || {
             let _seen = *revision.read();
             let live = *id.read();
-            shell.core().training().session(live.id, live.day, None)
+            shell.core().training().session(live.id, live.day)
         });
         let read = view.read().clone();
         match read {

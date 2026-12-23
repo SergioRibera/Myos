@@ -57,9 +57,11 @@ fn routine_sessions_count_toward_adherence() {
         load: None,
         progression: Progression::None,
         step: None,
+        note: None,
     };
     let content = RoutineContent {
         days: vec![RoutineDay {
+            id: myos_core::id::Id::generate(),
             name: "A".to_owned(),
             blocks: vec![RoutineBlock {
                 kind: BlockKind::Single,
@@ -71,7 +73,9 @@ fn routine_sessions_count_toward_adherence() {
     let routine = store.create_routine("Full", &content).unwrap();
     let version = store.routine(routine).unwrap().version;
     let day = date(2026, 12, 2);
-    let session = store.start_routine_session(draft(day), version).unwrap();
+    let session = store
+        .start_routine_session(draft(day), version, None)
+        .unwrap();
     let set = SetRecord::new(item.exercise).with_lift(Mass::from_kg(50.0).unwrap(), 8);
     store.log_routine_set(session, &set, item.id).unwrap();
     store
@@ -90,6 +94,67 @@ fn routine_sessions_count_toward_adherence() {
             .sessions
             .len(),
         1
+    );
+}
+
+#[test]
+fn sessions_say_which_routine_day_they_follow() {
+    let mut store = store();
+    let mut first = RoutineDay::new("A");
+    let mut item = RoutineItem::new(Id::generate(), 3);
+    item.note = Some("Pausa abajo".into());
+    first.push([item]);
+    let mut second = RoutineDay::new("B");
+    second.push([RoutineItem::new(Id::generate(), 2)]);
+    let content = RoutineContent {
+        days: vec![first.clone(), second.clone()],
+    };
+    let routine = store.create_routine("AB", &content).unwrap();
+    let stored = store.routine(routine).unwrap();
+    assert_eq!(stored.content, content, "notes and day ids are kept");
+    assert!(!store.routines().unwrap()[0].from_professional);
+    assert_eq!(store.routine_activity().unwrap(), []);
+
+    let monday = date(2026, 12, 7);
+    let session = store
+        .start_routine_session(draft(monday), stored.version, Some(second.id))
+        .unwrap();
+    assert_eq!(
+        store.session_routine(session).unwrap(),
+        Some((stored.version, Some(second.id)))
+    );
+    let live = store
+        .live_session(Timestamp::from_second(1_789_000_000).unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(live.routine_day, Some(second.id));
+    let activity = store.routine_activity().unwrap();
+    assert_eq!(activity.len(), 1);
+    assert_eq!(
+        (
+            activity[0].routine,
+            activity[0].last_routine_day,
+            activity[0].sessions,
+            activity[0].first_day
+        ),
+        (routine, Some(second.id), 1, monday)
+    );
+    let plain = store.start_session(draft(monday)).unwrap();
+    assert_eq!(store.session_routine(plain).unwrap(), None);
+
+    let delivered = store
+        .receive_delivered_routine(
+            "De tu entrenadora",
+            uuid::Uuid::now_v7(),
+            Id::generate(),
+            &content,
+        )
+        .unwrap();
+    let listed = store.routines().unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|summary| summary.id == delivered && summary.from_professional)
     );
 }
 

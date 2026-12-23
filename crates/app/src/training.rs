@@ -11,7 +11,8 @@ use myos_core::load::SetEquivalents;
 use myos_core::muscle::Muscle;
 use myos_core::records::Record;
 use myos_core::routine::{
-    FollowMode, RoutineContent, RoutineId, RoutineItem, RoutineItemId, RoutineVersionId,
+    BlockKind, FollowMode, RoutineContent, RoutineDayId, RoutineId, RoutineItem, RoutineItemId,
+    RoutineVersionId,
 };
 use myos_core::session::{Feeling, SessionId, SessionOrigin, SetId, SetRecord};
 use myos_core::strength::OneRepMax;
@@ -23,8 +24,12 @@ use crate::backend::Backend;
 use crate::error::AppError;
 use crate::state::{Empty, Screen};
 
+mod routines;
 mod starter;
 
+pub use routines::{
+    ActiveRoutine, DayHead, ExerciseHead, RoutineCard, RoutineOrigin, RoutinesView,
+};
 pub use starter::{StarterCreated, StarterOffer, StarterView};
 
 /// Days of history read for "last session" on the home screen.
@@ -141,6 +146,10 @@ pub struct PlannedDay {
     pub version: RoutineVersionId,
     /// Day index in the routine.
     pub day: usize,
+    /// The day's id.
+    pub day_id: RoutineDayId,
+    /// Days in the routine.
+    pub days: usize,
     /// The day's name.
     pub name: String,
     /// Items with the sets done today.
@@ -156,6 +165,46 @@ pub struct PlannedItem {
     pub name: Option<String>,
     /// Sets logged for it today.
     pub done: u16,
+    /// Superset it belongs to (1, 2, … in the day's order), when its block
+    /// pairs it with other exercises.
+    pub superset: Option<u16>,
+    /// Rest after each set: the item's, else its block's.
+    pub rest: Option<std::time::Duration>,
+}
+
+impl PlannedDay {
+    /// Sets planned over the day.
+    #[must_use]
+    pub fn planned_sets(&self) -> u32 {
+        self.items
+            .iter()
+            .map(|item| u32::from(item.item.sets))
+            .sum()
+    }
+
+    /// Planned sets done (extra sets on one item do not count for
+    /// another).
+    #[must_use]
+    pub fn done_sets(&self) -> u32 {
+        self.items
+            .iter()
+            .map(|item| u32::from(item.done.min(item.item.sets)))
+            .sum()
+    }
+
+    /// The item a set of `exercise` fulfils next: the first of its items
+    /// with sets left, else its last item.
+    #[must_use]
+    pub fn item_for(&self, exercise: ExerciseId) -> Option<&PlannedItem> {
+        let mut of_exercise = self
+            .items
+            .iter()
+            .filter(|planned| planned.item.exercise == exercise);
+        let first = of_exercise
+            .clone()
+            .find(|planned| planned.done < planned.item.sets);
+        first.or_else(|| of_exercise.next_back())
+    }
 }
 
 /// A session being logged or reviewed.
@@ -398,23 +447,41 @@ impl<B: Backend> Training<B> {
         })
     }
 
-    /// Start a session now; with `plan`, following that routine day.
-    pub fn start_session(&self, plan: Option<RoutineVersionId>) -> Result<SessionId, AppError> {
+    /// Start a session now.
+    pub fn start_session(&self) -> Result<SessionId, AppError> {
+        let draft = self.draft(SessionOrigin::Manual);
+        self.core
+            .db
+            .write("start session", |store| store.start_session(draft))
+    }
+
+    /// Start a session now that follows `day` of routine `version` (from
+    /// the routine list, the starter card, Hoy or a professional's
+    /// routine): its items are planned in order with their targets, and
+    /// sets logged against them count toward the routine.
+    pub fn start_routine_day(
+        &self,
+        version: RoutineVersionId,
+        day: RoutineDayId,
+    ) -> Result<SessionId, AppError> {
+        let draft = self.draft(SessionOrigin::Routine);
+        self.core.db.write("start routine day", |store| {
+            let content = store.routine_version(version)?;
+            if content.day_index(day).is_none() {
+                return Err(myos_store::Error::NotFound("routine day"));
+            }
+            store.start_routine_session(draft, version, Some(day))
+        })
+    }
+
+    fn draft(&self, origin: SessionOrigin) -> SessionDraft {
         let clock = self.core.clock();
-        let draft = SessionDraft {
+        SessionDraft {
             started_at: clock.now(),
             day: clock.today(),
             tz_offset_min: clock.offset_min(),
-            origin: if plan.is_some() {
-                SessionOrigin::Routine
-            } else {
-                SessionOrigin::Manual
-            },
-        };
-        self.core.db.write("start session", |store| match plan {
-            Some(version) => store.start_routine_session(draft, version),
-            None => store.start_session(draft),
-        })
+            origin,
+        }
     }
 
     /// Log a set; `item` ties it to the routine item it fulfils.
@@ -471,15 +538,10 @@ impl<B: Backend> Training<B> {
             .write("delete session", |store| store.delete_session(session))
     }
 
-    /// A session with its sets grouped by exercise; with `plan`, the
-    /// routine day followed and what is left of it.
+    /// A session with its sets grouped by exercise and, when it follows a
+    /// routine day, that day and what is left of it.
     #[must_use]
-    pub fn session(
-        &self,
-        session: SessionId,
-        day: Date,
-        plan: Option<(RoutineVersionId, usize)>,
-    ) -> Screen<SessionView> {
+    pub fn session(&self, session: SessionId, day: Date) -> Screen<SessionView> {
         if let Err(error) = self.refresh_derived() {
             return Screen::Failed(error.user_error());
         }
@@ -493,6 +555,7 @@ impl<B: Backend> Training<B> {
                 .find(|candidate| candidate.id == session)
                 .ok_or(myos_store::Error::NotFound("session"))?;
             let mut ids: Vec<ExerciseId> = stored.iter().map(|set| set.record.exercise).collect();
+            let plan = store.session_routine(session)?;
             let plan_content = match plan {
                 Some((version, _)) => Some(store.routine_version(version)?),
                 None => None,
@@ -517,9 +580,11 @@ impl<B: Backend> Training<B> {
                 }
             }
             let planned = match (plan, plan_content) {
-                (Some((version, day)), Some(content)) => {
+                (Some((version, Some(day_id))), Some(content)) => {
                     let done = store.routine_sets_done(version, span)?;
-                    planned_day(&content, version, day, &names, &done)
+                    content
+                        .day_index(day_id)
+                        .and_then(|index| planned_day(&content, version, index, &names, &done))
                 }
                 _ => None,
             };
@@ -602,6 +667,34 @@ impl<B: Backend> Training<B> {
         })
     }
 
+    /// Save the editor: a new routine, or for `routine` its name when it
+    /// changed and its content as the next version when it changed.
+    /// Content with [`RoutineContent::problems`] is refused.
+    pub fn save_routine_edit(
+        &self,
+        routine: Option<RoutineId>,
+        name: &str,
+        content: &RoutineContent,
+    ) -> Result<RoutineId, AppError> {
+        if !content.problems(name).is_empty() {
+            return Err(AppError::Invalid { field: "routine" });
+        }
+        let name = name.trim();
+        let Some(id) = routine else {
+            return self.create_routine(name, content);
+        };
+        self.core.db.write("save routine", |store| {
+            let current = store.routine(id)?;
+            if current.name != name {
+                store.rename_routine(id, name)?;
+            }
+            if current.content != *content {
+                store.save_routine_version(id, content)?;
+            }
+            Ok(id)
+        })
+    }
+
     /// Save a routine's next version.
     pub fn save_routine(
         &self,
@@ -643,20 +736,28 @@ fn planned_day(
     done: &BTreeMap<RoutineItemId, u16>,
 ) -> Option<PlannedDay> {
     let routine_day = content.days.get(day)?;
+    let mut superset = 0_u16;
+    let mut items = Vec::new();
+    for block in &routine_day.blocks {
+        let group = (block.items.len() > 1 || block.kind != BlockKind::Single).then(|| {
+            superset += 1;
+            superset
+        });
+        items.extend(block.items.iter().map(|item| PlannedItem {
+            item: item.clone(),
+            name: names.get(&item.exercise).cloned(),
+            done: done.get(&item.id).copied().unwrap_or(0),
+            superset: group,
+            rest: item.rest.or(block.rest),
+        }));
+    }
     Some(PlannedDay {
         version,
         day,
+        day_id: routine_day.id,
+        days: content.days.len(),
         name: routine_day.name.clone(),
-        items: routine_day
-            .blocks
-            .iter()
-            .flat_map(|block| &block.items)
-            .map(|item| PlannedItem {
-                item: item.clone(),
-                name: names.get(&item.exercise).cloned(),
-                done: done.get(&item.id).copied().unwrap_or(0),
-            })
-            .collect(),
+        items,
     })
 }
 
@@ -678,6 +779,8 @@ pub struct LiveSessionView {
     pub started_at: jiff::Timestamp,
     /// The routine version it follows.
     pub routine_version: Option<RoutineVersionId>,
+    /// The day of that routine it follows.
+    pub routine_day: Option<RoutineDayId>,
 }
 
 /// One exercise's part in a muscle's week.
@@ -858,6 +961,7 @@ impl<B: Backend> Training<B> {
                 day: live.day,
                 started_at: live.started_at,
                 routine_version: live.routine_version,
+                routine_day: live.routine_day,
             }))
         })
     }
@@ -1019,7 +1123,7 @@ impl<B: Backend> Training<B> {
     /// records.
     #[must_use]
     pub fn summary(&self, session: SessionId, day: Date) -> Screen<SessionSummary> {
-        let view = match self.session(session, day, None) {
+        let view = match self.session(session, day) {
             Screen::Ready(view) => view,
             Screen::Empty(empty) => return Screen::Empty(empty),
             Screen::Failed(error) => return Screen::Failed(error),

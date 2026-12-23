@@ -940,6 +940,7 @@ impl StarterPlan {
                 .days
                 .iter()
                 .map(|day| RoutineDay {
+                    id: Id::generate(),
                     name: day_name(day),
                     blocks: day
                         .items
@@ -957,6 +958,7 @@ impl StarterPlan {
                                 load: None,
                                 progression: Progression::DoubleProgression,
                                 step: None,
+                                note: None,
                             }],
                         })
                         .collect(),
