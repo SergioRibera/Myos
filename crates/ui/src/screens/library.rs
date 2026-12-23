@@ -83,6 +83,7 @@ impl Component for Library {
         let initial_muscle = filter_muscle(purpose);
         let initial_modality = match purpose {
             LibraryPurpose::AddToSession(modality) => modality,
+            LibraryPurpose::Calibrate => Some(Modality::Strength),
             LibraryPurpose::Browse
             | LibraryPurpose::ForMuscle(_)
             | LibraryPurpose::PickForRoutine => None,
@@ -105,7 +106,10 @@ impl Component for Library {
             purpose,
             LibraryPurpose::AddToSession(_) | LibraryPurpose::PickForRoutine
         );
-        let title = if picking {
+        let calibrating = purpose == LibraryPurpose::Calibrate;
+        let title = if calibrating {
+            common::t("library-calibrate-title")
+        } else if picking {
             common::t("library-add-title")
         } else {
             common::t("library-title")
@@ -181,7 +185,11 @@ impl Component for Library {
                     .subtitle(subtitle(entry))
                     .leading(ui::Leading::Element(preview(entry)))
                     .selected(chosen);
-                    let row = if picking {
+                    let row = if calibrating {
+                        row.trailing(ui::Trailing::Chevron).on_press(move || {
+                            nav.write().replace(Route::Calibration(id));
+                        })
+                    } else if picking {
                         row.trailing(ui::Trailing::Check(chosen)).on_press(move || {
                             let mut list = picked.write();
                             if let Some(at) = list.iter().position(|item| *item == id) {
@@ -293,6 +301,7 @@ pub const fn filter_muscle(purpose: LibraryPurpose) -> Option<Muscle> {
         LibraryPurpose::ForMuscle(muscle) => Some(muscle),
         LibraryPurpose::Browse
         | LibraryPurpose::AddToSession(_)
-        | LibraryPurpose::PickForRoutine => None,
+        | LibraryPurpose::PickForRoutine
+        | LibraryPurpose::Calibrate => None,
     }
 }

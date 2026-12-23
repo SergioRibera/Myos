@@ -119,6 +119,12 @@ impl Component for Me {
                         .kind(ui::ChipKind::Neutral)
                         .on_press(move || nav.write().open_routines()),
                 )
+                .child(
+                    ui::Chip::new(common::t("nav-plan"))
+                        .icon(IconName::Calendar)
+                        .kind(ui::ChipKind::Neutral)
+                        .on_press(move || nav.write().open_plan()),
+                )
                 .into_element(),
         );
         let trend = match &*weight.read() {

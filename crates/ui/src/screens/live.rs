@@ -246,7 +246,11 @@ pub fn resume_at(plan: Option<&PlannedDay>, order: &[ExerciseId]) -> usize {
 /// Targets of a routine item: `4 × 6–8 · RIR 2 · 2 min`.
 #[must_use]
 pub fn targets_line(planned: &PlannedItem) -> String {
-    super::routines::targets(&planned.item, planned.rest)
+    let line = super::routines::targets(&planned.item, planned.rest);
+    match planned.full_sets {
+        Some(full) => t!("today-reduced-was", target = line, sets = i64::from(full)),
+        None => line,
+    }
 }
 
 fn offline_pill() -> Option<Element> {

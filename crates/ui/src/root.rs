@@ -156,9 +156,10 @@ impl Component for Main {
         // The rail and the sidebar also reach the routines (DB2); on phones
         // they live under Yo.
         let in_routines = tab == Tab::Me && current.stack().first() == Some(&Route::Routines);
+        let in_plan = tab == Tab::Me && current.stack().first() == Some(&Route::Plan);
         let destination = |target: Tab, icon: IconName, id: &'static str| {
             ui::Destination::new(icon, crate::CATALOG.text(id))
-                .active(tab == target && !(target == Tab::Me && in_routines))
+                .active(tab == target && !(target == Tab::Me && (in_routines || in_plan)))
                 .in_tab_bar()
                 .on_press(move || nav.write().select(target))
         };
@@ -169,6 +170,9 @@ impl Component for Main {
                 .active(in_routines)
                 .on_press(move || nav.write().open_routines()),
             destination(Tab::Progress, IconName::Progress, "nav-progress"),
+            ui::Destination::new(IconName::Calendar, crate::CATALOG.text("nav-plan"))
+                .active(in_plan)
+                .on_press(move || nav.write().open_plan()),
             destination(Tab::Me, IconName::Profile, "nav-me"),
         ];
         rect()

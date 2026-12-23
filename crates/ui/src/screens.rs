@@ -1,5 +1,6 @@
 //! Every screen and sheet, and which one a route shows.
 
+pub mod calibration;
 pub mod common;
 pub mod exercise;
 pub mod library;
@@ -9,6 +10,8 @@ pub mod map;
 pub mod me;
 pub mod muscle;
 pub mod onboarding;
+pub mod plan;
+pub mod plan_event;
 pub mod progress;
 pub mod register;
 pub mod routine_editor;
@@ -20,6 +23,7 @@ pub mod suggestion;
 pub mod summary;
 pub mod technique;
 pub mod today;
+pub mod today_focus;
 pub mod why;
 
 use freya::prelude::*;
@@ -53,6 +57,20 @@ pub fn route(route: &Route) -> Element {
         Route::Routines => routines::RoutinesScreen.into_element(),
         Route::RoutineEditor(routine) => routine_editor::RoutineEditor(*routine).into_element(),
         Route::RoutineShare(routine) => routine_share::ShareScreen(*routine).into_element(),
+        Route::Plan => plan::PlanScreen.into_element(),
+        // Keyed: another event or exercise starts with a fresh form.
+        Route::Event(id) => rect()
+            .width(Size::fill())
+            .height(Size::fill())
+            .key(id.map_or_else(String::new, |id| id.uuid().to_string()))
+            .child(plan_event::EventScreen(*id))
+            .into_element(),
+        Route::Calibration(id) => rect()
+            .width(Size::fill())
+            .height(Size::fill())
+            .key(id.uuid().to_string())
+            .child(calibration::CalibrationScreen(*id))
+            .into_element(),
     }
 }
 
@@ -71,5 +89,9 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::RoutineItem(id) => routine_editor::ItemSheet(*id).into_element(),
         Sheet::RoutineDay(id) => routine_editor::DaySheet(*id).into_element(),
         Sheet::RoutineLink => routines::LinkSheet.into_element(),
+        Sheet::PlanActions => plan::PlanActions.into_element(),
+        Sheet::Phase(id) => plan::PhaseSheet(*id).into_element(),
+        Sheet::TaperWhy => plan::TaperWhy.into_element(),
+        Sheet::CheckIn => today_focus::CheckInSheet.into_element(),
     }
 }

@@ -601,3 +601,339 @@ fn routine_share_signed_out_and_live_day() {
     // Hoy starts the active routine's next day.
     draw(&harness, "today-routine-active", &Nav::default());
 }
+
+fn plan_at(routes: &[Route]) -> Nav {
+    let mut nav = Nav::default();
+    nav.open_plan();
+    for route in routes {
+        nav.push(route.clone());
+    }
+    nav
+}
+
+const fn day(month: i8, day: i8) -> jiff::civil::Date {
+    let year = if month < 6 { 2027 } else { 2026 };
+    jiff::civil::date(year, month, day)
+}
+
+const fn phase(
+    kind: myos_core::plan::PhaseKind,
+    from: jiff::civil::Date,
+    to: jiff::civil::Date,
+) -> myos_core::plan::Phase {
+    myos_core::plan::Phase {
+        starts_on: from,
+        ends_on: to,
+        kind,
+        volume: myos_core::plan::Multiplier::NEUTRAL,
+        intensity: myos_core::plan::Multiplier::NEUTRAL,
+    }
+}
+
+fn event(
+    name: &str,
+    kind: myos_core::plan::EventKind,
+    priority: myos_core::plan::EventPriority,
+    on: jiff::civil::Date,
+    ends_on: Option<jiff::civil::Date>,
+) -> myos_core::plan::Event {
+    myos_core::plan::Event {
+        on,
+        ends_on,
+        kind,
+        priority,
+        name: name.into(),
+    }
+}
+
+/// The P1 plan: calibration done, accumulation in its third week, a
+/// deload, intensification and a taper toward a fight; a trip, a later
+/// race nothing is planned for yet (a proposal) and a past test.
+fn seed_plan(harness: &Harness) -> (myos_core::plan::PhaseId, myos_core::plan::EventId) {
+    use myos_core::plan::{EventKind, EventPriority, PhaseKind};
+    let plan = harness.core.plan();
+    plan.add_phase(phase(PhaseKind::Calibration, day(10, 21), day(11, 3)))
+        .expect("phase");
+    let current = plan
+        .add_phase(phase(PhaseKind::Accumulation, day(11, 4), day(12, 1)))
+        .expect("phase");
+    plan.add_phase(phase(PhaseKind::Deload, day(12, 2), day(12, 8)))
+        .expect("phase");
+    plan.add_phase(phase(PhaseKind::Intensification, day(12, 9), day(1, 12)))
+        .expect("phase");
+    plan.add_phase(phase(PhaseKind::Taper, day(1, 13), day(1, 20)))
+        .expect("phase");
+    let fight = plan
+        .save_event(
+            None,
+            &event(
+                "Pelea amateur",
+                EventKind::Fight,
+                EventPriority::High,
+                day(1, 20),
+                None,
+            ),
+            &[],
+        )
+        .expect("fight");
+    plan.save_event(
+        None,
+        &event(
+            "Viaje a la costa",
+            EventKind::Travel,
+            EventPriority::Medium,
+            day(12, 27),
+            Some(day(12, 31)),
+        ),
+        &[],
+    )
+    .expect("trip");
+    plan.save_event(
+        None,
+        &event(
+            "Carrera 10K",
+            EventKind::Race,
+            EventPriority::Medium,
+            day(3, 14),
+            None,
+        ),
+        &[],
+    )
+    .expect("race");
+    harness
+        .core
+        .plan()
+        .save_event(
+            Some(
+                plan.save_event(
+                    None,
+                    &event(
+                        "Test de fuerza",
+                        EventKind::Test,
+                        EventPriority::Low,
+                        today(),
+                        None,
+                    ),
+                    &[],
+                )
+                .expect("test"),
+            ),
+            &event(
+                "Test de fuerza",
+                EventKind::Test,
+                EventPriority::Low,
+                day(11, 7),
+                None,
+            ),
+            &[],
+        )
+        .expect("moved into the past");
+    (current, fight)
+}
+
+#[test]
+fn plan_screen_states() {
+    use myos_core::plan::PhaseKind;
+    let empty = start("plan-empty", Seed::Trained, Theme::Dark);
+    draw(&empty, "plan-empty", &plan_at(&[]));
+    let phases = start("plan-phases", Seed::Trained, Theme::Dark);
+    phases
+        .core
+        .plan()
+        .add_phase(phase(PhaseKind::Calibration, day(11, 2), day(11, 15)))
+        .expect("phase");
+    phases
+        .core
+        .plan()
+        .add_phase(phase(PhaseKind::Accumulation, day(11, 16), day(12, 13)))
+        .expect("phase");
+    draw(&phases, "plan-without-events", &plan_at(&[]));
+    let full = start("plan", Seed::Trained, Theme::Dark);
+    let (current, _) = seed_plan(&full);
+    let view = full.core.plan().overview();
+    let view = view.data().expect("plan");
+    assert_eq!((view.current.week, view.current.weeks), (3, Some(4)));
+    assert_eq!(view.proposals.len(), 1, "the race is proposed");
+    assert!(view.events.iter().any(|row| row.past), "a past event");
+    draw(&full, "plan", &plan_at(&[]));
+    let mut actions = plan_at(&[]);
+    actions.open(Sheet::PlanActions);
+    draw_settled(&full, "plan-actions", &actions);
+    let mut edit = plan_at(&[]);
+    edit.open(Sheet::Phase(Some(current)));
+    draw_settled(&full, "plan-phase-sheet", &edit);
+    let mut new = plan_at(&[]);
+    new.open(Sheet::Phase(None));
+    draw_settled(&full, "plan-phase-new", &new);
+    let mut why = plan_at(&[]);
+    why.open(Sheet::TaperWhy);
+    draw_settled(&full, "plan-taper-why", &why);
+    let broken = start("plan-broken", Seed::Broken, Theme::Dark);
+    draw(&broken, "plan-failed", &plan_at(&[]));
+    draw(&full, "me-with-plan-chip", &at(Tab::Me, &[]));
+}
+
+#[test]
+fn plan_event_states() {
+    let harness = start("plan-event", Seed::Trained, Theme::Dark);
+    let (_, fight) = seed_plan(&harness);
+    draw(&harness, "event-new", &plan_at(&[Route::Event(None)]));
+    let fresh = start("plan-event-fresh", Seed::Trained, Theme::Dark);
+    draw(
+        &fresh,
+        "event-new-proposal",
+        &plan_at(&[Route::Event(None)]),
+    );
+    draw(
+        &harness,
+        "event-edit",
+        &plan_at(&[Route::Event(Some(fight))]),
+    );
+    let plan = harness.core.plan();
+    let past = plan
+        .overview()
+        .data()
+        .and_then(|view| view.events.iter().find(|row| row.past).map(|row| row.id))
+        .expect("past event");
+    draw(
+        &harness,
+        "event-in-the-past",
+        &plan_at(&[Route::Event(Some(past))]),
+    );
+    draw(
+        &harness,
+        "event-gone",
+        &plan_at(&[Route::Event(Some(myos_core::plan::EventId::generate()))]),
+    );
+}
+
+#[test]
+fn today_follows_the_plan() {
+    use myos_core::plan::{EventKind, EventPriority, PhaseKind};
+    let week = || phase(PhaseKind::Calibration, day(11, 16), day(11, 29));
+    let calibrating = start("today-calibration", Seed::Routines, Theme::Dark);
+    calibrating.core.plan().add_phase(week()).expect("phase");
+    calibrating
+        .core
+        .plan()
+        .record_attempt(
+            exercise(support::BENCH),
+            myos_core::plan::CalibrationProtocol::WorkingLoad,
+            myos_core::calibration::Attempt {
+                load: myos_core::units::Mass::from_kg(60.0),
+                reps: 10,
+                rir: myos_core::session::Rir::new(2).expect("rir"),
+            },
+        )
+        .expect("attempt");
+    calibrating
+        .core
+        .plan()
+        .finish_calibration()
+        .expect("finished");
+    draw(&calibrating, "today-calibration", &Nav::default());
+    let nothing = start("today-calibration-none", Seed::FirstDay, Theme::Dark);
+    nothing.core.plan().add_phase(week()).expect("phase");
+    draw(&nothing, "today-calibration-no-routine", &Nav::default());
+
+    let deload = start("today-deload", Seed::Routines, Theme::Dark);
+    deload
+        .core
+        .plan()
+        .add_phase(phase(PhaseKind::Deload, day(11, 16), day(11, 22)))
+        .expect("phase");
+    draw(&deload, "today-deload", &Nav::default());
+    draw_settled(
+        &deload,
+        "check-in-sheet",
+        &with_sheet(Tab::Today, Sheet::CheckIn),
+    );
+    deload
+        .core
+        .wellbeing()
+        .save_check_in(&myos_core::wellbeing::DailyCheckIn {
+            day: today(),
+            energy: myos_core::wellbeing::Score::new(4),
+            mood: None,
+            stress: None,
+            soreness: myos_core::wellbeing::Score::new(2),
+            sleep_quality: None,
+            sleep: None,
+            source: myos_core::wellbeing::CheckInSource::Manual,
+            note: None,
+        })
+        .expect("check-in");
+    draw(&deload, "today-deload-checked-in", &Nav::default());
+    let alone = start("today-deload-alone", Seed::Trained, Theme::Dark);
+    alone
+        .core
+        .plan()
+        .add_phase(phase(PhaseKind::Deload, day(11, 16), day(11, 22)))
+        .expect("phase");
+    draw(&alone, "today-deload-no-routine", &Nav::default());
+    let taper = start("today-taper", Seed::Trained, Theme::Dark);
+    taper
+        .core
+        .plan()
+        .add_event(&event(
+            "Pelea",
+            EventKind::Fight,
+            EventPriority::High,
+            day(11, 28),
+            None,
+        ))
+        .expect("event");
+    draw(&taper, "today-taper-from-event", &Nav::default());
+
+    for (name, seed) in [
+        ("today-professional", Seed::Professional),
+        ("today-professional-unnamed", Seed::ProfessionalUnnamed),
+    ] {
+        let harness = start(name, seed, Theme::Dark);
+        draw(&harness, name, &Nav::default());
+    }
+}
+
+#[test]
+fn calibration_test_states() {
+    use myos_core::plan::PhaseKind;
+    let harness = start("calibration-test", Seed::Routines, Theme::Dark);
+    harness
+        .core
+        .plan()
+        .add_phase(phase(PhaseKind::Calibration, day(11, 16), day(11, 29)))
+        .expect("phase");
+    let test_of = |id| at(Tab::Today, &[Route::Calibration(exercise(id))]);
+    draw(&harness, "calibration-test", &test_of(support::BENCH));
+    for (kg, rir) in [(40.0, 4), (60.0, 2)] {
+        harness
+            .core
+            .plan()
+            .record_attempt(
+                exercise(support::BENCH),
+                myos_core::plan::CalibrationProtocol::WorkingLoad,
+                myos_core::calibration::Attempt {
+                    load: myos_core::units::Mass::from_kg(kg),
+                    reps: 10,
+                    rir: myos_core::session::Rir::new(rir).expect("rir"),
+                },
+            )
+            .expect("attempt");
+    }
+    draw(
+        &harness,
+        "calibration-test-attempts",
+        &test_of(support::BENCH),
+    );
+    draw(
+        &harness,
+        "calibration-test-bodyweight",
+        &test_of(support::PULL_UP),
+    );
+    draw(&harness, "calibration-test-unknown", &test_of(0xdead));
+    draw(
+        &harness,
+        "library-calibrate",
+        &at(Tab::Today, &[Route::Library(LibraryPurpose::Calibrate)]),
+    );
+}

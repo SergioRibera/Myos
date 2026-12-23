@@ -444,6 +444,11 @@ pub enum Seed {
     /// [`Seed::Routines`] with day B of the own routine being logged now,
     /// two sets of its first exercise done.
     RoutineLive,
+    /// [`Seed::FirstDay`] with a routine a professional named Martina sent
+    /// and the user accepted, not started yet.
+    Professional,
+    /// [`Seed::Professional`] without the professional's name.
+    ProfessionalUnnamed,
 }
 
 /// The own routine of [`Seed::Routines`]: Empuje, Tirón (row and RDL as a
@@ -658,7 +663,23 @@ fn seed(store: &mut Store, seed: Seed, theme: Theme) {
             .collect(),
         })
         .expect("equipment");
-    if seed == Seed::FirstDay {
+    if matches!(seed, Seed::Professional | Seed::ProfessionalUnnamed) {
+        let mut content = own_routine();
+        content.days.truncate(2);
+        store
+            .receive_delivered_routine(
+                "Fuerza 4 días",
+                uuid::Uuid::from_u128(0x5000),
+                (seed == Seed::Professional).then_some("Martina"),
+                myos_core::id::Id::from(uuid::Uuid::from_u128(0x5001)),
+                &content,
+            )
+            .expect("delivered");
+    }
+    if matches!(
+        seed,
+        Seed::FirstDay | Seed::Professional | Seed::ProfessionalUnnamed
+    ) {
         return;
     }
     for weeks_back in (1..=8_i64).rev() {

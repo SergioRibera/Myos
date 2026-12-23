@@ -16,7 +16,9 @@ pub fn formatter() -> Formatter {
 }
 
 /// The CLDR date of a civil date (`None` only for years CLDR cannot hold).
-fn cldr(date: Date) -> Option<istmo_i18n::Date> {
+/// A civil day as the calendar picker takes it.
+#[must_use]
+pub fn cldr(date: Date) -> Option<istmo_i18n::Date> {
     let month = u8::try_from(date.month()).ok()?;
     let day = u8::try_from(date.day()).ok()?;
     istmo_i18n::Date::new(i32::from(date.year()), month, day).ok()
@@ -122,6 +124,53 @@ pub fn day_span(first: Date, last: Date) -> String {
         })
     };
     format!("{} \u{2013} {}", format(first), format(last))
+}
+
+/// A day the calendar picker returned, as a civil day.
+#[must_use]
+pub fn civil(date: istmo_i18n::Date) -> Option<Date> {
+    jiff::civil::Date::new(
+        i16::try_from(date.year()).ok()?,
+        i8::try_from(date.month()).ok()?,
+        i8::try_from(date.day()).ok()?,
+    )
+    .ok()
+}
+
+/// A day without the weekday (`20 ene`).
+#[must_use]
+pub fn day_month(day: Date) -> String {
+    cldr(day).map_or_else(String::new, |date| {
+        formatter().date_pattern(date, DatePattern::MonthDay)
+    })
+}
+
+/// A day with its weekday, for forms (`Martes 20 de enero`).
+#[must_use]
+pub fn day_long(day: Date) -> String {
+    let weekday = match day.weekday() {
+        jiff::civil::Weekday::Monday => istmo_i18n::Weekday::Monday,
+        jiff::civil::Weekday::Tuesday => istmo_i18n::Weekday::Tuesday,
+        jiff::civil::Weekday::Wednesday => istmo_i18n::Weekday::Wednesday,
+        jiff::civil::Weekday::Thursday => istmo_i18n::Weekday::Thursday,
+        jiff::civil::Weekday::Friday => istmo_i18n::Weekday::Friday,
+        jiff::civil::Weekday::Saturday => istmo_i18n::Weekday::Saturday,
+        jiff::civil::Weekday::Sunday => istmo_i18n::Weekday::Sunday,
+    };
+    let date = cldr(day).map_or_else(String::new, |date| {
+        formatter().date_pattern(date, DatePattern::MonthDayLong)
+    });
+    let text = istmo_i18n::t!(
+        "date-long",
+        weekday = formatter()
+            .weekday_name(weekday, WeekdayWidth::Wide)
+            .to_owned(),
+        day = date
+    );
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 /// The narrow name of a weekday of the week strip (`L`, `M`).

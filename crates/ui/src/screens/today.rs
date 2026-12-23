@@ -12,13 +12,28 @@ use myos_uikit::{self as ui, IconName};
 
 use super::common::{self, failed, map_state, page, page_of};
 use super::suggestion;
+use super::today_focus;
 use crate::context::{use_data, use_nav, use_shell};
 use crate::messages::MessageId as _;
 use crate::nav::{Route, Sheet, Tab};
 use crate::platform::Haptic;
+use myos_app::plan::TodayFocus;
 
 /// Text scale above which side-by-side card content stacks.
 pub const LARGE_TEXT: f32 = 1.3;
+
+/// What Hoy's main button starts when the plan leads.
+#[derive(Clone)]
+enum FocusStart {
+    /// The next calibration test.
+    Test(myos_core::exercise::ExerciseId),
+    /// A routine day, with its chip when the button names it.
+    Day(
+        myos_core::routine::RoutineVersionId,
+        myos_core::routine::RoutineDayId,
+        Option<String>,
+    ),
+}
 
 /// The Hoy tab root.
 #[derive(Clone, PartialEq)]
@@ -357,6 +372,7 @@ impl Component for Today {
         let live = use_data(|core| core.training().live_session().ok().flatten());
         let starter = use_data(|core| core.training().starter());
         let routines = use_data(|core| core.training().routine_list());
+        let focus = use_data(|core| core.plan().today_focus());
         let week = use_data(|core| {
             let today = core.today();
             core.training().history(DaySpan::iso_week(today))
@@ -398,7 +414,13 @@ impl Component for Today {
                 } else {
                     week_card(home)
                 };
-                let starter_card = if first_day {
+                let focus = match &*focus.read() {
+                    Read::Ready(focus) => focus.clone(),
+                    Read::Empty(_) | Read::Failed(_) => TodayFocus::Normal,
+                };
+                // A professional's routine is the one to follow: no
+                // starter routine next to it.
+                let starter_card = if first_day && !matches!(focus, TodayFocus::Professional(_)) {
                     super::starter::starter_card(&starter.read())
                 } else {
                     None
@@ -432,8 +454,37 @@ impl Component for Today {
                     }),
                     _ => None,
                 };
+                // What the main button starts when Hoy leads with the plan.
+                let focused_start = match &focus {
+                    TodayFocus::Calibration(week) => {
+                        today_focus::next_test(week).map(FocusStart::Test)
+                    }
+                    TodayFocus::Reduced(week) => week
+                        .day
+                        .as_ref()
+                        .map(|day| FocusStart::Day(day.version, day.day, None)),
+                    TodayFocus::Professional(day) => Some(FocusStart::Day(
+                        day.version,
+                        day.day,
+                        Some(today_focus::day_heading(day)),
+                    )),
+                    TodayFocus::Normal => None,
+                };
+                let focused_start = if live().is_some() {
+                    None
+                } else {
+                    focused_start
+                };
                 let label = if live().is_some() {
                     common::t("today-resume-session")
+                } else if let Some(start) = &focused_start {
+                    match start {
+                        FocusStart::Test(_) => common::t("today-calibration-start"),
+                        FocusStart::Day(_, _, Some(day)) => {
+                            t!("routines-start-day", day = day.clone())
+                        }
+                        FocusStart::Day(_, _, None) => common::t("today-start-session"),
+                    }
                 } else if let Some((_, _, day)) = &next_day {
                     t!("routines-start-day", day = day.clone())
                 } else if first_day {
@@ -441,7 +492,8 @@ impl Component for Today {
                 } else {
                     common::t("today-start-session")
                 };
-                let start = shell;
+                let start = shell.clone();
+                let skip = shell;
                 let cta = ui::Button::primary(label)
                     .size(if wide {
                         ui::ButtonSize::Medium
@@ -449,14 +501,18 @@ impl Component for Today {
                         ui::ButtonSize::Large
                     })
                     .icon(IconName::Play)
-                    .on_press(move || match (&first_routine, &next_day) {
-                        (Some((version, content)), _) => {
-                            super::starter::start_first_day(&start, nav, *version, content);
+                    .on_press(move || match (&focused_start, &first_routine, &next_day) {
+                        (Some(FocusStart::Test(exercise)), _, _) => {
+                            nav.write().push(Route::Calibration(*exercise));
                         }
-                        (None, Some((version, day, _))) => {
+                        (Some(FocusStart::Day(version, day, _)), _, _)
+                        | (None, None, Some((version, day, _))) => {
                             super::routines::start_day(&start, nav, *version, *day);
                         }
-                        (None, None) => start_session(&start, nav),
+                        (None, Some((version, content)), _) => {
+                            super::starter::start_first_day(&start, nav, *version, content);
+                        }
+                        (None, None, None) => start_session(&start, nav),
                     });
                 let log_past = rect()
                     .width(Size::fill())
@@ -468,6 +524,37 @@ impl Component for Today {
                     )
                     .into_element();
                 let strip = week_strip(home.week, today, &sessions);
+                let skip_shell = skip;
+                let skip_calibration = matches!(focus, TodayFocus::Calibration(_)).then(|| {
+                    rect()
+                        .width(Size::fill())
+                        .center()
+                        .child(
+                            ui::Button::plain(common::t("today-calibration-skip"))
+                                .size(ui::ButtonSize::Small)
+                                .on_press(move || super::plan::skip_calibration(&skip_shell)),
+                        )
+                        .into_element()
+                });
+                let focus_element = match &focus {
+                    TodayFocus::Calibration(week) => {
+                        Some(today_focus::CalibrationFocus(week.clone()).into_element())
+                    }
+                    TodayFocus::Reduced(week) => {
+                        Some(today_focus::ReducedFocus(week.clone()).into_element())
+                    }
+                    TodayFocus::Professional(day) => {
+                        Some(today_focus::ProfessionalFocus(day.clone()).into_element())
+                    }
+                    TodayFocus::Normal => None,
+                };
+                // The plan's focus takes the map's place; a professional's
+                // day keeps today's suggestion under it.
+                let suggestion = match &focus {
+                    TodayFocus::Calibration(_) | TodayFocus::Reduced(_) => None,
+                    TodayFocus::Professional(_) | TodayFocus::Normal => suggestion,
+                };
+                let map_card = focus_element.unwrap_or(map_card);
                 if wide {
                     // DB1: title and the main action on one row, the map on
                     // the left, the week and the suggestion on the right.
@@ -510,6 +597,7 @@ impl Component for Today {
                                     )
                                     .maybe_child(suggestion)
                                     .maybe_child(home.last_session.as_ref().map(last_session))
+                                    .maybe_child(skip_calibration)
                                     .child(log_past),
                             )
                             .into_element(),
@@ -522,7 +610,10 @@ impl Component for Today {
                 children.extend(starter_card);
                 children.extend(suggestion);
                 children.push(cta.expanded().into_element());
-                children.push(log_past);
+                match skip_calibration {
+                    Some(skip) => children.push(skip),
+                    None => children.push(log_past),
+                }
             }
             Read::Empty(empty) => children.push(
                 ui::Card::new()

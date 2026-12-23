@@ -250,3 +250,177 @@ fn routines_in_spanish() {
             .any(|text| text.starts_with("Objetivo: 4 × 6–8"))
     );
 }
+
+#[test]
+fn plan_in_spanish() {
+    use myos_core::plan::{
+        CalibrationProtocol, Event, EventKind, EventPriority, Multiplier, Phase, PhaseKind,
+    };
+    support::interface_language("es");
+    let phase = |kind, from: jiff::civil::Date, to: jiff::civil::Date| Phase {
+        starts_on: from,
+        ends_on: to,
+        kind,
+        volume: Multiplier::NEUTRAL,
+        intensity: Multiplier::NEUTRAL,
+    };
+    let date = jiff::civil::date;
+    let harness = start_in(
+        "plan-es",
+        Seed::Trained,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let plan = harness.core.plan();
+    for (kind, from, to) in [
+        (
+            PhaseKind::Calibration,
+            date(2026, 10, 21),
+            date(2026, 11, 3),
+        ),
+        (
+            PhaseKind::Accumulation,
+            date(2026, 11, 4),
+            date(2026, 12, 1),
+        ),
+        (PhaseKind::Deload, date(2026, 12, 2), date(2026, 12, 8)),
+        (
+            PhaseKind::Intensification,
+            date(2026, 12, 9),
+            date(2027, 1, 12),
+        ),
+        (PhaseKind::Taper, date(2027, 1, 13), date(2027, 1, 20)),
+    ] {
+        plan.add_phase(phase(kind, from, to)).expect("phase");
+    }
+    let fight = plan
+        .save_event(
+            None,
+            &Event {
+                on: date(2027, 1, 20),
+                ends_on: None,
+                kind: EventKind::Fight,
+                priority: EventPriority::High,
+                name: "Pelea amateur".into(),
+            },
+            &[],
+        )
+        .expect("event");
+    let mut at_plan = Nav::default();
+    at_plan.open_plan();
+    let shown = draw(&harness, "plan", &at_plan);
+    for text in [
+        "Mi plan",
+        "AHORA",
+        "Acumulación · semana 3 de 4",
+        "Descarga",
+        "Puesta a punto",
+    ] {
+        assert!(shown.iter().any(|shown| shown == text), "{text} on P1");
+    }
+    let mut event = at_plan.clone();
+    event.push(Route::Event(Some(fight)));
+    let shown = draw(&harness, "event-edit", &event);
+    assert!(
+        shown.iter().any(|text| text == "Principal"),
+        "priority on P2"
+    );
+    let fresh = start_in(
+        "plan-es-new",
+        Seed::Trained,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let mut new = Nav::default();
+    new.open_plan();
+    new.push(Route::Event(None));
+    let shown = draw(&fresh, "event-new", &new);
+    assert!(
+        shown
+            .iter()
+            .any(|text| text == "Puesta a punto las últimas 2 semanas"),
+        "the proposal on P2"
+    );
+    let mut why = at_plan.clone();
+    why.open(Sheet::TaperWhy);
+    draw(&harness, "plan-taper-why", &why);
+
+    let calibrating = start_in(
+        "plan-es-calibration",
+        Seed::Routines,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    calibrating
+        .core
+        .plan()
+        .add_phase(phase(
+            PhaseKind::Calibration,
+            date(2026, 11, 16),
+            date(2026, 11, 29),
+        ))
+        .expect("phase");
+    let shown = draw(&calibrating, "today-calibration", &Nav::default());
+    assert!(
+        shown
+            .iter()
+            .any(|text| text == "Estamos conociendo tu cuerpo")
+    );
+    calibrating
+        .core
+        .plan()
+        .record_attempt(
+            exercise(support::BENCH),
+            CalibrationProtocol::WorkingLoad,
+            myos_core::calibration::Attempt {
+                load: myos_core::units::Mass::from_kg(60.0),
+                reps: 10,
+                rir: myos_core::session::Rir::new(2).expect("rir"),
+            },
+        )
+        .expect("attempt");
+    let mut test = Nav::default();
+    test.push(Route::Calibration(exercise(support::BENCH)));
+    let shown = draw(&calibrating, "calibration-test", &test);
+    assert!(
+        shown
+            .iter()
+            .any(|text| text == "¿Cuántas más podrías haber hecho?")
+    );
+
+    let deload = start_in(
+        "plan-es-deload",
+        Seed::Routines,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    deload
+        .core
+        .plan()
+        .add_phase(phase(
+            PhaseKind::Deload,
+            date(2026, 11, 16),
+            date(2026, 11, 22),
+        ))
+        .expect("phase");
+    let shown = draw(&deload, "today-deload", &Nav::default());
+    assert!(shown.iter().any(|text| text == "Tirón · versión descarga"));
+    let mut check_in = Nav::default();
+    check_in.open(Sheet::CheckIn);
+    draw(&deload, "check-in-sheet", &check_in);
+
+    let professional = start_in(
+        "plan-es-pro",
+        Seed::Professional,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let shown = draw(&professional, "today-professional", &Nav::default());
+    assert!(shown.iter().any(|text| text == "Martina"));
+    assert!(shown.iter().any(|text| text == "Empezar Día A · Empuje"));
+}

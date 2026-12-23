@@ -11,7 +11,7 @@ use myos_app::links::LinkKind;
 use myos_core::code::Code as _;
 use myos_core::exercise::{ExerciseId, Modality};
 use myos_core::muscle::Muscle;
-use myos_core::plan::SuggestionId;
+use myos_core::plan::{EventId, PhaseId, SuggestionId};
 use myos_core::routine::{RoutineContent, RoutineDayId, RoutineId, RoutineItemId};
 use myos_core::session::SessionId;
 
@@ -64,6 +64,8 @@ pub enum LibraryPurpose {
     ForMuscle(Muscle),
     /// Pick exercises for the day open in the routine editor.
     PickForRoutine,
+    /// Pick an exercise to test in the calibration phase.
+    Calibrate,
 }
 
 /// A screen pushed on a tab's stack.
@@ -93,6 +95,12 @@ pub enum Route {
     RoutineEditor(Option<RoutineId>),
     /// R5: share a routine.
     RoutineShare(RoutineId),
+    /// P1, DB6: the plan.
+    Plan,
+    /// P2: an event, a new one when `None`.
+    Event(Option<EventId>),
+    /// P4: the calibration test of an exercise (no tab bar).
+    Calibration(ExerciseId),
 }
 
 impl Route {
@@ -100,7 +108,7 @@ impl Route {
     /// sidebar): logging and its summary.
     #[must_use]
     pub const fn immersive(&self) -> bool {
-        matches!(self, Self::Live | Self::Summary(..))
+        matches!(self, Self::Live | Self::Summary(..) | Self::Calibration(_))
     }
 
     fn encode(&self) -> Option<String> {
@@ -117,6 +125,11 @@ impl Route {
                 format!("library-muscle:{}", muscle.code())
             }
             Self::Library(LibraryPurpose::PickForRoutine) => "libraryroutine".to_owned(),
+            Self::Library(LibraryPurpose::Calibrate) => "librarycalibrate".to_owned(),
+            Self::Plan => "plan".to_owned(),
+            Self::Event(None) => "event:new".to_owned(),
+            Self::Event(Some(id)) => format!("event:{}", id.uuid()),
+            Self::Calibration(id) => format!("calibration:{}", id.uuid()),
             Self::Routines => "routines".to_owned(),
             Self::RoutineEditor(None) => "routine:new".to_owned(),
             Self::RoutineEditor(Some(id)) => format!("routine:{}", id.uuid()),
@@ -150,6 +163,11 @@ impl Route {
             ))),
             "library-muscle" => Self::Library(LibraryPurpose::ForMuscle(muscle(rest)?)),
             "libraryroutine" => Self::Library(LibraryPurpose::PickForRoutine),
+            "librarycalibrate" => Self::Library(LibraryPurpose::Calibrate),
+            "plan" => Self::Plan,
+            "event" if rest == "new" => Self::Event(None),
+            "event" => Self::Event(Some(EventId::from(rest.parse::<uuid::Uuid>().ok()?))),
+            "calibration" => Self::Calibration(ExerciseId::from(rest.parse::<uuid::Uuid>().ok()?)),
             "routines" => Self::Routines,
             "routine" if rest == "new" => Self::RoutineEditor(None),
             "routine" => {
@@ -197,6 +215,14 @@ pub enum Sheet {
     RoutineDay(RoutineDayId),
     /// R1: open a routine link someone sent.
     RoutineLink,
+    /// P1: add a phase or an event, skip the calibration.
+    PlanActions,
+    /// P1: a phase of the plan, a new one when `None`.
+    Phase(Option<PhaseId>),
+    /// P2, DB6: why a taper before an event.
+    TaperWhy,
+    /// P5: how the user arrives today (energy, soreness).
+    CheckIn,
 }
 
 /// The routine to show beside the list once unsaved changes are discarded
@@ -356,6 +382,21 @@ impl Nav {
         } else {
             stack.clear();
             stack.push(Route::Routines);
+        }
+    }
+
+    /// Open the plan on the Yo tab (from Yo's chip, the sidebar).
+    pub fn open_plan(&mut self) {
+        self.sheet = None;
+        self.tab = Tab::Me;
+        let stack = &mut self.stacks[Tab::Me.index()];
+        if stack.contains(&Route::Plan) {
+            while stack.last() != Some(&Route::Plan) {
+                stack.pop();
+            }
+        } else {
+            stack.clear();
+            stack.push(Route::Plan);
         }
     }
 
@@ -666,6 +707,14 @@ mod tests {
         nav.push(Route::RoutineShare(RoutineId::from(uuid::Uuid::from_u128(
             5,
         ))));
+        nav.open_plan();
+        nav.push(Route::Event(None));
+        nav.push(Route::Event(Some(EventId::from(uuid::Uuid::from_u128(6)))));
+        nav.push(Route::Library(LibraryPurpose::Calibrate));
+        nav.select(Tab::Today);
+        nav.push(Route::Calibration(ExerciseId::from(uuid::Uuid::from_u128(
+            8,
+        ))));
         nav.select(Tab::Progress);
         nav.push(Route::Exercise(ExerciseId::from(uuid::Uuid::from_u128(9))));
         nav.plan(ExerciseId::from(uuid::Uuid::from_u128(11)));
@@ -717,6 +766,7 @@ mod tests {
         let (id, day) = session();
         assert!(Route::Live.immersive());
         assert!(Route::Summary(id, day).immersive());
+        assert!(Route::Calibration(ExerciseId::from(uuid::Uuid::from_u128(1))).immersive());
         assert!(!Route::History.immersive());
     }
 }
