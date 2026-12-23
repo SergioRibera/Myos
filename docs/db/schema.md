@@ -1266,6 +1266,9 @@ Where `crates/store` refines or departs from the sections above.
   estimated part). Written by `record_week_ranges(analysis)` (unchanged
   rows untouched): the outcome next to the range that applied, kept as
   data so personal ranges can be learned even after overrides change.
+  After the week's first day changes, recording a week tombstones the
+  rows of overlapping weeks that start on another day (`week_day` within
+  ±6 days), so no day is counted in two weeks.
 - **Alerts and substitutes.** `client_alerts(today, catalog)`
   (`AlertModel::V1`: no training, imbalance, weight off track, effort
   rising, diet off plan) and `substitutes_for(exercise, equipment, catalog,

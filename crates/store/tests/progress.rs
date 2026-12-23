@@ -229,6 +229,27 @@ fn complete_weeks_keep_their_ranges_and_volume() {
     assert_eq!(usize::try_from(ranges.rows).unwrap(), Muscle::COUNT);
     // Chest: 4 sets reached, with the hypertrophy intermediate range.
     assert!(ranges.csv.lines().any(|line| line.contains(",4000,0")));
+
+    // Weeks start on Sunday from now on: the week recorded for the same
+    // days replaces the Monday one instead of counting them twice.
+    store.set_region_week_start(jiff::civil::Weekday::Sunday);
+    store.refresh_derived(&catalog, 1).unwrap();
+    let sunday = date(2026, 11, 22);
+    let shifted = store.analyze_week(sunday, today, &catalog).unwrap();
+    store.record_week_ranges(&shifted).unwrap();
+    let export = store
+        .export_category(myos_store::Category::Training)
+        .unwrap();
+    let live = export
+        .tables
+        .iter()
+        .find(|table| table.name == "week_range")
+        .unwrap();
+    assert_eq!(
+        usize::try_from(live.rows).unwrap(),
+        Muscle::COUNT,
+        "one week of ranges for those days"
+    );
     // Alerts for that client: eight days without training, nothing else.
     let alerts = store.client_alerts(today, &catalog).unwrap();
     assert_eq!(

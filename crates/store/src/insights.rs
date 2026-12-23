@@ -508,6 +508,39 @@ impl Store {
         self.write(|tx, stamp| {
             let key = crate::profile::user_key(tx)?;
             let mut written = 0;
+            // Weeks of another first day overlapping this one (the user or
+            // the region changed the week's start): their records would
+            // count the same days twice. The week recorded now replaces
+            // them.
+            let overlapping: Vec<[u8; 16]> = tx
+                .prepare_cached(
+                    "SELECT id FROM week_range
+                     WHERE week_day BETWEEN ?1 - 6 AND ?1 + 6 AND week_day <> ?1
+                       AND deleted_at IS NULL",
+                )?
+                .query_map([week_day], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            for id in overlapping {
+                tx.execute(
+                    "UPDATE week_range SET deleted_at = ?2, hlc = ?3, node = ?4, local_seq = ?5
+                     WHERE id = ?1",
+                    params![
+                        id.as_slice(),
+                        stamp.now_millis,
+                        sync::sql_hlc(stamp.hlc)?,
+                        stamp.node,
+                        stamp.local_seq
+                    ],
+                )?;
+                sync::enqueue(
+                    tx,
+                    Entity::WeekRange,
+                    Uuid::from_bytes(id),
+                    Op::Delete,
+                    stamp,
+                )?;
+                written += 1;
+            }
             for (muscle, source, author, min, target, upper, volume, estimated) in &rows {
                 let id = crate::ids::natural(
                     &key,
