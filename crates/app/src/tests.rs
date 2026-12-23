@@ -1550,6 +1550,42 @@ fn passing_an_onboarding_step_tells_screens_to_read_again() {
 }
 
 #[test]
+fn an_account_onboarded_before_skips_onboarding_once_its_goal_is_here() {
+    use myos_core::profile::{Goal, GoalPeriod, Level};
+    let parts = Parts::new();
+    let harness = parts.start();
+    let settings = harness.app.settings();
+    let goal = GoalPeriod {
+        from: harness.app.today(),
+        goal: Goal::Hypertrophy,
+        level: Level::Intermediate,
+    };
+    settings.set_goal(goal).unwrap();
+    assert!(
+        !settings.adopt_account_onboarding().unwrap(),
+        "signed out: onboarding stays"
+    );
+    assert_eq!(
+        settings.onboarding().unwrap().next,
+        Some(OnboardingStep::Welcome)
+    );
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let settings = harness.app.settings();
+    assert!(
+        !settings.adopt_account_onboarding().unwrap(),
+        "no goal yet (nothing synced down): onboarding stays"
+    );
+    settings.set_goal(goal).unwrap();
+    assert!(settings.adopt_account_onboarding().unwrap(), "adopted");
+    assert_eq!(settings.onboarding().unwrap().next, None, "done");
+    assert!(
+        !settings.adopt_account_onboarding().unwrap(),
+        "once done, nothing more to do"
+    );
+}
+
+#[test]
 fn onboarding_walks_the_steps_and_profiles_are_checked() {
     let parts = Parts::new();
     let harness = parts.start();

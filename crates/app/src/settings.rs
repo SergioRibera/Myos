@@ -750,6 +750,32 @@ impl<B: Backend> Settings<B> {
         })
     }
 
+    /// An account that went through onboarding before (another device, a
+    /// device erased and signed in again) brings its goal down with its
+    /// data: onboarding is then done here too, instead of asking again.
+    /// Returns whether it was finished now; nothing changes while signed
+    /// out, without a goal yet (the first sync may still be on its way) or
+    /// once onboarding is done.
+    pub fn adopt_account_onboarding(&self) -> Result<bool, AppError> {
+        if self.core.session.user().is_none() || self.onboarding()?.next.is_none() {
+            return Ok(false);
+        }
+        let today = self.core.clock().today();
+        let has_goal = self
+            .core
+            .db
+            .read("read the goal", |store| Ok(store.goal_on(today)?.is_some()))?;
+        if !has_goal {
+            return Ok(false);
+        }
+        let keys: Vec<&str> = OnboardingStep::ALL.iter().map(|step| step.key()).collect();
+        self.core
+            .platform
+            .settings
+            .set(ONBOARDING_KEY, &keys.join(","))?;
+        Ok(true)
+    }
+
     /// Mark `step` passed (done or skipped).
     pub fn pass_step(&self, step: OnboardingStep) -> Result<OnboardingView, AppError> {
         let mut view = self.onboarding()?;

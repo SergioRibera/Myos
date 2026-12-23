@@ -352,6 +352,16 @@ impl Component for Onboarding {
                 true
             })
         });
+        // Signed in to an account onboarded before: once its goal has
+        // synced down, the app opens instead of asking again.
+        let shell = use_shell();
+        let revision = crate::context::use_revision();
+        use_side_effect(move || {
+            let _seen = *revision.read();
+            if let Err(err) = shell.core().settings().adopt_account_onboarding() {
+                log::warn!("onboarding of the account not adopted: {err}");
+            }
+        });
         let step = current();
         match step {
             OnboardingStep::Welcome => Welcome(current).into_element(),
