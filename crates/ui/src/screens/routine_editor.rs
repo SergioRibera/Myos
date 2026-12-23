@@ -60,6 +60,11 @@ pub fn select(shell: &Shell, mut nav: State<Nav>, routine: Option<RoutineId>) {
     }
 }
 
+/// Whether the editor takes the page's width (DP2 with a routine open):
+/// its targets fit as a table at the medium width too.
+#[derive(Clone, Copy)]
+struct WholePage(State<bool>);
+
 /// Where the routines view sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeskMode {
@@ -86,14 +91,16 @@ impl Component for RoutinesDesk {
         let palette = ui::use_theme().palette;
         let nav = use_nav();
         let has_draft = nav.read().editor().is_some();
+        // Panes are cards on the ground (DB2, DP2): what sits in them takes
+        // the ground color.
         let panel = |child: Element| {
             rect()
                 .expanded()
                 .corner_radius(24.)
-                .background(palette.surface_sunken)
+                .background(palette.surface)
                 .child(
                     ui::ScrollArea::new().child(
-                        rect()
+                        ui::OnSurface::new()
                             .width(Size::fill())
                             .padding(ui::Space::LG)
                             .spacing(ui::Space::LG)
@@ -112,6 +119,47 @@ impl Component for RoutinesDesk {
             .art(ui::EmptyArt::Icon(IconName::Dumbbell))
             .into_element()
         };
+        let aside = || {
+            panel(match mode {
+                DeskMode::Personal => ExerciseAside.into_element(),
+                DeskMode::Panel { assign_to } => {
+                    super::pro::routines::DeskAside { assign_to }.into_element()
+                }
+            })
+        };
+        // DP2: a routine open takes the page (the header goes back to the
+        // library), with the assignment beside it where it fits.
+        let whole_page = matches!(mode, DeskMode::Panel { .. }) && has_draft;
+        let mut room = use_provide_context(|| WholePage(State::create(false))).0;
+        if *room.peek() != whole_page {
+            room.set(whole_page);
+        }
+        if whole_page {
+            let wide = ui::use_width_class() == ui::WidthClass::Expanded;
+            return rect()
+                .expanded()
+                .padding(ui::Space::LG)
+                .child(
+                    rect()
+                        .expanded()
+                        .horizontal()
+                        .content(Content::flex())
+                        .spacing(ui::Space::LG)
+                        .child(
+                            rect()
+                                .width(Size::flex(1.))
+                                .height(Size::fill())
+                                .child(panel(detail)),
+                        )
+                        .maybe_child(wide.then(|| {
+                            rect()
+                                .width(Size::px(328.))
+                                .height(Size::fill())
+                                .child(aside())
+                        })),
+                )
+                .into_element();
+        }
         rect()
             .expanded()
             .padding(ui::Space::LG)
@@ -127,12 +175,7 @@ impl Component for RoutinesDesk {
                     } else {
                         ui::PaneFocus::List
                     })
-                    .aside(panel(match mode {
-                        DeskMode::Personal => ExerciseAside.into_element(),
-                        DeskMode::Panel { assign_to } => {
-                            super::pro::routines::DeskAside { assign_to }.into_element()
-                        }
-                    }))
+                    .aside(aside())
                     .aside_width(328.),
                 ),
             )
@@ -622,8 +665,11 @@ fn day_section(
     let palette = ui::use_theme().palette;
     let dragging = *drag.read();
     // DB2: beside the list and the exercises pane the targets read as a
-    // table, one column each.
-    let table = embedded && ui::use_width_class() == ui::WidthClass::Expanded;
+    // table, one column each; DP2's editor taking the page has the room
+    // from the medium width on.
+    let table = embedded
+        && (ui::use_width_class() == ui::WidthClass::Expanded
+            || try_consume_context::<WholePage>().is_some_and(|room| *room.0.read()));
     if table && !day.blocks.is_empty() {
         out.push(table_header());
     }
@@ -660,6 +706,7 @@ fn day_section(
                     flagged,
                     drag,
                     nav,
+                    embedded,
                 ));
                 rows
             })
@@ -834,8 +881,16 @@ fn item_row(
     flagged: bool,
     mut drag: State<Option<(usize, f64, f64)>>,
     mut nav: State<Nav>,
+    embedded: bool,
 ) -> Element {
     let palette = ui::use_theme().palette;
+    // In a desktop pane (a card) rows are wells of the ground with the
+    // values on the surface; on a phone page, the other way round.
+    let (row_fill, cell_fill) = if embedded {
+        (palette.ground, palette.surface)
+    } else {
+        (palette.surface_raised, palette.ground)
+    };
     let density = ui::use_row_density();
     let handle = rect()
         .width(Size::px(28.))
@@ -868,7 +923,7 @@ fn item_row(
                         .height(Size::px(density.pick(34., 28.)))
                         .center()
                         .corner_radius(10.)
-                        .background(palette.ground)
+                        .background(cell_fill)
                         .child(
                             ui::Text::new(value.clone())
                                 .role(ui::TextRole::BodyStrong)
@@ -894,7 +949,7 @@ fn item_row(
     rect()
         .width(Size::fill())
         .corner_radius(20.)
-        .background(palette.surface_raised)
+        .background(row_fill)
         .maybe(flagged, |row| {
             row.border(Border::new().width(1.5).fill(palette.excess))
         })

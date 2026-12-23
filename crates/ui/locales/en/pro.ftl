@@ -173,6 +173,7 @@ pro-perm-metrics = See the gym's metrics
 
 # DP2: routines and assignment
 pro-nav-routines = Routines
+pro-routines-library = Back to the routines
 pro-desk-assign = Assign
 pro-desk-exercises = Exercises
 pro-assign-clients = Assign to clients

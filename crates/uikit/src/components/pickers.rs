@@ -79,10 +79,11 @@ impl Component for PickerField {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
         let press = use_press();
+        let rest = super::layout::use_fill();
         let fill = if self.enabled && press.active() {
             palette.surface_raised
         } else {
-            palette.surface
+            rest
         };
         let body = rect()
             .width(Size::fill())

@@ -197,12 +197,18 @@ impl Component for DeskHeader {
             ))
         });
         let on_assign = self.on_assign.clone();
+        let mut back_nav = nav;
         rect()
             .width(Size::fill())
             .horizontal()
             .content(Content::flex())
             .cross_align(Alignment::Center)
             .spacing(ui::Space::LG)
+            // Back to the library (the routine open takes the page).
+            .maybe_child(draft.is_some().then(|| {
+                ui::IconButton::new(IconName::Back, common::t("pro-routines-library"))
+                    .on_press(move || back_nav.write().close_editor())
+            }))
             .child(
                 rect()
                     .width(Size::flex(1.))

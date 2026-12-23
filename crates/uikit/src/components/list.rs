@@ -492,6 +492,7 @@ impl ListGroup {
 
 impl Component for ListGroup {
     fn render(&self) -> impl IntoElement {
+        let fill = super::layout::use_fill();
         let palette = use_theme().palette;
         let count = self.rows.len();
         let rows = self.rows.iter().enumerate().flat_map(|(index, row)| {
@@ -512,7 +513,7 @@ impl Component for ListGroup {
         rect()
             .width(Size::fill())
             .corner_radius(Radius::CONTROL)
-            .background(palette.surface)
+            .background(fill)
             .a11y_role(AccessibilityRole::List)
             .children(rows)
     }

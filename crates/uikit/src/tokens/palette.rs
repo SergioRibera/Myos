@@ -48,6 +48,10 @@ pub struct Palette {
     pub deficit_surface: Color,
     /// Accent tint: "in range" and "shared" pills.
     pub accent_surface: Color,
+    /// Partly done marks (D3's "Parcial").
+    pub partial: Color,
+    /// Partly done tint: D3's "Parcial" cell.
+    pub partial_surface: Color,
     /// Desktop sidebar ground.
     pub sidebar: Color,
     /// Selected item of the sidebar, rail and settings index.
@@ -82,6 +86,8 @@ impl Palette {
         excess_surface_pressed: rgb(0x4A_2C1F),
         deficit_surface: rgb(0x1A_2A38),
         accent_surface: rgb(0x2A_3418),
+        partial: rgb(0xE0_CB54),
+        partial_surface: rgb(0x33_301C),
         sidebar: rgb(0x11_1317),
         nav_selected: rgb(0x26_2A33),
         scrim: Color::new(0x9E00_0000),
@@ -114,6 +120,8 @@ impl Palette {
         excess_surface_pressed: rgb(0xF6_D5C4),
         deficit_surface: rgb(0xE3_F0FA),
         accent_surface: rgb(0xEE_F5D6),
+        partial: rgb(0x8A_7A12),
+        partial_surface: rgb(0xF3_F0D8),
         sidebar: rgb(0xFF_FFFF),
         nav_selected: rgb(0xF4_F5F0),
         scrim: Color::new(0x9E00_0000),

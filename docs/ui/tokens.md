@@ -24,6 +24,8 @@ role, not hue.
 | `deficit` / `deficit_surface` | below range | #6EC8FF / #1A2A38 | #2E7FB8 / #E3F0FA |
 | `excess` / `excess_surface` | above range, destructive | #FF8A5B / #3A241A | #D2561F / #FCE9DF |
 | `accent_surface` | "in range", "shared" pills | #2A3418 | #EEF5D6 |
+| `partial` | D3's "Parcial" text | #E0CB54 | #8A7A12 |
+| `partial_surface` | D3's "Parcial" cell | #33301C | #F3F0D8 |
 | `sidebar` | desktop navigation | #111317 | #FFFFFF |
 | `nav_selected` | selected nav item | #262A33 | #F4F5F0 |
 | `scrim` | under sheets and dialogs | black 62 % | black 62 % |

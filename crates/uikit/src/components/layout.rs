@@ -268,6 +268,18 @@ pub(super) fn strut(height: f32) -> Rect {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Nested;
 
+/// The fill of a control laid on the page: the surface, or the ground
+/// inside an [`OnSurface`] (a field or a list on a card stays apart from
+/// it).
+pub(super) fn use_fill() -> Color {
+    let palette = use_theme().palette;
+    if use_try_consume::<Nested>().is_some() {
+        palette.ground
+    } else {
+        palette.surface
+    }
+}
+
 /// Content laid on a card: the cards inside it take the ground color, so a
 /// card of cards (DB4's day) keeps them apart.
 #[derive(Clone, PartialEq)]

@@ -162,6 +162,7 @@ impl ContainerExt for TextField {}
 
 impl Component for TextField {
     fn render(&self) -> impl IntoElement {
+        let fill = super::layout::use_fill();
         let palette = use_theme().palette;
         let a11y_id = use_a11y();
         let focused = use_focus(a11y_id)().is_focused();
@@ -242,7 +243,7 @@ impl Component for TextField {
                     .cross_align(Alignment::Center)
                     .spacing(Space::MD)
                     .corner_radius(Radius::FIELD)
-                    .background(palette.surface)
+                    .background(fill)
                     .on_sized(move |e: Event<SizedEventData>| tracker.sized(&e.area))
                     .border(
                         Border::new()
@@ -492,6 +493,7 @@ impl ContainerExt for SearchField {}
 
 impl Component for SearchField {
     fn render(&self) -> impl IntoElement {
+        let fill = super::layout::use_fill();
         let palette = use_theme().palette;
         let a11y_id = use_a11y();
         let focused = use_focus(a11y_id)().is_focused();
@@ -547,7 +549,7 @@ impl Component for SearchField {
             .cross_align(Alignment::Center)
             .spacing(Space::SM)
             .corner_radius(height / 2.)
-            .background(palette.surface)
+            .background(fill)
             .on_sized(move |e: Event<SizedEventData>| tracker.sized(&e.area))
             .border(border.map(|(fill, width)| {
                 Border::new()
@@ -679,7 +681,7 @@ impl ContainerExt for SegmentedControl {}
 
 impl Component for SegmentedControl {
     fn render(&self) -> impl IntoElement {
-        let palette = use_theme().palette;
+        let fill = super::layout::use_fill();
         let stacked = self.options.len() > 2 && use_environment().clamped_text_scale() > 1.5;
         let height = TextRole::Detail.control_height(Dimen::SEGMENTED);
         let segments = self.options.iter().enumerate().map(|(index, text)| {
@@ -702,7 +704,7 @@ impl Component for SegmentedControl {
                 .padding(Space::XS)
                 .spacing(Space::XS)
                 .corner_radius(height / 2.)
-                .background(palette.surface)
+                .background(fill)
                 .a11y_role(AccessibilityRole::RadioGroup)
                 .children(segments);
         }
@@ -713,7 +715,7 @@ impl Component for SegmentedControl {
             .horizontal()
             .content(Content::flex())
             .corner_radius(height / 2.)
-            .background(palette.surface)
+            .background(fill)
             .a11y_role(AccessibilityRole::RadioGroup)
             .children(segments)
     }

@@ -1115,6 +1115,17 @@ impl Nav {
         self.confirm_discard = true;
     }
 
+    /// Leave the editor for the list: at once without unsaved changes,
+    /// else the editor asks first.
+    pub fn close_editor(&mut self) {
+        if self.editor.as_ref().is_some_and(EditorDraft::dirty) {
+            self.switch_to = None;
+            self.confirm_discard = true;
+        } else {
+            self.discard_editor();
+        }
+    }
+
     /// The routine to open once the changes were discarded.
     pub const fn take_switch(&mut self) -> Option<SwitchTo> {
         self.switch_to.take()

@@ -1580,9 +1580,9 @@ fn plan_grid(grid: &myos_app::pro::PlanGrid, today: jiff::civil::Date) -> Elemen
                     common::t("pro-grid-done"),
                 ),
                 DayMark::Partial => (
-                    Some(palette.surface_sunken),
+                    Some(palette.partial_surface),
                     None,
-                    palette.ink_muted,
+                    palette.partial,
                     common::t("pro-grid-partial"),
                 ),
                 DayMark::Missed => (
@@ -1597,12 +1597,26 @@ fn plan_grid(grid: &myos_app::pro::PlanGrid, today: jiff::civil::Date) -> Elemen
                     palette.ink_subtle,
                     common::t("pro-grid-planned"),
                 ),
-                DayMark::Rest => (None, None, palette.ink_subtle, "\u{00B7}".to_owned()),
+                // A day without plan: a small dot (D3).
+                DayMark::Rest => {
+                    return rect()
+                        .width(Size::flex(1.))
+                        .height(Size::px(36.))
+                        .center()
+                        .child(
+                            rect()
+                                .width(Size::px(10.))
+                                .height(Size::px(10.))
+                                .corner_radius(5.)
+                                .background(palette.surface_raised),
+                        )
+                        .into_element();
+                }
             };
             let mut cell = rect()
                 .width(Size::flex(1.))
-                .height(Size::px(34.))
-                .corner_radius(10.)
+                .height(Size::px(36.))
+                .corner_radius(12.)
                 .center()
                 .child(
                     label()
@@ -1620,7 +1634,7 @@ fn plan_grid(grid: &myos_app::pro::PlanGrid, today: jiff::civil::Date) -> Elemen
                 cell = cell.border(
                     Border::new()
                         .fill(border)
-                        .width(1.)
+                        .width(1.5)
                         .alignment(BorderAlignment::Inner),
                 );
             }

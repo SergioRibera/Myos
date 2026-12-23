@@ -936,6 +936,139 @@ fn seed_routines(store: &mut Store, live: bool) {
     }
 }
 
+/// A client's synced rows, as the server's audited feed hands them to a
+/// professional: the own routine (Monday, Wednesday, Friday) followed for
+/// four weeks — Mondays done, Wednesdays half done, Fridays missed but
+/// one, this Friday still ahead.
+#[must_use]
+pub fn client_rows(dir: &std::path::Path, client: uuid::Uuid) -> Vec<myos_store::RemoteRow> {
+    /// Takes what a sync pushes and answers it applied, in order.
+    struct Capture(Vec<myos_store::RemoteRow>);
+    impl myos_store::Transport for Capture {
+        type Error = std::io::Error;
+        fn push(
+            &mut self,
+            batch: &myos_store::PushBatch,
+        ) -> Result<myos_store::PushResponse, Self::Error> {
+            let mut outcomes = Vec::new();
+            for op in &batch.ops {
+                let server_rev = i64::try_from(self.0.len()).expect("revisions") + 1;
+                self.0.push(myos_store::RemoteRow {
+                    entity: op.entity,
+                    row_id: op.row_id,
+                    op: op.op,
+                    hlc: op.hlc,
+                    node: op.node,
+                    server_rev,
+                    payload_ver: op.payload_ver,
+                    payload: op.payload.clone(),
+                });
+                outcomes.push(myos_store::PushOutcome {
+                    op_id: op.op_id,
+                    result: myos_store::PushResult::Applied { server_rev },
+                });
+            }
+            Ok(myos_store::PushResponse {
+                outcomes,
+                server_time_ms: NOW_MS,
+                min_proto: 1,
+            })
+        }
+        fn pull(
+            &mut self,
+            _stream: u16,
+            after: i64,
+            _limit: u32,
+        ) -> Result<myos_store::PullPage, Self::Error> {
+            Ok(myos_store::PullPage {
+                rows: Vec::new(),
+                next: after,
+                more: false,
+                server_time_ms: NOW_MS,
+                min_proto: 1,
+                horizon: 0,
+            })
+        }
+    }
+    std::fs::create_dir_all(dir).expect("client dir");
+    let catalog = dir.join("client-catalog.db");
+    build_catalog_as(&catalog, CatalogFile::Current);
+    let mut store = Store::open_in_memory(&DatabaseKey::generate().expect("key")).expect("store");
+    store
+        .attach_reference(Reference::Catalog, &catalog)
+        .expect("catalog");
+    store.attach_account(client, &[7; 32]).expect("account");
+    let content = own_routine();
+    let routine = store
+        .create_routine("Empuje / Tirón / Piernas", &content)
+        .expect("routine");
+    let version = store.routine(routine).expect("routine").version;
+    // Monday of this week (the 16th), and the three weeks before.
+    let monday = today().checked_sub(jiff::Span::new().days(2)).expect("day");
+    for back in 0..4_i64 {
+        let week = monday
+            .checked_sub(jiff::Span::new().weeks(back))
+            .expect("week");
+        // Monday: every set of Empuje; Wednesday: half of Tirón (not this
+        // week: today is Wednesday and nothing is logged yet); Friday:
+        // Piernas only three weeks ago.
+        let mut plan: Vec<(i64, usize, usize)> = vec![(0, 0, 7)];
+        if back > 0 {
+            plan.push((2, 1, 5));
+        }
+        if back == 3 {
+            plan.push((4, 2, 4));
+        }
+        for (offset, day_index, sets) in plan {
+            let day = week
+                .checked_add(jiff::Span::new().days(offset))
+                .expect("day");
+            let started = jiff::tz::Offset::UTC
+                .to_timestamp(day.at(18, 0, 0, 0))
+                .expect("instant");
+            let session = store
+                .start_routine_session(
+                    SessionDraft {
+                        started_at: started,
+                        day,
+                        tz_offset_min: 0,
+                        origin: SessionOrigin::Routine,
+                    },
+                    version,
+                    Some(content.days[day_index].id),
+                )
+                .expect("session");
+            let items: Vec<&myos_core::routine::RoutineItem> = content.days[day_index]
+                .blocks
+                .iter()
+                .flat_map(|block| &block.items)
+                .collect();
+            for n in 0..sets {
+                let item = items[n % items.len()];
+                store
+                    .log_routine_set(
+                        session,
+                        &SetRecord::new(item.exercise)
+                            .with_lift(Mass::from_kg(40.0).expect("mass"), 8),
+                        item.id,
+                    )
+                    .expect("set");
+            }
+            store
+                .end_session(
+                    session,
+                    started
+                        .checked_add(jiff::SignedDuration::from_mins(50))
+                        .expect("end"),
+                )
+                .expect("end");
+        }
+    }
+    let mut capture = Capture(Vec::new());
+    store.sync_once(&mut capture).expect("sync");
+    capture.0
+}
+
 fn at_minute(day: Date, minute: i64) -> Timestamp {
     jiff::tz::Offset::UTC
         .to_timestamp(day.at(

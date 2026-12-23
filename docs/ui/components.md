@@ -136,3 +136,10 @@ and 200 %, and the stacked rows at 390 px and 200 %.
 (silhouette). `LateralDeltoids` is cut out of the outer third of each
 deltoid polygon in both views (see `muscle_map/outlines.rs`), so the front
 and rear heads keep the inner part.
+
+## Surfaces
+
+`Card` is the surface on the ground; inside an `OnSurface` (a pane or a
+card of cards: DB2, DP2, DB4's day) cards, text fields, search fields,
+segmented controls, list groups and picker fields take the ground color,
+so they stay apart from the surface they sit on.

@@ -49,6 +49,8 @@ struct State {
     failing: bool,
     /// Deliveries the professional sent.
     sent: Vec<myos_api::deliveries::DeliveryInfo>,
+    /// Sofía's synced rows the audited feed hands out.
+    rows: Vec<myos_store::RemoteRow>,
 }
 
 fn grant(category: GrantCategory) -> GrantInfo {
@@ -203,9 +205,22 @@ fn reply(state: &mut State, request: &Request) -> Reply {
             if state.sofia_stopped {
                 return error(403, "no_grant");
             }
+            // The whole feed in one page, after the cursor.
+            let after: i64 = request
+                .query
+                .split('&')
+                .find_map(|pair| pair.strip_prefix("after="))
+                .and_then(|after| after.parse().ok())
+                .unwrap_or(0);
+            let rows: Vec<myos_store::RemoteRow> = state
+                .rows
+                .iter()
+                .filter(|row| row.server_rev > after)
+                .cloned()
+                .collect();
             let page = myos_store::PullPage {
-                rows: Vec::new(),
-                next: 0,
+                next: rows.last().map_or(after, |row| row.server_rev),
+                rows,
                 more: false,
                 server_time_ms: 1_794_996_000_000,
                 min_proto: 1,
@@ -342,6 +357,7 @@ fn ready(profile: bool, clients: bool) -> State {
         org: true,
         failing: false,
         sent: vec![report_to_sofia()],
+        rows: Vec::new(),
     }
 }
 
@@ -722,6 +738,17 @@ fn a_routine_is_assigned_to_a_client_from_the_library() {
 }
 
 #[test]
+fn dp2_routine_editor_at_every_width() {
+    let (harness, _server, _state, _) = panel("pro-dp2-editor", ready(true, true), false);
+    harness
+        .core
+        .training()
+        .create_routine("Fuerza 4 días", &support::own_routine())
+        .expect("a routine of the library");
+    draw(&harness, "pro-dp2-editor", &["Routines", "Fuerza 4 días"]);
+}
+
+#[test]
 fn d3_assigns_and_lists_reports_and_dp4_composes_one() {
     let (harness, _server, _state, _) = panel("pro-d3-tools", ready(true, true), false);
     let mut test = desktop(&harness);
@@ -844,6 +871,35 @@ fn alerts_and_the_organization() {
     expect(&test, "FitBox Centro", "DP6's sites");
     expect(&test, "Ana López", "DP6's team");
     snap(&mut test, "pro-organization");
+}
+
+#[test]
+fn d3_plan_against_done_reads_the_clients_rows() {
+    let dir = std::env::temp_dir().join(format!("myos-d3-rows-{}", uuid::Uuid::now_v7()));
+    let rows = support::client_rows(&dir, uuid::Uuid::from_u128(SOFIA));
+    assert!(!rows.is_empty(), "the client's routine and sessions");
+    let (harness, _server, _state, _) = panel(
+        "pro-d3-grid",
+        State {
+            rows,
+            ..ready(true, true)
+        },
+        false,
+    );
+    let mut test = desktop(&harness);
+    press(&mut test, "Sofía Acosta");
+    // 47 of the 70 sets planned on the days that passed (Mondays done,
+    // Wednesdays half, one Friday).
+    expect(
+        &test,
+        "Routine “Empuje / Tirón / Piernas” · 67% done",
+        "the routine and what was done",
+    );
+    for mark in ["Done", "Partial", "Missed", "Plan"] {
+        expect(&test, mark, "every kind of day");
+    }
+    draw(&harness, "pro-d3-grid", &["Sofía Acosta"]);
+    let _gone = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
