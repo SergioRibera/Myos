@@ -381,6 +381,7 @@ settings-sync-pending = Changes waiting
 settings-sync-pending-many = 1,000 or more
 settings-sync-failed = Changes not accepted
 settings-sync-failed-detail = The server refused them or they wait for an app update: export a copy to keep them
+settings-sync-storage-full = Your account's storage is full. New changes stay on this device and are sent once there is room.
 settings-sync-now = Sync now
 settings-sync-update = Update Myos: your changes stay on this device until then.
 settings-identities = Ways to sign in

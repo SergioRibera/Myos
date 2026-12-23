@@ -381,6 +381,7 @@ settings-sync-pending = Cambios pendientes
 settings-sync-pending-many = 1000 o más
 settings-sync-failed = Cambios no aceptados
 settings-sync-failed-detail = El servidor los rechazó o esperan una actualización de la app: exporta una copia para conservarlos
+settings-sync-storage-full = El almacenamiento de tu cuenta está lleno. Los cambios nuevos se quedan en este dispositivo y se envían cuando haya espacio.
 settings-sync-now = Sincronizar ahora
 settings-sync-update = Actualiza Myos: hasta entonces tus cambios quedan en este dispositivo.
 settings-identities = Formas de iniciar sesión

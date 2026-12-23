@@ -340,6 +340,16 @@ impl Store {
         Ok(u32::try_from(count).unwrap_or(limit))
     }
 
+    /// Whether local changes wait because the account's storage on the
+    /// server is full (the last answer for one of them).
+    pub fn outbox_over_quota(&self) -> Result<bool, Error> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM sync_outbox WHERE state = 0 AND error_code = ?1)",
+            [myos_sync_wire::protocol::reject::QUOTA],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Pending outbox entries, oldest first.
     pub fn pending_outbox(&self, limit: u32) -> Result<Vec<OutboxEntry>, Error> {
         let mut statement = self.conn().prepare_cached(

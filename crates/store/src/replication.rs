@@ -68,6 +68,24 @@ pub trait Transport {
 
     /// Read the feed of `stream` after revision `after`.
     fn pull(&mut self, stream: u16, after: i64, limit: u32) -> Result<PullPage, Self::Error>;
+
+    /// What the last answer said about the server's data (its epoch, a
+    /// cursor ahead of its revision). Transports that cannot tell keep
+    /// the default: no rollback is ever detected.
+    fn marks(&self) -> ServerMarks {
+        ServerMarks::default()
+    }
+}
+
+/// What a sync answer says about the server's data, beyond its body.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ServerMarks {
+    /// The server's data epoch; a new one means it was restored from a
+    /// backup.
+    pub epoch: Option<Uuid>,
+    /// Set on a pull whose cursor was above the account's revision: the
+    /// server's latest revision.
+    pub cursor_ahead: Option<i64>,
 }
 
 /// What one sync round did.
@@ -87,6 +105,9 @@ pub struct SyncReport {
     pub quarantined: u32,
     /// The server requires a newer app: local writes are refused.
     pub read_only: bool,
+    /// The server lost writes it had confirmed (restored from a backup):
+    /// every local row was queued again and the feed read from the start.
+    pub rolled_back: bool,
 }
 
 /// Local copy of a row, for the merge decision.
@@ -481,6 +502,19 @@ impl Store {
                 break;
             }
         }
+        // After a rollback the queued rows go back at once.
+        if report.rolled_back && !report.read_only && push_error.is_none() {
+            for _ in 0..MAX_ROUNDS {
+                match self.push_round(transport, &mut report) {
+                    Ok(true) if !report.read_only => {}
+                    Ok(_) => break,
+                    Err(error) => {
+                        push_error = Some(error);
+                        break;
+                    }
+                }
+            }
+        }
         push_error.map_or(Ok(report), Err)
     }
 
@@ -509,6 +543,7 @@ impl Store {
             }
         };
         self.acknowledge(&batch, &response, sent, report)?;
+        self.follow_marks(transport.marks(), report)?;
         Ok(true)
     }
 
@@ -632,7 +667,7 @@ impl Store {
                     report.superseded += 1;
                 }
                 PushResult::Rejected {
-                    code: code @ (reject::FUTURE_CLOCK | reject::STORED_UNREADABLE),
+                    code: code @ (reject::FUTURE_CLOCK | reject::STORED_UNREADABLE | reject::QUOTA),
                 } => {
                     let attempts: i64 = tx.query_row(
                         "SELECT attempts FROM sync_outbox WHERE op_id = ?1",
@@ -711,6 +746,11 @@ impl Store {
         let page = transport
             .pull(STREAM_OWN, cursor, PULL_PAGE)
             .map_err(|err| Error::Transport(Box::new(err)))?;
+        if self.follow_marks(transport.marks(), report)? {
+            // Read again from the start (nothing local is erased for not
+            // coming back: the server lost it, the device still has it).
+            return Ok(true);
+        }
         if cursor > 0 && page.horizon > cursor {
             // Deletes between the cursor and the horizon were purged on the
             // server: start over from 0 and drop what does not come back.
@@ -802,6 +842,82 @@ impl Store {
             self.start_resync(horizon)?;
         }
         Ok(Some(horizon))
+    }
+
+    /// Follow what the server said about its data: remember its epoch, and
+    /// when it changed (or a pull's cursor was ahead of the server) treat
+    /// the server as restored from a backup: [`Store::resend_everything`].
+    /// `true` when that happened.
+    fn follow_marks(&mut self, marks: ServerMarks, report: &mut SyncReport) -> Result<bool, Error> {
+        let known: Option<[u8; 16]> = self.conn().query_row(
+            "SELECT server_epoch FROM sync_state WHERE k = 1",
+            [],
+            |row| row.get(0),
+        )?;
+        let changed = matches!(
+            (known, marks.epoch),
+            (Some(known), Some(epoch)) if known != *epoch.as_bytes()
+        );
+        if let Some(epoch) = marks.epoch
+            && known != Some(*epoch.as_bytes())
+        {
+            self.conn().execute(
+                "UPDATE sync_state SET server_epoch = ?1 WHERE k = 1",
+                [epoch.as_bytes().as_slice()],
+            )?;
+        }
+        if !changed && marks.cursor_ahead.is_none() {
+            return Ok(false);
+        }
+        self.resend_everything()?;
+        report.rolled_back = true;
+        Ok(true)
+    }
+
+    /// Queue every row again (live ones as upserts, tombstones as deletes:
+    /// a delete the server kept still wins), forget the revisions the server
+    /// gave, and read the feed from the start.
+    fn resend_everything(&mut self) -> Result<(), Error> {
+        let tx = self
+            .conn_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let now = now_ms();
+        for spec in spec::TABLES {
+            let entity = spec.entity.code();
+            let rows: Vec<([u8; 16], i64, bool)> = tx
+                .prepare(&format!(
+                    "SELECT t.id, t.hlc, t.deleted_at IS NOT NULL FROM {} t
+                     WHERE NOT EXISTS (SELECT 1 FROM sync_outbox o
+                       WHERE o.entity = ?1 AND o.row_id = t.id AND o.state = 0)",
+                    spec.table
+                ))?
+                .query_map([entity], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            for (id, hlc, deleted) in rows {
+                let op = if deleted { Op::Delete } else { Op::Upsert };
+                tx.execute(
+                    "INSERT INTO sync_outbox (op_id, entity, row_id, op, hlc, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        Uuid::now_v7().as_bytes().as_slice(),
+                        entity,
+                        id.as_slice(),
+                        op.code(),
+                        hlc,
+                        now
+                    ],
+                )?;
+            }
+            tx.execute(&format!("UPDATE {} SET server_rev = NULL", spec.table), [])?;
+        }
+        tx.execute(
+            "INSERT INTO sync_cursor (stream, cursor, updated_at) VALUES (?1, 0, ?2)
+             ON CONFLICT (stream) DO UPDATE SET cursor = 0, updated_at = excluded.updated_at",
+            params![STREAM_OWN, now],
+        )?;
+        tx.execute("DELETE FROM sync_cursor WHERE stream = ?1", [RESYNC_STREAM])?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Apply the rows set aside for a newer build that this build reads

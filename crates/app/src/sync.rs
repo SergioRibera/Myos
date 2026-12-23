@@ -74,6 +74,9 @@ pub struct SyncStatus {
     /// update (capped at 1000): they are not on the server and will not get
     /// there by waiting.
     pub failed_changes: u32,
+    /// The account's storage on the server is full: local changes wait on
+    /// this device until there is room.
+    pub storage_full: bool,
 }
 
 /// What one round ended in.
@@ -417,6 +420,7 @@ impl<B: Backend> Worker<B> {
     fn report(&self, round: &Round, store: &Store, wait: Option<Duration>) {
         let now = self.clock.now_ms();
         let (pending, failed) = outbox_counts(store);
+        let storage_full = store.outbox_over_quota().unwrap_or(false);
         let phase = match round {
             Round::Synced { applied, read_only } => {
                 if *applied > 0 {
@@ -448,6 +452,7 @@ impl<B: Backend> Worker<B> {
             status.phase = phase;
             status.pending_changes = pending;
             status.failed_changes = failed;
+            status.storage_full = storage_full;
             if matches!(round, Round::Synced { .. }) {
                 status.last_synced_at_ms = Some(now);
             }

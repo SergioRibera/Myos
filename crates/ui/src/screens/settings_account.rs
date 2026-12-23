@@ -120,6 +120,16 @@ impl Component for AccountSection {
                     .chain(failed_row)
                     .collect(),
                 ));
+                if status.storage_full {
+                    children.push(
+                        ui::Banner::new(
+                            ui::Signal::Excess,
+                            IconName::Alert,
+                            common::t("settings-sync-storage-full"),
+                        )
+                        .into_element(),
+                    );
+                }
                 match status.phase {
                     SyncPhase::UpdateRequired => children.push(
                         ui::Banner::new(

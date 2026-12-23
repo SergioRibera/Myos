@@ -49,6 +49,10 @@ struct Server {
     reject_entity: Option<u16>,
     /// The next op is refused with this code (no receipt kept).
     reject_once: Option<u16>,
+    /// The data epoch answers carry (`None`: like an older server).
+    epoch: Option<Uuid>,
+    /// Set by a pull whose cursor was above the server's revision.
+    cursor_ahead: Option<i64>,
     /// Page size the server caps pulls at (0 = no cap).
     page_size: usize,
 }
@@ -186,7 +190,19 @@ impl Transport for Link {
         })
     }
 
+    fn marks(&self) -> myos_store::ServerMarks {
+        let server = self.0.borrow();
+        myos_store::ServerMarks {
+            epoch: server.epoch,
+            cursor_ahead: server.cursor_ahead,
+        }
+    }
+
     fn pull(&mut self, _stream: u16, after: i64, limit: u32) -> Result<PullPage, Offline> {
+        {
+            let mut server = self.0.borrow_mut();
+            server.cursor_ahead = (after > server.rev).then_some(server.rev);
+        }
         let server = self.0.borrow();
         let mut rows: Vec<RemoteRow> = server
             .rows
@@ -1201,6 +1217,15 @@ fn passing_refusals_are_retried_and_lasting_ones_counted() {
     assert_eq!(laptop.pending_outbox(10).unwrap().len(), 0);
     assert_eq!(link.0.borrow().rows.len(), 1);
 
+    // The account's storage is full: kept queued, and said so.
+    let (mut tablet, _phone, mut full) = pair();
+    session(&mut tablet);
+    full.0.borrow_mut().reject_once = Some(reject::QUOTA);
+    let report = tablet.sync_once(&mut full).unwrap();
+    assert_eq!(report.retried, 1);
+    assert!(tablet.outbox_over_quota().unwrap());
+    assert_eq!(tablet.failed_outbox(10).unwrap(), 0);
+
     // Refused for good: kept and counted as failed.
     link.0.borrow_mut().reject_once = Some(reject::INVALID);
     laptop.log_set(id, &set(&bench(), 70.0)).unwrap();
@@ -1248,4 +1273,47 @@ fn a_new_device_signing_in_takes_the_accounts_settings_over_its_defaults() {
         tablet.sync_once(&mut link).unwrap();
     }
     assert_eq!(tablet.preferences().unwrap().theme, Theme::Light);
+}
+
+#[test]
+fn a_server_restored_from_a_backup_gets_every_row_again() {
+    let (mut phone, mut tablet, mut link) = pair();
+    let bench = bench();
+    let id = session(&mut phone);
+    phone.log_set(id, &set(&bench, 80.0)).unwrap();
+    link.0.borrow_mut().epoch = Some(Uuid::from_u128(1));
+    phone.sync_once(&mut link).unwrap();
+    assert!(!link.0.borrow().rows.is_empty());
+
+    // The server comes back from a backup taken before the phone's rows:
+    // they are gone, its revision went back, and its epoch is new.
+    {
+        let mut server = link.0.borrow_mut();
+        server.rows.clear();
+        server.receipts.clear();
+        server.rev = 0;
+        server.epoch = Some(Uuid::from_u128(2));
+    }
+    let report = phone.sync_once(&mut link).unwrap();
+    assert!(report.rolled_back);
+    assert_eq!(
+        phone.sets_of(id).unwrap().sets.len(),
+        1,
+        "nothing local was erased for not coming back"
+    );
+    assert!(!link.0.borrow().rows.is_empty(), "sent again");
+    tablet.sync_once(&mut link).unwrap();
+    assert_eq!(tablet.sets_of(id).unwrap().sets.len(), 1);
+
+    // A server that kept its epoch but went back behind the cursor is a
+    // rollback too.
+    phone.sync_once(&mut link).unwrap();
+    {
+        let mut server = link.0.borrow_mut();
+        server.rows.clear();
+        server.receipts.clear();
+        server.rev = 0;
+    }
+    assert!(phone.sync_once(&mut link).unwrap().rolled_back);
+    assert!(!link.0.borrow().rows.is_empty());
 }

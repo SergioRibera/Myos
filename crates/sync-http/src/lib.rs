@@ -10,7 +10,7 @@ pub mod api;
 use std::time::Duration;
 
 use myos_store::tlv::TlvError;
-use myos_store::{PullPage, PushBatch, PushResponse, Transport};
+use myos_store::{PullPage, PushBatch, PushResponse, ServerMarks, Transport};
 
 /// Largest response body read: the largest message a client decodes.
 pub(crate) const RESPONSE_LIMIT: u64 = myos_sync_wire::message::MESSAGE_LIMIT as u64;
@@ -74,6 +74,7 @@ pub struct HttpTransport {
     agent: ureq::Agent,
     base: String,
     token: zeroize::Zeroizing<String>,
+    marks: ServerMarks,
 }
 
 // Manual impl: the token must not reach logs.
@@ -101,11 +102,27 @@ impl HttpTransport {
             agent: ureq::Agent::new_with_config(config),
             base: base.trim_end_matches('/').to_owned(),
             token: zeroize::Zeroizing::new(token.to_owned()),
+            marks: ServerMarks::default(),
         })
     }
 
     fn authorization(&self) -> String {
         format!("Bearer {}", self.token.as_str())
+    }
+
+    /// What the answer's headers say about the server's data.
+    fn marks_of(response: &ureq::http::Response<ureq::Body>) -> ServerMarks {
+        let header = |name: &str| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .map(str::trim)
+        };
+        ServerMarks {
+            epoch: header(myos_api::EPOCH_HEADER).and_then(|text| text.parse().ok()),
+            cursor_ahead: header(myos_api::CURSOR_AHEAD_HEADER).and_then(|text| text.parse().ok()),
+        }
     }
 
     fn read(response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, HttpError> {
@@ -132,6 +149,7 @@ impl Transport for HttpTransport {
             .header("Authorization", self.authorization())
             .header("Content-Type", "application/octet-stream")
             .send(batch.encode()?)?;
+        self.marks = Self::marks_of(&response);
         Ok(PushResponse::decode(&Self::read(response)?)?)
     }
 
@@ -144,7 +162,12 @@ impl Transport for HttpTransport {
             .query("after", after.to_string())
             .query("limit", limit.to_string())
             .call()?;
+        self.marks = Self::marks_of(&response);
         Ok(PullPage::decode(&Self::read(response)?)?)
+    }
+
+    fn marks(&self) -> ServerMarks {
+        self.marks
     }
 }
 

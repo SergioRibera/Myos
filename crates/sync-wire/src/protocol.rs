@@ -93,6 +93,9 @@ pub mod reject {
     /// The stored version of the row cannot be read (written by a broken
     /// build): retried later, once the server can read it.
     pub const STORED_UNREADABLE: u16 = 5;
+    /// The account's storage on the server is full: retried later, the
+    /// user is told.
+    pub const QUOTA: u16 = 6;
 }
 
 /// Answer for one op.

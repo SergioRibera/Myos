@@ -1313,7 +1313,9 @@ Where `crates/store` refines or departs from the sections above.
     `superseded` do not, the stored version arrives by pull. `rejected`
     codes (`myos_sync_wire::protocol::reject`): `FUTURE_CLOCK` (at least
     60 s) and `STORED_UNREADABLE` are queued again with backoff,
-    `REPLAYED` goes again at once under a fresh `op_id`; any other code
+    `REPLAYED` goes again at once under a fresh `op_id`, `QUOTA` (the
+    account's storage is full) is queued again and shown
+    (`Store::outbox_over_quota`, `SyncStatus::storage_full`); any other code
     keeps the entry as failed (`state = 2`), counted by
     `Store::failed_outbox` and shown with the pending ones before an
     erase.
@@ -1326,6 +1328,15 @@ Where `crates/store` refines or departs from the sections above.
     returns that row's "needs update" entries to the queue so they compete
     in the merge, and such entries whose row is no longer set aside are
     queued again (or dropped when a newer pending entry carries the row).
+  - Server restored from a backup: push and pull answers carry the data
+    epoch (`x-myos-epoch`, kept in `sync_state.server_epoch`, migration
+    0015) and a pull whose cursor is above the account's revision carries
+    `x-myos-cursor-ahead` (`Transport::marks` → `ServerMarks`). A changed
+    epoch or a cursor ahead queues every row again (live rows as upserts,
+    tombstones as deletes, so a delete the server kept still wins), clears
+    `server_rev`, reads the feed from 0 without erasing rows that do not
+    come back, and pushes again in the same `sync_once`
+    (`SyncReport::rolled_back`). The first epoch seen is only recorded.
   - Remote applies bump `local_seq`; a row leaving a `day` records it in the
     local `derived_touched_day` so the derived cache recomputes it.
   - Clock: offset to the server clamped to ±24 h; remote clocks more than
