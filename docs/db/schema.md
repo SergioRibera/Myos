@@ -1266,9 +1266,13 @@ Where `crates/store` refines or departs from the sections above.
   estimated part). Written by `record_week_ranges(analysis)` (unchanged
   rows untouched): the outcome next to the range that applied, kept as
   data so personal ranges can be learned even after overrides change.
-  After the week's first day changes, recording a week tombstones the
-  rows of overlapping weeks that start on another day (`week_day` within
-  ±6 days), so no day is counted in two weeks.
+  While the user has chosen a first day (`Preferences::week_start`, shared
+  by every device), recording a week tombstones the rows of overlapping
+  weeks that start on another day (`week_day` within ±6 days), so no day
+  is counted in two weeks. A first day that follows the region may differ
+  between devices: then overlapping weeks are kept, never tombstoned (each
+  device would otherwise keep deleting the other's), and readers tell
+  them apart by `week_day`.
 - **Alerts and substitutes.** `client_alerts(today, catalog)`
   (`AlertModel::V1`: no training, imbalance, weight off track, effort
   rising, diet off plan) and `substitutes_for(exercise, equipment, catalog,

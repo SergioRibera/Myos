@@ -230,23 +230,42 @@ fn complete_weeks_keep_their_ranges_and_volume() {
     // Chest: 4 sets reached, with the hypertrophy intermediate range.
     assert!(ranges.csv.lines().any(|line| line.contains(",4000,0")));
 
-    // Weeks start on Sunday from now on: the week recorded for the same
-    // days replaces the Monday one instead of counting them twice.
+    let live_rows = |store: &Store| {
+        let export = store
+            .export_category(myos_store::Category::Training)
+            .unwrap();
+        let table = export
+            .tables
+            .iter()
+            .find(|table| table.name == "week_range")
+            .unwrap()
+            .rows;
+        usize::try_from(table).unwrap()
+    };
+    let sunday = date(2026, 11, 22);
+
+    // Another device's region starts weeks on Sunday (no choice of the
+    // user's): its week does not tombstone this one, or each device would
+    // keep replacing the other's.
     store.set_region_week_start(jiff::civil::Weekday::Sunday);
     store.refresh_derived(&catalog, 1).unwrap();
-    let sunday = date(2026, 11, 22);
+    let regional = store.analyze_week(sunday, today, &catalog).unwrap();
+    store.record_week_ranges(&regional).unwrap();
+    assert_eq!(live_rows(&store), 2 * Muscle::COUNT, "both kept");
+
+    // The user chooses Sunday: the week recorded for the same days replaces
+    // the Monday one instead of counting them twice.
+    store
+        .set_preferences(&myos_core::profile::Preferences {
+            week_start: Some(jiff::civil::Weekday::Sunday),
+            ..myos_core::profile::Preferences::default()
+        })
+        .unwrap();
+    store.refresh_derived(&catalog, 1).unwrap();
     let shifted = store.analyze_week(sunday, today, &catalog).unwrap();
     store.record_week_ranges(&shifted).unwrap();
-    let export = store
-        .export_category(myos_store::Category::Training)
-        .unwrap();
-    let live = export
-        .tables
-        .iter()
-        .find(|table| table.name == "week_range")
-        .unwrap();
     assert_eq!(
-        usize::try_from(live.rows).unwrap(),
+        live_rows(&store),
         Muscle::COUNT,
         "one week of ranges for those days"
     );

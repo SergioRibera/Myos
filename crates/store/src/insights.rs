@@ -505,21 +505,27 @@ impl Store {
                 )
             })
             .collect();
+        // Only a first day the user chose is shared by every device: one
+        // that follows the region may differ between them, and replacing
+        // there would have each device tombstone the other's weeks.
+        let chosen = self.preferences()?.week_start.is_some();
         self.write(|tx, stamp| {
             let key = crate::profile::user_key(tx)?;
             let mut written = 0;
-            // Weeks of another first day overlapping this one (the user or
-            // the region changed the week's start): their records would
-            // count the same days twice. The week recorded now replaces
-            // them.
-            let overlapping: Vec<[u8; 16]> = tx
-                .prepare_cached(
+            // Weeks of another first day overlapping this one (the user
+            // chose another week start): their records would count the same
+            // days twice. The week recorded now replaces them.
+            let overlapping: Vec<[u8; 16]> = if chosen {
+                tx.prepare_cached(
                     "SELECT id FROM week_range
                      WHERE week_day BETWEEN ?1 - 6 AND ?1 + 6 AND week_day <> ?1
                        AND deleted_at IS NULL",
                 )?
                 .query_map([week_day], |row| row.get(0))?
-                .collect::<Result<_, _>>()?;
+                .collect::<Result<_, _>>()?
+            } else {
+                Vec::new()
+            };
             for id in overlapping {
                 tx.execute(
                     "UPDATE week_range SET deleted_at = ?2, hlc = ?3, node = ?4, local_seq = ?5
