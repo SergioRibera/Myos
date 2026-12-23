@@ -1,0 +1,573 @@
+//! Settings end to end: units changed in A2 re-render the loads on Yo; a
+//! grant revoked and a link ended in A8 / A11 against a small HTTP server
+//! that records each call; an account deletion scheduled and cancelled
+//! (A10); an encrypted export saved where the user chose (A9) that opens
+//! with its passphrase; a reminder added from A3; the remote states of the
+//! account screens (loading, offline with the last answer, failed).
+
+mod support;
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use freya_testing::TestingRunner;
+use freya_testing::prelude::find;
+use myos_api::account::{AccountExport, AccountInfo, DeletionScheduled};
+use myos_api::auth::{
+    IdentityInfo, IdentityKind, Platform as Os, SessionInfo, SignedIn, TokenPair,
+};
+use myos_api::common::{Bytes, GrantCategory, Secret};
+use myos_api::links::{AuditAction, AuditEntry, GrantInfo, LinkInfo};
+use myos_app::{Action, Observable};
+use myos_core::profile::Theme;
+use myos_ui::nav::{Nav, Section};
+use myos_ui::platform::{Recorded, SaveOutcome};
+use support::{Harness, Seed, start, start_threaded, start_with_server};
+
+const LINK: u128 = 0x10;
+const TRAINING: u128 = 0x11;
+const BODY: u128 = 0x12;
+const PRO: u128 = 0x20;
+
+/// What the server was asked, and how it answers.
+#[derive(Default)]
+struct Server {
+    calls: Vec<(String, String)>,
+    revoked: Vec<uuid::Uuid>,
+    ended: bool,
+    mode: Mode,
+    /// Answers wait this long.
+    delay: Duration,
+}
+
+/// How the server answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Mode {
+    /// As asked.
+    #[default]
+    Normal,
+    /// Every call fails with 500 (a server in trouble).
+    Failing,
+    /// Connections close without an answer (no network on the way).
+    Offline,
+}
+
+type Shared = Arc<Mutex<Server>>;
+
+const fn grant(id: u128, category: GrantCategory) -> GrantInfo {
+    GrantInfo {
+        id: uuid::Uuid::from_u128(id),
+        category,
+        cycle_level: None,
+        data_from_day: None,
+        expires_at_ms: None,
+        granted_at_ms: 1_790_000_000_000,
+        revoked_at_ms: None,
+    }
+}
+
+fn answer(state: &mut Server, method: &str, path: &str) -> (u16, String) {
+    if state.mode == Mode::Failing && path != "/v1/auth/email/verify" {
+        return (500, String::new());
+    }
+    let json = |value: serde_json::Result<String>| (200, value.expect("answers serialize"));
+    match (method, path) {
+        ("POST", "/v1/auth/email/verify") => json(serde_json::to_string(&SignedIn {
+            tokens: TokenPair {
+                access_token: Secret("access".into()),
+                access_expires_in_s: 3_600,
+                refresh_token: Secret("refresh".into()),
+                refresh_expires_in_s: 86_400,
+                session_id: uuid::Uuid::from_u128(7),
+            },
+            account: AccountInfo {
+                user_id: uuid::Uuid::from_u128(8),
+                account_key: Bytes(vec![3; 32]),
+                id_epoch: 1,
+                created_at_ms: 0,
+                deletion_due_at_ms: None,
+            },
+            created: false,
+        })),
+        ("GET", "/v1/links") => {
+            let grants = [
+                grant(TRAINING, GrantCategory::Training),
+                grant(BODY, GrantCategory::Body),
+            ]
+            .into_iter()
+            .filter(|grant| !state.revoked.contains(&grant.id))
+            .collect();
+            let links = if state.ended {
+                Vec::new()
+            } else {
+                vec![LinkInfo {
+                    id: uuid::Uuid::from_u128(LINK),
+                    client_id: uuid::Uuid::from_u128(8),
+                    professional_id: uuid::Uuid::from_u128(PRO),
+                    professional_name: Some("Ana López".into()),
+                    org_id: None,
+                    org_name: None,
+                    created_at_ms: 1_790_000_000_000,
+                    ended_at_ms: None,
+                    grants,
+                }]
+            };
+            json(serde_json::to_string(&links))
+        }
+        ("GET", "/v1/audit") => json(serde_json::to_string(&[AuditEntry {
+            actor_id: uuid::Uuid::from_u128(PRO),
+            client_id: uuid::Uuid::from_u128(8),
+            categories: vec![GrantCategory::Training],
+            action: AuditAction::Rows,
+            rows: 42,
+            at_ms: 1_794_990_000_000,
+        }])),
+        ("GET", "/v1/deliveries" | "/v1/orgs") => (200, "[]".into()),
+        ("GET", "/v1/auth/identities") => json(serde_json::to_string(&[
+            IdentityInfo {
+                id: uuid::Uuid::from_u128(0x30),
+                kind: IdentityKind::Google,
+                created_at_ms: 1_790_000_000_000,
+                last_used_at_ms: 1_794_990_000_000,
+            },
+            IdentityInfo {
+                id: uuid::Uuid::from_u128(0x31),
+                kind: IdentityKind::Email,
+                created_at_ms: 1_791_000_000_000,
+                last_used_at_ms: 1_791_000_000_000,
+            },
+        ])),
+        ("GET", "/v1/auth/sessions") => json(serde_json::to_string(&[
+            SessionInfo {
+                id: uuid::Uuid::from_u128(7),
+                device_id: uuid::Uuid::from_u128(1),
+                device_name: Some("Test".into()),
+                platform: Os::Linux,
+                created_at_ms: 1_790_000_000_000,
+                last_seen_at_ms: 1_794_996_000_000,
+                current: true,
+            },
+            SessionInfo {
+                id: uuid::Uuid::from_u128(9),
+                device_id: uuid::Uuid::from_u128(2),
+                device_name: Some("Pixel".into()),
+                platform: Os::Android,
+                created_at_ms: 1_790_000_000_000,
+                last_seen_at_ms: 1_794_900_000_000,
+                current: false,
+            },
+        ])),
+        ("POST", "/v1/account/deletion") => json(serde_json::to_string(&DeletionScheduled {
+            due_at_ms: 1_797_588_000_000,
+        })),
+        ("DELETE", "/v1/account/deletion") => (204, String::new()),
+        ("GET", "/v1/account/export") => json(serde_json::to_string(&AccountExport {
+            user_id: uuid::Uuid::from_u128(8),
+            created_at_ms: 1_790_000_000_000,
+            deletion_due_at_ms: None,
+            identities: Vec::new(),
+            sessions: Vec::new(),
+            professional: None,
+            memberships: Vec::new(),
+            links: Vec::new(),
+            consent_events: Vec::new(),
+            access_audit: Vec::new(),
+            deliveries: Vec::new(),
+            synced_rows: 1_204,
+        })),
+        ("DELETE", path) if path.starts_with("/v1/grants/") => {
+            if let Ok(id) = path.trim_start_matches("/v1/grants/").parse() {
+                state.revoked.push(id);
+            }
+            (204, String::new())
+        }
+        ("DELETE", path) if path.starts_with("/v1/links/") => {
+            state.ended = true;
+            (204, String::new())
+        }
+        _ => (404, String::new()),
+    }
+}
+
+/// Serve on a free loopback port; one request per connection.
+fn serve() -> (String, Shared) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let base = format!("http://{}", listener.local_addr().expect("address"));
+    let shared = Shared::default();
+    let state = Arc::clone(&shared);
+    std::thread::Builder::new()
+        .name("myos-test-server".into())
+        .spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+                let mut line = String::new();
+                reader.read_line(&mut line).expect("request line");
+                let mut parts = line.split_whitespace();
+                let method = parts.next().unwrap_or_default().to_owned();
+                let path = parts.next().unwrap_or_default().to_owned();
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).expect("header");
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = header.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).expect("body");
+                let (status, reply, delay) = {
+                    let mut state = state.lock().expect("lock");
+                    state.calls.push((method.clone(), path.clone()));
+                    if state.mode == Mode::Offline && path != "/v1/auth/email/verify" {
+                        continue;
+                    }
+                    let (status, reply) = answer(&mut state, &method, &path);
+                    (status, reply, state.delay)
+                };
+                std::thread::sleep(delay);
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n",
+                    reply.len()
+                );
+                let _closed = stream
+                    .write_all(head.as_bytes())
+                    .and_then(|()| stream.write_all(reply.as_bytes()));
+            }
+        })
+        .expect("server thread");
+    (base, shared)
+}
+
+fn settle(test: &mut TestingRunner) {
+    test.poll_n(Duration::from_millis(16), 8);
+    test.sync_and_update();
+}
+
+fn texts(test: &TestingRunner) -> Vec<String> {
+    test.find_many(|node, _| node.text())
+}
+
+fn shows(test: &TestingRunner, label: &str) -> bool {
+    test.query(&find::text(label)).count() > 0
+}
+
+fn expect(test: &TestingRunner, label: &str, why: &str) {
+    assert!(
+        shows(test, label),
+        "{why}: {label:?} is not on screen: {:?}",
+        texts(test)
+    );
+}
+
+fn press(test: &mut TestingRunner, label: &str) {
+    let at = test.query(&find::text(label)).all().last().map_or_else(
+        || panic!("{label:?} is on screen: {:?}", texts(test)),
+        freya_testing::TestingNode::center,
+    );
+    test.click_at(at);
+    settle(test);
+}
+
+/// Focus the text field under `label` and type `text`.
+fn type_into(test: &mut TestingRunner, label: &str, typed: &str) {
+    let at = test.query(&find::text(label)).all().last().map_or_else(
+        || panic!("{label:?} is on screen: {:?}", texts(test)),
+        freya_testing::TestingNode::center,
+    );
+    test.click_at((at.x, at.y + 34.));
+    settle(test);
+    test.write_text(typed);
+    settle(test);
+}
+
+/// Write the window as `<name>.png` when `MYOS_UI_SNAPSHOT` is set.
+fn snap(test: &mut TestingRunner, name: &str) {
+    if let Some(dir) = support::snapshot_dir() {
+        std::fs::create_dir_all(&dir).expect("snapshot dir");
+        std::fs::write(dir.join(format!("{name}.png")), test.render().as_bytes())
+            .expect("snapshot");
+    }
+}
+
+fn settings(section: Option<Section>) -> Nav {
+    let mut nav = Nav::default();
+    nav.open_settings(section);
+    nav
+}
+
+/// A tall phone, sheets and dialogs at rest.
+fn phone(harness: &Harness, nav: Nav) -> TestingRunner {
+    let mut environment = support::phone(1.);
+    environment.reduced_motion = true;
+    support::window(harness, nav, environment, (390., 1600.))
+}
+
+/// A signed-in app against the test server.
+fn signed_in(name: &str) -> (Harness, Shared) {
+    let (base, server) = serve();
+    let harness = start_with_server(name, Seed::Trained, Theme::Dark, &base);
+    let action = Observable::new(Action::Idle);
+    harness
+        .core
+        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+    assert_eq!(action.get(), Action::Done, "signed in");
+    (harness, server)
+}
+
+fn called(server: &Shared, method: &str, path: &str) -> bool {
+    server
+        .lock()
+        .expect("lock")
+        .calls
+        .iter()
+        .any(|(seen_method, seen_path)| seen_method == method && seen_path == path)
+}
+
+#[test]
+fn units_changed_in_settings_re_render_the_loads() {
+    let harness = start("settings-units", Seed::Trained, Theme::Dark);
+    let mut test = phone(&harness, settings(Some(Section::Units)));
+    expect(&test, "Weight", "A2");
+    press(&mut test, "lb");
+    assert_eq!(
+        harness.core.settings().units().expect("units").mass,
+        myos_core::profile::MassUnit::Pound
+    );
+    press(&mut test, "in");
+    press(&mut test, "yd");
+    let units = harness.core.settings().units().expect("units");
+    assert_eq!(
+        (units.length, units.swim),
+        (
+            myos_core::profile::LengthUnit::Inch,
+            myos_core::profile::SwimUnit::Yard
+        )
+    );
+    // Yo's weight follows at once: 78.4 kg is 172.8 lb.
+    let mut me = phone(&harness, Nav::default());
+    press(&mut me, "Me");
+    expect(&me, "172.8", "the weight in pounds");
+    expect(&me, "lb", "its unit");
+}
+
+#[test]
+fn a_grant_is_revoked_and_the_link_ended() {
+    let (harness, server) = signed_in("settings-links");
+    let mut me = phone(&harness, Nav::default());
+    press(&mut me, "Me");
+    expect(&me, "Ana López", "Yo lists who sees what");
+    expect(&me, "Training · Body", "and what they see");
+    let mut test = phone(&harness, settings(Some(Section::Professionals)));
+    expect(&test, "Ana López", "the professional");
+    expect(&test, "WHO READ WHAT", "the audit");
+    expect(&test, "Since Sep 21", "since when");
+    snap(&mut test, "settings-professionals-signed-in");
+    press(&mut test, "Body");
+    assert!(
+        called(
+            &server,
+            "DELETE",
+            &format!("/v1/grants/{}", uuid::Uuid::from_u128(BODY))
+        ),
+        "the body grant is revoked"
+    );
+    press(&mut test, "Revoke all");
+    expect(&test, "Revoke Ana López?", "A11 asks first");
+    snap(&mut test, "settings-professionals-revoke");
+    press(&mut test, "Revoke access");
+    assert!(called(
+        &server,
+        "DELETE",
+        &format!("/v1/links/{}", uuid::Uuid::from_u128(LINK))
+    ));
+    expect(&test, "You don't share data with anyone", "no link left");
+}
+
+#[test]
+fn deletion_is_scheduled_with_the_typed_word_and_cancelled() {
+    let (harness, server) = signed_in("settings-delete");
+    let mut test = phone(&harness, settings(Some(Section::DeleteAccount)));
+    expect(&test, "Everything is deleted, for good", "A10");
+    snap(&mut test, "settings-delete-signed-in");
+    press(&mut test, "Delete account and data");
+    assert!(
+        !called(&server, "POST", "/v1/account/deletion"),
+        "nothing happens before the word is typed"
+    );
+    type_into(&mut test, "Type DELETE to confirm", "delete");
+    press(&mut test, "Delete account and data");
+    assert!(called(&server, "POST", "/v1/account/deletion"));
+    expect(&test, "Deletion scheduled", "the scheduled date shows");
+    snap(&mut test, "settings-delete-scheduled");
+    press(&mut test, "Keep my account");
+    assert!(called(&server, "DELETE", "/v1/account/deletion"));
+    expect(
+        &test,
+        "Everything is deleted, for good",
+        "back to the warning",
+    );
+}
+
+#[test]
+fn an_encrypted_export_is_saved_and_opens_with_its_passphrase() {
+    let harness = start("settings-export", Seed::Trained, Theme::Dark);
+    let mut test = phone(&harness, settings(Some(Section::Export)));
+    type_into(&mut test, "Passphrase", "short");
+    press(&mut test, "Prepare file");
+    expect(&test, "Use 8 characters or more.", "too short");
+    type_into(&mut test, "Passphrase", " horse battery");
+    type_into(&mut test, "Repeat the passphrase", "another one");
+    press(&mut test, "Prepare file");
+    expect(&test, "The two passphrases are different.", "mismatch");
+    // Clear the repeat field by typing over nothing: a fresh window.
+    let mut test = phone(&harness, settings(Some(Section::Export)));
+    type_into(&mut test, "Passphrase", "correct horse");
+    type_into(&mut test, "Repeat the passphrase", "correct horse");
+    press(&mut test, "Prepare file");
+    settle(&mut test);
+    expect(&test, "The file was saved where you chose.", "saved");
+    snap(&mut test, "settings-export-saved");
+    let name = format!("myos-{}.myos", support::today());
+    assert!(harness.recorder.calls().contains(&Recorded::Saved(
+        name.clone(),
+        "application/octet-stream".into()
+    )));
+    let saved = harness.recorder.saved_path(&name);
+    let key = myos_store::DatabaseKey::generate().expect("key");
+    let dest = harness.dir.join("restored.db");
+    let restored =
+        myos_store::Store::import(&saved, "correct horse", &dest, &key).expect("it opens");
+    assert!(
+        !restored
+            .sessions_in(myos_core::volume::DaySpan::iso_week(support::today()))
+            .expect("sessions")
+            .sessions
+            .is_empty(),
+        "the week's sessions are in the export"
+    );
+    assert!(
+        myos_store::Store::import(&saved, "wrong horse!", &harness.dir.join("x.db"), &key).is_err(),
+        "another passphrase does not open it"
+    );
+    // A cancelled dialog says nothing was saved.
+    harness.recorder.queue_save(SaveOutcome::Cancelled);
+    let mut test = phone(&harness, settings(Some(Section::Export)));
+    type_into(&mut test, "Passphrase", "correct horse");
+    type_into(&mut test, "Repeat the passphrase", "correct horse");
+    press(&mut test, "Prepare file");
+    settle(&mut test);
+    expect(&test, "Nothing was saved.", "cancelled");
+}
+
+#[test]
+fn a_reminder_is_added_from_notifications() {
+    let harness = start("settings-reminder", Seed::Trained, Theme::Dark);
+    let mut test = phone(&harness, settings(Some(Section::Notifications)));
+    press(&mut test, "Allow notifications");
+    expect(&test, "Notifications are on.", "granted");
+    press(&mut test, "Add a reminder");
+    expect(&test, "REMIND ME OF", "the sheet");
+    press(&mut test, "Weigh-in");
+    press(&mut test, "Every day");
+    press(&mut test, "Save");
+    let view = harness.core.reminders().view();
+    let reminders = view.data().expect("reminders").reminders.clone();
+    assert_eq!(reminders.len(), 1);
+    assert_eq!(
+        reminders[0].1.kind,
+        myos_core::reminder::ReminderKind::WeighIn
+    );
+    expect(&test, "Weigh-in", "listed");
+}
+
+#[test]
+fn account_screens_show_every_remote_state() {
+    let (harness, server) = signed_in("settings-account");
+    let mut test = phone(&harness, settings(Some(Section::Account)));
+    expect(&test, "Google", "a way to sign in");
+    expect(&test, "Pixel", "another device");
+    snap(&mut test, "settings-account-signed-in");
+    press(&mut test, "Sign out");
+    assert!(called(
+        &server,
+        "DELETE",
+        &format!("/v1/auth/sessions/{}", uuid::Uuid::from_u128(9))
+    ));
+    // The server in trouble: the last answer stays with a failure.
+    server.lock().expect("lock").mode = Mode::Failing;
+    let mut failed = phone(&harness, settings(Some(Section::Account)));
+    expect(&failed, "Something went wrong", "failed");
+    snap(&mut failed, "settings-account-failed");
+    let mut export = phone(&harness, settings(Some(Section::Export)));
+    press(&mut export, "See what the server keeps");
+    expect(&export, "Something went wrong", "failed");
+    server.lock().expect("lock").mode = Mode::Normal;
+    let mut export = phone(&harness, settings(Some(Section::Export)));
+    press(&mut export, "See what the server keeps");
+    expect(&export, "1,204", "synced records");
+    snap(&mut export, "settings-export-server");
+}
+
+#[test]
+fn professionals_load_then_go_offline_with_what_they_showed() {
+    let (harness, server) = signed_in("settings-offline");
+    let mut test = phone(&harness, settings(Some(Section::Professionals)));
+    expect(&test, "Ana López", "loaded");
+    server.lock().expect("lock").mode = Mode::Offline;
+    // A change that cannot reach the server reads again: offline, the
+    // links shown stay with the time they are from.
+    press(&mut test, "Body");
+    settle(&mut test);
+    expect(&test, "Ana López", "the last answer stays");
+    expect(
+        &test,
+        "You're offline. Showing what we had before.",
+        "offline with the last answer",
+    );
+    snap(&mut test, "settings-professionals-offline");
+    let mut fresh = phone(&harness, settings(Some(Section::Professionals)));
+    expect(
+        &fresh,
+        "You're offline. This shows up once you're back online.",
+        "offline with nothing yet",
+    );
+    snap(&mut fresh, "settings-professionals-offline-empty");
+}
+
+#[test]
+fn professionals_show_loading_while_the_server_answers() {
+    let (base, server) = serve();
+    let harness = start_threaded("settings-loading", Seed::Trained, Theme::Dark, &base);
+    let action = Observable::new(Action::Idle);
+    harness
+        .core
+        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+    for _ in 0..200 {
+        if action.get() == Action::Done {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(action.get(), Action::Done, "signed in");
+    server.lock().expect("lock").delay = Duration::from_millis(800);
+    let mut test = phone(&harness, settings(Some(Section::Professionals)));
+    assert!(!shows(&test, "Ana López"), "nothing yet while loading");
+    snap(&mut test, "settings-professionals-loading");
+    for _ in 0..100 {
+        settle(&mut test);
+        if shows(&test, "Ana López") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    expect(&test, "Ana López", "loaded after the wait");
+}

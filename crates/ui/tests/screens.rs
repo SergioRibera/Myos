@@ -12,7 +12,7 @@ use myos_app::settings::OnboardingStep;
 use myos_app::training::LibraryFilter;
 use myos_core::muscle::Muscle;
 use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Theme};
-use myos_ui::nav::{EditorDraft, LibraryPurpose, Nav, Route, Sheet, Tab};
+use myos_ui::nav::{EditorDraft, LibraryPurpose, Nav, Route, Section, Sheet, Tab};
 use support::{CatalogFile, Harness, Seed, exercise, start, start_in, today};
 
 /// The widths a screen is drawn at.
@@ -454,11 +454,6 @@ fn me_and_sheets() {
         &trained,
         "weigh-in-sheet",
         &with_sheet(Tab::Me, Sheet::WeighIn),
-    );
-    draw(
-        &trained,
-        "appearance-sheet",
-        &with_sheet(Tab::Me, Sheet::Appearance),
     );
 }
 
@@ -1166,5 +1161,282 @@ fn me_with_body_and_diet() {
         &diet,
         "register-sheet-diet",
         &with_sheet(Tab::Today, Sheet::Register),
+    );
+}
+
+fn settings_at(section: Option<Section>) -> Nav {
+    let mut nav = Nav::default();
+    nav.open_settings(section);
+    nav
+}
+
+fn settings_sheet(section: Section, sheet: Sheet) -> Nav {
+    let mut nav = settings_at(Some(section));
+    nav.open(sheet);
+    nav
+}
+
+#[test]
+fn settings_index_and_general() {
+    let trained = start("settings-general", Seed::Trained, Theme::Dark);
+    draw(&trained, "settings-index", &settings_at(None));
+    for section in [Section::Appearance, Section::Language, Section::Units] {
+        let name = format!("settings-{section:?}").to_lowercase();
+        draw(&trained, &name, &settings_at(Some(section)));
+    }
+    let settings = trained.core.settings();
+    let mut preferences = settings
+        .view()
+        .data()
+        .expect("settings")
+        .preferences
+        .clone();
+    preferences.mass_unit = myos_core::profile::MassUnit::Pound;
+    preferences.length_unit = myos_core::profile::LengthUnit::Inch;
+    preferences.swim_unit = myos_core::profile::SwimUnit::Yard;
+    settings.set_preferences(&preferences).expect("units");
+    draw(
+        &trained,
+        "settings-units-imperial",
+        &settings_at(Some(Section::Units)),
+    );
+    let broken = start("settings-broken", Seed::Broken, Theme::Dark);
+    draw(&broken, "settings-index-failed", &settings_at(None));
+    draw(
+        &broken,
+        "settings-units-failed",
+        &settings_at(Some(Section::Units)),
+    );
+}
+
+#[test]
+fn settings_notifications_every_permission() {
+    use myos_app::platform::NotificationPermission as P;
+    use myos_core::reminder::{Reminder, ReminderKind, Schedule};
+    let trained = start("settings-notifications", Seed::Trained, Theme::Dark);
+    draw(
+        &trained,
+        "settings-notifications-empty",
+        &settings_at(Some(Section::Notifications)),
+    );
+    let at = jiff::civil::time(18, 30, 0, 0);
+    let id = trained
+        .core
+        .reminders()
+        .add(&Reminder {
+            kind: ReminderKind::Workout,
+            schedule: Schedule::Weekly {
+                days: vec![
+                    jiff::civil::Weekday::Tuesday,
+                    jiff::civil::Weekday::Thursday,
+                    jiff::civil::Weekday::Saturday,
+                ],
+                at,
+            },
+            enabled: true,
+        })
+        .expect("reminder");
+    trained
+        .core
+        .reminders()
+        .add(&Reminder {
+            kind: ReminderKind::WeighIn,
+            schedule: Schedule::Daily(jiff::civil::time(7, 0, 0, 0)),
+            enabled: false,
+        })
+        .expect("reminder");
+    for (permission, name) in [
+        (P::NotDetermined, "asking"),
+        (P::Granted, "granted"),
+        (P::Denied, "denied"),
+        (P::Unsupported, "unsupported"),
+    ] {
+        trained.notifications.set(permission);
+        draw(
+            &trained,
+            &format!("settings-notifications-{name}"),
+            &settings_at(Some(Section::Notifications)),
+        );
+    }
+    draw_settled(
+        &trained,
+        "settings-reminder-new",
+        &settings_sheet(Section::Notifications, Sheet::Reminder(None)),
+    );
+    draw_settled(
+        &trained,
+        "settings-reminder-edit",
+        &settings_sheet(Section::Notifications, Sheet::Reminder(Some(id))),
+    );
+}
+
+#[test]
+fn settings_training_sections() {
+    use myos_core::equipment::{Equipment, EquipmentItem, EquipmentProfile};
+    let trained = start("settings-training", Seed::Trained, Theme::Dark);
+    for section in [
+        Section::Goal,
+        Section::Body,
+        Section::Equipment,
+        Section::Ranges,
+        Section::Cycle,
+    ] {
+        let name = format!("settings-{section:?}").to_lowercase();
+        draw(&trained, &name, &settings_at(Some(section)));
+    }
+    let settings = trained.core.settings();
+    settings
+        .add_equipment(&EquipmentProfile {
+            name: "Casa".into(),
+            is_default: false,
+            items: vec![
+                EquipmentItem {
+                    equipment: Equipment::Dumbbell,
+                    max_load: myos_core::units::Mass::from_kg(24.0),
+                },
+                EquipmentItem {
+                    equipment: Equipment::Bands,
+                    max_load: None,
+                },
+            ],
+        })
+        .expect("equipment");
+    settings
+        .set_range(
+            myos_core::muscle::Muscle::Chest,
+            myos_core::ranges::VolumeRange::from_milli(10_000, 14_000, 18_000).expect("range"),
+        )
+        .expect("override");
+    draw(
+        &trained,
+        "settings-equipment-two",
+        &settings_at(Some(Section::Equipment)),
+    );
+    draw(
+        &trained,
+        "settings-ranges-custom",
+        &settings_at(Some(Section::Ranges)),
+    );
+    draw_settled(
+        &trained,
+        "settings-range-sheet",
+        &settings_sheet(
+            Section::Ranges,
+            Sheet::Range(myos_core::muscle::Muscle::Chest),
+        ),
+    );
+    draw_settled(
+        &trained,
+        "settings-equipment-new",
+        &settings_sheet(Section::Equipment, Sheet::NewEquipment),
+    );
+    let fresh = start("settings-no-goal", Seed::FirstDay, Theme::Dark);
+    fresh
+        .core
+        .settings()
+        .set_goal(GoalPeriod {
+            from: today(),
+            goal: Goal::Recomposition,
+            level: Level::Beginner,
+        })
+        .expect("goal");
+    draw(
+        &fresh,
+        "settings-goal-recomposition",
+        &settings_at(Some(Section::Goal)),
+    );
+    let broken = start("settings-training-broken", Seed::Broken, Theme::Dark);
+    draw(
+        &broken,
+        "settings-ranges-failed",
+        &settings_at(Some(Section::Ranges)),
+    );
+}
+
+#[test]
+fn settings_cycle_female() {
+    use myos_core::cycle::{CycleSettings, Toggle};
+    use myos_core::profile::{Profile, Sex};
+    let trained = start("settings-cycle", Seed::Trained, Theme::Dark);
+    trained
+        .core
+        .settings()
+        .set_profile(&Profile {
+            birth_year: Some(1994),
+            sex: Some(Sex::Female),
+            ..Profile::default()
+        })
+        .expect("profile");
+    draw(&trained, "settings-index-female", &settings_at(None));
+    draw(
+        &trained,
+        "settings-cycle-off",
+        &settings_at(Some(Section::Cycle)),
+    );
+    draw(&trained, "cycle-screen-off", &at(Tab::Me, &[Route::Cycle]));
+    trained
+        .core
+        .wellbeing()
+        .set_cycle_settings(&CycleSettings {
+            tracking: Some(Toggle::On),
+            typical_cycle_days: Some(29),
+            typical_period_days: Some(5),
+            ..CycleSettings::default()
+        })
+        .expect("tracking");
+    draw(
+        &trained,
+        "settings-cycle-on",
+        &settings_at(Some(Section::Cycle)),
+    );
+    draw(&trained, "cycle-screen", &at(Tab::Me, &[Route::Cycle]));
+}
+
+#[test]
+fn settings_connections_and_data_signed_out() {
+    let trained = start("settings-data", Seed::Trained, Theme::Dark);
+    for section in [
+        Section::Account,
+        Section::Health,
+        Section::Professionals,
+        Section::Export,
+        Section::DeleteAccount,
+        Section::About,
+    ] {
+        let name = format!("settings-{section:?}-signed-out").to_lowercase();
+        draw(&trained, &name, &settings_at(Some(section)));
+    }
+    for (availability, name) in [
+        (myos_app::health::HealthAvailability::Available, "available"),
+        (
+            myos_app::health::HealthAvailability::NotInstalled,
+            "not-installed",
+        ),
+        (
+            myos_app::health::HealthAvailability::UpdateRequired,
+            "update",
+        ),
+        (
+            myos_app::health::HealthAvailability::Restricted,
+            "restricted",
+        ),
+    ] {
+        trained.health.set(availability);
+        draw(
+            &trained,
+            &format!("settings-health-{name}"),
+            &settings_at(Some(Section::Health)),
+        );
+    }
+    draw_settled(
+        &trained,
+        "settings-code-sheet",
+        &settings_sheet(Section::Professionals, Sheet::Code),
+    );
+    trained.recorder.without_scanner();
+    draw_settled(
+        &trained,
+        "settings-code-sheet-desktop",
+        &settings_sheet(Section::Professionals, Sheet::Code),
     );
 }

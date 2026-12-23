@@ -1,13 +1,13 @@
 //! Yo (M8 without diet and professionals, E5): weight, the account and
-//! sync, who the data is shared with; the weigh-in and appearance sheets.
+//! sync, who the data is shared with ("Tengo un código"); the gear opens
+//! the settings; the weigh-in sheet.
 
 use freya::prelude::*;
 use istmo_i18n::t;
 use myos_app::Screen as Read;
 use myos_app::{AuthState, SyncPhase};
 use myos_core::body::{BodyMeasurement, MeasurementKind, MeasurementMethod, MeasurementSource};
-use myos_core::profile::Theme;
-use myos_uikit::{self as ui, IconName, ThemeMode};
+use myos_uikit::{self as ui, IconName};
 
 use super::common::{self, page};
 use crate::context::{use_data, use_nav, use_observable, use_shell};
@@ -358,8 +358,8 @@ impl Component for Me {
         let mut children = vec![
             ui::LargeTitle::new(common::t("me-title"))
                 .trailing(
-                    ui::IconButton::new(IconName::Sun, common::t("appearance-title"))
-                        .on_press(move || nav.write().open(Sheet::Appearance)),
+                    ui::IconButton::new(IconName::Settings, common::t("settings-title"))
+                        .on_press(move || nav.write().open_settings(None)),
                 )
                 .into_element(),
         ];
@@ -399,6 +399,7 @@ impl Component for Me {
         children.push(diet_card(&shell, &diet.read(), units()));
         children.push(ui::SectionHeader::new(common::t("me-account")).into_element());
         let state = auth.read().clone();
+        let signed_in = matches!(state, AuthState::SignedIn(_));
         match state {
             AuthState::SignedIn(_) => {
                 let status = sync.read().clone();
@@ -441,21 +442,92 @@ impl Component for Me {
             ),
         }
         children.push(ui::SectionHeader::new(common::t("me-sharing")).into_element());
-        children.push(
-            ui::Card::new()
-                .outlined()
-                .width(Size::fill())
-                .child(
-                    ui::EmptyState::new(
-                        common::t("me-sharing-empty-title"),
-                        common::t("me-sharing-empty-body"),
-                    )
-                    .art(ui::EmptyArt::Icon(IconName::Users))
-                    .horizontal(),
-                )
-                .into_element(),
-        );
+        children.push(Sharing { signed_in }.into_element());
         page(children)
+    }
+}
+
+/// Compartes con (M8, E5): the professionals who see something, each with
+/// what; nobody yet, with "Tengo un código".
+#[derive(Clone, PartialEq)]
+struct Sharing {
+    signed_in: bool,
+}
+
+impl Component for Sharing {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let core = shell.core().clone();
+        let (slot, links) = use_observable(|| {
+            myos_app::Observable::new(
+                myos_app::state::Remote::<Vec<myos_api::links::LinkInfo>>::Idle,
+            )
+        });
+        let signed_in = self.signed_in;
+        use_hook(move || {
+            if signed_in {
+                core.consent().load_links(&slot);
+            }
+        });
+        let now = shell.core().now().as_millisecond();
+        let live: Vec<myos_api::links::LinkInfo> = links
+            .read()
+            .data()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|link| link.ended_at_ms.is_none())
+            .collect();
+        if self.signed_in && !live.is_empty() {
+            let mut group = ui::ListGroup::new();
+            for link in live {
+                let name = link
+                    .professional_name
+                    .clone()
+                    .unwrap_or_else(|| common::t("settings-pro-unnamed"));
+                let what = link
+                    .grants
+                    .iter()
+                    .filter(|grant| {
+                        grant.revoked_at_ms.is_none()
+                            && grant.expires_at_ms.is_none_or(|end| end > now)
+                    })
+                    .map(|grant| super::link::category_name(grant.category))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                group = group.row(
+                    ui::ListRow::new(name.clone())
+                        .subtitle(what)
+                        .leading(ui::Leading::Avatar(name.into()))
+                        .trailing(ui::Trailing::Chevron)
+                        .on_press(move || {
+                            nav.write()
+                                .open_settings(Some(crate::nav::Section::Professionals));
+                        }),
+                );
+            }
+            return group.into_element();
+        }
+        ui::Card::new()
+            .outlined()
+            .width(Size::fill())
+            .child(
+                ui::EmptyState::new(
+                    common::t("me-sharing-empty-title"),
+                    common::t("me-sharing-empty-body"),
+                )
+                .art(ui::EmptyArt::Icon(IconName::Users))
+                .action(common::t("settings-code"), None, move || {
+                    nav.write().open(Sheet::Code);
+                })
+                .secondary(common::t("settings-professionals"), move || {
+                    nav.write()
+                        .open_settings(Some(crate::nav::Section::Professionals));
+                })
+                .horizontal(),
+            )
+            .into_element()
     }
 }
 
@@ -719,58 +791,6 @@ impl Component for WeighIn {
                             }
                         }
                     }),
-            )
-            .into_element()
-    }
-}
-
-/// Claro / Oscuro / Sistema (A1).
-#[derive(Clone, PartialEq)]
-pub struct Appearance;
-
-impl Component for Appearance {
-    fn render(&self) -> impl IntoElement {
-        let shell = use_shell();
-        let mut nav = use_nav();
-        let settings = use_data(|core| core.settings().view());
-        let preferences = settings.read().data().map(|view| view.preferences.clone());
-        let current = preferences
-            .as_ref()
-            .map_or(Theme::System, |preferences| preferences.theme);
-        let card = |mode: ThemeMode, theme: Theme| {
-            let shell = shell.clone();
-            let preferences = preferences.clone();
-            rect()
-                .width(Size::flex(1.))
-                .child(
-                    ui::ThemeCard::new(mode)
-                        .selected(current == theme)
-                        .on_press(move || {
-                            let Some(mut preferences) = preferences.clone() else {
-                                return;
-                            };
-                            preferences.theme = theme;
-                            match shell.core().settings().set_preferences(&preferences) {
-                                Ok(()) => shell.haptic(Haptic::Selection),
-                                Err(err) => log::warn!("cannot save the appearance: {err}"),
-                            }
-                        }),
-                )
-                .into_element()
-        };
-        ui::Sheet::new()
-            .title(common::t("appearance-title"))
-            .subtitle(common::t("appearance-subtitle"))
-            .on_dismiss(move || nav.write().close())
-            .child(
-                rect()
-                    .width(Size::fill())
-                    .horizontal()
-                    .content(Content::flex())
-                    .spacing(ui::Space::SM)
-                    .child(card(ThemeMode::System, Theme::System))
-                    .child(card(ThemeMode::Light, Theme::Light))
-                    .child(card(ThemeMode::Dark, Theme::Dark)),
             )
             .into_element()
     }

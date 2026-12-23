@@ -22,7 +22,9 @@ use crate::nav::Sheet;
 #[derive(Clone, PartialEq)]
 pub struct LinkScreen(pub LinkKind, pub String);
 
-fn category_name(category: GrantCategory) -> String {
+/// The name of a data category a professional may see.
+#[must_use]
+pub fn category_name(category: GrantCategory) -> String {
     common::t(match category {
         GrantCategory::Training => "grant-training",
         GrantCategory::Body => "grant-body",

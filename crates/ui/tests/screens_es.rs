@@ -534,3 +534,76 @@ fn diet_in_spanish() {
         "{shown:?}"
     );
 }
+
+#[test]
+fn settings_in_spanish() {
+    use myos_ui::nav::Section;
+    support::interface_language("es");
+    let harness = start_in(
+        "settings-es",
+        Seed::Trained,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    harness
+        .core
+        .reminders()
+        .add(&myos_core::reminder::Reminder {
+            kind: myos_core::reminder::ReminderKind::Workout,
+            schedule: myos_core::reminder::Schedule::Weekly {
+                days: vec![
+                    jiff::civil::Weekday::Tuesday,
+                    jiff::civil::Weekday::Thursday,
+                    jiff::civil::Weekday::Saturday,
+                ],
+                at: jiff::civil::time(18, 30, 0, 0),
+            },
+            enabled: true,
+        })
+        .expect("reminder");
+    let at = |section: Option<Section>| {
+        let mut nav = Nav::default();
+        nav.open_settings(section);
+        nav
+    };
+    let index = draw(&harness, "settings-index", &at(None));
+    for text in ["Ajustes", "Apariencia", "Unidades", "Borrar cuenta y datos"] {
+        assert!(index.iter().any(|shown| shown == text), "{text} on M9");
+    }
+    let units = draw(&harness, "settings-units", &at(Some(Section::Units)));
+    assert!(units.iter().any(|shown| shown == "Natación"), "A2");
+    let reminders = draw(
+        &harness,
+        "settings-notifications",
+        &at(Some(Section::Notifications)),
+    );
+    assert!(
+        reminders
+            .iter()
+            .any(|shown| shown == "Recordatorio de entreno"),
+        "A3"
+    );
+    for section in [
+        Section::Appearance,
+        Section::Goal,
+        Section::Equipment,
+        Section::Ranges,
+        Section::Health,
+        Section::Professionals,
+        Section::Export,
+        Section::DeleteAccount,
+        Section::Account,
+        Section::About,
+    ] {
+        let name = format!("settings-{section:?}").to_lowercase();
+        draw(&harness, &name, &at(Some(section)));
+    }
+    let mut code = at(Some(Section::Professionals));
+    code.open(Sheet::Code);
+    let shown = draw(&harness, "settings-code", &code);
+    assert!(
+        shown.iter().any(|text| text == "Tengo un código"),
+        "the code sheet"
+    );
+}

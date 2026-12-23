@@ -71,6 +71,86 @@ pub enum LibraryPurpose {
     Calibrate,
 }
 
+/// A part of the settings (M9's rows, A1–A11, DB7's index).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Section {
+    /// Sign-in, ways to sign in, devices, sync, sign out.
+    Account,
+    /// A1: theme, text size, motion, vibration.
+    Appearance,
+    /// The interface language.
+    Language,
+    /// A2: units.
+    Units,
+    /// A3: reminders and notices.
+    Notifications,
+    /// A4: goal, level, what is trained and how often.
+    Goal,
+    /// Birth year, sex, height.
+    Body,
+    /// A5: equipment profiles.
+    Equipment,
+    /// A6: weekly volume ranges.
+    Ranges,
+    /// Cycle tracking settings (female profiles).
+    Cycle,
+    /// A7: the health store.
+    Health,
+    /// A8, A11: professionals, what they see, deliveries, organizations.
+    Professionals,
+    /// A9: exporting the user's data.
+    Export,
+    /// A10: deleting the account.
+    DeleteAccount,
+    /// Version, licenses, data sources.
+    About,
+}
+
+impl Section {
+    /// Every section, in the index's order.
+    pub const ALL: [Self; 15] = [
+        Self::Account,
+        Self::Appearance,
+        Self::Language,
+        Self::Units,
+        Self::Notifications,
+        Self::Goal,
+        Self::Body,
+        Self::Equipment,
+        Self::Ranges,
+        Self::Cycle,
+        Self::Health,
+        Self::Professionals,
+        Self::Export,
+        Self::DeleteAccount,
+        Self::About,
+    ];
+
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Account => "account",
+            Self::Appearance => "appearance",
+            Self::Language => "language",
+            Self::Units => "units",
+            Self::Notifications => "notifications",
+            Self::Goal => "goal",
+            Self::Body => "body",
+            Self::Equipment => "equipment",
+            Self::Ranges => "ranges",
+            Self::Cycle => "cycle",
+            Self::Health => "health",
+            Self::Professionals => "professionals",
+            Self::Export => "export",
+            Self::DeleteAccount => "delete",
+            Self::About => "about",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|section| section.key() == key)
+    }
+}
+
 /// A screen pushed on a tab's stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
@@ -116,6 +196,11 @@ pub enum Route {
     NutritionPlanEditor,
     /// N5: where body weight is heading.
     Projection,
+    /// M9, DB7: the settings; one section, or the index when `None`
+    /// (wide windows show the index beside the section).
+    Settings(Option<Section>),
+    /// The cycle: today, the forecast and the logged periods.
+    Cycle,
 }
 
 impl Route {
@@ -153,6 +238,9 @@ impl Route {
             Self::NutritionPlan => "nutritionplan".to_owned(),
             Self::NutritionPlanEditor => "nutritionplaneditor".to_owned(),
             Self::Projection => "projection".to_owned(),
+            Self::Settings(None) => "settings".to_owned(),
+            Self::Settings(Some(section)) => format!("settings:{}", section.key()),
+            Self::Cycle => "cycle".to_owned(),
 
             Self::Routines => "routines".to_owned(),
             Self::RoutineEditor(None) => "routine:new".to_owned(),
@@ -198,6 +286,9 @@ impl Route {
             "nutritionplan" => Self::NutritionPlan,
             "nutritionplaneditor" => Self::NutritionPlanEditor,
             "projection" => Self::Projection,
+            "settings" if rest.is_empty() => Self::Settings(None),
+            "settings" => Self::Settings(Some(Section::from_key(rest)?)),
+            "cycle" => Self::Cycle,
             "routines" => Self::Routines,
             "routine" if rest == "new" => Self::RoutineEditor(None),
             "routine" => {
@@ -230,8 +321,6 @@ pub enum Sheet {
     SignIn,
     /// A weigh-in.
     WeighIn,
-    /// Claro / Oscuro / Sistema.
-    Appearance,
     /// R7: how the exercise being logged is done.
     Technique(ExerciseId),
     /// E1: the starter routine's preview.
@@ -263,6 +352,17 @@ pub enum Sheet {
     MealTime,
     /// N5: the weight goal.
     WeightGoal,
+    /// A3: a reminder, a new one when `None`.
+    Reminder(Option<myos_store::ReminderId>),
+    /// A6: one muscle's weekly range.
+    Range(Muscle),
+    /// A5: a new equipment profile's name.
+    NewEquipment,
+    /// "Tengo un código": a professional's invitation, an organization's
+    /// or a shared routine, typed, pasted or scanned.
+    Code,
+    /// Account: add an email address as a way to sign in.
+    LinkEmail,
 }
 
 /// The routine to show beside the list once unsaved changes are discarded
@@ -590,6 +690,24 @@ impl Nav {
     /// sidebar).
     pub fn open_diet(&mut self) {
         self.open_on_me(Route::Diet(None));
+    }
+
+    /// Open the settings on Yo's stack: the index, then `section` over it
+    /// when given (the rail and sidebar reach them too).
+    pub fn open_settings(&mut self, section: Option<Section>) {
+        self.open_on_me(Route::Settings(None));
+        if let Some(section) = section {
+            self.push(Route::Settings(Some(section)));
+        }
+    }
+
+    /// The settings section on top of the stack, if the settings are open.
+    #[must_use]
+    pub fn settings_section(&self) -> Option<Option<Section>> {
+        match self.top() {
+            Some(Route::Settings(section)) => Some(*section),
+            _ => None,
+        }
     }
 
     fn open_on_me(&mut self, root: Route) {
@@ -997,6 +1115,17 @@ mod tests {
         diet.push(Route::NutritionPlanEditor);
         diet.push(Route::Projection);
         assert_eq!(Nav::decode(&diet.encode()), diet);
+        for section in Section::ALL {
+            let mut settings = Nav::default();
+            settings.open_settings(Some(section));
+            settings.push(Route::Cycle);
+            assert_eq!(Nav::decode(&settings.encode()), settings);
+            assert_eq!(
+                settings.stack()[..2],
+                [Route::Settings(None), Route::Settings(Some(section))]
+            );
+        }
+        assert_eq!(Nav::decode("me\nme|settings:nope").stack(), []);
         assert_eq!(Nav::decode("garbage\nmap|nope|missing").stack(), []);
         let partial = Nav::decode("map\nmap|nope|missing");
         assert_eq!(partial.stack(), [Route::Missing]);

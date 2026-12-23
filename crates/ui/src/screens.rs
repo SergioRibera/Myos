@@ -16,12 +16,17 @@ pub mod nutrition_plan;
 pub mod onboarding;
 pub mod plan;
 pub mod plan_event;
+pub mod professionals;
 pub mod progress;
 pub mod projection;
 pub mod register;
 pub mod routine_editor;
 pub mod routine_share;
 pub mod routines;
+pub mod settings;
+pub mod settings_account;
+pub mod settings_general;
+pub mod settings_training;
 pub mod sign_in;
 pub mod starter;
 pub mod suggestion;
@@ -81,6 +86,8 @@ pub fn route(route: &Route) -> Element {
         Route::NutritionPlan => nutrition_plan::NutritionPlanScreen.into_element(),
         Route::NutritionPlanEditor => nutrition_plan::PlanEditor.into_element(),
         Route::Projection => projection::ProjectionScreen.into_element(),
+        Route::Settings(section) => settings::SettingsScreen(*section).into_element(),
+        Route::Cycle => settings_training::CycleScreen.into_element(),
         Route::Calibration(id) => rect()
             .width(Size::fill())
             .height(Size::fill())
@@ -98,7 +105,6 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::Why(id) => why::Why(*id).into_element(),
         Sheet::SignIn => sign_in::SignIn.into_element(),
         Sheet::WeighIn => me::WeighIn.into_element(),
-        Sheet::Appearance => me::Appearance.into_element(),
         Sheet::Technique(id) => technique::TechniqueSheet(*id).into_element(),
         Sheet::Starter => starter::StarterSheet.into_element(),
         Sheet::RoutineActions(id) => routines::RoutineActions(*id).into_element(),
@@ -114,5 +120,10 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::CustomFood(barcode) => meal::CustomFoodSheet(barcode.clone()).into_element(),
         Sheet::MealTime => meal::MealTimeSheet.into_element(),
         Sheet::WeightGoal => projection::WeightGoalSheet.into_element(),
+        Sheet::Reminder(id) => settings_general::ReminderSheet(*id).into_element(),
+        Sheet::Range(muscle) => settings_training::RangeSheet(*muscle).into_element(),
+        Sheet::NewEquipment => settings_training::NewEquipmentSheet.into_element(),
+        Sheet::Code => professionals::CodeSheet.into_element(),
+        Sheet::LinkEmail => settings_account::LinkEmailSheet.into_element(),
     }
 }

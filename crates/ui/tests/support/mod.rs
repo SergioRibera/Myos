@@ -557,15 +557,34 @@ impl SignInProvider for NoSignIn {
     }
 }
 
+/// Notifications with a permission the test sets (not asked yet at
+/// first; asking grants it).
 #[derive(Debug)]
-struct Quiet;
+pub struct Quiet(Mutex<NotificationPermission>);
+
+impl Default for Quiet {
+    fn default() -> Self {
+        Self(Mutex::new(NotificationPermission::NotDetermined))
+    }
+}
+
+impl Quiet {
+    /// Answer `permission` from now on.
+    pub fn set(&self, permission: NotificationPermission) {
+        *self.0.lock().expect("lock") = permission;
+    }
+}
 
 impl Notifier for Quiet {
     fn permission(&self) -> NotificationPermission {
-        NotificationPermission::NotDetermined
+        *self.0.lock().expect("lock")
     }
     fn request_permission(&self) -> NotificationPermission {
-        NotificationPermission::Granted
+        let mut permission = self.0.lock().expect("lock");
+        if *permission == NotificationPermission::NotDetermined {
+            *permission = NotificationPermission::Granted;
+        }
+        *permission
     }
     fn schedule(&self, _notification: &Notification) -> Result<(), PlatformError> {
         Ok(())
@@ -603,6 +622,60 @@ impl StoreOpener for Files {
         store
             .attach_reference(Reference::Catalog, &self.catalog)
             .map(drop)
+    }
+}
+
+/// A health store whose availability the test sets (none at first);
+/// access is granted and there is nothing to import.
+#[derive(Debug)]
+pub struct Health(Mutex<myos_app::health::HealthAvailability>);
+
+impl Default for Health {
+    fn default() -> Self {
+        Self(Mutex::new(
+            myos_app::health::HealthAvailability::Unsupported,
+        ))
+    }
+}
+
+impl Health {
+    /// Report `availability` from now on.
+    pub fn set(&self, availability: myos_app::health::HealthAvailability) {
+        *self.0.lock().expect("lock") = availability;
+    }
+}
+
+impl myos_app::health::HealthSource for Health {
+    fn platform(&self) -> Option<myos_app::health::HealthPlatform> {
+        (self.availability() == myos_app::health::HealthAvailability::Available)
+            .then_some(myos_app::health::HealthPlatform::HealthConnect)
+    }
+    fn availability(&self) -> myos_app::health::HealthAvailability {
+        *self.0.lock().expect("lock")
+    }
+    fn request_access(
+        &self,
+        kinds: &[myos_app::health::HealthKind],
+    ) -> Result<Vec<myos_app::health::HealthKind>, myos_app::health::HealthError> {
+        Ok(kinds.to_vec())
+    }
+    fn changes(
+        &self,
+        _kind: myos_app::health::HealthKind,
+        _anchor: Option<&[u8]>,
+        _limit: u32,
+    ) -> Result<myos_app::health::ChangesPage, myos_app::health::HealthError> {
+        Ok(myos_app::health::ChangesPage {
+            changes: Vec::new(),
+            anchor: Vec::new(),
+            has_more: false,
+        })
+    }
+    fn write_weights(
+        &self,
+        _records: &[myos_app::health::HealthWrite],
+    ) -> Result<(), myos_app::health::HealthError> {
+        Ok(())
     }
 }
 
@@ -1046,6 +1119,10 @@ pub struct Harness {
     pub dir: PathBuf,
     pub core: myos_ui::Core,
     pub recorder: Recorder,
+    /// The notification permission the app sees.
+    pub notifications: Arc<Quiet>,
+    /// The health store the app sees.
+    pub health: Arc<Health>,
 }
 
 fn session(
@@ -1263,6 +1340,20 @@ pub fn interface_language(language: &str) {
     i18n.set_language(language.parse::<istmo_i18n::Language>().ok());
 }
 
+/// [`start_with_server`] with server reads and intents on worker threads
+/// (the screens show their loading states meanwhile).
+pub fn start_threaded(name: &str, seed_with: Seed, theme: Theme, base: &str) -> Harness {
+    start_on(
+        name,
+        seed_with,
+        theme,
+        base,
+        "es",
+        CatalogFile::Current,
+        Arc::new(myos_app::platform::ThreadExecutor),
+    )
+}
+
 fn start_with(
     name: &str,
     seed_with: Seed,
@@ -1270,6 +1361,26 @@ fn start_with(
     base: &str,
     language: &str,
     file: CatalogFile,
+) -> Harness {
+    start_on(
+        name,
+        seed_with,
+        theme,
+        base,
+        language,
+        file,
+        Arc::new(InlineExecutor),
+    )
+}
+
+fn start_on(
+    name: &str,
+    seed_with: Seed,
+    theme: Theme,
+    base: &str,
+    language: &str,
+    file: CatalogFile,
+    executor: Arc<dyn myos_app::platform::Executor>,
 ) -> Harness {
     let dir = std::env::temp_dir().join(format!(
         "myos-ui-{name}-{}-{}",
@@ -1297,15 +1408,17 @@ fn start_with(
         seed(&mut store, seed_with, theme);
         Some(store)
     };
+    let notifications = Arc::new(Quiet::default());
+    let health = Arc::new(Health::default());
     let platform = Platform {
         secrets: Arc::new(Memory::default()),
         settings,
         sign_in: Arc::new(NoSignIn),
-        notifier: Arc::new(Quiet),
-        health: Arc::new(myos_app::health::NoHealth),
+        notifier: notifications.clone(),
+        health: health.clone(),
         stores: Arc::new(Files { catalog }),
         clock: Arc::new(Fixed),
-        executor: Arc::new(InlineExecutor),
+        executor,
         device: DeviceInfo {
             device_id: uuid::Uuid::from_u128(1),
             name: Some("Test".into()),
@@ -1319,6 +1432,8 @@ fn start_with(
         dir,
         core,
         recorder: Recorder::default(),
+        notifications,
+        health,
     }
 }
 

@@ -7,7 +7,7 @@ use myos_core::profile::Theme;
 use myos_uikit::{self as ui, IconName, ThemeMode};
 
 use crate::context::{Navigation, Revision, use_shell};
-use crate::nav::{Nav, Route, Sheet, Tab};
+use crate::nav::{Nav, Route, Section, Sheet, Tab};
 use crate::screens;
 
 /// The app: the window's root component.
@@ -89,6 +89,27 @@ impl Component for Root {
             mode.set(wanted);
         }
 
+        // The language the user chose (synced in the preferences) over the
+        // system's. "Follow the system" is applied where it is chosen.
+        let locale = crate::context::use_data(|core| {
+            core.settings()
+                .view()
+                .data()
+                .and_then(|view| view.preferences.locale.clone())
+        });
+        use_side_effect(move || {
+            let Some(tag) = locale.read().clone() else {
+                return;
+            };
+            let i18n = istmo_i18n::I18n::global();
+            let chosen = i18n.chosen_language().map(|language| language.to_string());
+            if chosen.as_deref() != Some(tag.as_str())
+                && let Ok(language) = tag.parse::<istmo_i18n::Language>()
+            {
+                i18n.set_language(Some(language));
+            }
+        });
+
         // Back goes to the app while it has somewhere to go; the navigation
         // is kept for the next start.
         use_side_effect({
@@ -158,10 +179,24 @@ impl Component for Main {
         let in_routines = tab == Tab::Me && current.stack().first() == Some(&Route::Routines);
         let in_plan = tab == Tab::Me && current.stack().first() == Some(&Route::Plan);
         let in_diet = tab == Tab::Me && matches!(current.stack().first(), Some(Route::Diet(_)));
+        let settings = (tab == Tab::Me)
+            .then(|| current.stack().first())
+            .flatten()
+            .and_then(|route| match route {
+                Route::Settings(_) => Some(match current.top() {
+                    Some(Route::Settings(section)) => *section,
+                    _ => None,
+                }),
+                _ => None,
+            });
+        let in_professionals = settings == Some(Some(Section::Professionals));
+        let in_settings = settings.is_some() && !in_professionals;
         let destination = |target: Tab, icon: IconName, id: &'static str| {
             ui::Destination::new(icon, crate::CATALOG.text(id))
                 .active(
-                    tab == target && !(target == Tab::Me && (in_routines || in_plan || in_diet)),
+                    tab == target
+                        && !(target == Tab::Me
+                            && (in_routines || in_plan || in_diet || settings.is_some())),
                 )
                 .in_tab_bar()
                 .on_press(move || nav.write().select(target))
@@ -180,6 +215,12 @@ impl Component for Main {
                 .active(in_plan)
                 .on_press(move || nav.write().open_plan()),
             destination(Tab::Me, IconName::Profile, "nav-me"),
+            ui::Destination::new(IconName::Users, crate::CATALOG.text("nav-professionals"))
+                .active(in_professionals)
+                .on_press(move || nav.write().open_settings(Some(Section::Professionals))),
+            ui::Destination::new(IconName::Settings, crate::CATALOG.text("settings-title"))
+                .active(in_settings)
+                .on_press(move || nav.write().open_settings(None)),
         ];
         rect()
             .expanded()
