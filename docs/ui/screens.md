@@ -51,7 +51,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Rutinas | `Route::Routines` (Yo's "Rutinas" chip, the rail and sidebar, R6's "Ver mis rutinas") | R1, DB2 | tabs Mías / Asignadas / Guardadas (own, a professional's accepted routines, saved from a link); the active routine (trained last in four weeks: its week, its days with the next one chosen, "Empezar B · Tirón", or "Volver a la sesión" while one is logged); rows with the routine's prime movers on a small body map, where it came from and its days; routines a professional sent waiting for an answer (signed in: loading, offline, failed, add / dismiss); Agregar (desde cero, desde enlace o QR, para empezar while the starter routine is offered); empty (what a routine is, create, the starter routine); failed. On medium and expanded widths DB2: list, the editor of the chosen routine and the exercises pane, asking before unsaved changes are left for another routine |
 | Acciones de rutina | `Sheet::RoutineActions` | (follows R1) | start any day, edit, duplicate, rename (inline field, name refused empty), share, delete (confirm dialog) |
 | Abrir enlace | `Sheet::RoutineLink` | (follows R1 "Desde enlace o QR") | "Escanear QR" on phones (istmo-barcode-scanner; the code is routed like a pasted link and opens R6; camera refused, no scanner, failed as banners), paste a link (public or `myos://`, or a bare token): opens R6; refused with the field's error; on desktop the note that a phone's camera opens the link |
-| Editor de rutina | `Route::RoutineEditor` | R2, DB2 | name (inline error), day chips ("B · Tirón", "+ Día"), the day's name and its sheet, the weekdays the day is planned for (seven chips, Monday first; none means the days follow in order), exercise rows (drag handle, prime movers, sets × reps · RPE / RIR · rest), supersets (accent bar, "Superserie" between), add exercise (R3 pick mode; on desktop the exercises pane), the day's progression in words, the estimated impact per muscle (≈ estimate); problems shown in place after a refused save (no name, no days, empty day, long names / notes); saving makes the next version (rename alone keeps it); back, Escape or the tab with unsaved changes asks "¿Descartar los cambios?" |
+| Editor de rutina | `Route::RoutineEditor` | R2, DB2 | name (inline error; on DB2 the title itself, renamed in place), day chips ("B · Tirón", "+ Día"), the day's name and its sheet, the weekdays the day is planned for (seven chips, Monday first; none means the days follow in order), exercise rows (drag handle, prime movers, sets × reps · RPE / RIR · rest), supersets (accent bar, "Superserie" between), add exercise (R3 pick mode; on desktop the exercises pane), the day's progression in words, the estimated impact per muscle (≈ estimate); problems shown in place after a refused save (no name, no days, empty day, long names / notes); saving makes the next version (rename alone keeps it); back, Escape or the tab with unsaved changes asks "¿Descartar los cambios?" |
 | Ejercicio en la rutina | `Sheet::RoutineItem` | (follows R2) | sets, reps from / up to, rest (none or 15 s steps), effort target (none, RIR 0–4, RPE 6–10), progression (none, double, load, effort), note (inline error when long), move up / down (out of and past supersets), superset with the next / split, remove |
 | Día de la rutina | `Sheet::RoutineDay` | (follows R2) | name (inline error when long), remove the day |
 | Compartir rutina | `Route::RoutineShare` | R5 | sign-in required (signed out); what they get (copy or follow) and the loads switch; offline banner (the link works once synced); created: the QR code, the link shown once with Copiar (istmo-clipboard) and Compartir enlace (istmo-share's sheet), create another; links made before with active / turned off / expired, uses (loading, offline, failed, read), a limit (none, 1, 5, 20) and turning one off (confirm); failed creation as a banner |
@@ -176,7 +176,10 @@ phone at 200 % text (`tests/screens.rs`).
 - `tests/routines.rs`: a routine built in the editor (name refused empty
   in place, three exercises picked in R3, a second day, a superset made
   from the item sheet, an exercise moved past it, saved as one routine with
-  that order); back with unsaved changes asks, "Seguir editando" stays,
+  that order); on desktop (DB2) the routine is renamed in the editor's
+  title (no separate name field, "Share" beside it), an emptied title is
+  refused on save with the error under it, and the new name is saved;
+  back with unsaved changes asks, "Seguir editando" stays,
   "Descartar" leaves nothing saved; the active routine's next day started
   from R1 follows that day (title, three exercises, targets, note), a set
   is tied to its item and the rest alarm uses the item's two minutes, and
@@ -370,8 +373,12 @@ phone at 200 % text (`tests/screens.rs`).
   shows RPE or RIR as the item was set, so its title is "Esfuerzo" rather
   than the board's "RPE". The drop zone is dashed; "Agregar" is outlined
   rows (Importar CSV, Desde enlace o QR, Para empezar while offered) and
-  "Desde cero" is the "Nueva" button. The editor keeps its name field
-  (the board has none: renaming needs a place).
+  "Desde cero" is the "Nueva" button. The editor's header is the board's:
+  the routine's name is the title, renamed in place (kit `TitleField`:
+  no chrome at rest, a fill on hover, an outline while typing), with
+  "Compartir" and "Guardar" beside it; an empty name is refused on save
+  with the error under the title. Phones (R2) keep the name field under
+  the bar.
 - DB4: the day is one card holding the totals and the meals (kit
   `OnSurface` makes the cards inside it wells). In the meal card on the
   right, a detailed meal with foods puts "Guardar merienda" right after

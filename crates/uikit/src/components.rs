@@ -42,7 +42,7 @@ pub use cycle_calendar::{CycleCalendar, CycleDayKind};
 pub use icon_button::{IconButton, IconButtonKind};
 pub use inputs::{
     NumberPicker, NumberStepper, ScaleSelector, SearchField, SegmentedControl, SegmentedStyle,
-    Slider, TextField,
+    Slider, TextField, TitleField,
 };
 pub use kind_tile::KindTile;
 pub use layout::{Card, OnSurface, Screen, ThemeScope};

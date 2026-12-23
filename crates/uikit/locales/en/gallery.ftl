@@ -95,6 +95,9 @@ gallery-field-confirm-error = It does not match: type DELETE in capitals.
 gallery-show = Show
 gallery-hide = Hide
 gallery-search-exercises = Search 1,300 exercises
+gallery-title-field = Push / Pull / Legs
+gallery-title-field-hint = New routine
+gallery-title-field-error = Give the routine a name.
 gallery-search-clients = Search clients…
 
 gallery-week = Week

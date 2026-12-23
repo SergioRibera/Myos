@@ -39,6 +39,7 @@ the keyboard ring.
 | Component | Variants and states |
 | --- | --- |
 | `TextField` | label, placeholder, helper, error, leading icon, secret with show / hide, focused (accent outline), disabled |
+| `TitleField` | a title that is its own field (DB2's routine name): Title2 text with no chrome at rest, a soft fill on hover, accent outline while typing, excess outline and message under it on error |
 | `SearchField` | placeholder, shortcut hint while empty (inset like the magnifier), clear button once typed, outlined, focused |
 | `NumberPicker` (dias-semana) | a count on a round track (days per week): Penpot's 56 px track, 4 px inset, 48 px circles, the chosen one in the ink color; circles grow with the text and flow into balanced rows when they no longer fit (`tests/number_picker.rs`); pressed, focus, radio-group semantics |
 | `SegmentedControl` | Soft (mobile) and Strong (B2B site filter); three or more options stack one a row above 150 % text |

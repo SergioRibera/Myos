@@ -576,3 +576,56 @@ fn the_editor_comes_back_with_its_unsaved_changes_after_a_restart() {
     settle(&mut test);
     assert!(shows(&test, "Discard your changes?"), "still unsaved");
 }
+
+#[test]
+fn the_desktop_editor_renames_the_routine_in_its_title() {
+    let harness = start("routine-desk-title", Seed::Routines, Theme::Dark);
+    let mut environment = support::desktop();
+    environment.reduced_motion = true;
+    let mut test = support::window(&harness, routines_nav(), environment, (1440., 900.));
+    settle(&mut test);
+    // The row under "Your routines" (the active routine's card leads).
+    press_nth(&mut test, "Empuje / Tirón / Piernas", 1);
+    assert_eq!(
+        test.query(&find::text("Empuje / Tirón / Piernas")).count(),
+        3,
+        "the active card, the list row and the editor's title"
+    );
+    assert!(!shows(&test, "Name"), "DB2 has no separate name field");
+    snap(&mut test, "flow-routine-desk-title");
+    assert!(
+        shows(&test, "Share"),
+        "Compartir beside the title: {:?}",
+        test.find_many(|node, _| node.text())
+    );
+    // Empty the title and save: the name is still required.
+    press_nth(&mut test, "Empuje / Tirón / Piernas", 2);
+    test.press_key(Key::Named(NamedKey::End));
+    for _ in 0..30 {
+        test.press_key(Key::Named(NamedKey::Backspace));
+    }
+    settle(&mut test);
+    press(&mut test, "Save");
+    assert!(
+        shows(&test, "Give the routine a name."),
+        "the empty name is shown under the title"
+    );
+    snap(&mut test, "flow-routine-desk-title-empty");
+    press(&mut test, "New routine");
+    test.write_text("Torso y piernas");
+    settle(&mut test);
+    press(&mut test, "Save");
+    let list = harness
+        .core
+        .training()
+        .routine_list()
+        .data()
+        .cloned()
+        .expect("list");
+    assert!(
+        list.cards.iter().any(|card| card.name == "Torso y piernas"),
+        "renamed: {:?}",
+        list.cards.iter().map(|card| &card.name).collect::<Vec<_>>()
+    );
+    assert!(!shows(&test, "Give the routine a name."));
+}

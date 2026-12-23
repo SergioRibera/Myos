@@ -261,6 +261,133 @@ impl Component for TextField {
     }
 }
 
+/// A title that is its own text field.
+///
+/// The name of what the screen edits ("Empuje / Tirón / Piernas"), written
+/// where the title stands. No chrome at rest; a soft fill on hover and an accent outline while typing show
+/// it is editable. An error goes under it.
+#[derive(Clone, PartialEq)]
+pub struct TitleField {
+    value: WritableSetter<String>,
+    placeholder: Option<Cow<'static, str>>,
+    error: Option<Cow<'static, str>>,
+    role: TextRole,
+    layout: LayoutData,
+}
+
+impl TitleField {
+    /// Title editing `value`.
+    #[must_use]
+    pub fn new(value: impl Into<WritableSetter<String>>) -> Self {
+        Self {
+            value: value.into(),
+            placeholder: None,
+            error: None,
+            role: TextRole::Title2,
+            layout: LayoutData::default(),
+        }
+        .width(Size::fill())
+    }
+
+    /// Hint shown while empty.
+    #[must_use]
+    pub fn placeholder(mut self, placeholder: impl Into<Cow<'static, str>>) -> Self {
+        self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Error under the title; outlines it in the excess tone.
+    #[must_use]
+    pub fn error(mut self, error: Option<impl Into<Cow<'static, str>>>) -> Self {
+        self.error = error.map(Into::into);
+        self
+    }
+
+    /// Text role of the title ([`TextRole::Title2`] by default).
+    #[must_use]
+    pub const fn role(mut self, role: TextRole) -> Self {
+        self.role = role;
+        self
+    }
+}
+
+impl LayoutExt for TitleField {
+    fn layout_mut(&mut self) -> &mut LayoutData {
+        &mut self.layout
+    }
+}
+
+impl ContainerExt for TitleField {}
+
+impl Component for TitleField {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let a11y_id = use_a11y();
+        let focused = use_focus(a11y_id)().is_focused();
+        let tracker = use_field_tracker(a11y_id);
+        let mut hovering = use_state(|| false);
+        let error = self.error.is_some();
+        let outline = if error {
+            Some(palette.excess)
+        } else if focused {
+            Some(palette.accent)
+        } else {
+            None
+        };
+        let fill = if focused || *hovering.read() {
+            palette.surface_raised
+        } else {
+            palette.surface_raised.with_a(0)
+        };
+        let style = self.role.style();
+        let input = editable(
+            self.value.clone(),
+            a11y_id,
+            self.placeholder.clone(),
+            false,
+            true,
+            self.role,
+        );
+        rect()
+            .layout(self.layout.clone())
+            .spacing(Space::XS)
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .padding((Space::XS, Space::SM))
+                    .corner_radius(Radius::FIELD)
+                    .background(fill)
+                    .cursor(CursorIcon::Text)
+                    .on_pointer_over(move |_| hovering.set_if_modified(true))
+                    .on_pointer_out(move |_| hovering.set_if_modified(false))
+                    .on_sized(move |e: Event<SizedEventData>| tracker.sized(&e.area))
+                    .border(outline.map(|fill| {
+                        Border::new()
+                            .fill(fill)
+                            .width(Stroke::STRONG)
+                            .alignment(BorderAlignment::Inner)
+                    }))
+                    .font_weight(style.weight)
+                    .letter_spacing(style.letter_spacing)
+                    .child(input),
+            )
+            .maybe_child(self.error.clone().map(|text| {
+                rect()
+                    .horizontal()
+                    .padding((0., Space::SM))
+                    .spacing(6.)
+                    .cross_align(Alignment::Center)
+                    .child(Icon::new(IconName::Alert).size(14.).color(palette.excess))
+                    .child(
+                        label()
+                            .text(text)
+                            .text_role(TextRole::Caption)
+                            .color(palette.excess),
+                    )
+            }))
+    }
+}
+
 /// Small round icon button inside a field (show password, clear search).
 #[derive(Clone, PartialEq)]
 struct InlineIconButton {

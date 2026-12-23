@@ -333,35 +333,44 @@ impl Component for EditorContent {
         let save_button = ui::Button::primary(common::t("action-save"))
             .size(ui::ButtonSize::Medium)
             .on_press(move || save(&save_shell, nav, embedded));
-        let share = draft.routine.map(|id| {
-            ui::IconButton::new(IconName::Share, common::t("routine-action-share"))
-                .on_press(move || nav.write().push(Route::RoutineShare(id)))
+        let name_problem = problems.iter().find_map(|problem| match problem {
+            RoutineProblem::NameEmpty => Some(common::t("routine-name-error")),
+            RoutineProblem::NameTooLong => Some(common::t("routine-name-long")),
+            _ => None,
         });
         let mut children: Vec<Element> = Vec::new();
         if embedded {
+            // DB2: the name is the title, renamed in place; "Compartir"
+            // and saving beside it.
+            let share = draft.routine.map(|id| {
+                ui::Button::secondary(common::t("routine-action-share"))
+                    .icon(IconName::Share)
+                    .size(ui::ButtonSize::Medium)
+                    .on_press(move || nav.write().push(Route::RoutineShare(id)))
+            });
             children.push(
                 rect()
                     .width(Size::fill())
                     .horizontal()
                     .content(Content::flex())
-                    .cross_align(Alignment::Center)
+                    .cross_align(Alignment::Start)
                     .spacing(ui::Space::SM)
                     .child(
                         rect().width(Size::flex(1.)).child(
-                            ui::Text::new(if draft.name.trim().is_empty() {
-                                common::t("routine-new-title")
-                            } else {
-                                draft.name.clone()
-                            })
-                            .role(ui::TextRole::Title2)
-                            .max_lines(1),
+                            ui::TitleField::new(name)
+                                .placeholder(common::t("routine-new-title"))
+                                .error(name_problem),
                         ),
                     )
-                    .maybe_child(share.clone())
+                    .maybe_child(share)
                     .child(save_button)
                     .into_element(),
             );
         } else {
+            let share = draft.routine.map(|id| {
+                ui::IconButton::new(IconName::Share, common::t("routine-action-share"))
+                    .on_press(move || nav.write().push(Route::RoutineShare(id)))
+            });
             children.push(
                 nav_bar(common::t(if draft.routine.is_some() {
                     "routine-edit-title"
@@ -371,30 +380,25 @@ impl Component for EditorContent {
                 .trailing(save_button)
                 .into_element(),
             );
+            children.push(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .cross_align(Alignment::End)
+                    .spacing(ui::Space::SM)
+                    .child(
+                        rect().width(Size::flex(1.)).child(
+                            ui::TextField::new(name)
+                                .label(common::t("routine-name"))
+                                .placeholder(common::t("routine-name-hint"))
+                                .error(name_problem),
+                        ),
+                    )
+                    .maybe_child(share)
+                    .into_element(),
+            );
         }
-        let name_problem = problems.iter().find_map(|problem| match problem {
-            RoutineProblem::NameEmpty => Some(common::t("routine-name-error")),
-            RoutineProblem::NameTooLong => Some(common::t("routine-name-long")),
-            _ => None,
-        });
-        children.push(
-            rect()
-                .width(Size::fill())
-                .horizontal()
-                .content(Content::flex())
-                .cross_align(Alignment::End)
-                .spacing(ui::Space::SM)
-                .child(
-                    rect().width(Size::flex(1.)).child(
-                        ui::TextField::new(name)
-                            .label(common::t("routine-name"))
-                            .placeholder(common::t("routine-name-hint"))
-                            .error(name_problem),
-                    ),
-                )
-                .maybe_child((!embedded).then_some(share).flatten())
-                .into_element(),
-        );
         if problems.contains(&RoutineProblem::NoDays) {
             children.push(problem_banner(common::t("routine-no-days")));
         }

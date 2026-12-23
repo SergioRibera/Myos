@@ -23,6 +23,8 @@ pub fn fields() -> Element {
     let secret = use_state(|| "correct horse".to_owned());
     let query = use_state(String::new);
     let filled = use_state(|| "remo".to_owned());
+    let title = use_state(|| t("gallery-title-field").into_owned());
+    let untitled = use_state(String::new);
     column()
         .child(caption("TextField · label · placeholder · helper"))
         .child(
@@ -50,6 +52,14 @@ pub fn fields() -> Element {
             ui::TextField::new(typed)
                 .label(t("gallery-field-confirm"))
                 .enabled(false),
+        )
+        .child(caption("TitleField · named"))
+        .child(ui::TitleField::new(title).placeholder(t("gallery-title-field-hint")))
+        .child(caption("TitleField · empty · error"))
+        .child(
+            ui::TitleField::new(untitled)
+                .placeholder(t("gallery-title-field-hint"))
+                .error(Some(t("gallery-title-field-error"))),
         )
         .child(caption("SearchField · empty · shortcut"))
         .child(ui::SearchField::new(query, t("gallery-search-exercises")).shortcut("Ctrl K"))

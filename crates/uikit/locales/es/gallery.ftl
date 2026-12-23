@@ -95,6 +95,9 @@ gallery-field-confirm-error = No coincide: escribe BORRAR en mayúsculas.
 gallery-show = Mostrar
 gallery-hide = Ocultar
 gallery-search-exercises = Buscar entre 1.300 ejercicios
+gallery-title-field = Empuje / Tirón / Piernas
+gallery-title-field-hint = Nueva rutina
+gallery-title-field-error = Ponle un nombre a la rutina.
 gallery-search-clients = Buscar cliente…
 
 gallery-week = Semana
