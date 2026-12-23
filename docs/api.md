@@ -264,6 +264,7 @@ is always kept.
 
 | Route | Auth | Body | Answer |
 |---|---|---|---|
+| `GET /v1/integrations/strava/available` | none | — | `StravaAvailability`: whether the server has a Strava client (`MYOS_STRAVA_*`); the app offers Strava nowhere while it has none |
 | `GET /v1/integrations/strava` | bearer | — | `StravaStatus`: whether the server can link Strava, the client id, the link (linked at, activities readable, first 90 days read, activities held, last read) |
 | `POST /v1/integrations/strava` | bearer | `StravaLink` (code, redirect URI, granted scope) | `StravaStatus`; `invalid_token` for a used or bad code, `identity_in_use` when the athlete is linked to another account (its tokens are revoked), `provider_not_configured` without a Strava client |
 | `DELETE /v1/integrations/strava` | bearer | — | `204`: tokens revoked at Strava (`POST /oauth/revoke`), the link and the activities read for it removed |

@@ -787,7 +787,17 @@ impl ApiClient {
         )
     }
 
-    /// Whether Strava can be linked and the account's link.
+    /// Whether the server can link Strava (no account needed).
+    pub fn strava_available(&self) -> Result<myos_api::strava::StravaAvailability, ApiError> {
+        self.json(
+            &Method::Get,
+            "/v1/integrations/strava/available",
+            None::<&()>,
+            false,
+        )
+    }
+
+    /// The account's Strava link and whether the server can link Strava.
     pub fn strava_status(&self) -> Result<myos_api::strava::StravaStatus, ApiError> {
         self.json(&Method::Get, "/v1/integrations/strava", None::<&()>, true)
     }

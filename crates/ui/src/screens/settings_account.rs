@@ -580,6 +580,7 @@ pub struct HealthSection(pub Frame);
 impl Component for HealthSection {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
+        let strava_offered = super::strava::use_strava_offered();
         let core = shell.core().clone();
         let availability = use_data(|core| core.health().availability());
         let (access, accessing) = use_observable(|| Observable::new(Action::Idle));
@@ -702,7 +703,9 @@ impl Component for HealthSection {
                 }
             }
         }
-        children.push(super::strava::StravaCard(super::strava::Place::Settings).into_element());
+        if strava_offered {
+            children.push(super::strava::StravaCard(super::strava::Place::Settings).into_element());
+        }
         children.push(
             ui::Banner::new(
                 ui::Signal::Neutral,

@@ -245,6 +245,8 @@ backend! {
     fn set_client_name(link: Uuid, name: &myos_api::links::SetClientName) -> ();
     /// DP5's dashboard.
     fn org_dashboard(org: Uuid, site: Option<Uuid>) -> myos_api::orgs::OrgDashboard;
+    /// Whether the server can link Strava (no account needed).
+    fn strava_available() -> myos_api::strava::StravaAvailability;
     /// Whether Strava can be linked and the account's link.
     fn strava_status() -> StravaStatus;
     /// Link Strava with a browser flow's code.

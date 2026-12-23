@@ -3,8 +3,9 @@
 //! now, unlink.
 //!
 //! Linking needs an account (the server holds the tokens): signed out,
-//! "Conectar" opens the sign-in sheet. The server may have no Strava
-//! client, then Strava is not offered.
+//! "Conectar" opens the sign-in sheet. The card shows only once the server
+//! says it can link Strava (it may have no Strava client): until then, and
+//! when it cannot or cannot be asked, nothing about Strava shows.
 
 use freya::prelude::*;
 use istmo_i18n::t;
@@ -31,6 +32,19 @@ pub enum Place {
 /// Strava's card.
 #[derive(Clone, PartialEq)]
 pub struct StravaCard(pub Place);
+
+/// Whether Strava is offered: the server said it can link it. Screens
+/// place [`StravaCard`] only then.
+#[must_use]
+pub fn use_strava_offered() -> bool {
+    let shell = use_shell();
+    let (slot, available) = use_observable(|| Observable::new(Remote::<bool>::Idle));
+    use_hook({
+        let core = shell.core().clone();
+        move || core.strava().load_available(&slot)
+    });
+    available.read().data().copied() == Some(true)
+}
 
 impl Component for StravaCard {
     #[expect(

@@ -66,7 +66,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Historial | `Route::History` | (follows M7) | by week, each session with how it felt once answered; empty |
 | Sesión | `Route::Session` | (follows M3) | how it felt (answer or change it later, same scale as M4), sets by exercise, edit sheet (steppers, effort, delete), delete session dialog; gone |
 | Yo | tab root | M8, E5 | the gear opens Ajustes; the "Mi plan", "Rutinas" and "Alimentación" chips under the title; the body card (weight with the smoothed change over 30 days and the trend as a sparkline after three weigh-ins, else "Pesar"; % grasa, cintura and the goal; opens N5); the diet card ("Dieta de hoy": energy against the day type's target, "≈" with quick logs, protein / carbs / fat rings, + logs a meal, opens N1) or, with nothing logged and no plan, E5's two ways to log (Rápido / Detallado, kept as the default mode); account (sign in / sync status), shared with (E5: "Tengo un código" and the professionals) |
-| Cuenta | `Sheet::SignIn` | — | providers offered by the device, mailed code (send, verify), progress, failure, another account's data (erase and continue), signed in |
+| Cuenta | `Sheet::SignIn` | — | providers offered by the device (Google only with the build's Google client ids; Sign in with Apple on iOS, elsewhere only with `MYOS_APPLE_SERVICES_ID`; with none of them the mailed code alone), mailed code (send, verify), progress, failure, another account's data (erase and continue), signed in |
 | Pesaje | `Sheet::WeighIn` | (M2 "Peso y medidas") | weight stepper in the user's unit; measurement chips (% grasa, cintura, cadera, pecho, cuello, brazo, antebrazo, muslo, pantorrilla) each adding its stepper in cm or in (body fat in %), arm / forearm / thigh / calf with left / right, starting from the last value; saved together (`body().record_all`); save failure |
 | Mi plan | `Route::Plan` (Yo's "Mi plan" chip, the rail and sidebar) | P1, DB6 | the "Ahora" card (the phase in force from the plan, an event's taper or a trip, or ordinary training; "Acumulación · semana 3 de 4", volume share and intensity in words, how far the phase went); the timeline of phases and events by day (milestone circles on a line measured to each block, past ones checked and dimmed, the current outlined; a phase opens its sheet, an event opens P2); open proposals for upcoming events whose taper or trip is not planned (Aceptar adds the phases, Ajustar opens the event, ¿Por qué? the taper sheet); no events ahead; rows from a newer app (banner); empty plan (what a plan is, add an event or a phase); failed; the effort note. Expanded (DB6): title with the event it builds toward and "Agregar evento", the timeline as bars per week with the planned volume as dashed steps and today's line, the "Ahora" facts (volume, intensity, map ranges, alerts) with the next phase, the events with the proposals |
 | Opciones del plan | `Sheet::PlanActions` | (follows P1's gear) | add a phase, add an event, skip the calibration while one is in force |
@@ -370,8 +370,9 @@ phone at 200 % text (`tests/screens.rs`).
   that day. Without a schedule the pills are the plan's day types (Día de
   entreno / Día de descanso) and a day uses the training-day plan when a
   session was logged.
-- N2 and N3 have no "Foto · pronto" segment: photo logging is not built,
-  and the screen offers only what works.
+- N2 and N3 show the board's third segment, "Foto · pronto", dimmed and
+  never selectable (kit `SegmentedControl::disabled`): photo logging is not
+  built, and the segment says it is coming without offering it.
 - "Guardar como comida frecuente" saves a recipe whose yield is the sum of
   its amounts; saved meals show first under "Frecuentes" and in the search.
 - N5 shows no "1RM went up in weeks with ≥ 140 g of protein" observation:
@@ -508,6 +509,12 @@ phone at 200 % text (`tests/screens.rs`).
   "Asignar rutina", DP1's detail panel with suggestions to apply.
 
 ## Strava: decisions
+
+- Strava shows only where the server can link it: A7 and O6 ask
+  `GET /v1/integrations/strava/available` (no account needed) and place
+  the card only when the answer is yes. Without the server's Strava client
+  (`MYOS_STRAVA_*`), without an answer or while the answer is pending,
+  nothing about Strava shows; there is no "coming soon".
 
 - Garmin Connect (A7 and O6 on the boards) is not shown anywhere: there is
   no Garmin developer access yet, and a row that cannot work is not

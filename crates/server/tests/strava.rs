@@ -275,6 +275,8 @@ fn an_account_links_imports_and_unlinks_strava() {
     else {
         return;
     };
+    // Anyone may ask whether Strava can be linked here.
+    assert!(server.client().strava_available().unwrap().available);
     let client = server.dev("dev");
     client.account().unwrap();
     let now = now_s();
@@ -539,4 +541,12 @@ fn a_429_holds_reads_back_until_the_window_resets() {
         client.strava_activities(0, 50).unwrap().activities,
         Vec::new()
     );
+}
+
+#[test]
+fn strava_is_not_available_without_its_client() {
+    let Some(server) = Server::start(DevTokens::default()) else {
+        return;
+    };
+    assert!(!server.client().strava_available().unwrap().available);
 }

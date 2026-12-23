@@ -1142,6 +1142,7 @@ struct ConnectStep(State<OnboardingStep>);
 impl Component for ConnectStep {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
+        let strava_offered = super::strava::use_strava_offered();
         let current = self.0;
         let health = use_data(|core| core.health().availability());
         let reminders = use_data(|core| core.reminders().view().data().map(|view| view.permission));
@@ -1180,7 +1181,10 @@ impl Component for ConnectStep {
                 .trailing(ui::Trailing::Element(health_button.into_element()))
                 .into_element(),
         );
-        content.push(super::strava::StravaCard(super::strava::Place::Onboarding).into_element());
+        if strava_offered {
+            content
+                .push(super::strava::StravaCard(super::strava::Place::Onboarding).into_element());
+        }
         let notify_button = {
             let core = shell.core().clone();
             let action = notify_action;

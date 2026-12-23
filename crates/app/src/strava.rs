@@ -140,6 +140,16 @@ impl<B: Backend> Strava<B> {
         Ok(StravaView { status, imported })
     }
 
+    /// Fetch into `slot` whether the server can link Strava (no account
+    /// needed). Strava is offered nowhere while it cannot.
+    pub fn load_available(&self, slot: &Observable<Remote<bool>>) {
+        self.core.fetch(slot, |core| {
+            core.session
+                .call_public("read Strava availability", Backend::strava_available)
+                .map(|answer| answer.available)
+        });
+    }
+
     /// Fetch the link's status into `slot`.
     pub fn load(&self, slot: &Observable<Remote<StravaView>>) {
         self.core.fetch(slot, |core| {

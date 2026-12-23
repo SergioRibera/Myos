@@ -33,6 +33,14 @@ pub struct StravaStatus {
     pub connection: Option<StravaConnection>,
 }
 
+/// `GET /v1/integrations/strava/available` (no account needed): whether
+/// the server can link Strava at all, so the app offers it only then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StravaAvailability {
+    /// The server's Strava client is configured.
+    pub available: bool,
+}
+
 /// A linked Strava account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StravaConnection {

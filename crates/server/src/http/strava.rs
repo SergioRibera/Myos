@@ -10,7 +10,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use myos_api::ErrorCode;
-use myos_api::strava::{PAGE_MAX, StravaActivities, StravaLink, StravaStatus};
+use myos_api::strava::{PAGE_MAX, StravaActivities, StravaAvailability, StravaLink, StravaStatus};
 use serde::Deserialize;
 
 use super::{ApiError, ApiResult, AppState, Body, Params, QueryOf, json};
@@ -32,6 +32,15 @@ pub(super) fn public_routes() -> Router<AppState> {
     Router::new()
         .route("/strava/webhook/{secret}", get(handshake).post(event))
         .route("/strava/callback", get(landing))
+        .route("/v1/integrations/strava/available", get(available))
+}
+
+/// Whether Strava can be linked here (no account needed: the app hides
+/// Strava everywhere, onboarding included, when it cannot).
+async fn available(State(state): State<AppState>) -> ApiResult<StravaAvailability> {
+    json(StravaAvailability {
+        available: state.strava.is_some(),
+    })
 }
 
 fn configured(state: &AppState) -> Result<&Strava, ApiError> {

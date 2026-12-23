@@ -658,6 +658,9 @@ impl Backend for FakeBackend {
         self.authorized("resolve")?.calls.push("resolve");
         Ok(())
     }
+    fn strava_available(&mut self) -> Result<myos_api::strava::StravaAvailability, ApiError> {
+        Ok(myos_api::strava::StravaAvailability { available: true })
+    }
     fn strava_status(&mut self) -> Result<myos_api::strava::StravaStatus, ApiError> {
         let state = self.authorized("strava status")?;
         Ok(strava_status(&state))

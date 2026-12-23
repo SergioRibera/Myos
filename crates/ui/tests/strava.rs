@@ -17,7 +17,8 @@ use myos_api::account::AccountInfo;
 use myos_api::auth::{SignedIn, TokenPair};
 use myos_api::common::{Bytes, Secret};
 use myos_api::strava::{
-    StravaActivities, StravaActivity, StravaConnection, StravaLink, StravaStatus,
+    StravaActivities, StravaActivity, StravaAvailability, StravaConnection, StravaLink,
+    StravaStatus,
 };
 use myos_app::{Action, Observable};
 use myos_core::profile::{Preferences, Theme};
@@ -112,6 +113,13 @@ fn answer(state: &Mutex<State>, request: &Request) -> Reply {
 }
 
 fn answer_api(state: &mut State, request: &Request) -> Reply {
+    // Whether the server can link Strava is answered even when its other
+    // calls fail: the client is configured, the rest is down.
+    if request.path == "/v1/integrations/strava/available" && state.mode != Mode::Offline {
+        return json(&StravaAvailability {
+            available: state.mode != Mode::NotOffered,
+        });
+    }
     match state.mode {
         Mode::Failing => return status(500),
         Mode::Offline => return None,
@@ -300,6 +308,25 @@ fn import_now_and_disconnect_ask_and_tell() {
     assert!(server.called("DELETE", "/v1/integrations/strava"));
     assert_eq!(state.lock().expect("lock").mode, Mode::Unlinked);
     assert!(shows(&test, "Strava is disconnected."));
+}
+
+#[test]
+fn strava_shows_only_where_the_server_can_link_it() {
+    for (mode, offered) in [
+        (Mode::NotOffered, false),
+        (Mode::Offline, false),
+        (Mode::Unlinked, true),
+        (Mode::Failing, true),
+    ] {
+        let (harness, _server, _state) = signed_in(&format!("strava-offered-{mode:?}"), mode);
+        let mut test = phone(&harness, integrations());
+        settle(&mut test);
+        assert_eq!(shows(&test, "Strava"), offered, "{mode:?}");
+    }
+    let signed_out = support::start("strava-offered-signed-out", Seed::Trained, Theme::Dark);
+    let mut test = phone(&signed_out, integrations());
+    settle(&mut test);
+    assert!(!shows(&test, "Strava"), "no server to ask");
 }
 
 #[test]
