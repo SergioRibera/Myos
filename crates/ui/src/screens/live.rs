@@ -10,7 +10,7 @@ use jiff::Timestamp;
 use myos_app::Screen as Read;
 use myos_app::SyncPhase;
 use myos_app::quantity::Units;
-use myos_app::training::{ExerciseDetail, LiveSessionView, SessionView};
+use myos_app::training::{ExerciseDetail, LiveSessionView, PlannedDay, PlannedItem, SessionView};
 use myos_core::exercise::{ExerciseId, Modality};
 use myos_core::muscle::MuscleRole;
 use myos_core::profile::EffortScale;
@@ -208,17 +208,45 @@ fn distance_text(distance: Distance, units: Units) -> String {
     )
 }
 
-/// The exercises of the session in order: those with sets, then the ones
-/// planned without a set yet.
+/// The exercises of the session in order: the routine day's items when it
+/// follows one, then those with sets, then the ones planned without a set
+/// yet.
 #[must_use]
 pub fn exercises(view: &SessionView, planned: &[ExerciseId]) -> Vec<ExerciseId> {
-    let mut order: Vec<ExerciseId> = view.groups.iter().map(|group| group.exercise.id).collect();
-    for exercise in planned {
-        if !order.contains(exercise) {
-            order.push(*exercise);
+    let mut order: Vec<ExerciseId> = Vec::new();
+    let from_plan = view
+        .plan
+        .iter()
+        .flat_map(|plan| &plan.items)
+        .map(|planned| planned.item.exercise);
+    let logged = view.groups.iter().map(|group| group.exercise.id);
+    for exercise in from_plan.chain(logged).chain(planned.iter().copied()) {
+        if !order.contains(&exercise) {
+            order.push(exercise);
         }
     }
     order
+}
+
+/// The first exercise of `order` with planned sets left (where a routine
+/// day resumes), else the first.
+#[must_use]
+pub fn resume_at(plan: Option<&PlannedDay>, order: &[ExerciseId]) -> usize {
+    plan.and_then(|plan| {
+        order.iter().position(|exercise| {
+            plan.items
+                .iter()
+                .filter(|planned| planned.item.exercise == *exercise)
+                .any(|planned| planned.done < planned.item.sets)
+        })
+    })
+    .unwrap_or(0)
+}
+
+/// Targets of a routine item: `4 × 6–8 · RIR 2 · 2 min`.
+#[must_use]
+pub fn targets_line(planned: &PlannedItem) -> String {
+    super::routines::targets(&planned.item, planned.rest)
 }
 
 fn offline_pill() -> Option<Element> {
@@ -341,7 +369,9 @@ impl Component for LiveBody {
         let class = ui::use_width_class();
         let planned = nav.read().planned().to_vec();
         let order = exercises(&self.view, &planned);
-        let mut selected = use_state(|| 0_usize);
+        let plan = self.view.plan.clone();
+        let start_at = resume_at(plan.as_ref(), &order);
+        let mut selected = use_state(move || start_at);
         let mut tick = use_state(|| 0_u64);
         let mut rest_until = use_state(|| None::<Timestamp>);
         let mut confirm_finish = use_state(|| false);
@@ -357,12 +387,15 @@ impl Component for LiveBody {
         let _second = tick();
         let now = shell.core().now();
         let elapsed = now.duration_since(live.started_at).unsigned_abs().as_secs();
-        let title = self
-            .view
-            .groups
-            .first()
-            .and_then(|group| group.exercise.name.clone())
-            .unwrap_or_else(|| common::t("live-title"));
+        let title = match &plan {
+            Some(plan) => super::routines::day_title(plan.day, &plan.name),
+            None => self
+                .view
+                .groups
+                .first()
+                .and_then(|group| group.exercise.name.clone())
+                .unwrap_or_else(|| common::t("live-title")),
+        };
         let finish_shell = shell;
         let header = rect()
             .width(Size::fill())
@@ -443,6 +476,10 @@ impl Component for LiveBody {
                         .child(ExerciseLog {
                             live,
                             exercise,
+                            planned: plan
+                                .as_ref()
+                                .and_then(|plan| plan.item_for(exercise))
+                                .cloned(),
                             view: self.view.clone(),
                             index: current,
                             total: count,
@@ -488,7 +525,8 @@ impl Component for LiveBody {
             }
             .into_element(),
         );
-        let rest_context = use_provide_context(|| RestContext(rest_until));
+        let rest_total = use_state(|| REST);
+        let rest_context = use_provide_context(|| RestContext(rest_until, rest_total));
         let _ = rest_context;
         let dialog = confirm_finish().then(|| {
             ui::Dialog::new(
@@ -528,11 +566,13 @@ impl Component for LiveBody {
 
 /// The rest timer shared by the set logger and the timer card.
 #[derive(Clone, Copy, PartialEq)]
-struct RestContext(State<Option<Timestamp>>);
+struct RestContext(State<Option<Timestamp>>, State<Duration>);
 
 /// Start (or restart) the rest timer: until `seconds` from now, with an
 /// alarm.
-fn start_rest(shell: &Shell, mut until: State<Option<Timestamp>>, seconds: Duration) {
+fn start_rest(shell: &Shell, rest: RestContext, seconds: Duration) {
+    let RestContext(mut until, mut total) = rest;
+    total.set(seconds.max(Duration::from_secs(1)));
     let Ok(end) = shell.core().now().checked_add(seconds) else {
         return;
     };
@@ -552,15 +592,16 @@ struct RestTimer {
 impl Component for RestTimer {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
-        let Some(RestContext(mut state)) = try_consume_context::<RestContext>() else {
+        let Some(context) = try_consume_context::<RestContext>() else {
             return rect().into_element();
         };
+        let RestContext(mut state, total) = context;
         let Some(end) = self.until else {
             return rect().into_element();
         };
         let left = end.duration_since(shell.core().now()).as_secs().max(0);
         let left = u64::try_from(left).unwrap_or(0);
-        let fraction = (left as f32 / REST.as_secs_f32()).clamp(0., 1.);
+        let fraction = (left as f32 / total().as_secs_f32()).clamp(0., 1.);
         let minus = shell.clone();
         let plus = shell.clone();
         let skip = shell;
@@ -592,10 +633,10 @@ impl Component for RestTimer {
                             .at_min(left == 0)
                             .on_decrement(move || {
                                 let next = Duration::from_secs(left).saturating_sub(REST_STEP);
-                                start_rest(&minus, state, next);
+                                start_rest(&minus, context, next);
                             })
                             .on_increment(move || {
-                                start_rest(&plus, state, Duration::from_secs(left) + REST_STEP);
+                                start_rest(&plus, context, Duration::from_secs(left) + REST_STEP);
                             }),
                     )
                     .child(
@@ -615,6 +656,8 @@ impl Component for RestTimer {
 struct ExerciseLog {
     live: LiveSessionView,
     exercise: ExerciseId,
+    /// The routine item it fulfils, when the session follows a day.
+    planned: Option<PlannedItem>,
     view: SessionView,
     index: usize,
     total: usize,
@@ -678,14 +721,38 @@ impl Component for ExerciseLog {
             .last()
             .map(|(_, set)| set.clone())
             .or_else(|| previous.first().cloned());
-        let mut draft =
-            use_state(move || start.map(|set| draft_of(&set, scale)).unwrap_or_default());
+        let target = self.planned.clone();
+        let mut draft = use_state(move || {
+            // Nothing logged before: the routine's target starts it.
+            let fresh = start.is_none();
+            let mut draft = start.map(|set| draft_of(&set, scale)).unwrap_or_default();
+            if fresh && let Some(target) = &target {
+                if let Some((min, _)) = target.item.reps {
+                    draft.reps = min;
+                }
+                if draft.load.is_none() {
+                    draft.load = target.item.load;
+                }
+            }
+            draft
+        });
         let mut editing = use_state(|| None::<SetId>);
-        let superset = done.iter().find_map(|(_, set)| set.superset);
+        let planned_group = self.planned.as_ref().and_then(|planned| planned.superset);
+        let superset = done
+            .iter()
+            .find_map(|(_, set)| set.superset)
+            .or(planned_group);
         let mut grouped = use_state(move || superset.is_some());
-        let group_number = u16::try_from(self.index / 2 + 1).unwrap_or(1);
+        let group_number =
+            planned_group.unwrap_or_else(|| u16::try_from(self.index / 2 + 1).unwrap_or(1));
+        let item_id = self.planned.as_ref().map(|planned| planned.item.id);
+        let rest_target = self
+            .planned
+            .as_ref()
+            .and_then(|planned| planned.rest)
+            .unwrap_or(REST);
         let current = *draft.read();
-        let rest = try_consume_context::<RestContext>().map(|rest| rest.0);
+        let rest = try_consume_context::<RestContext>();
 
         let stack = ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
         // Muscles of the exercise.
@@ -736,7 +803,22 @@ impl Component for ExerciseLog {
                             .on_press(move || nav.write().open(Sheet::Technique(exercise))),
                     ),
             )
-            .child(rect().horizontal().spacing(ui::Space::SM).children(chips));
+            .child(rect().horizontal().spacing(ui::Space::SM).children(chips))
+            .maybe_child(self.planned.as_ref().map(|planned| {
+                rect()
+                    .width(Size::fill())
+                    .spacing(ui::Space::XS)
+                    .child(
+                        ui::Text::new(t!("live-target", targets = targets_line(planned)))
+                            .role(ui::TextRole::BodyStrong)
+                            .tone(ui::Tone::Accent),
+                    )
+                    .maybe_child(planned.item.note.as_ref().map(|note| {
+                        ui::Text::new(note.clone())
+                            .role(ui::TextRole::Detail)
+                            .tone(ui::Tone::Muted)
+                    }))
+            }));
 
         // Sets table: logged sets, then the one being entered.
         let previous_line = |index: usize| {
@@ -805,6 +887,29 @@ impl Component for ExerciseLog {
                     .previous(previous_line(next))
                     .state(ui::SetState::Active),
             );
+            // The routine's sets still to do after this one.
+            let planned_sets = self
+                .planned
+                .as_ref()
+                .map_or(0, |planned| usize::from(planned.item.sets));
+            for later in (next + 1)..planned_sets {
+                let (weight, reps) = if strength {
+                    (
+                        current.load.map_or_else(
+                            || "\u{2014}".to_owned(),
+                            |load| crate::format::load_number(units, load),
+                        ),
+                        current.reps.to_string(),
+                    )
+                } else {
+                    (set_line(&preview, units), String::new())
+                };
+                rows.push(
+                    row(later + 1, weight, reps)
+                        .previous(previous_line(later))
+                        .state(ui::SetState::Pending),
+                );
+            }
         }
         let effort_column = common::t(if scale == EffortScale::Rir {
             "sets-col-rir"
@@ -1040,7 +1145,7 @@ impl Component for ExerciseLog {
             let training = log_shell.core().training();
             let result = match editing() {
                 Some(set_id) => training.update_set(set_id, &set).map(|()| set_id),
-                None => training.log_set(session, &set, None),
+                None => training.log_set(session, &set, item_id),
             };
             match result {
                 Ok(_) => {
@@ -1048,7 +1153,7 @@ impl Component for ExerciseLog {
                     if editing().is_none()
                         && let Some(rest) = rest
                     {
-                        start_rest(&log_shell, rest, REST);
+                        start_rest(&log_shell, rest, rest_target);
                     }
                     editing.set(None);
                     nav.write().unplan(exercise);

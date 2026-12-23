@@ -1,6 +1,8 @@
-//! What the screens ask of the device beyond the use cases, implemented by
-//! the shell over istmo (haptics, system back, the rest-timer notification,
-//! the saved navigation) and by a recorder in tests.
+//! What the screens ask of the device beyond the use cases.
+//!
+//! The shell implements it over istmo (haptics, system back, the rest-timer
+//! notification, the saved navigation, the share sheet, the clipboard); a
+//! recorder stands in for it in tests.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -48,6 +50,10 @@ pub trait UiPlatform {
     fn save_navigation(&self, state: &str);
     /// The navigation kept by the last run.
     fn saved_navigation(&self) -> Option<String>;
+    /// Offer `url` to the system share sheet, titled `subject`.
+    fn share_link(&self, subject: &str, url: &str);
+    /// Put `text` on the clipboard.
+    fn copy_text(&self, text: &str);
 }
 
 /// What a [`Recorder`] saw.
@@ -63,6 +69,10 @@ pub enum Recorded {
     RestAlarm(RestAlarm),
     /// [`UiPlatform::cancel_rest_alarm`].
     RestAlarmCancelled,
+    /// [`UiPlatform::share_link`]: subject and link.
+    SharedLink(String, String),
+    /// [`UiPlatform::copy_text`].
+    Copied(String),
 }
 
 /// A platform that records every call: previews, tests, the desktop until
@@ -112,5 +122,13 @@ impl UiPlatform for Recorder {
 
     fn saved_navigation(&self) -> Option<String> {
         self.navigation.borrow().clone()
+    }
+
+    fn share_link(&self, subject: &str, url: &str) {
+        self.push(Recorded::SharedLink(subject.to_owned(), url.to_owned()));
+    }
+
+    fn copy_text(&self, text: &str) {
+        self.push(Recorded::Copied(text.to_owned()));
     }
 }

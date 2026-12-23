@@ -356,6 +356,7 @@ impl Component for Today {
         let suggestions = use_data(|core| core.insights().suggestions());
         let live = use_data(|core| core.training().live_session().ok().flatten());
         let starter = use_data(|core| core.training().starter());
+        let routines = use_data(|core| core.training().routine_list());
         let week = use_data(|core| {
             let today = core.today();
             core.training().history(DaySpan::iso_week(today))
@@ -414,8 +415,27 @@ impl Component for Today {
                     Read::Ready(cards) => cards.first().map(suggestion_card),
                     Read::Empty(_) | Read::Failed(_) => None,
                 };
+                // A routine being followed: the main action starts its next
+                // day.
+                let next_day = match (
+                    &*routines.read(),
+                    first_routine.is_none() && live().is_none(),
+                ) {
+                    (Read::Ready(view), true) => view.active.and_then(|active| {
+                        let card = view.card(active.routine)?;
+                        let day = card.days.get(active.next_day)?;
+                        Some((
+                            card.version,
+                            day.id,
+                            super::routines::day_chip(active.next_day, &day.name),
+                        ))
+                    }),
+                    _ => None,
+                };
                 let label = if live().is_some() {
                     common::t("today-resume-session")
+                } else if let Some((_, _, day)) = &next_day {
+                    t!("routines-start-day", day = day.clone())
                 } else if first_day {
                     common::t("today-first-session")
                 } else {
@@ -429,11 +449,14 @@ impl Component for Today {
                         ui::ButtonSize::Large
                     })
                     .icon(IconName::Play)
-                    .on_press(move || match &first_routine {
-                        Some((version, content)) => {
+                    .on_press(move || match (&first_routine, &next_day) {
+                        (Some((version, content)), _) => {
                             super::starter::start_first_day(&start, nav, *version, content);
                         }
-                        None => start_session(&start, nav),
+                        (None, Some((version, day, _))) => {
+                            super::routines::start_day(&start, nav, *version, *day);
+                        }
+                        (None, None) => start_session(&start, nav),
                     });
                 let log_past = rect()
                     .width(Size::fill())

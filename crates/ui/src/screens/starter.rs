@@ -17,7 +17,7 @@ use myos_uikit::{self as ui, IconName};
 
 use super::common;
 use crate::context::{Shell, use_data, use_nav, use_shell};
-use crate::nav::{Nav, Route, Sheet};
+use crate::nav::{Nav, Sheet};
 use crate::platform::Haptic;
 
 /// The name of a split.
@@ -201,39 +201,16 @@ pub fn starter_card(view: &Read<StarterView>) -> Option<Element> {
 }
 
 /// Start the first day of the saved routine: a session that follows it,
-/// with the day's exercises planned.
+/// with the day's exercises planned with their targets.
 pub fn start_first_day(
     shell: &Shell,
-    mut nav: State<Nav>,
+    nav: State<Nav>,
     version: RoutineVersionId,
     content: &RoutineContent,
 ) {
-    let training = shell.core().training();
-    let live = training.live_session().ok().flatten();
-    if live.is_none() {
-        let Some(first) = content.days.first() else {
-            return;
-        };
-        if let Err(err) = training.start_routine_day(version, first.id) {
-            log::warn!("cannot start the routine's first day: {err}");
-            shell.haptic(Haptic::Warning);
-            return;
-        }
-        let mut nav = nav.write();
-        nav.clear_plan();
-        for item in content
-            .days
-            .first()
-            .into_iter()
-            .flat_map(|day| &day.blocks)
-            .flat_map(|block| &block.items)
-        {
-            nav.plan(item.exercise);
-        }
+    if let Some(day) = content.days.first() {
+        super::routines::start_day(shell, nav, version, day.id);
     }
-    let mut nav = nav.write();
-    nav.close();
-    nav.push(Route::Live);
 }
 
 /// One exercise row: name, sets × reps and rest.

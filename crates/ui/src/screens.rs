@@ -11,6 +11,9 @@ pub mod muscle;
 pub mod onboarding;
 pub mod progress;
 pub mod register;
+pub mod routine_editor;
+pub mod routine_share;
+pub mod routines;
 pub mod sign_in;
 pub mod starter;
 pub mod suggestion;
@@ -47,6 +50,9 @@ pub fn route(route: &Route) -> Element {
         Route::Live => live::Live.into_element(),
         Route::Summary(id, day) => summary::Summary(*id, *day).into_element(),
         Route::Link(kind, token) => link::LinkScreen(*kind, token.clone()).into_element(),
+        Route::Routines => routines::RoutinesScreen.into_element(),
+        Route::RoutineEditor(routine) => routine_editor::RoutineEditor(*routine).into_element(),
+        Route::RoutineShare(routine) => routine_share::ShareScreen(*routine).into_element(),
     }
 }
 
@@ -61,5 +67,9 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::Appearance => me::Appearance.into_element(),
         Sheet::Technique(id) => technique::TechniqueSheet(*id).into_element(),
         Sheet::Starter => starter::StarterSheet.into_element(),
+        Sheet::RoutineActions(id) => routines::RoutineActions(*id).into_element(),
+        Sheet::RoutineItem(id) => routine_editor::ItemSheet(*id).into_element(),
+        Sheet::RoutineDay(id) => routine_editor::DaySheet(*id).into_element(),
+        Sheet::RoutineLink => routines::LinkSheet.into_element(),
     }
 }

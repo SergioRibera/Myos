@@ -34,6 +34,8 @@ log   = "0.4"
 # so `istmo::runtime!()` wires the clients and the native projects get
 # the backends without further setup.
 istmo-share           = "0.1.1-alpha.14"
+# Copying a routine's share link.
+istmo-clipboard       = "0.1.1-alpha.14"
 # Sign-in: Google natively on Android and iOS, browser flows (Google on
 # desktop, Sign in with Apple) through web-auth.
 istmo-google-sign-in  = "0.1.1-alpha.14"
@@ -129,6 +131,7 @@ istmo-macros         = { git = "https://github.com/SergioRibera/istmo", rev = "e
 istmo-plugins        = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-plugins-schema = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-share          = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
+istmo-clipboard      = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-window         = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-data-store     = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }
 istmo-google-sign-in = { git = "https://github.com/SergioRibera/istmo", rev = "e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae" }

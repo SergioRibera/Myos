@@ -202,7 +202,25 @@ impl Component for RoutineLink {
             return state;
         }
         if matches!(*progress.read(), Action::Done) {
-            return done_card("link-routine-saved", common::t("link-routine-saved-body"));
+            let mut nav = use_nav();
+            return ui::Card::new()
+                .child(
+                    ui::EmptyState::new(
+                        common::t("link-routine-saved"),
+                        common::t("link-routine-saved-body"),
+                    )
+                    .art(ui::EmptyArt::Icon(IconName::Check))
+                    .action(
+                        common::t("link-routine-see"),
+                        Some(IconName::Dumbbell),
+                        move || {
+                            let mut nav = nav.write();
+                            nav.back();
+                            nav.open_routines();
+                        },
+                    ),
+                )
+                .into_element();
         }
         let Some((shown, data)) = remote.data() else {
             return rect().into_element();

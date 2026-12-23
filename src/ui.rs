@@ -48,6 +48,8 @@ enum Command {
     Rest(RestAlarm),
     CancelRest,
     SaveNavigation(String),
+    Share { subject: String, url: String },
+    Copy(String),
 }
 
 /// The screens' device services over istmo.
@@ -79,6 +81,26 @@ fn run(
                 log::debug!("no haptic feedback: {err}");
             }
         }
+        Command::Share { subject, url } => {
+            use istmo_share::{ShareClient, ShareRequest};
+            let request = ShareRequest::url(url).with_subject(subject);
+            match ShareClient::from_runtime(runtime) {
+                Ok(client) => {
+                    if let Err(err) = block_on(client.share(request)) {
+                        log::warn!("the share sheet did not open: {err}");
+                    }
+                }
+                Err(err) => log::warn!("no share sheet: {err}"),
+            }
+        }
+        Command::Copy(text) => match istmo_clipboard::ClipboardClient::from_runtime(runtime) {
+            Ok(client) => {
+                if let Err(err) = block_on(client.copy_plain(text)) {
+                    log::warn!("nothing copied: {err}");
+                }
+            }
+            Err(err) => log::warn!("no clipboard: {err}"),
+        },
         Command::BackEnabled(enabled) => {
             if let Ok(client) = istmo_back::BackNavigationClient::from_runtime(runtime)
                 && let Err(err) = block_on(client.set_enabled(enabled))
@@ -166,6 +188,17 @@ impl UiPlatform for ShellPlatform {
 
     fn saved_navigation(&self) -> Option<String> {
         self.saved.clone()
+    }
+
+    fn share_link(&self, subject: &str, url: &str) {
+        self.send(Command::Share {
+            subject: subject.to_owned(),
+            url: url.to_owned(),
+        });
+    }
+
+    fn copy_text(&self, text: &str) {
+        self.send(Command::Copy(text.to_owned()));
     }
 }
 

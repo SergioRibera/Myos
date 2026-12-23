@@ -83,7 +83,9 @@ impl Component for Library {
         let initial_muscle = filter_muscle(purpose);
         let initial_modality = match purpose {
             LibraryPurpose::AddToSession(modality) => modality,
-            LibraryPurpose::Browse | LibraryPurpose::ForMuscle(_) => None,
+            LibraryPurpose::Browse
+            | LibraryPurpose::ForMuscle(_)
+            | LibraryPurpose::PickForRoutine => None,
         };
         let mut muscle = use_state(move || initial_muscle);
         let mut modality = use_state(move || initial_modality);
@@ -99,7 +101,10 @@ impl Component for Library {
                 modality: *modality.read(),
             })
         });
-        let picking = matches!(purpose, LibraryPurpose::AddToSession(_));
+        let picking = matches!(
+            purpose,
+            LibraryPurpose::AddToSession(_) | LibraryPurpose::PickForRoutine
+        );
         let title = if picking {
             common::t("library-add-title")
         } else {
@@ -250,8 +255,16 @@ impl Component for Library {
                         .on_press(move || {
                             let chosen = picked.read().clone();
                             let mut nav = nav.write();
-                            for exercise in chosen {
-                                nav.plan(exercise);
+                            if purpose == LibraryPurpose::PickForRoutine {
+                                if let Some(day) =
+                                    nav.editor_mut().and_then(crate::nav::EditorDraft::day_mut)
+                                {
+                                    day.push(chosen.into_iter().map(super::routines::new_item));
+                                }
+                            } else {
+                                for exercise in chosen {
+                                    nav.plan(exercise);
+                                }
                             }
                             nav.back();
                             add_shell.haptic(Haptic::Success);
@@ -278,6 +291,8 @@ impl Component for Library {
 pub const fn filter_muscle(purpose: LibraryPurpose) -> Option<Muscle> {
     match purpose {
         LibraryPurpose::ForMuscle(muscle) => Some(muscle),
-        LibraryPurpose::Browse | LibraryPurpose::AddToSession(_) => None,
+        LibraryPurpose::Browse
+        | LibraryPurpose::AddToSession(_)
+        | LibraryPurpose::PickForRoutine => None,
     }
 }

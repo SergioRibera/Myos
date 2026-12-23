@@ -160,6 +160,18 @@ pub fn clock(seconds: u64) -> String {
     )
 }
 
+/// A rest target: whole minutes from two minutes up (`2 min`), seconds
+/// below or between (`90 s`).
+#[must_use]
+pub fn rest(rest: std::time::Duration) -> String {
+    let seconds = rest.as_secs();
+    if seconds >= 120 && seconds.is_multiple_of(60) {
+        istmo_i18n::t!("routine-rest-min", minutes = (seconds / 60) as i64)
+    } else {
+        istmo_i18n::t!("routine-rest-sec", seconds = seconds as i64)
+    }
+}
+
 /// A duration in minutes or hours (`48 min`, `1 h y 5 min`).
 #[must_use]
 pub fn duration(seconds: u64) -> String {

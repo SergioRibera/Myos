@@ -153,15 +153,21 @@ impl Component for Main {
                 .maybe_child(sheet)
                 .into_element();
         }
+        // The rail and the sidebar also reach the routines (DB2); on phones
+        // they live under Yo.
+        let in_routines = tab == Tab::Me && current.stack().first() == Some(&Route::Routines);
         let destination = |target: Tab, icon: IconName, id: &'static str| {
             ui::Destination::new(icon, crate::CATALOG.text(id))
-                .active(tab == target)
+                .active(tab == target && !(target == Tab::Me && in_routines))
                 .in_tab_bar()
                 .on_press(move || nav.write().select(target))
         };
         let destinations = vec![
             destination(Tab::Today, IconName::Home, "nav-today"),
             destination(Tab::Map, IconName::Body, "nav-map"),
+            ui::Destination::new(IconName::Dumbbell, crate::CATALOG.text("nav-routines"))
+                .active(in_routines)
+                .on_press(move || nav.write().open_routines()),
             destination(Tab::Progress, IconName::Progress, "nav-progress"),
             destination(Tab::Me, IconName::Profile, "nav-me"),
         ];

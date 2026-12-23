@@ -437,6 +437,144 @@ pub enum Seed {
     Live,
     /// No database at all: every read fails.
     Broken,
+    /// [`Seed::Trained`] with routines: the user's own (three days, a
+    /// superset), one a professional sent, one saved from a link, and the
+    /// own one followed last week.
+    Routines,
+    /// [`Seed::Routines`] with day B of the own routine being logged now,
+    /// two sets of its first exercise done.
+    RoutineLive,
+}
+
+/// The own routine of [`Seed::Routines`]: Empuje, Tirón (row and RDL as a
+/// superset), Piernas.
+#[must_use]
+pub fn own_routine() -> myos_core::routine::RoutineContent {
+    use myos_core::routine::{EffortTarget, RoutineContent, RoutineDay, RoutineItem};
+    let item = |id: u128, sets: u16, reps: (u16, u16), rest: u64| {
+        let mut item = RoutineItem::new(exercise(id), sets);
+        item.id = myos_core::id::Id::from(uuid::Uuid::from_u128(0x2_0000 + id));
+        item.reps = Some(reps);
+        item.rest = Some(std::time::Duration::from_secs(rest));
+        item.effort = myos_core::session::Rpe::new(8.0).map(EffortTarget::Rpe);
+        item
+    };
+    let day = |n: u128, name: &str| {
+        let mut day = RoutineDay::new(name);
+        day.id = myos_core::id::Id::from(uuid::Uuid::from_u128(0x3000 + n));
+        day
+    };
+    let mut push = day(1, "Empuje");
+    push.push([item(BENCH, 4, (6, 8), 120), item(LATERAL, 3, (12, 15), 60)]);
+    let mut pull = day(2, "Tirón");
+    pull.push([
+        item(PULL_UP, 4, (6, 8), 120),
+        item(ROW, 3, (8, 10), 90),
+        item(RDL, 3, (8, 8), 120),
+    ]);
+    pull.group_with_next(1);
+    if let Some(first) = pull
+        .blocks
+        .first_mut()
+        .and_then(|block| block.items.first_mut())
+    {
+        first.note = Some("Agarre prono, bajada controlada".into());
+    }
+    let mut legs = day(3, "Piernas");
+    legs.push([item(SQUAT, 4, (5, 6), 150)]);
+    RoutineContent {
+        days: vec![push, pull, legs],
+    }
+}
+
+fn seed_routines(store: &mut Store, live: bool) {
+    let content = own_routine();
+    let own = store
+        .create_routine("Empuje / Tirón / Piernas", &content)
+        .expect("own routine");
+    let version = store.routine(own).expect("routine").version;
+    let mut copy = own_routine();
+    for (n, day) in copy.days.iter_mut().enumerate() {
+        day.id = myos_core::id::Id::from(uuid::Uuid::from_u128(0x4000 + n as u128));
+        for block in &mut day.blocks {
+            for item in &mut block.items {
+                item.id = myos_core::id::Id::generate();
+            }
+        }
+    }
+    copy.days.truncate(2);
+    store
+        .receive_delivered_routine(
+            "Fuerza 4 días",
+            uuid::Uuid::from_u128(0x5000),
+            myos_core::id::Id::from(uuid::Uuid::from_u128(0x5001)),
+            &copy,
+        )
+        .expect("delivered");
+    copy.days.truncate(1);
+    store
+        .receive_routine(
+            "Full body en casa",
+            myos_core::routine::FollowMode::Copy,
+            myos_core::id::Id::from(uuid::Uuid::from_u128(0x5002)),
+            &copy,
+        )
+        .expect("saved");
+    // Day A last Monday.
+    let last = today().checked_sub(jiff::Span::new().days(2)).expect("day");
+    let started = jiff::tz::Offset::UTC
+        .to_timestamp(last.at(18, 0, 0, 0))
+        .expect("instant");
+    let past = store
+        .start_routine_session(
+            SessionDraft {
+                started_at: started,
+                day: last,
+                tz_offset_min: 0,
+                origin: SessionOrigin::Routine,
+            },
+            version,
+            Some(content.days[0].id),
+        )
+        .expect("routine session");
+    let bench = &content.days[0].blocks[0].items[0];
+    for _ in 0..4 {
+        store
+            .log_routine_set(past, &lift(BENCH, 92.5, 8), bench.id)
+            .expect("tied set");
+    }
+    store
+        .end_session(
+            past,
+            started
+                .checked_add(jiff::SignedDuration::from_mins(50))
+                .expect("end"),
+        )
+        .expect("end");
+    if live {
+        let now = Timestamp::from_millisecond(NOW_MS).expect("now");
+        let id = store
+            .start_routine_session(
+                SessionDraft {
+                    started_at: now
+                        .checked_sub(jiff::SignedDuration::from_mins(18))
+                        .expect("start"),
+                    day: today(),
+                    tz_offset_min: 0,
+                    origin: SessionOrigin::Routine,
+                },
+                version,
+                Some(content.days[1].id),
+            )
+            .expect("live routine session");
+        let pull_up = &content.days[1].blocks[0].items[0];
+        for reps in [8, 7] {
+            let set = SetRecord::new(exercise(PULL_UP)).with_reps(reps);
+            store
+                .log_routine_set(id, &set, pull_up.id)
+                .expect("live tied set");
+        }
+    }
 }
 
 /// A started app and where its files are.
@@ -588,6 +726,9 @@ fn seed(store: &mut Store, seed: Seed, theme: Theme) {
     weigh(store, date(2026, 11, 10), 79_000);
     weigh(store, date(2026, 11, 14), 78_700);
     weigh(store, date(2026, 11, 18), 78_400);
+    if matches!(seed, Seed::Routines | Seed::RoutineLive) {
+        seed_routines(store, seed == Seed::RoutineLive);
+    }
     if seed == Seed::Live {
         let now = Timestamp::from_millisecond(NOW_MS).expect("now");
         let started = now

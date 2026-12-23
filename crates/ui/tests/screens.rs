@@ -12,7 +12,7 @@ use myos_app::settings::OnboardingStep;
 use myos_app::training::LibraryFilter;
 use myos_core::muscle::Muscle;
 use myos_core::profile::{Goal, GoalPeriod, Level, Preferences, Theme};
-use myos_ui::nav::{LibraryPurpose, Nav, Route, Sheet, Tab};
+use myos_ui::nav::{EditorDraft, LibraryPurpose, Nav, Route, Sheet, Tab};
 use support::{CatalogFile, Harness, Seed, exercise, start, start_in, today};
 
 /// The widths a screen is drawn at.
@@ -477,4 +477,127 @@ fn links_offline() {
         nav.open_link(kind, "AAAAAAAAAAAAAAAAAAAAAA".into());
         draw(&trained, name, &nav);
     }
+}
+
+/// The editor's draft of `routine` as saved, showing day `day`.
+fn draft_of(harness: &Harness, routine: myos_core::routine::RoutineId, day: usize) -> EditorDraft {
+    let view = harness
+        .core
+        .training()
+        .routine(routine)
+        .data()
+        .cloned()
+        .expect("routine");
+    let mut draft = EditorDraft::new(Some(routine), view.routine.name, view.routine.content);
+    draft.day = day;
+    draft
+}
+
+fn own_routine(harness: &Harness) -> myos_core::routine::RoutineId {
+    harness
+        .core
+        .training()
+        .routine_list()
+        .data()
+        .and_then(|view| {
+            view.cards
+                .iter()
+                .find(|card| card.origin == myos_app::training::RoutineOrigin::Own)
+                .map(|card| card.id)
+        })
+        .expect("own routine")
+}
+
+fn routines_at() -> Nav {
+    let mut nav = Nav::default();
+    nav.open_routines();
+    nav
+}
+
+#[test]
+fn routines_list_and_sheets() {
+    let harness = start("routines", Seed::Routines, Theme::Dark);
+    draw(&harness, "routines-list", &routines_at());
+    let own = own_routine(&harness);
+    let mut actions = routines_at();
+    actions.open(Sheet::RoutineActions(own));
+    draw_settled(&harness, "routines-actions", &actions);
+    let mut link = routines_at();
+    link.open(Sheet::RoutineLink);
+    draw_settled(&harness, "routines-link", &link);
+    // DB2 with a routine chosen beside the list.
+    let mut desk = routines_at();
+    desk.adopt(draft_of(&harness, own, 1));
+    draw(&harness, "routines-desk", &desk);
+    let empty = start("routines-empty", Seed::FirstDay, Theme::Dark);
+    draw(&empty, "routines-empty", &routines_at());
+    let broken = start("routines-failed", Seed::Broken, Theme::Dark);
+    draw(&broken, "routines-failed", &routines_at());
+}
+
+#[test]
+fn routine_editor_states() {
+    let harness = start("routine-editor", Seed::Routines, Theme::Dark);
+    let own = own_routine(&harness);
+    let mut editor = routines_at();
+    editor.edit(draft_of(&harness, own, 1));
+    draw(&harness, "routine-editor", &editor);
+    let item = support::own_routine().days[1].blocks[1].items[0].id;
+    let mut item_sheet = editor.clone();
+    item_sheet.open(Sheet::RoutineItem(item));
+    draw_settled(&harness, "routine-editor-item", &item_sheet);
+    let mut day_sheet = editor.clone();
+    day_sheet.open(Sheet::RoutineDay(support::own_routine().days[1].id));
+    draw_settled(&harness, "routine-editor-day", &day_sheet);
+    let mut discard = editor;
+    if let Some(draft) = discard.editor_mut() {
+        draft.name.push_str(" 2");
+    }
+    discard.back();
+    assert!(discard.confirm_discard(), "unsaved changes are asked about");
+    draw(&harness, "routine-editor-discard", &discard);
+    // A new routine saved without a name or exercises.
+    let mut problems = routines_at();
+    let mut draft = EditorDraft::new(
+        None,
+        String::new(),
+        myos_core::routine::RoutineContent {
+            days: vec![myos_core::routine::RoutineDay::new("")],
+        },
+    );
+    draft.show_problems = true;
+    problems.edit(draft);
+    draw(&harness, "routine-editor-problems", &problems);
+    let mut pick = routines_at();
+    pick.edit(draft_of(&harness, own, 0));
+    pick.push(Route::Library(LibraryPurpose::PickForRoutine));
+    draw(&harness, "routine-library-pick", &pick);
+}
+
+#[test]
+fn routine_share_signed_out_and_live_day() {
+    let harness = start("routine-share", Seed::RoutineLive, Theme::Dark);
+    let own = own_routine(&harness);
+    let mut share = routines_at();
+    share.push(Route::RoutineShare(own));
+    draw(&harness, "routine-share-signed-out", &share);
+    draw(
+        &harness,
+        "live-routine-day",
+        &at(Tab::Today, &[Route::Live]),
+    );
+    let live = harness
+        .core
+        .training()
+        .live_session()
+        .expect("read")
+        .expect("live");
+    harness.core.training().end_session(live.id).expect("ended");
+    draw(
+        &harness,
+        "summary-routine-day",
+        &at(Tab::Today, &[Route::Summary(live.id, live.day)]),
+    );
+    // Hoy starts the active routine's next day.
+    draw(&harness, "today-routine-active", &Nav::default());
 }

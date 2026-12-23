@@ -175,3 +175,78 @@ fn starter_in_spanish() {
         );
     }
 }
+
+#[test]
+fn routines_in_spanish() {
+    support::interface_language("es");
+    let harness = start_in(
+        "routines-es",
+        Seed::RoutineLive,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let mut list = Nav::default();
+    list.open_routines();
+    let shown = draw(&harness, "routines-list", &list);
+    assert!(shown.iter().any(|text| text == "Hoy toca C"), "{shown:?}");
+    let own = harness
+        .core
+        .training()
+        .routine_list()
+        .data()
+        .and_then(|view| {
+            view.cards
+                .iter()
+                .find(|card| card.origin == myos_app::training::RoutineOrigin::Own)
+                .map(|card| (card.id, card.name.clone()))
+        })
+        .expect("own routine");
+    let content = harness
+        .core
+        .training()
+        .routine(own.0)
+        .data()
+        .cloned()
+        .expect("routine")
+        .routine
+        .content;
+    let mut draft = myos_ui::nav::EditorDraft::new(Some(own.0), own.1, content);
+    draft.day = 1;
+    let mut editor = list.clone();
+    editor.edit(draft);
+    let shown = draw(&harness, "routine-editor", &editor);
+    assert!(shown.iter().any(|text| text == "Superserie"));
+    let mut item = editor.clone();
+    item.open(Sheet::RoutineItem(
+        support::own_routine().days[1].blocks[1].items[0].id,
+    ));
+    let shown = draw(&harness, "routine-editor-item", &item);
+    assert!(
+        shown
+            .iter()
+            .any(|text| text == "Superserie con el siguiente" || text == "Separar la superserie")
+    );
+    let mut actions = list.clone();
+    actions.open(Sheet::RoutineActions(own.0));
+    draw(&harness, "routines-actions", &actions);
+    let mut share = list;
+    share.push(Route::RoutineShare(own.0));
+    let shown = draw(&harness, "routine-share-signed-out", &share);
+    assert!(
+        shown
+            .iter()
+            .any(|text| text == "Inicia sesión para compartir")
+    );
+    let shown = draw(&harness, "live-routine-day", &{
+        let mut nav = Nav::default();
+        nav.select(Tab::Today);
+        nav.push(Route::Live);
+        nav
+    });
+    assert!(
+        shown
+            .iter()
+            .any(|text| text.starts_with("Objetivo: 4 × 6–8"))
+    );
+}

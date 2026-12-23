@@ -87,6 +87,11 @@ pub fn start() -> Result<Option<Desktop>, IstmoError> {
     runtime.register_host(istmo_health::HealthHost::new(
         istmo_health::UnavailableHealth,
     ));
+    // The system clipboard: Wayland data-control or X11, the macOS
+    // pasteboard, the Windows clipboard.
+    runtime.register_host(istmo_clipboard::ClipboardHost::new(
+        istmo_clipboard::DesktopClipboard::default(),
+    ));
     match istmo_share::DesktopShare::with_global_registry() {
         Ok(share) => runtime.register_host(istmo_share::ShareHost::new(share)),
         Err(err) => log::warn!("no desktop share sheet: {err}"),

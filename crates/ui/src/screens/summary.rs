@@ -371,6 +371,33 @@ impl Component for Summary {
                         ))
                         .into_element(),
                 );
+                // The routine day it followed: planned sets done.
+                if let Some(plan) = &summary.session.plan {
+                    let planned = plan.planned_sets();
+                    let done = plan.done_sets();
+                    #[expect(clippy::cast_precision_loss, reason = "set counts are small")]
+                    let fraction = if planned == 0 {
+                        0.
+                    } else {
+                        done as f32 / planned as f32
+                    };
+                    children.push(
+                        ui::Card::new()
+                            .width(Size::fill())
+                            .child(ui::ProgressBar::new(fraction).labels(
+                                t!(
+                                    "summary-routine-day",
+                                    day = super::routines::day_chip(plan.day, &plan.name)
+                                ),
+                                t!(
+                                    "summary-routine-sets",
+                                    done = i64::from(done),
+                                    planned = i64::from(planned)
+                                ),
+                            ))
+                            .into_element(),
+                    );
+                }
                 // Penpot M4: one highlighted record above how it felt;
                 // the rest follow the feeling, so it stays in view.
                 let name_of = |record: &Record| {

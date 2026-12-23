@@ -12,6 +12,7 @@ use myos_core::code::Code as _;
 use myos_core::exercise::{ExerciseId, Modality};
 use myos_core::muscle::Muscle;
 use myos_core::plan::SuggestionId;
+use myos_core::routine::{RoutineContent, RoutineDayId, RoutineId, RoutineItemId};
 use myos_core::session::SessionId;
 
 /// A tab root.
@@ -61,6 +62,8 @@ pub enum LibraryPurpose {
     AddToSession(Option<Modality>),
     /// Exercises that train a muscle (from its detail or a deficit).
     ForMuscle(Muscle),
+    /// Pick exercises for the day open in the routine editor.
+    PickForRoutine,
 }
 
 /// A screen pushed on a tab's stack.
@@ -84,6 +87,12 @@ pub enum Route {
     Summary(SessionId, Date),
     /// A link the app was opened with: a shared routine or an invitation.
     Link(LinkKind, String),
+    /// R1: the routines.
+    Routines,
+    /// R2: the routine editor, for a new routine when `None`.
+    RoutineEditor(Option<RoutineId>),
+    /// R5: share a routine.
+    RoutineShare(RoutineId),
 }
 
 impl Route {
@@ -107,6 +116,11 @@ impl Route {
             Self::Library(LibraryPurpose::ForMuscle(muscle)) => {
                 format!("library-muscle:{}", muscle.code())
             }
+            Self::Library(LibraryPurpose::PickForRoutine) => "libraryroutine".to_owned(),
+            Self::Routines => "routines".to_owned(),
+            Self::RoutineEditor(None) => "routine:new".to_owned(),
+            Self::RoutineEditor(Some(id)) => format!("routine:{}", id.uuid()),
+            Self::RoutineShare(id) => format!("routineshare:{}", id.uuid()),
             Self::History => "history".to_owned(),
             Self::Session(id, day) => format!("session:{}:{day}", id.uuid()),
             Self::Live => "live".to_owned(),
@@ -135,6 +149,13 @@ impl Route {
                 rest.parse().unwrap_or(0),
             ))),
             "library-muscle" => Self::Library(LibraryPurpose::ForMuscle(muscle(rest)?)),
+            "libraryroutine" => Self::Library(LibraryPurpose::PickForRoutine),
+            "routines" => Self::Routines,
+            "routine" if rest == "new" => Self::RoutineEditor(None),
+            "routine" => {
+                Self::RoutineEditor(Some(RoutineId::from(rest.parse::<uuid::Uuid>().ok()?)))
+            }
+            "routineshare" => Self::RoutineShare(RoutineId::from(rest.parse::<uuid::Uuid>().ok()?)),
             "history" => Self::History,
             "session" => {
                 let (id, day) = session(rest)?;
@@ -167,6 +188,91 @@ pub enum Sheet {
     Technique(ExerciseId),
     /// E1: the starter routine's preview.
     Starter,
+    /// R1: what to do with a routine (start a day, edit, duplicate,
+    /// rename, share, delete).
+    RoutineActions(RoutineId),
+    /// R2: one exercise's targets in the routine being edited.
+    RoutineItem(RoutineItemId),
+    /// R2: a day of the routine being edited (rename, remove).
+    RoutineDay(RoutineDayId),
+    /// R1: open a routine link someone sent.
+    RoutineLink,
+}
+
+/// The routine to show beside the list once unsaved changes are discarded
+/// (`None`: a new one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwitchTo(pub Option<RoutineId>);
+
+/// The routine being edited: what the editor shows, kept here so it
+/// survives picking exercises in the library and switching tabs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditorDraft {
+    /// The routine, `None` until a new one is saved.
+    pub routine: Option<RoutineId>,
+    /// Name being edited.
+    pub name: String,
+    /// Content being edited.
+    pub content: RoutineContent,
+    /// Index of the day shown.
+    pub day: usize,
+    /// Saving was tried with problems: show them inline.
+    pub show_problems: bool,
+    saved_name: String,
+    saved_content: RoutineContent,
+}
+
+impl EditorDraft {
+    /// A draft of `routine` as saved (`None`: a new routine).
+    #[must_use]
+    pub fn new(routine: Option<RoutineId>, name: String, content: RoutineContent) -> Self {
+        Self {
+            routine,
+            saved_name: name.clone(),
+            saved_content: content.clone(),
+            name,
+            content,
+            day: 0,
+            show_problems: false,
+        }
+    }
+
+    /// Whether it differs from what is saved.
+    #[must_use]
+    pub fn dirty(&self) -> bool {
+        self.name != self.saved_name || self.content != self.saved_content
+    }
+
+    /// The day shown, clamped to the days there are.
+    #[must_use]
+    pub fn day_index(&self) -> usize {
+        self.day.min(self.content.days.len().saturating_sub(1))
+    }
+
+    /// The day shown, to change it.
+    pub fn day_mut(&mut self) -> Option<&mut myos_core::routine::RoutineDay> {
+        let index = self.day_index();
+        self.content.days.get_mut(index)
+    }
+
+    /// The day holding `item`, to change it.
+    pub fn day_of_mut(
+        &mut self,
+        item: RoutineItemId,
+    ) -> Option<&mut myos_core::routine::RoutineDay> {
+        self.content
+            .days
+            .iter_mut()
+            .find(|day| day.place(item).is_some())
+    }
+
+    /// Record that it was saved as `routine`.
+    pub fn saved(&mut self, routine: RoutineId) {
+        self.routine = Some(routine);
+        self.saved_name.clone_from(&self.name);
+        self.saved_content = self.content.clone();
+        self.show_problems = false;
+    }
 }
 
 /// Where the user is.
@@ -177,6 +283,13 @@ pub struct Nav {
     sheet: Option<Sheet>,
     /// Exercises added to the live session that have no set yet, in order.
     planned: Vec<ExerciseId>,
+    /// The routine being edited.
+    editor: Option<EditorDraft>,
+    /// Back was asked while the editor had unsaved changes.
+    confirm_discard: bool,
+    /// Another routine was chosen beside the editor while it had unsaved
+    /// changes: opened once they are discarded.
+    switch_to: Option<SwitchTo>,
 }
 
 impl Nav {
@@ -210,13 +323,106 @@ impl Nav {
         self.sheet.is_some() || !self.stack().is_empty()
     }
 
-    /// Select `tab`; selecting the current tab again returns to its root.
+    /// Select `tab`; selecting the current tab again returns to its root
+    /// (asking first when that would leave unsaved routine changes).
     pub fn select(&mut self, tab: Tab) {
         self.sheet = None;
         if self.tab == tab {
+            if self.guards_editor() {
+                self.confirm_discard = true;
+                return;
+            }
+            if self
+                .stack()
+                .iter()
+                .any(|route| matches!(route, Route::RoutineEditor(_)))
+            {
+                self.editor = None;
+            }
             self.stacks[tab.index()].clear();
         }
         self.tab = tab;
+    }
+
+    /// Open the routines on the Yo tab (from Yo's chip, the sidebar, Hoy).
+    pub fn open_routines(&mut self) {
+        self.sheet = None;
+        self.tab = Tab::Me;
+        let stack = &mut self.stacks[Tab::Me.index()];
+        if stack.contains(&Route::Routines) {
+            while stack.last() != Some(&Route::Routines) {
+                stack.pop();
+            }
+        } else {
+            stack.clear();
+            stack.push(Route::Routines);
+        }
+    }
+
+    /// The routine being edited.
+    #[must_use]
+    pub const fn editor(&self) -> Option<&EditorDraft> {
+        self.editor.as_ref()
+    }
+
+    /// The routine being edited, to change it.
+    pub const fn editor_mut(&mut self) -> Option<&mut EditorDraft> {
+        self.editor.as_mut()
+    }
+
+    /// Start editing `draft` and show the editor.
+    pub fn edit(&mut self, draft: EditorDraft) {
+        let route = Route::RoutineEditor(draft.routine);
+        self.editor = Some(draft);
+        self.confirm_discard = false;
+        self.push(route);
+    }
+
+    /// Put `draft` in place without moving (the editor opened from a saved
+    /// navigation, or the desktop detail pane).
+    pub fn adopt(&mut self, draft: EditorDraft) {
+        self.editor = Some(draft);
+    }
+
+    /// Back was asked with unsaved routine changes: the editor asks
+    /// whether to discard them.
+    #[must_use]
+    pub const fn confirm_discard(&self) -> bool {
+        self.confirm_discard
+    }
+
+    /// Keep editing (the discard question was answered no).
+    pub const fn keep_editing(&mut self) {
+        self.confirm_discard = false;
+        self.switch_to = None;
+    }
+
+    /// Ask before leaving unsaved changes for `routine` (beside the editor,
+    /// on wide windows).
+    pub const fn ask_switch(&mut self, routine: Option<RoutineId>) {
+        self.switch_to = Some(SwitchTo(routine));
+        self.confirm_discard = true;
+    }
+
+    /// The routine to open once the changes were discarded.
+    pub const fn take_switch(&mut self) -> Option<SwitchTo> {
+        self.switch_to.take()
+    }
+
+    /// Drop the routine changes and leave the editor.
+    pub fn discard_editor(&mut self) {
+        self.confirm_discard = false;
+        self.editor = None;
+        self.sheet = None;
+        self.remove(|route| matches!(route, Route::RoutineEditor(_)));
+    }
+
+    fn guards_editor(&self) -> bool {
+        self.editor.as_ref().is_some_and(EditorDraft::dirty)
+            && self
+                .stack()
+                .iter()
+                .any(|route| matches!(route, Route::RoutineEditor(_)))
     }
 
     /// Push `route` on the current tab; a route already on top is not
@@ -260,7 +466,20 @@ impl Nav {
         if self.sheet.take().is_some() {
             return true;
         }
-        self.stacks[self.tab.index()].pop().is_some()
+        if self.confirm_discard {
+            self.keep_editing();
+            return true;
+        }
+        let editing = matches!(self.top(), Some(Route::RoutineEditor(_)));
+        if editing && self.guards_editor() {
+            self.confirm_discard = true;
+            return true;
+        }
+        let popped = self.stacks[self.tab.index()].pop().is_some();
+        if editing {
+            self.editor = None;
+        }
+        popped
     }
 
     /// Exercises added to the live session without a set yet.
@@ -437,6 +656,17 @@ mod tests {
         nav.select(Tab::Progress);
         nav.push(Route::History);
         nav.push(Route::Session(id, day));
+        nav.select(Tab::Me);
+        nav.push(Route::Routines);
+        nav.push(Route::RoutineEditor(None));
+        nav.push(Route::RoutineEditor(Some(RoutineId::from(
+            uuid::Uuid::from_u128(5),
+        ))));
+        nav.push(Route::Library(LibraryPurpose::PickForRoutine));
+        nav.push(Route::RoutineShare(RoutineId::from(uuid::Uuid::from_u128(
+            5,
+        ))));
+        nav.select(Tab::Progress);
         nav.push(Route::Exercise(ExerciseId::from(uuid::Uuid::from_u128(9))));
         nav.plan(ExerciseId::from(uuid::Uuid::from_u128(11)));
         nav.select(Tab::Map);
@@ -445,6 +675,41 @@ mod tests {
         assert_eq!(Nav::decode("garbage\nmap|nope|missing").stack(), []);
         let partial = Nav::decode("map\nmap|nope|missing");
         assert_eq!(partial.stack(), [Route::Missing]);
+    }
+
+    #[test]
+    fn unsaved_routine_changes_are_asked_about_before_leaving() {
+        use myos_core::routine::RoutineDay;
+        let mut nav = Nav::default();
+        nav.open_routines();
+        assert_eq!((nav.tab(), nav.top()), (Tab::Me, Some(&Route::Routines)));
+        nav.edit(EditorDraft::new(
+            None,
+            String::new(),
+            RoutineContent::default(),
+        ));
+        assert!(nav.back(), "nothing changed: back leaves");
+        assert_eq!(nav.top(), Some(&Route::Routines));
+        assert_eq!(nav.editor(), None);
+
+        nav.edit(EditorDraft::new(
+            None,
+            String::new(),
+            RoutineContent::default(),
+        ));
+        if let Some(draft) = nav.editor_mut() {
+            draft.content.days.push(RoutineDay::new("A"));
+        }
+        assert!(nav.back());
+        assert!(nav.confirm_discard(), "asks instead of leaving");
+        assert!(matches!(nav.top(), Some(Route::RoutineEditor(None))));
+        assert!(nav.back(), "back again keeps editing");
+        assert!(!nav.confirm_discard());
+        nav.select(Tab::Me);
+        assert!(nav.confirm_discard(), "the tab's root would lose it too");
+        nav.discard_editor();
+        assert_eq!(nav.top(), Some(&Route::Routines));
+        assert_eq!(nav.editor(), None);
     }
 
     #[test]

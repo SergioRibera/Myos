@@ -108,6 +108,19 @@ impl Component for Me {
                 )
                 .into_element(),
         ];
+        // Penpot M8: the chips under the title reach what Yo holds.
+        children.push(
+            rect()
+                .horizontal()
+                .spacing(ui::Space::SM)
+                .child(
+                    ui::Chip::new(common::t("nav-routines"))
+                        .icon(IconName::Dumbbell)
+                        .kind(ui::ChipKind::Neutral)
+                        .on_press(move || nav.write().open_routines()),
+                )
+                .into_element(),
+        );
         let trend = match &*weight.read() {
             Read::Ready(view) => view.trend.clone(),
             Read::Empty(_) | Read::Failed(_) => Vec::new(),
