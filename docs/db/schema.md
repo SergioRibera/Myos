@@ -1318,7 +1318,11 @@ Where `crates/store` refines or departs from the sections above.
     as sent); `merged` (stored after merging other devices' fields) and
     `superseded` do not, the stored version arrives by pull. `rejected`
     codes (`myos_sync_wire::protocol::reject`): `FUTURE_CLOCK` (at least
-    60 s) and `STORED_UNREADABLE` are queued again with backoff,
+    60 s; at the third refusal of an op its row clock and the field clocks
+    ahead of the server take a fresh clock from the server's time, the
+    device's `hlc_last` comes back too when it is ahead, and the op goes
+    again at once: `SyncReport::restamped`) and `STORED_UNREADABLE` are
+    queued again with backoff,
     `REPLAYED` goes again at once under a fresh `op_id`, `QUOTA` (the
     account's storage is full) is queued again and shown
     (`Store::outbox_over_quota`, `SyncStatus::storage_full`); any other code

@@ -46,6 +46,10 @@ const MAX_BACKOFF: Duration = Duration::from_secs(3600);
 /// Shortest wait before an op refused for a clock ahead of the server's is
 /// sent again.
 const FUTURE_CLOCK_RETRY_MS: i64 = 60_000;
+/// Refusals for a clock ahead of the server's after which the row gets a
+/// fresh clock from the server's time (the device's clock came back from
+/// the future: waiting for the server to catch up could take years).
+const FUTURE_CLOCK_RESTAMP_AFTER: i64 = 3;
 
 /// `sync_outbox.state` of entries kept for the UI.
 const FAILED: i64 = 2;
@@ -108,6 +112,9 @@ pub struct SyncReport {
     /// The server lost writes it had confirmed (restored from a backup):
     /// every local row was queued again and the feed read from the start.
     pub rolled_back: bool,
+    /// Ops refused again and again for a clock ahead of the server's whose
+    /// rows took a fresh clock from the server's time, queued again.
+    pub restamped: u32,
 }
 
 /// Local copy of a row, for the merge decision.
@@ -695,6 +702,11 @@ impl Store {
                         [op_id],
                         |row| row.get(0),
                     )?;
+                    if code == reject::FUTURE_CLOCK && attempts + 1 >= FUTURE_CLOCK_RESTAMP_AFTER {
+                        restamp_ahead(&tx, op, response.server_time_ms)?;
+                        report.restamped += 1;
+                        continue;
+                    }
                     let floor = if code == reject::FUTURE_CLOCK {
                         FUTURE_CLOCK_RETRY_MS
                     } else {
@@ -1120,6 +1132,72 @@ fn update_clock(
     Ok(())
 }
 
+/// Give the row of `op` a clock from the server's time `server_ms` (the
+/// device's own clock, `hlc_last`, goes back too when it is ahead): the row
+/// clock and every field clock ahead of the server, then queue it again at
+/// once with the new clock. The server never stored the clocks dropped.
+fn restamp_ahead(tx: &Transaction<'_>, op: &PushOp, server_ms: i64) -> Result<(), Error> {
+    let wall = u64::try_from(server_ms).unwrap_or(0);
+    let (last, node): (i64, i64) = tx.query_row(
+        "SELECT hlc_last, node FROM sync_state WHERE k = 1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let ahead = Hlc::default().tick(wall.saturating_add(MAX_AHEAD_MS)).get();
+    let last = u64::try_from(last).unwrap_or(0);
+    let base = if last > ahead {
+        Hlc::default()
+    } else {
+        Hlc::from_raw(last)
+    };
+    let hlc = base.tick(wall);
+    tx.execute(
+        "UPDATE sync_state SET hlc_last = ?1 WHERE k = 1",
+        [sql_hlc(hlc)?],
+    )?;
+    let row_id = op.row_id.as_bytes().as_slice();
+    if let Some(spec) = Entity::from_code(op.entity).and_then(spec::of) {
+        tx.execute(
+            &format!(
+                "UPDATE {} SET hlc = ?2, node = ?3 WHERE id = ?1",
+                spec.table
+            ),
+            params![row_id, sql_hlc(hlc)?, node],
+        )?;
+        if spec.per_field
+            && let Some(record) = payload::build_record(tx, spec, op.row_id)?
+        {
+            let clocks: std::collections::BTreeMap<u16, merge::FieldClock> =
+                merge::read_clocks(&record)?
+                    .into_iter()
+                    .map(|(tag, clock)| {
+                        let clock = if clock.hlc > ahead {
+                            merge::FieldClock {
+                                hlc: hlc.get(),
+                                node,
+                                hash: clock.hash,
+                            }
+                        } else {
+                            clock
+                        };
+                        (tag, clock)
+                    })
+                    .collect();
+            tx.execute(
+                &format!("UPDATE {} SET field_hlc = ?2 WHERE id = ?1", spec.table),
+                params![row_id, merge::write_clocks(&clocks).encode()],
+            )?;
+        }
+    }
+    tx.execute(
+        "UPDATE sync_outbox SET state = 0, hlc = ?2, attempts = 0, next_attempt_at = NULL,
+           error_code = NULL
+         WHERE op_id = ?1",
+        params![op.op_id.as_bytes().as_slice(), sql_hlc(hlc)?],
+    )?;
+    Ok(())
+}
+
 /// HLC receive rule, bounded: never adopt a clock far ahead of ours.
 fn receive_clock(tx: &Transaction<'_>, remote: u64) -> Result<(), Error> {
     let (last, offset): (i64, i64) = tx.query_row(
@@ -1502,6 +1580,97 @@ mod tests {
                 cursor_ahead: None,
             }
         }
+    }
+
+    /// A server that refuses ops whose clock is more than a minute ahead
+    /// of its own.
+    struct StrictClock {
+        quiet: Quiet,
+        refused: u32,
+    }
+
+    impl Transport for StrictClock {
+        type Error = std::io::Error;
+
+        fn push(&mut self, batch: &PushBatch) -> Result<PushResponse, Self::Error> {
+            let limit = u64::try_from(now_ms() + 60_000).unwrap();
+            let (ahead, fine): (Vec<PushOp>, Vec<PushOp>) = batch
+                .ops
+                .iter()
+                .cloned()
+                .partition(|op| Hlc::from_raw(op.hlc).millis() > limit);
+            self.refused += u32::try_from(ahead.len()).unwrap();
+            let mut response = self.quiet.push(&PushBatch {
+                ops: fine,
+                ..batch.clone()
+            })?;
+            response.outcomes.extend(ahead.iter().map(|op| PushOutcome {
+                op_id: op.op_id,
+                result: PushResult::Rejected {
+                    code: reject::FUTURE_CLOCK,
+                },
+            }));
+            Ok(response)
+        }
+
+        fn pull(&mut self, stream: u16, after: i64, limit: u32) -> Result<PullPage, Self::Error> {
+            self.quiet.pull(stream, after, limit)
+        }
+    }
+
+    #[test]
+    fn a_row_stamped_by_a_clock_from_the_future_gets_a_fresh_clock() {
+        let mut store = device();
+        // The device's clock ran a day ahead when the session was written.
+        let ahead = Hlc::default()
+            .tick(u64::try_from(now_ms() + 86_400_000).unwrap())
+            .get();
+        store
+            .conn()
+            .execute(
+                "UPDATE sync_state SET hlc_last = ?1 WHERE k = 1",
+                [i64::try_from(ahead).unwrap()],
+            )
+            .unwrap();
+        store
+            .start_session(SessionDraft {
+                started_at: Timestamp::from_second(1_795_000_000).unwrap(),
+                day: date(2026, 11, 18),
+                tz_offset_min: 0,
+                origin: SessionOrigin::Manual,
+            })
+            .unwrap();
+        let mut server = StrictClock {
+            quiet: Quiet { pushed: Vec::new() },
+            refused: 0,
+        };
+        let mut restamped = 0;
+        for _ in 0..=u32::try_from(FUTURE_CLOCK_RESTAMP_AFTER).unwrap() {
+            // Skip the backoff between rounds.
+            store
+                .conn()
+                .execute("UPDATE sync_outbox SET next_attempt_at = NULL", [])
+                .unwrap();
+            restamped += store.sync_once(&mut server).unwrap().restamped;
+        }
+        assert_eq!(restamped, 1);
+        assert_eq!(
+            server.refused,
+            u32::try_from(FUTURE_CLOCK_RESTAMP_AFTER).unwrap()
+        );
+        assert_eq!(server.quiet.pushed.len(), 1, "sent with its fresh clock");
+        assert_eq!(store.pending_outbox(10).unwrap().len(), 0);
+        let last: i64 = store
+            .conn()
+            .query_row("SELECT hlc_last FROM sync_state WHERE k = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(
+            Hlc::from_raw(u64::try_from(last).unwrap()).millis()
+                <= u64::try_from(now_ms() + 60_000).unwrap(),
+            "the device's clock came back too"
+        );
     }
 
     #[test]
