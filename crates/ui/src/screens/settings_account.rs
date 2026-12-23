@@ -23,6 +23,9 @@ use crate::context::{use_data, use_nav, use_observable, use_shell};
 use crate::messages::MessageId as _;
 use crate::nav::{Route, Section, Sheet};
 use crate::platform::{Haptic, SaveOutcome};
+use myos_app::data_export::ExportKind;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The packages the app links, with their licenses (`tools/licenses`).
 const LICENSES: &str = include_str!("../../assets/licenses.tsv");
@@ -754,6 +757,7 @@ impl Component for ExportSection {
         let core = shell.core().clone();
         let (_, auth) = use_observable(move || core.auth_state());
         let mut format = use_state(|| ExportFormat::Csv);
+        let last_export = use_data(|core| core.account().last_export().ok().flatten());
         let mut children = vec![
             ui::SectionHeader::new(common::t("settings-export-format").to_uppercase())
                 .into_element(),
@@ -773,6 +777,9 @@ impl Component for ExportSection {
             })
             .into_element(),
         ];
+        if let Some(last) = last_export() {
+            children.push(note(last_export_text(last, shell.core())));
+        }
         children.push(match format() {
             ExportFormat::Csv => CsvExport.into_element(),
             ExportFormat::Encrypted => EncryptedExport.into_element(),
@@ -831,6 +838,37 @@ fn export_category_name(category: myos_store::Category) -> String {
     })
 }
 
+/// A9's "Último export: 2 nov · CSV · 3,4 MB".
+fn last_export_text(
+    last: myos_app::data_export::LastExport,
+    core: &crate::context::Core,
+) -> String {
+    let day = super::settings::day_of(last.at_ms, core);
+    t!(
+        "settings-export-last",
+        day = day,
+        kind = common::t(match last.kind {
+            ExportKind::Csv => "settings-export-csv",
+            ExportKind::Encrypted => "settings-export-encrypted",
+        }),
+        size = crate::format::file_size(last.bytes)
+    )
+}
+
+/// Keep the export's size once the dialog saved it (A9's "Último export").
+fn remember_export(
+    shell: &crate::context::Shell,
+    outcome: SaveOutcome,
+    kind: ExportKind,
+    bytes: u64,
+) {
+    if outcome == SaveOutcome::Saved
+        && let Err(err) = shell.core().account().record_export(kind, bytes)
+    {
+        log::warn!("the last export was not kept: {err}");
+    }
+}
+
 /// The outcome of the save dialog as a banner.
 fn save_banner(outcome: SaveOutcome) -> Element {
     let (signal, icon, id) = match outcome {
@@ -878,6 +916,8 @@ impl Component for CsvExport {
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
         let mut export = use_state(|| Export::Idle);
         let mut target = use_state(|| None::<(std::path::PathBuf, String)>);
+        let size = use_hook(|| Arc::new(AtomicU64::new(0)));
+        let prepare_size = size.clone();
         let start = use_data(|core| {
             core.account()
                 .history_start(&myos_app::data_export::PERSONAL)
@@ -894,8 +934,11 @@ impl Component for CsvExport {
                     target.set(None);
                     export.set(Export::Saving);
                     let outcome = shell.platform().save_file(&path, &name, "application/zip");
+                    let shell = shell.clone();
+                    let bytes = size.load(Ordering::Relaxed);
                     spawn(async move {
                         let outcome = outcome.recv_async().await.unwrap_or(SaveOutcome::Failed);
+                        remember_export(&shell, outcome, ExportKind::Csv, bytes);
                         export.set(Export::Done(outcome));
                     });
                 }
@@ -986,10 +1029,11 @@ impl Component for CsvExport {
                     let name = format!("myos-{today}.zip");
                     let path = prepare.platform().scratch_dir().join(&name);
                     target.set(Some((path.clone(), name)));
+                    let written = prepare_size.clone();
                     prepare.core().perform(&action, move |app| {
                         app.account()
                             .export_csv(&categories, since, &path)
-                            .map(drop)
+                            .map(|summary| written.store(summary.bytes, Ordering::Relaxed))
                     });
                 })
                 .into_element(),
@@ -1021,6 +1065,8 @@ impl Component for EncryptedExport {
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
         let mut export = use_state(|| Export::Idle);
         let mut target = use_state(|| None::<(std::path::PathBuf, String)>);
+        let size = use_hook(|| Arc::new(AtomicU64::new(0)));
+        let prepare_size = size.clone();
         // Once the file is written, the user picks where it goes.
         use_side_effect({
             let shell = shell.clone();
@@ -1035,8 +1081,11 @@ impl Component for EncryptedExport {
                         shell
                             .platform()
                             .save_file(&path, &name, "application/octet-stream");
+                    let shell = shell.clone();
+                    let bytes = size.load(Ordering::Relaxed);
                     spawn(async move {
                         let outcome = outcome.recv_async().await.unwrap_or(SaveOutcome::Failed);
+                        remember_export(&shell, outcome, ExportKind::Encrypted, bytes);
                         export.set(Export::Done(outcome));
                     });
                 }
@@ -1119,8 +1168,11 @@ impl Component for EncryptedExport {
                     let name = format!("myos-{}.myos", prepare_shell.core().today());
                     let path = prepare_shell.platform().scratch_dir().join(&name);
                     target.set(Some((path.clone(), name)));
+                    let written = prepare_size.clone();
                     prepare_shell.core().perform(&action, move |app| {
-                        app.account().export_local(&path, &typed)
+                        app.account()
+                            .export_local(&path, &typed)
+                            .map(|bytes| written.store(bytes, Ordering::Relaxed))
                     });
                 })
                 .into_element(),

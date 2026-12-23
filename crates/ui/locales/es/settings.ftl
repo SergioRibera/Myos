@@ -434,6 +434,7 @@ settings-export-mismatch = Las dos contraseñas son distintas.
 settings-export-passphrase-note = Sin la contraseña nadie puede abrir el archivo, ni nosotros: guárdala bien.
 settings-export-prepare = Preparar archivo
 settings-export-saved = El archivo se guardó donde elegiste.
+settings-export-last = Último export: { $day } · { $kind } · { $size }
 settings-export-cancelled = No se guardó nada.
 settings-export-unavailable = Este dispositivo no tiene cómo guardar archivos.
 settings-export-failed = No se pudo guardar el archivo. Inténtalo de nuevo.

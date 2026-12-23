@@ -469,6 +469,12 @@ fn an_encrypted_export_is_saved_and_opens_with_its_passphrase() {
     press(&mut test, "Prepare file");
     settle(&mut test);
     expect(&test, "Nothing was saved.", "cancelled");
+    let last = harness.core.account().last_export().expect("read");
+    assert_eq!(
+        last.map(|last| last.kind),
+        Some(myos_app::data_export::ExportKind::Encrypted),
+        "a cancelled dialog keeps the export saved before"
+    );
 }
 
 #[test]
@@ -603,6 +609,26 @@ fn a_csv_export_holds_the_categories_and_period_chosen() {
     expect(&test, "The file was saved where you chose.", "saved");
     snap(&mut test, "settings-export-csv-saved");
     let name = format!("myos-{}.zip", support::today());
+    let size = std::fs::metadata(harness.recorder.saved_path(&name))
+        .expect("saved")
+        .len();
+    let last = harness
+        .core
+        .account()
+        .last_export()
+        .expect("read")
+        .expect("kept after the save");
+    assert_eq!(
+        (last.kind, last.bytes),
+        (myos_app::data_export::ExportKind::Csv, size)
+    );
+    let test = phone(&harness, settings(Some(Section::Export)));
+    assert!(
+        test.query(&freya_testing::find::text_includes("Last export:"))
+            .count()
+            > 0,
+        "A9 shows the last export"
+    );
     assert!(
         harness
             .recorder

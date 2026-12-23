@@ -434,6 +434,7 @@ settings-export-mismatch = The two passphrases are different.
 settings-export-passphrase-note = Without the passphrase nobody can open the file, us included: keep it safe.
 settings-export-prepare = Prepare file
 settings-export-saved = The file was saved where you chose.
+settings-export-last = Last export: { $day } · { $kind } · { $size }
 settings-export-cancelled = Nothing was saved.
 settings-export-unavailable = This device has no way to save files.
 settings-export-failed = The file could not be saved. Try again.

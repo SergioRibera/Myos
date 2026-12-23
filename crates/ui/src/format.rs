@@ -419,3 +419,16 @@ pub fn length_label(units: Units) -> String {
 pub fn length_number(units: Units, millimeters: i64) -> String {
     formatter().number(units.body_length(millimeters).value, Fraction::up_to(1))
 }
+
+/// A file size with the reader's decimal separator (SI units, the same
+/// in every language): `840 kB`, `3,4 MB`.
+#[must_use]
+pub fn file_size(bytes: u64) -> String {
+    #[expect(clippy::cast_precision_loss, reason = "a file size, one decimal shown")]
+    let bytes = bytes as f64;
+    if bytes < 1_000_000. {
+        format!("{} kB", decimal((bytes / 1_000.).max(1.).round()))
+    } else {
+        format!("{} MB", decimal((bytes / 100_000.).round() / 10.))
+    }
+}

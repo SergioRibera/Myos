@@ -51,6 +51,67 @@ pub struct CsvSummary {
     pub bytes: u64,
 }
 
+/// Which of A9's files was saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportKind {
+    /// The `.zip` of CSV files.
+    Csv,
+    /// The encrypted `.myos` copy.
+    Encrypted,
+}
+
+impl ExportKind {
+    /// Stored code (device setting).
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Csv => "csv",
+            Self::Encrypted => "encrypted",
+        }
+    }
+
+    /// The kind of a stored code.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "csv" => Some(Self::Csv),
+            "encrypted" => Some(Self::Encrypted),
+            _ => None,
+        }
+    }
+}
+
+/// The last export saved on this device (A9's "Último export").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LastExport {
+    /// Which file.
+    pub kind: ExportKind,
+    /// When it was saved (Unix ms).
+    pub at_ms: i64,
+    /// Its size in bytes.
+    pub bytes: u64,
+}
+
+impl LastExport {
+    /// Device setting holding it: `<kind> <at_ms> <bytes>`.
+    pub const KEY: &'static str = "last-export";
+
+    fn encode(self) -> String {
+        format!("{} {} {}", self.kind.code(), self.at_ms, self.bytes)
+    }
+
+    fn decode(text: &str) -> Option<Self> {
+        let mut parts = text.split(' ');
+        let kind = ExportKind::from_code(parts.next()?)?;
+        let at_ms = parts.next()?.parse().ok()?;
+        let bytes = parts.next()?.parse().ok()?;
+        parts
+            .next()
+            .is_none()
+            .then_some(Self { kind, at_ms, bytes })
+    }
+}
+
 fn file_error(operation: &'static str) -> impl Fn(zip::result::ZipError) -> AppError {
     move |error| AppError::File {
         operation,
@@ -135,6 +196,33 @@ impl<B: Backend> Account<B> {
         write_archive(dest, &exports)
     }
 
+    /// Remember that an export of `bytes` was saved where the user chose
+    /// (a device setting, never synced: the file lives on this device).
+    pub fn record_export(&self, kind: ExportKind, bytes: u64) -> Result<(), AppError> {
+        let last = LastExport {
+            kind,
+            at_ms: self.core().clock().now_ms(),
+            bytes,
+        };
+        self.core()
+            .platform
+            .settings
+            .set(LastExport::KEY, &last.encode())?;
+        self.core().db.touched();
+        Ok(())
+    }
+
+    /// The last export saved on this device; `None` before any (or when
+    /// the setting cannot be read back).
+    pub fn last_export(&self) -> Result<Option<LastExport>, AppError> {
+        Ok(self
+            .core()
+            .platform
+            .settings
+            .get(LastExport::KEY)?
+            .and_then(|text| LastExport::decode(&text)))
+    }
+
     /// The first day of the history of `categories` (A9's "desde mar
     /// 2026"), `None` without any.
     pub fn history_start(&self, categories: &[Category]) -> Result<Option<Date>, AppError> {
@@ -147,5 +235,23 @@ impl<B: Backend> Account<B> {
             }
             Ok(first)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_export_codes_are_pinned() {
+        let last = LastExport {
+            kind: ExportKind::Encrypted,
+            at_ms: 1_700_000_000_000,
+            bytes: 3_400_000,
+        };
+        assert_eq!(last.encode(), "encrypted 1700000000000 3400000");
+        assert_eq!(LastExport::decode(&last.encode()), Some(last));
+        assert_eq!(LastExport::decode("csv 1 2 3"), None);
+        assert_eq!(LastExport::decode("pdf 1 2"), None);
     }
 }

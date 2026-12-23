@@ -142,8 +142,9 @@ impl<B: Backend> Account<B> {
     }
 
     /// Write an encrypted export of this device's data to `dest`, locked
-    /// with `passphrase` (works without an account).
-    pub fn export_local(&self, dest: &Path, passphrase: &str) -> Result<(), AppError> {
+    /// with `passphrase` (works without an account). Returns its size in
+    /// bytes.
+    pub fn export_local(&self, dest: &Path, passphrase: &str) -> Result<u64, AppError> {
         if passphrase.chars().count() < myos_store::MIN_PASSPHRASE_CHARS {
             return Err(AppError::Invalid {
                 field: "passphrase",
@@ -151,7 +152,13 @@ impl<B: Backend> Account<B> {
         }
         self.core
             .db
-            .read("export data", |store| store.export_to(dest, passphrase))
+            .read("export data", |store| store.export_to(dest, passphrase))?;
+        std::fs::metadata(dest)
+            .map(|meta| meta.len())
+            .map_err(|source| AppError::File {
+                operation: "read the export",
+                source,
+            })
     }
 
     /// Ask for the account's deletion: purged after the grace period;

@@ -1452,10 +1452,17 @@ fn scheduling_deletion_shows_the_date_and_summaries_publish() {
             field: "passphrase"
         })
     ));
-    account
+    let bytes = account
         .export_local(&dest, "a long enough passphrase")
         .unwrap();
-    assert!(dest.exists());
+    assert_eq!(bytes, std::fs::metadata(&dest).unwrap().len());
+    assert_eq!(account.last_export().unwrap(), None);
+    account
+        .record_export(crate::data_export::ExportKind::Encrypted, bytes)
+        .unwrap();
+    let last = account.last_export().unwrap().expect("recorded");
+    assert_eq!(last.kind, crate::data_export::ExportKind::Encrypted);
+    assert_eq!(last.bytes, bytes);
 }
 
 #[test]
