@@ -8,6 +8,7 @@
 //! incrementally and never written to disk.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use myos_api::deliveries::{CreateDelivery, DeliveryInfo, DeliveryKind, DeliveryState};
@@ -312,10 +313,7 @@ impl<B: Backend> Pro<B> {
         let mut csv = String::from("written_at_ms,note\n");
         for (_, note) in &notes {
             let body = note.body.replace('"', "\"\"");
-            csv.push_str(&format!(
-                "{},\"{body}\"\n",
-                note.created_at.as_millisecond()
-            ));
+            let _infallible = writeln!(csv, "{},\"{body}\"", note.created_at.as_millisecond());
         }
         std::fs::write(dest, csv).map_err(|source| AppError::File {
             operation: "write the notes",
