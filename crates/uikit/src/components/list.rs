@@ -119,6 +119,8 @@ pub enum Leading {
     Avatar(Cow<'static, str>),
     /// Anything else: an exercise thumbnail, a time ("08:10").
     Element(Element),
+    /// A checkbox the row toggles (picking several: DP2's clients).
+    Check(bool),
 }
 
 /// What ends a [`ListRow`].
@@ -144,6 +146,8 @@ pub struct ListRow {
     leading: Option<Leading>,
     title: Cow<'static, str>,
     subtitle: Option<Cow<'static, str>>,
+    /// Colors the subtitle (a reason the row is disabled).
+    subtitle_signal: Option<Signal>,
     value: Option<Cow<'static, str>>,
     trailing: Trailing,
     destructive: bool,
@@ -160,6 +164,7 @@ impl ListRow {
             leading: None,
             title: title.into(),
             subtitle: None,
+            subtitle_signal: None,
             value: None,
             trailing: Trailing::None,
             destructive: false,
@@ -180,6 +185,18 @@ impl ListRow {
     #[must_use]
     pub fn subtitle(mut self, subtitle: impl Into<Cow<'static, str>>) -> Self {
         self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// Second line in a signal's ink ("no comparte entreno", excess).
+    #[must_use]
+    pub fn subtitle_signal(
+        mut self,
+        subtitle: impl Into<Cow<'static, str>>,
+        signal: Signal,
+    ) -> Self {
+        self.subtitle = Some(subtitle.into());
+        self.subtitle_signal = Some(signal);
         self
     }
 
@@ -250,11 +267,15 @@ impl ListRow {
                 .into_element(),
             Leading::Avatar(name) => Avatar::new(name).into_element(),
             Leading::Element(element) => element,
+            Leading::Check(on) => check_box(on, self.enabled),
         })
     }
 
     /// Accessibility role and toggle state.
     const fn semantics(&self, pressable: bool) -> (AccessibilityRole, Option<bool>) {
+        if let Some(Leading::Check(on)) = &self.leading {
+            return (AccessibilityRole::CheckBox, Some(*on));
+        }
         match self.trailing {
             Trailing::Switch(on) => (AccessibilityRole::Switch, Some(on)),
             Trailing::Check(on) => (AccessibilityRole::CheckBox, Some(on)),
@@ -327,7 +348,10 @@ impl Component for ListRow {
                     .width(Size::fill())
                     .text(subtitle)
                     .text_role(TextRole::Caption)
-                    .color(palette.ink_subtle)
+                    .color(
+                        self.subtitle_signal
+                            .map_or(palette.ink_subtle, |signal| signal.ink(palette)),
+                    )
                     .max_lines(2)
                     .text_overflow(TextOverflow::Ellipsis)
             }));
@@ -384,6 +408,37 @@ impl Component for ListRow {
 }
 
 /// The done mark of exercise and meal rows.
+/// A square checkbox: filled call-to-action with a tick when on, an
+/// outline when off.
+fn check_box(on: bool, enabled: bool) -> Element {
+    let palette = use_theme().palette;
+    let square = rect()
+        .width(Size::px(24.))
+        .height(Size::px(24.))
+        .center()
+        .corner_radius(6.);
+    let square = if on {
+        square.background(palette.cta).child(
+            Icon::new(IconName::Check)
+                .size(16.)
+                .weight(2.6)
+                .color(palette.on_cta),
+        )
+    } else {
+        square.border(
+            Border::new()
+                .fill(if enabled {
+                    palette.ink_muted
+                } else {
+                    palette.ink_subtle
+                })
+                .width(Stroke::REGULAR)
+                .alignment(BorderAlignment::Inner),
+        )
+    };
+    square.into_element()
+}
+
 fn check_mark(done: bool) -> Element {
     let palette = use_theme().palette;
     let circle = rect()

@@ -60,13 +60,29 @@ pub fn select(shell: &Shell, mut nav: State<Nav>, routine: Option<RoutineId>) {
     }
 }
 
+/// Where the routines view sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeskMode {
+    /// DB2: the user's own routines with the exercises to add beside.
+    Personal,
+    /// DP2: the professional's library; the side pane assigns the routine
+    /// to clients (or shows the exercises to add, on request). `assign_to`
+    /// is a client picked beforehand (D3's "Asignar rutina").
+    Panel {
+        /// The client to assign to, preselected.
+        assign_to: Option<uuid::Uuid>,
+    },
+}
+
 /// DB2: the list, the editor of the chosen routine and, on desktop, the
-/// exercises to add to it.
+/// exercises to add to it; DP2 in the panel (the same editor, with the
+/// assignment beside it).
 #[derive(Clone, PartialEq)]
-pub struct RoutinesDesk;
+pub struct RoutinesDesk(pub DeskMode);
 
 impl Component for RoutinesDesk {
     fn render(&self) -> impl IntoElement {
+        let mode = self.0;
         let palette = ui::use_theme().palette;
         let nav = use_nav();
         let has_draft = nav.read().editor().is_some();
@@ -111,7 +127,12 @@ impl Component for RoutinesDesk {
                     } else {
                         ui::PaneFocus::List
                     })
-                    .aside(panel(ExerciseAside.into_element()))
+                    .aside(panel(match mode {
+                        DeskMode::Personal => ExerciseAside.into_element(),
+                        DeskMode::Panel { assign_to } => {
+                            super::pro::routines::DeskAside { assign_to }.into_element()
+                        }
+                    }))
                     .aside_width(328.),
                 ),
             )
@@ -1530,7 +1551,7 @@ impl Component for DaySheet {
 
 /// DB2's third pane: exercises to add to the day open in the editor.
 #[derive(Clone, PartialEq)]
-struct ExerciseAside;
+pub(super) struct ExerciseAside;
 
 impl Component for ExerciseAside {
     fn render(&self) -> impl IntoElement {

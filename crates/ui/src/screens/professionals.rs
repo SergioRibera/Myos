@@ -184,6 +184,7 @@ impl Component for Shared {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
         let core = shell.core().clone();
+        let mut nav = use_nav();
         let female = use_data(|core| {
             core.settings()
                 .view()
@@ -236,8 +237,42 @@ impl Component for Shared {
             .cloned()
             .unwrap_or_default()
             .into_iter()
-            .filter(|delivery| delivery.state == DeliveryState::Pending)
+            .filter(|delivery| {
+                delivery.state == DeliveryState::Pending && delivery.kind != DeliveryKind::Report
+            })
             .collect();
+        // Reports: their own list, opened to read.
+        let received: Vec<DeliveryInfo> = deliveries
+            .read()
+            .data()
+            .map(|list| super::report::received(list).into_iter().cloned().collect())
+            .unwrap_or_default();
+        if !received.is_empty() {
+            let mut group = ui::ListGroup::new();
+            for delivery in received {
+                let id = delivery.id;
+                let mut row = ui::ListRow::new(t!(
+                    "settings-report-from",
+                    name = name_of(&all_links, delivery.professional_id)
+                ))
+                .subtitle(super::report::summary_line(&delivery))
+                .leading(ui::Leading::Icon(IconName::Document))
+                .on_press(move || nav.write().push(crate::nav::Route::Report(id)));
+                row = if delivery.state == DeliveryState::Pending {
+                    row.trailing(ui::Trailing::Element(
+                        ui::Tag::new(ui::Signal::Positive, common::t("settings-report-new"))
+                            .into_element(),
+                    ))
+                } else {
+                    row.trailing(ui::Trailing::Chevron)
+                };
+                group = group.row(row);
+            }
+            children.push(
+                ui::SectionHeader::new(common::t("settings-reports").to_uppercase()).into_element(),
+            );
+            children.push(group.into_element());
+        }
         for delivery in pending {
             let accept_core = acting.clone();
             let dismiss_core = acting.clone();
@@ -650,6 +685,11 @@ impl Component for CodeSheet {
                     .links()
                     .route(&text)
                     .map(|route| (route.kind, route.token.0));
+                // A client invitation's short code (`K7QM-2XPA`).
+                let route = route.or_else(|| {
+                    myos_api::links::InviteCode::parse(&text)
+                        .map(|code| (myos_app::links::LinkKind::ClientInvitation, code.display()))
+                });
                 let route = route.or_else(|| {
                     myos_app::sharing::parse_link(&text)
                         .map(|token| (myos_app::links::LinkKind::RoutineShare, token.0))

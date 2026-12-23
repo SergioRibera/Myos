@@ -1187,7 +1187,7 @@ fn the_professional_reads_a_clients_rows_through_an_in_memory_copy() {
     // An imported file is mailed as asked.
     let file = crate::pro::invites::parse(b"name,email\nAna,ana@example.com\n").unwrap();
     let mailed = pro
-        .email_invites(&file.rows, vec![GrantCategory::Training], None, None, "es")
+        .email_invites(&file.rows, vec![GrantCategory::Training], None, None)
         .unwrap();
     assert_eq!(mailed.results.len(), 1);
 

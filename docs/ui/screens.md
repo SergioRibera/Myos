@@ -107,7 +107,8 @@ phone at 200 % text (`tests/screens.rs`).
 | Menstruación | `Sheet::Period(start)` | (follows Ciclo) | first and last day with the kit calendar (up to today), still going; refused in place (ends before it starts, longer than 60 days, starts after today); delete with a confirm; gone |
 | Tu situación | `Sheet::CycleContext` | (follows Ciclo) | contraception (ten methods), regularity, stage; each optional; applies from today |
 | Integraciones | `Route::Settings(Some(Health))` | A7 | the health store's availability (available, not installed, update required, unsupported, restricted), access, import now, write weigh-ins (done or failed); Strava (`screens/strava.rs`): signed out (Conectar opens the sign-in sheet), not offered by the server, not connected (Conectar: the browser, then the code to the server and the first import), connected with "Última sincronización hace 1 h" or nothing imported yet, the first 90 days coming in, activities not readable (connect again), "Importar ahora" (done banner), "Desconectar Strava" with its question (tokens given back, what was imported stays), loading, offline, failed; the dedupe note |
-| Profesionales | `Route::Settings(Some(Professionals))` (the sidebar's "Mis profesionales") | A8, A11 | "Tengo un código", what professionals sent waiting (add, dismiss), a professional's request for one more category on their card ("Pide ver también dieta": share, not now; answered once; for the cycle each level says what it exposes — the day's state only, or the dates, day logs with symptoms and the forecast with the fertile estimate — the day's state chosen by default, "everything" offered only when asked for, the level chosen is the one sent), each professional with since when, a switch per category, the cycle as its own control (no / today only / everything, female profiles or when shared), "Revocar todo" (A11's confirm), who read what, organizations (leave with a confirm, not the owner); signed out; loading, offline with the last answer or nothing, failed |
+| Profesionales | `Route::Settings(Some(Professionals))` (the sidebar's "Mis profesionales") | A8, A11 | "Tengo un código" (a link, a QR code or an invitation's short code, `K7QM-2XPA`; a mailed invitation fills the name with the one the professional gave), "Reportes" received (new ones tagged, each opening the report), what professionals sent waiting (add, dismiss), a professional's request for one more category on their card ("Pide ver también dieta": share, not now; answered once; for the cycle each level says what it exposes — the day's state only, or the dates, day logs with symptoms and the forecast with the fertile estimate — the day's state chosen by default, "everything" offered only when asked for, the level chosen is the one sent), each professional with since when, a switch per category, the cycle as its own control (no / today only / everything, female profiles or when shared), "Revocar todo" (A11's confirm), who read what, organizations (leave with a confirm, not the owner); signed out; loading, offline with the last answer or nothing, failed |
+| Reporte | `Route::Report(id)` (A8's "Reportes") | (DP4's document) | the lockup, the title with the client, period, organization and professional, the body map beside the figures (lifts with their change, adherence, sessions against planned days, weight change, days logged, energy against the plan, days within it), the comments, the estimate and not-medical-advice note; "Compartir" (text through the share sheet), "Guardar como CSV" (the save dialog, saved / not saved / unavailable / failed); opening it marks it read; a report from a newer app; withdrawn; loading, offline, failed |
 | Tengo un código | `Sheet::Code` (A8, Yo's "Compartes con") | (follows E5) | scan the QR (phones; camera refused, no scanner, failed as banners), paste or type a link of any kind or a share code: it opens R6 like the link; refused in place |
 | Agregar un correo | `Sheet::LinkEmail` | (follows Cuenta) | address, the mailed code, failures as banners |
 | Exportar mis datos | `Route::Settings(Some(Export))` | A9 | the format (CSV (planilla), the default, or Copia cifrada). CSV: "Qué incluir" (training with routines and plans, body, eating, the daily check-ins, cycle, settings; the first four on), nothing chosen refused in place, the period (todo el historial "desde sep 2026" or nothing logged yet, the last 12 months, 3 months, the last month "Desde el 18 oct", where routines, foods and settings go whole), "Preparar archivo" (a `myos-<day>.zip` through the save dialog). Encrypted: what the `.myos` holds, the passphrase twice (8 characters or more, mismatch, inline), "Preparar archivo"; both with the save dialog's outcome (saved, cancelled, no dialog, failed), what the server keeps (signed in: load, the counts, loading, offline, failed) |
@@ -117,7 +118,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Asignar ejercicio | `Sheet::ImportMatch(name)` | (follows the import) | the candidates (the user's own exercise of that name, then catalog matches of the name and of the name without "(Barbell)", in the interface language and in English), the chosen one checked; none; "Buscar en la biblioteca" (R3 `LibraryPurpose::MatchImport`, searching the name without qualifiers; a row assigns it and goes back); "No importar este ejercicio" |
 | Enlace | `Route::Link` | R6 | routine share preview (copy or follow, save; saved, "Ver mis rutinas" opens R1 where it is listed under Guardadas), professional invitation (how the professional will see the user, optional; only the categories asked for, cycle as its own switch, accept), organization invitation (join); loading, offline, failed, sign-in required, done |
 
-| Panel profesional | `screens/pro.rs` `ProPanel` (the device's `PanelMode::Professional`; "Panel profesional" / "Mi entrenamiento" in the sidebar footer) | D2, D3, D4, D5, DP1, DP6 | its own destinations (Clientes, Alertas, Organización; the tab bar on phones, the rail on medium widths), "PRO · <organización>". Signed out (sign in). D4: no professional profile (name, kind, "Crear perfil profesional", the consent steps), no clients ("Invita a tu primer cliente", the consent steps). D2: the figures (average adherence of this week's routine, trained this week, active alerts, access ending in 7 days), filters (all, with alerts, not training for 7 days, sharing diet) with counts, search, each client with the name they gave on the link, the colleagues around them ("Equipo: …"), goal, last session, first alert, four weeks of adherence bars and the week's body map on wide windows; nobody matches; "Invitar cliente": categories and cycle level asked for, then the QR code, the link with copy and share, shown once. D3: goal and "cliente desde", what is shared, tabs Resumen (the week's map with the muscles against their ranges, four weeks of sessions by weekday, alerts with "Marcar resuelta"), Entrenamiento (sessions of 28 days), Cuerpo (weight trend), Ciclo (limited: the day's state; full: the next period and the estimated fertile window tagged "Estimación" with "no es un método anticonceptivo"), Notas (private notes, add). D5: a category not shared (its name, "Pedir acceso a …" once, "Pedido" after), a client who stopped sharing ("Acceso revocado", the date, archive, a new invitation, export the notes as CSV through the save dialog). DP1: alerts across clients by category and resolved, each opening the client; none. DP6: no organization (create one, join with a link), sites with addresses and a new site, the team with role and site, "Invitar profesional" (link once), what each role may do. Loading, failed and offline through the server reads |
+| Panel profesional | `screens/pro.rs` `ProPanel` (the device's `PanelMode::Professional`; "Panel profesional" / "Mi entrenamiento" in the sidebar footer) | D2, D3, D4, D5, DP1–DP6 | its own destinations (Clientes, Alertas, Rutinas, Planes nutricionales, Reportes, Métricas del gimnasio for owners and admins, Organización; the tab bar on phones, the rail on medium widths), "PRO · <organización>". Signed out (sign in). D4: no professional profile (name, kind, "Crear perfil profesional", the consent steps), no clients ("Invita a tu primer cliente", the consent steps). D2: the figures (average adherence of the last four weeks with the points against the four before, trained this week, active alerts with those new today, access ending in 7 days), filters (all, with alerts, not training for 7 days, sharing diet) with counts, search, each client with the name they gave on the link, the colleagues around them ("Equipo: …"), goal, last session, first alert, four weeks of adherence bars and the week's body map on wide windows; nobody matches; "Invitar cliente": categories and cycle level asked for, then "Enlace y código" (the QR code, the link with copy and share and the short code with copy, shown once) or "Importar" (a CSV of names and addresses read, a few rows shown, the rest counted, lines without an address and rows past 50 said; the invitations mailed with what went and what did not). D3: goal and "cliente desde", what is shared, "Asignar rutina" with training shared, tabs Resumen (the week's map with the muscles against their ranges, "Plan vs. realizado" of the routine followed — or four weeks of sessions by weekday without one —, alerts with "Marcar resuelta"), Entrenamiento (sessions of 28 days), Cuerpo (weight trend), Ciclo (limited: the day's state; full: the next period and the estimated fertile window tagged "Estimación" with "no es un método anticonceptivo"), Notas (private notes, add), Reportes (reports sent with read or not, "Nuevo reporte"). D5: a category not shared (its name, "Pedir acceso a …" once, "Pedido" after), a client who stopped sharing ("Acceso revocado", the date, archive, a new invitation, export the notes as CSV through the save dialog). DP1: alerts across clients by category and resolved with "N nuevas hoy" and when each first showed, the alert open beside the list (the muscles behind a training alert on the map, "Sugerencias para su plan" with "Aplicar", "Abrir cliente", "Escribir a …", "Marcar resuelta"); none. DP2: `pro/routines.rs` — DB2's list and editor on the professional's routines, "Plantilla de … · usada por N clientes · vN", the side pane "Asignar" (search, clients with checkboxes, "no comparte entreno" disabled, "ya la tiene", "Seguir mis cambios" / "Copia fija", "Empieza" with the calendar, "Asignar a N clientes", what was assigned and to whom it was not) or "Ejercicios"; with unsaved changes it asks to save first. DP3: `pro/plans.rs` — the client (diet shared), the targets, the week grid by weekday with free days, the meal picked with its foods, swap groups, N4's editor (name, day types, weekdays, targets), "Guardar y enviar"; no client yet. DP4: `pro/reports.rs` — client, period, template, sections ("no compartido"), comments, "Vista previa" (the document), "Enviar a …", the reports sent. DP5: `pro/metrics.rs` — site and period, the four figures against the period before, cohorts, what they train with the most common imbalance, the trainers' table (a list on phones). DP6: no organization (create one, join with a link), sites with addresses and a new site, the team with role and site, "Invitar profesional" (link once), what each role may do. Loading, failed and offline through the server reads |
 
 ## Tests
 
@@ -289,10 +290,18 @@ phone at 200 % text (`tests/screens.rs`).
   body once (the request sent), an alert resolved (sent), the grant
   revoked while the client is open turns into D5's stopped card on the
   next read and the client is archived (sent); DP1 and DP6; the client
-  side's expired invitation refused; every state (D4 without profile and
-  without clients, D2, D3, D5 both, DP1, DP6 with and without an
-  organization, failed, loading with held-back server work) in both
-  themes, three widths and 200 % text.
+  side's expired invitation refused; DP2 assigns a routine of the library
+  to a client as a fixed copy (one delivery sent, naming the routine);
+  D3's "Asignar rutina" and "Reportes" (the report sent last month), DP4
+  for that client with body "no compartido"; DP5's figures, response time
+  and imbalance, the period asked for; D4's import of a CSV mailed (the
+  rows sent, what went and what did not); a client reads a report on a
+  phone and a desktop and shares it as text; every state (D4 without
+  profile, without clients, the invitation with its code and the import,
+  D2, D3, D5 both, DP1 with the alert open, DP2, DP3 before and after
+  picking the client, DP4, DP5, DP6 with and without an organization,
+  failed, loading with held-back server work) in both themes, three
+  widths and 200 % text.
 - `tests/settings.rs`: a professional's request for diet declined from A8
   (the answer sent, the request gone); a cycle request shows what each
   level exposes and shares the day's state unless more is picked.
@@ -479,34 +488,94 @@ phone at 200 % text (`tests/screens.rs`).
 ## Professional panel: decisions
 
 - The panel is the same app: a device setting (`panel-mode`) switches the
-  window between "Mi entrenamiento" and "Panel profesional"; the panel
-  has its own destinations and keeps nothing of clients on the device
-  (reads are the server's audited reads, copies stay in memory).
+  window between "Mi entrenamiento" and "Panel profesional", from the
+  sidebar footer and from Apariencia ("Panel profesional", a switch); the
+  panel has its own destinations and keeps nothing of clients on the
+  device (reads are the server's audited reads, copies stay in memory).
+- Destinations follow 02b: Clientes, Alertas, Rutinas, Planes
+  nutricionales, Reportes, Métricas del gimnasio (owners and admins only:
+  the dashboard is theirs), Organización. Phones keep five tabs; plans and
+  metrics open from the organization's page there.
 - Clients name themselves on the link (`AcceptLink.client_name`, `PUT
   /v1/links/{id}/name`): accounts have no names, and the professional
-  needs one. Without it the list says "Cliente".
+  needs one. Without it the list says "Cliente". A mailed invitation
+  offers the name of the imported row, which the client may change.
 - D2's "Planes vencen pronto" is "Accesos vencen pronto": nothing in a plan
-  expires, grants do (`expires_at`). D2's "+4 pts vs. mes anterior" and
-  DP1's "2 nuevas hoy" are not shown: summaries carry four weeks of
-  adherence and alerts carry no start date.
-- D3's "Plan vs. realizado" is the sessions of the last four weeks by
-  weekday ("Hecho"): which weekdays a client's routine plans is in the
-  client's routine rows, and "Parcial" / "Falta" would need the routine's
-  plan per day the mirror does not compute yet.
+  expires, grants do (`expires_at`). "+4 pts vs. mes anterior" compares the
+  mean adherence of the last four ISO weeks with the four before
+  (summaries carry eight); "2 nuevas hoy" counts alerts the server first
+  saw today (`Alert::since_ms`); with none new it says how many clients
+  need attention.
+- D3's "Plan vs. realizado" is the routine trained last against its
+  weekday plan over four ISO weeks (`PlanGrid`): Hecho (every planned
+  working set, or a day trained that the routine does not plan), Parcial,
+  Faltó (a planned day that passed without sets), Plan (today or later), a
+  dot otherwise, with sets done over planned on the days that passed. A
+  routine followed in order (no weekdays) plans no day: then only the days
+  trained show, and the card says why. Without any routine followed the
+  session grid of the last four weeks shows instead. D3's "Asignar rutina"
+  opens DP2 with the client picked; "Reportes" lists the reports sent to
+  the client and starts a new one in DP4.
+- DP1 is a list with the open alert beside it (on phones the alert
+  replaces the list): the week's muscles below or above their range on the
+  map for a training alert, "Sugerencias para su plan" — for each deficit
+  or imbalance of the client's own analysis, the first exercise of the
+  same ranking the client's suggestions use that the routine does not
+  have, added to its lightest day — and "Abrir cliente", "Escribir a …" (a
+  comment delivery) and "Marcar resuelta". "Aplicar" sends the changed
+  routine as a delivery the client accepts or dismisses; the board's
+  "Abrir rutina" opens the client (their routine is theirs, not an editor
+  of the professional's).
+- DP2 is DB2's editor on the professional's own routines with the
+  assignment beside it ("Asignar" / "Ejercicios" in the side pane; on
+  narrow windows "Asignar a clientes" shows the assignment in place of the
+  editor). Clients who do not share their training cannot be picked ("no
+  comparte entreno"); those who hold the routine say "ya la tiene". A
+  routine is assigned as saved: with unsaved changes the pane asks to save
+  first. "Empieza" is a day: from its start on the professional's clock
+  the clients see it (`deliver_at_ms`); today means now. The header's
+  "usada por N clientes" counts clients holding or waiting for a delivery
+  of that routine; "vN" is its version. The board's "Arrastra desde la
+  biblioteca o presiona ⌘K" is "Elige ejercicios a la derecha…": the
+  exercises are the side pane's other tab.
+- DP3 writes a plan for one client in memory and sends it ("Guardar y
+  enviar"): a plan of the professional's own would be their own plan in
+  force. It starts from the last plan sent to that client ("plan v2 desde
+  4 nov" counts those). The week grid shows each weekday's day type's
+  meals (a free day is "libre"); pressing a cell opens its meal beside the
+  grid with its foods; the same editor as N4 sets day types, weekdays and
+  targets; swap groups are edited here (N4 keeps them). The board's
+  "Registro · Detallado" is not shown: a delivered plan carries its
+  content, not the header where the logging mode lives, and the client's
+  own logging mode applies. The board's note "no hace falta aprobarlo" is
+  "lo acepta en su app": every delivery is the client's to accept.
+- DP4 composes a report from the client's shared data (`myos_api::report`):
+  period chips, a template that presets sections, sections whose category
+  is not shared shown "no compartido" and not offered, and the comments
+  ("Lo que vimos", "Próximo mes"). The preview is the document the client
+  sees. The board's "se envía como PDF o enlace" is "le llega a su app":
+  istmo has no printing or PDF writer, so the client reads it in the app
+  and shares it as text (istmo's share sheet) or saves it as a CSV of its
+  figures (the save dialog).
+- DP5 adds the period (30, 90, 180, 365 days) and the site filter; the
+  board's "+12 vs. agosto" is "vs. hace 90 días" (the period chosen), "+5
+  pts" compares retention with the cohort a month before, adherence
+  compares with last week (summaries carry this week's and last week's for
+  every client). "Respuesta media" is the mean time from an alert showing
+  to the trainer marking it resolved within the period; "Desbalance más
+  común" counts clients by the analysis rule behind their imbalance alert.
+- D4 offers the link with its QR code and the short code (typed in A8's
+  "Tengo un código"), and "Importar": a CSV read on the device, one
+  invitation mailed per address by the server (link and code in the app's
+  language), at most 50 per import and 100 a day; the server keeps no
+  address.
 - A category not shared is asked for once per link (the server refuses a
   second request whatever the answer); the client answers in A8.
 - An alert marked resolved stays resolved until the client's device
   publishes a summary without it (server `alert_resolution`, only for
   alerts a live grant of their category shows).
-- Not built in this panel yet: DP2 (assigning a routine to several clients
-  with follow / copy and a start day — the server and the client side
-  exist: `CreateDelivery.follow`, `deliver_at_ms`, followed routines taken
-  on their own), DP3 (the weekly nutrition plan grid for a client — the
-  weekday schedule exists), DP4 (reports — `DeliveryKind::Report` exists
-  on the server, no composer or viewer), DP5 (the gym metrics screen —
-  `GET /v1/orgs/{org}/dashboard` and `Orgs::load_dashboard` exist), D4's
-  short code and CSV import of clients by email, D3's "Reportes" tab and
-  "Asignar rutina", DP1's detail panel with suggestions to apply.
+- Clients read reports in A8 ("Reportes", new ones tagged) and on their
+  own screen (`Route::Report`); opening one marks it read.
 
 ## Strava: decisions
 

@@ -76,6 +76,7 @@ impl Component for AppearanceSection {
                 .unwrap_or(true)
         });
         let density = use_data(|core| core.settings().panel_density().unwrap_or_default());
+        let panel = use_data(|core| core.settings().panel_mode().unwrap_or_default());
         let environment = ui::use_environment();
         let current = preferences
             .read()
@@ -124,6 +125,8 @@ impl Component for AppearanceSection {
             note(explain),
         ];
         let percent = crate::format::percent(f64::from(environment.text_scale));
+        let panel_shell = shell.clone();
+        let professional = panel() == myos_app::settings::PanelMode::Professional;
         let toggle_shell = shell;
         let haptics_on = haptics();
         // Desktop panels: only a mouse on a wide window draws them tighter.
@@ -169,6 +172,21 @@ impl Component for AppearanceSection {
                     .on_press(move || {
                         if let Err(err) = toggle_shell.set_haptics(!toggle_shell.haptics_on()) {
                             log::warn!("vibration not changed: {err}");
+                            common::toast(crate::messages::error_text(&err.user_error()));
+                        }
+                    }),
+                // The sidebar's "Panel profesional" switch, also here.
+                ui::ListRow::new(common::t("settings-panel-mode"))
+                    .subtitle(common::t("settings-panel-mode-detail"))
+                    .trailing(ui::Trailing::Switch(professional))
+                    .on_press(move || {
+                        let target = if professional {
+                            myos_app::settings::PanelMode::Personal
+                        } else {
+                            myos_app::settings::PanelMode::Professional
+                        };
+                        if let Err(err) = panel_shell.core().settings().set_panel_mode(target) {
+                            log::warn!("the panel mode was not changed: {err}");
                             common::toast(crate::messages::error_text(&err.user_error()));
                         }
                     }),

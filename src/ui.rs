@@ -70,6 +70,10 @@ enum Command {
         subject: String,
         url: String,
     },
+    ShareText {
+        subject: String,
+        text: String,
+    },
     Copy(String),
     Scan {
         kind: ScanKind,
@@ -117,18 +121,14 @@ fn run(
                 log::debug!("no haptic feedback: {err}");
             }
         }
-        Command::Share { subject, url } => {
-            use istmo_share::{ShareClient, ShareRequest};
-            let request = ShareRequest::url(url).with_subject(subject);
-            match ShareClient::from_runtime(runtime) {
-                Ok(client) => {
-                    if let Err(err) = block_on(client.share(request)) {
-                        log::warn!("the share sheet did not open: {err}");
-                    }
-                }
-                Err(err) => log::warn!("no share sheet: {err}"),
-            }
-        }
+        Command::Share { subject, url } => share(
+            runtime,
+            istmo_share::ShareRequest::url(url).with_subject(subject),
+        ),
+        Command::ShareText { subject, text } => share(
+            runtime,
+            istmo_share::ShareRequest::text(text).with_subject(subject),
+        ),
         Command::Copy(text) => match istmo_clipboard::ClipboardClient::from_runtime(runtime) {
             Ok(client) => {
                 if let Err(err) = block_on(client.copy_plain(text)) {
@@ -400,6 +400,13 @@ impl UiPlatform for ShellPlatform {
         });
     }
 
+    fn share_text(&self, subject: &str, text: &str) {
+        self.send(Command::ShareText {
+            subject: subject.to_owned(),
+            text: text.to_owned(),
+        });
+    }
+
     fn copy_text(&self, text: &str) {
         self.send(Command::Copy(text.to_owned()));
     }
@@ -443,6 +450,18 @@ impl UiPlatform for ShellPlatform {
         let (reply, outcome) = flume::bounded(1);
         self.send(Command::Open { kind, reply });
         outcome
+    }
+}
+
+/// Open the share sheet with `request`.
+fn share(runtime: &Arc<Runtime>, request: istmo_share::ShareRequest) {
+    match istmo_share::ShareClient::from_runtime(runtime) {
+        Ok(client) => {
+            if let Err(err) = block_on(client.share(request)) {
+                log::warn!("the share sheet did not open: {err}");
+            }
+        }
+        Err(err) => log::warn!("no share sheet: {err}"),
     }
 }
 

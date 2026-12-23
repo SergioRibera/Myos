@@ -271,7 +271,8 @@ impl Component for RoutinesScreen {
         if class == ui::WidthClass::Compact {
             return page(vec![RoutineList { wide: false }.into_element()]);
         }
-        super::routine_editor::RoutinesDesk.into_element()
+        super::routine_editor::RoutinesDesk(super::routine_editor::DeskMode::Personal)
+            .into_element()
     }
 }
 

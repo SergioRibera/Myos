@@ -455,6 +455,22 @@ impl<B: Backend> Pro<B> {
         )
     }
 
+    /// Send a nutrition plan written for `client` (DP3's "Guardar y
+    /// enviar"): it never becomes a plan of the professional's own.
+    pub fn send_nutrition_plan(
+        &self,
+        client: Uuid,
+        name: String,
+        content: &myos_core::nutrition::PlanContent,
+    ) -> Result<DeliveryInfo, AppError> {
+        content
+            .validate()
+            .map_err(|_| AppError::Invalid { field: "plan" })?;
+        let bytes = myos_store::transfer::plan_to_bytes(content)
+            .map_err(|source| AppError::store("encode plan", source))?;
+        self.send(client, DeliveryKind::NutritionPlan, name, bytes)
+    }
+
     /// Propose a periodization.
     pub fn send_periodization(
         &self,
@@ -625,14 +641,13 @@ impl<B: Backend> Pro<B> {
 
     /// Mail one invitation per row of an imported file (D4's "Importar"),
     /// each asking for `categories`; the server mails the link and code in
-    /// `language` and keeps no address.
+    /// the app's language and keeps no address.
     pub fn email_invites(
         &self,
         rows: &[ImportRow],
         categories: Vec<GrantCategory>,
         cycle_level: Option<CycleLevel>,
         org: Option<Uuid>,
-        language: &str,
     ) -> Result<myos_api::links::EmailInvitesSent, AppError> {
         let request = myos_api::links::EmailInvites {
             invite: CreateClientInvite {
@@ -641,7 +656,7 @@ impl<B: Backend> Pro<B> {
                 cycle_level,
                 expires_in_hours: myos_api::orgs::INVITE_HOURS_MAX.min(7 * 24),
             },
-            language: Some(language.to_owned()),
+            language: Some(self.core.language()),
             recipients: rows
                 .iter()
                 .map(|row| myos_api::links::EmailRecipient {

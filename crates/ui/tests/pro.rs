@@ -47,6 +47,8 @@ struct State {
     sofia_stopped: bool,
     org: bool,
     failing: bool,
+    /// Deliveries the professional sent.
+    sent: Vec<myos_api::deliveries::DeliveryInfo>,
 }
 
 fn grant(category: GrantCategory) -> GrantInfo {
@@ -75,7 +77,7 @@ fn entry(client: u128, name: &str, ended: bool, summary: Option<ClientSummary>) 
             grants: if ended {
                 Vec::new()
             } else {
-                vec![grant(GrantCategory::Training)]
+                vec![grant(GrantCategory::Training), grant(GrantCategory::Diet)]
             },
             client_name: Some(name.into()),
             requests: Vec::new(),
@@ -249,6 +251,36 @@ fn reply(state: &mut State, request: &Request) -> Reply {
         ("GET", path) if path == format!("{org_path}/invites") => {
             json(&Vec::<myos_api::orgs::InviteInfo>::new())
         }
+        ("GET", path) if path == format!("{org_path}/dashboard") => json(&dashboard()),
+        ("GET", "/v1/deliveries") => json(&state.sent),
+        ("POST", path) if path.ends_with("/deliveries") => {
+            let request: myos_api::deliveries::CreateDelivery = request.json();
+            let client = path
+                .trim_start_matches("/v1/pro/clients/")
+                .trim_end_matches("/deliveries")
+                .parse()
+                .expect("a client id");
+            let info = delivered(client, &request, state.sent.len());
+            state.sent.push(info.clone());
+            json(&info)
+        }
+        ("POST", "/v1/pro/client-invites/email") => {
+            let request: myos_api::links::EmailInvites = request.json();
+            json(&myos_api::links::EmailInvitesSent {
+                results: request
+                    .recipients
+                    .iter()
+                    .enumerate()
+                    .map(|(at, _)| {
+                        if at == 0 {
+                            Err(myos_api::links::EmailInviteFailure::InvalidAddress)
+                        } else {
+                            Ok(uuid::Uuid::from_u128(0x200 + at as u128))
+                        }
+                    })
+                    .collect(),
+            })
+        }
         ("GET", path) if path == format!("{org_path}/metrics") => json(&OrgMetrics {
             members: 2,
             clients: 2,
@@ -308,6 +340,145 @@ fn ready(profile: bool, clients: bool) -> State {
         sofia_stopped: false,
         org: true,
         failing: false,
+        sent: vec![report_to_sofia()],
+    }
+}
+
+/// A delivery as the server answers it.
+fn delivered(
+    client: uuid::Uuid,
+    request: &myos_api::deliveries::CreateDelivery,
+    at: usize,
+) -> myos_api::deliveries::DeliveryInfo {
+    myos_api::deliveries::DeliveryInfo {
+        id: uuid::Uuid::from_u128(0x300 + at as u128),
+        professional_id: uuid::Uuid::from_u128(8),
+        client_id: client,
+        kind: request.kind,
+        title: request.title.clone(),
+        content: request.content.clone(),
+        about_entity: request.about_entity,
+        about_id: request.about_id,
+        follow: request.follow,
+        deliver_at_ms: request.deliver_at_ms,
+        state: myos_api::deliveries::DeliveryState::Pending,
+        created_at_ms: 1_794_990_000_000,
+        answered_at_ms: None,
+    }
+}
+
+/// The report sent to Sofía last month.
+fn report_to_sofia() -> myos_api::deliveries::DeliveryInfo {
+    let report = myos_api::report::Report {
+        version: myos_api::report::REPORT_VERSION,
+        first_day: 20_730,
+        last_day: 20_759,
+        professional_name: "Martina Ruiz".into(),
+        org_name: Some("FitBox".into()),
+        client_name: Some("Sofía Acosta".into()),
+        sections: vec![
+            myos_api::report::ReportSection::Map {
+                cells: vec![
+                    MapCell {
+                        muscle: 1_100,
+                        level: 3,
+                    },
+                    MapCell {
+                        muscle: 1_400,
+                        level: 1,
+                    },
+                ],
+            },
+            myos_api::report::ReportSection::Strength {
+                lifts: vec![myos_api::report::LiftChange {
+                    name: "Sentadilla".into(),
+                    start_g: Some(100_000),
+                    end_g: Some(106_000),
+                }],
+            },
+            myos_api::report::ReportSection::Adherence {
+                sessions: 12,
+                planned_days: Some(16),
+                sets_bp: Some(8_100),
+            },
+            myos_api::report::ReportSection::Body {
+                start_g: Some(64_000),
+                end_g: Some(63_200),
+            },
+        ],
+        comments: vec![myos_api::report::ReportComment {
+            heading: "Lo que vimos".into(),
+            body: "Fuerza en alza en tren superior.".into(),
+        }],
+    };
+    let mut info = delivered(
+        uuid::Uuid::from_u128(SOFIA),
+        &myos_api::deliveries::CreateDelivery {
+            kind: myos_api::deliveries::DeliveryKind::Report,
+            title: "Informe de progreso".into(),
+            content: Bytes(report.to_bytes().expect("a report")),
+            about_entity: None,
+            about_id: None,
+            follow: false,
+            deliver_at_ms: None,
+        },
+        99,
+    );
+    info.state = myos_api::deliveries::DeliveryState::Accepted;
+    info
+}
+
+/// DP5's numbers.
+fn dashboard() -> myos_api::orgs::OrgDashboard {
+    myos_api::orgs::OrgDashboard {
+        active_clients: 186,
+        active_clients_before: 174,
+        range_days: 90,
+        retention_bp: Some(7_400),
+        retention_before_bp: Some(6_900),
+        adherence_bp: Some(7_800),
+        adherence_before_bp: Some(7_400),
+        at_risk: 14,
+        cohorts: (0..5)
+            .map(|month| myos_api::orgs::Cohort {
+                month_day: 20_605 + month * 30,
+                size: 20,
+                kept_bp: [10_000_u32, 8_600, 7_800, 7_100]
+                    .into_iter()
+                    .take(usize::try_from(4 - month.min(3)).unwrap_or(1))
+                    .collect(),
+            })
+            .collect(),
+        kinds: vec![
+            myos_api::orgs::KindShare {
+                kind: 1,
+                clients: 115,
+            },
+            myos_api::orgs::KindShare {
+                kind: 2,
+                clients: 39,
+            },
+        ],
+        trainers: vec![myos_api::orgs::TrainerRow {
+            user_id: uuid::Uuid::from_u128(8),
+            display_name: Some("Martina Ruiz".into()),
+            kind: Some(ProfessionalKind::Trainer),
+            site_id: Some(uuid::Uuid::from_u128(0x61)),
+            clients: 42,
+            adherence_bp: Some(7_800),
+            alerts: 5,
+            deliveries_30d: 12,
+            response_ms: Some(4 * 3_600_000),
+        }],
+        sites: vec![myos_api::orgs::SiteCount {
+            site_id: uuid::Uuid::from_u128(0x61),
+            clients: 42,
+        }],
+        clients_seen: 186,
+        imbalances: vec![myos_api::orgs::RuleShare {
+            rule: 6,
+            clients: 76,
+        }],
     }
 }
 
@@ -344,6 +515,17 @@ fn press(test: &mut TestingRunner, label: &str) {
     }
     let texts = test.find_many(|node, _| node.text());
     let at = test.query(&find::text(label)).all().first().map_or_else(
+        || panic!("{label:?} is on screen: {texts:?}"),
+        freya_testing::TestingNode::center,
+    );
+    test.click_at(at);
+    settle(test);
+}
+
+/// Press the last `label` on screen (a tab named like a sidebar entry).
+fn press_last(test: &mut TestingRunner, label: &str) {
+    let texts = test.find_many(|node, _| node.text());
+    let at = test.query(&find::text(label)).all().last().map_or_else(
         || panic!("{label:?} is on screen: {texts:?}"),
         freya_testing::TestingNode::center,
     );
@@ -503,6 +685,154 @@ fn clients_are_listed_opened_asked_and_archived() {
 }
 
 #[test]
+fn a_routine_is_assigned_to_a_client_from_the_library() {
+    let (harness, server, _state, _) = panel("pro-assign", ready(true, true), false);
+    harness
+        .core
+        .training()
+        .create_routine("Fuerza 4 días", &support::own_routine())
+        .expect("a routine of the library");
+    let mut test = desktop(&harness);
+    press(&mut test, "Routines");
+    press(&mut test, "Fuerza 4 días");
+    expect(&test, "Assign to", "DP2's pane beside the editor");
+    expect(&test, "Follow my changes", "how it arrives");
+    press(&mut test, "Sofía Acosta");
+    press(&mut test, "Fixed copy");
+    snap(&mut test, "pro-assign");
+    press(&mut test, "Assign to 1 client");
+    let sent = server.requests(
+        "POST",
+        &format!(
+            "/v1/pro/clients/{}/deliveries",
+            uuid::Uuid::from_u128(SOFIA)
+        ),
+    );
+    assert_eq!(sent.len(), 1, "one delivery for the client picked");
+    let request: myos_api::deliveries::CreateDelivery = sent[0].json();
+    assert_eq!(request.kind, myos_api::deliveries::DeliveryKind::Routine);
+    assert!(!request.follow, "a fixed copy");
+    assert!(
+        request.about_id.is_some(),
+        "it names the routine it came from"
+    );
+    settle(&mut test);
+    expect(&test, "Assigned to 1 client", "the pane says so");
+}
+
+#[test]
+fn d3_assigns_and_lists_reports_and_dp4_composes_one() {
+    let (harness, _server, _state, _) = panel("pro-d3-tools", ready(true, true), false);
+    let mut test = desktop(&harness);
+    press(&mut test, "Sofía Acosta");
+    expect(&test, "Assign routine", "D3's header button");
+    press_last(&mut test, "Reports");
+    expect(&test, "Reports sent", "D3's Reportes tab");
+    expect(&test, "Informe de progreso", "the report sent last month");
+    snap(&mut test, "pro-d3-reports");
+    press(&mut test, "New report");
+    expect(&test, "Set up", "DP4 for Sofía");
+    expect(&test, "not shared", "body is not shared, so not offered");
+    snap(&mut test, "pro-dp4-composer");
+}
+
+#[test]
+fn gym_metrics_show_the_dashboard_and_the_period() {
+    let (harness, server, _state, _) = panel("pro-metrics", ready(true, true), false);
+    let mut test = desktop(&harness);
+    press(&mut test, "Gym metrics");
+    expect(&test, "186", "active clients");
+    expect(&test, "+12 vs. 90 days ago", "against the period before");
+    expect(&test, "4 h", "the trainer's response time");
+    expect(
+        &test,
+        "Most common imbalance: push over pull (41% of clients).",
+        "the rule behind the imbalances",
+    );
+    press(&mut test, "last 30 days");
+    assert!(
+        server
+            .requests(
+                "GET",
+                &format!("/v1/orgs/{}/dashboard", uuid::Uuid::from_u128(ORG))
+            )
+            .iter()
+            .any(|request| request.query.contains("days=30")),
+        "the period is asked for"
+    );
+}
+
+#[test]
+fn a_csv_of_clients_is_mailed_their_invitations() {
+    let (harness, server, _state, _) = panel("pro-import", ready(true, true), false);
+    harness
+        .recorder
+        .queue_open(myos_ui::platform::OpenOutcome::Opened(
+            b"nombre;correo\nAna;ana@example.com\nLeo;leo@example.com\n".to_vec(),
+        ));
+    let mut test = desktop(&harness);
+    press(&mut test, "Invite client");
+    press(&mut test, "Import");
+    press(&mut test, "Choose a CSV");
+    settle(&mut test);
+    expect(&test, "2 clients read", "both rows");
+    press(&mut test, "Send 2 invitations");
+    let sent: myos_api::links::EmailInvites =
+        server.requests("POST", "/v1/pro/client-invites/email")[0].json();
+    assert_eq!(sent.recipients.len(), 2);
+    assert_eq!(sent.recipients[0].name.as_deref(), Some("Ana"));
+    settle(&mut test);
+    expect(&test, "1 invitation sent", "what went");
+    expect(&test, "1 addresses are not valid", "and what did not");
+    snap(&mut test, "pro-import-sent");
+}
+
+#[test]
+fn a_client_reads_a_report_and_shares_it() {
+    let (harness, _server, state, _) = panel("pro-report-read", ready(true, false), false);
+    harness
+        .core
+        .settings()
+        .set_panel_mode(PanelMode::Personal)
+        .expect("personal");
+    // The fake answers the client with the report as received.
+    let mut report = report_to_sofia();
+    report.client_id = uuid::Uuid::from_u128(8);
+    report.state = myos_api::deliveries::DeliveryState::Pending;
+    let id = report.id;
+    state.lock().expect("lock").sent = vec![report];
+    let mut nav = Nav::default();
+    nav.push(myos_ui::nav::Route::Report(id));
+    for (name, environment, size) in [
+        ("pro-report-client-phone", support::phone(1.), (390., 1400.)),
+        (
+            "pro-report-client-desktop",
+            support::desktop(),
+            (1440., 1100.),
+        ),
+    ] {
+        let mut environment = environment;
+        environment.reduced_motion = true;
+        let mut test = support::window(&harness, nav.clone(), environment, size);
+        settle(&mut test);
+        expect(&test, "Progress report · Sofía Acosta", "the document");
+        expect(&test, "+6%", "the lift's change");
+        expect(&test, "Lo que vimos", "the professional's comments");
+        snap(&mut test, name);
+    }
+    let mut environment = support::phone(1.);
+    environment.reduced_motion = true;
+    let mut test = support::window(&harness, nav, environment, (390., 1400.));
+    settle(&mut test);
+    press(&mut test, "Share");
+    assert!(harness.recorder.calls().iter().any(|call| matches!(
+        call,
+        myos_ui::platform::Recorded::SharedText(subject, body)
+            if subject == "Progress report · Sofía Acosta" && body.contains("Sentadilla")
+    )));
+}
+
+#[test]
 fn alerts_and_the_organization() {
     let (harness, _server, _state, _) = panel("pro-alerts", ready(true, true), false);
     let mut test = desktop(&harness);
@@ -533,6 +863,29 @@ fn every_state_of_the_panel() {
             &["Lucía Fernández"][..],
         ),
         ("pro-dp1", ready(true, true), &["Alerts"][..]),
+        ("pro-dp2", ready(true, true), &["Routines"][..]),
+        (
+            "pro-dp3",
+            ready(true, true),
+            &["Organization", "Nutrition plans"][..],
+        ),
+        (
+            "pro-dp3-client",
+            ready(true, true),
+            &["Organization", "Nutrition plans", "Sofía Acosta"][..],
+        ),
+        ("pro-dp4", ready(true, true), &["Reports"][..]),
+        (
+            "pro-dp5",
+            ready(true, true),
+            &["Organization", "Gym metrics"][..],
+        ),
+        ("pro-d4-invite", ready(true, true), &["Invite client"][..]),
+        (
+            "pro-d4-import",
+            ready(true, true),
+            &["Invite client", "Import"][..],
+        ),
         ("pro-dp6", ready(true, true), &["Organization"][..]),
         (
             "pro-dp6-none",

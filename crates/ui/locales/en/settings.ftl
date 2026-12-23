@@ -547,3 +547,10 @@ settings-pro-request-decline = Not now
 settings-pro-request-cycle = Asks to also see your cycle. Choose how much:
 settings-pro-request-cycle-limited = Only the day's state (usual, period, period expected) and how it weighs on training. No dates, symptoms or forecast.
 settings-pro-request-cycle-full = Your periods' dates, day logs with symptoms, and the forecast with the estimated fertile window.
+
+# Panel mode and reports received
+settings-panel-mode = Professional panel
+settings-panel-mode-detail = This window shows your clients instead of your own training; the sidebar switches it too.
+settings-reports = Reports
+settings-report-from = Report from { $name }
+settings-report-new = New

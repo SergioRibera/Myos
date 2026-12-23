@@ -26,6 +26,7 @@ pub mod professionals;
 pub mod progress;
 pub mod projection;
 pub mod register;
+pub mod report;
 pub mod routine_editor;
 pub mod routine_share;
 pub mod routines;
@@ -98,6 +99,7 @@ pub fn route(route: &Route) -> Element {
         Route::Cycle => cycle::CycleScreen.into_element(),
         Route::CheckIns => check_in::CheckInsScreen.into_element(),
         Route::Import => import::ImportScreen.into_element(),
+        Route::Report(id) => report::ReportScreen(*id).into_element(),
         Route::Calibration(id) => rect()
             .width(Size::fill())
             .height(Size::fill())

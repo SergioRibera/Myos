@@ -297,7 +297,8 @@ impl Component for InvitationLink {
         // shared); cycle data is its own switch, off until turned on.
         let mut declined = use_state(Vec::<GrantCategory>::new);
         let mut cycle_on = use_state(|| false);
-        let client_name = use_state(String::new);
+        let mut client_name = use_state(String::new);
+        let mut named = use_state(|| false);
         // The preview travels with the invitation it was read for:
         // accepting sends that invitation with the choices made over it.
         let read = |core: &Core, link: String| {
@@ -317,6 +318,36 @@ impl Component for InvitationLink {
                 load(&core, &slot, move |core| read(core, link));
             }
         };
+        // A mailed invitation offers the name the professional gave: the
+        // field starts with it, the client may change it.
+        use_side_effect(move || {
+            let offered = preview.read().data().and_then(
+                |(_, preview): &(String, myos_api::links::LinkPreview)| {
+                    preview.suggested_name.clone()
+                },
+            );
+            if let Some(offered) = offered
+                && !*named.peek()
+            {
+                named.set(true);
+                client_name.set(offered);
+            }
+        });
+        // A mailed invitation offers the name the professional gave: the
+        // field starts with it, the client may change it.
+        use_side_effect(move || {
+            let offered = preview.read().data().and_then(
+                |(_, preview): &(String, myos_api::links::LinkPreview)| {
+                    preview.suggested_name.clone()
+                },
+            );
+            if let Some(offered) = offered
+                && !*named.peek()
+            {
+                named.set(true);
+                client_name.set(offered);
+            }
+        });
         let remote = preview.read().clone();
         if let Some(state) = remote_state(&remote, retry) {
             return state;

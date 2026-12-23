@@ -547,3 +547,10 @@ settings-pro-request-decline = Ahora no
 settings-pro-request-cycle = Pide ver también tu ciclo. Elige cuánto:
 settings-pro-request-cycle-limited = Solo el estado del día (habitual, menstruación, menstruación esperada) y cómo pesa en el entrenamiento. Sin fechas, síntomas ni pronóstico.
 settings-pro-request-cycle-full = Las fechas de tus menstruaciones, los registros diarios con síntomas y el pronóstico con la ventana fértil estimada.
+
+# Modo panel y reportes recibidos
+settings-panel-mode = Panel profesional
+settings-panel-mode-detail = Esta ventana muestra a tus clientes en lugar de tu entrenamiento; también se cambia desde la barra lateral.
+settings-reports = Reportes
+settings-report-from = Reporte de { $name }
+settings-report-new = Nuevo

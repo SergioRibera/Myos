@@ -454,7 +454,7 @@ const WEEKDAYS: [jiff::civil::Weekday; 7] = [
 
 /// The editor's "Por día de la semana": off, the day type follows whether
 /// a session was logged; on, each weekday is a day type or free.
-fn week_form(current: &PlanForm, mut form: State<PlanForm>) -> Element {
+pub(crate) fn week_form(current: &PlanForm, mut form: State<PlanForm>) -> Element {
     let group = ui::ListGroup::new().row(
         ui::ListRow::new(common::t("diet-plan-by-weekday"))
             .subtitle(common::t(if current.split() {
@@ -666,13 +666,13 @@ fn day_body(overline: String, day: &WeekDayPlan, units: Units) -> Element {
 
 /// A day type being written.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct DayForm {
-    kind: DayKind,
+pub(crate) struct DayForm {
+    pub(crate) kind: DayKind,
     energy: String,
     protein: String,
     carbs: String,
     fat: String,
-    meals: Vec<PlannedMeal>,
+    pub(crate) meals: Vec<PlannedMeal>,
 }
 
 fn number_text(value: Option<u32>) -> String {
@@ -699,7 +699,7 @@ impl DayForm {
         }
     }
 
-    fn day(&self) -> Result<DayPlan, ()> {
+    pub(crate) fn day(&self) -> Result<DayPlan, ()> {
         Ok(DayPlan {
             kind: self.kind,
             targets: DayTargets {
@@ -733,23 +733,36 @@ fn starting_meals() -> Vec<PlannedMeal> {
 
 /// The user's plan being written.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct PlanForm {
+pub(crate) struct PlanForm {
     plan: Option<myos_core::nutrition::NutritionPlanId>,
-    name: String,
+    pub(crate) name: String,
     saved_name: String,
-    days: Vec<DayForm>,
+    pub(crate) days: Vec<DayForm>,
     /// The weekday each day type falls on (`None`: by whether a session
     /// was logged).
-    schedule: Option<WeekSchedule>,
-    /// Kept as saved: the own editor does not change swap groups.
-    swaps: Vec<myos_core::nutrition::SwapGroup>,
-    day: usize,
-    adding: Option<usize>,
-    tried: bool,
+    pub(crate) schedule: Option<WeekSchedule>,
+    /// Kept as saved by the own editor; a professional's (DP3) edits them.
+    pub(crate) swaps: Vec<myos_core::nutrition::SwapGroup>,
+    pub(crate) day: usize,
+    pub(crate) adding: Option<usize>,
+    pub(crate) tried: bool,
 }
 
 impl PlanForm {
-    fn new() -> Self {
+    /// A plan written for someone else (DP3), from `content` when there is
+    /// one.
+    pub(crate) fn for_client(name: &str, content: Option<&PlanContent>) -> Self {
+        let mut form = Self::new();
+        name.clone_into(&mut form.name);
+        if let Some(content) = content {
+            form.days = content.days.iter().map(DayForm::of).collect();
+            form.schedule = content.schedule;
+            form.swaps.clone_from(&content.swaps);
+        }
+        form
+    }
+
+    pub(crate) fn new() -> Self {
         Self {
             plan: None,
             name: common::t("diet-plan-own-name"),
@@ -784,12 +797,12 @@ impl PlanForm {
         }
     }
 
-    const fn split(&self) -> bool {
+    pub(crate) const fn split(&self) -> bool {
         self.days.len() > 1
     }
 
     /// One plan for every day, or training and rest days apart.
-    fn set_split(&mut self, split: bool) {
+    pub(crate) fn set_split(&mut self, split: bool) {
         if split == self.split() {
             return;
         }
@@ -844,7 +857,7 @@ impl PlanForm {
         }
     }
 
-    fn content(&self) -> Result<PlanContent, ()> {
+    pub(crate) fn content(&self) -> Result<PlanContent, ()> {
         Ok(PlanContent {
             days: self
                 .days
@@ -1054,7 +1067,12 @@ impl Component for PlanEditor {
     }
 }
 
-fn targets_form(day: &DayForm, index: usize, tried: bool, form: State<PlanForm>) -> Element {
+pub(crate) fn targets_form(
+    day: &DayForm,
+    index: usize,
+    tried: bool,
+    form: State<PlanForm>,
+) -> Element {
     #[derive(Clone, Copy)]
     enum Target {
         Energy,
@@ -1138,7 +1156,7 @@ impl Component for TargetField {
     clippy::too_many_arguments,
     reason = "one meal of the form with its search"
 )]
-fn meal_form(
+pub(crate) fn meal_form(
     meal: &PlannedMeal,
     day: usize,
     index: usize,

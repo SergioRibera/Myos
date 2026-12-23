@@ -43,7 +43,7 @@ the keyboard ring.
 | `SearchField` | placeholder, shortcut hint while empty (a `KeyCap`, inset like the magnifier), clear button once typed, outlined, focused, focused on show (`auto_focus`, the search sheet) |
 | `KeyCap` | a key or shortcut as printed on the keys (`⌘K`, `Ctrl+K`, `Esc`, `1 – 9`): small text in a hairline box |
 | `NumberPicker` (dias-semana) | a count on a round track (days per week): Penpot's 56 px track, 4 px inset, 48 px circles, the chosen one in the ink color; circles grow with the text and flow into balanced rows when they no longer fit (`tests/number_picker.rs`); pressed, focus, radio-group semantics |
-| `SegmentedControl` | Soft (mobile) and Strong (B2B site filter); three or more options stack one a row above 150 % text |
+| `SegmentedControl` | Soft (mobile) and Strong (B2B site filter); three or more options stack one a row above 150 % text ; `disabled(index)` shows an option not offered yet (N2's "Foto · pronto": dimmed, never pressed or focused) |
 | `NumberStepper` | set logging (PESO / REPS): value, unit, at min / at max |
 | `Stepper` (Stepper) | compact − value +, at min / max |
 | `ScaleSelector` | how a session felt, RIR; none or one selected. One row of equal pills (Penpot `sensacion / …`, 82 px at 390 px); it measures its width and its widest label (an invisible probe) and flows into the fewest balanced rows where every label fits its pill, never an ellipsis (`tests/scale_selector.rs`) |
@@ -76,7 +76,7 @@ controls grow with the text size (`TextRole::control_height`).
 | --- | --- |
 | `SectionHeader` | overline with optional action |
 | `ListGroup` | rows on one surface with inset separators |
-| `ListRow` | leading Icon / Tile / Avatar / Element · subtitle · value · trailing Chevron / Switch / Check / Element · selected · destructive · disabled · pressed, focus · compact density |
+| `ListRow` | leading Icon / Tile / Avatar / Element / Check (a square checkbox the row toggles, DP2 and DP4) · subtitle · value · trailing Chevron / Switch / Check / Element · selected · destructive · disabled · pressed, focus · compact density ; `subtitle_signal` colors the subtitle (a reason the row is disabled: "no comparte entreno") |
 | `StatCard` | Regular (KPI) and Small (session summary); delta with `Signal`; outlined |
 | `Card` | filled or outlined; `on_press` makes the whole card a button (pressed fill, focus ring, button role): a card that opens what it summarizes |
 | `SetTable`, `SetColumns`, `SetRow` (tabla-series, Fila de serie) | Hecha, Activa, Pendiente · with reps, or one result column spanning load and reps. See below |

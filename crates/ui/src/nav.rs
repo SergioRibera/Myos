@@ -209,6 +209,8 @@ pub enum Route {
     /// Workout history from another app's file (the file in
     /// [`Nav::import`]).
     Import,
+    /// A professional's report the user received.
+    Report(uuid::Uuid),
 }
 
 impl Route {
@@ -251,6 +253,7 @@ impl Route {
             Self::Cycle => "cycle".to_owned(),
             Self::CheckIns => "checkins".to_owned(),
             Self::Import => "import".to_owned(),
+            Self::Report(id) => format!("report:{id}"),
 
             Self::Routines => "routines".to_owned(),
             Self::RoutineEditor(None) => "routine:new".to_owned(),
@@ -304,6 +307,7 @@ impl Route {
             "cycle" => Self::Cycle,
             "checkins" => Self::CheckIns,
             "import" => Self::Import,
+            "report" => Self::Report(rest.parse().ok()?),
             "routines" => Self::Routines,
             "routine" if rest == "new" => Self::RoutineEditor(None),
             "routine" => {

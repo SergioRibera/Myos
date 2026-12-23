@@ -51,11 +51,17 @@ pro-invite-once = El enlace sirve una vez y durante 3 días. Crea otro para cada
 pro-first-title = Invita a tu primer cliente
 pro-first-body = Tu cliente instala Myos, acepta la invitación y elige qué compartir: entrenamiento, cuerpo o dieta. Verás su mapa muscular, cumplimiento y alertas.
 pro-figure-adherence = Adherencia media
-pro-figure-adherence-note = rutina de esta semana
+pro-figure-adherence-note = últimas 4 semanas
 pro-figure-trained = Entrenaron esta semana
 pro-figure-trained-note = { $count } sin registrar
 pro-figure-alerts = Alertas activas
+pro-figure-alerts-new = { $count ->
+    [one] 1 nueva hoy
+   *[other] { $count } nuevas hoy
+}
 pro-figure-alerts-note = en { $count } clientes
+pro-figure-adherence-up = +{ $count } pts vs. mes anterior
+pro-figure-adherence-down = −{ $count } pts vs. mes anterior
 pro-figure-expiring = Accesos vencen pronto
 pro-figure-expiring-note = en los próximos 7 días
 pro-filter-all = Todos { $count }
@@ -164,3 +170,285 @@ pro-perm-manage = Gestionar sedes y el nombre
 pro-perm-invite = Invitar entrenadores
 pro-perm-admins = Invitar admins
 pro-perm-metrics = Ver métricas del gimnasio
+
+# DP2: rutinas y asignación
+pro-nav-routines = Rutinas
+pro-desk-assign = Asignar
+pro-desk-exercises = Ejercicios
+pro-assign-clients = Asignar a clientes
+pro-routine-meta = Plantilla de { $owner } · usada por { $count ->
+    [one] 1 cliente
+   *[other] { $count } clientes
+} · v{ $version }
+pro-assign-title = Asignar a
+pro-assign-back = Volver a la rutina
+pro-assign-search = Buscar cliente
+pro-assign-no-clients = Ningún cliente comparte su entrenamiento todavía.
+pro-assign-no-training = no comparte entreno
+pro-assign-has-it = ya la tiene
+pro-assign-how = Cómo llega
+pro-assign-follow = Seguir mis cambios
+pro-assign-follow-detail = Les llegan las nuevas versiones
+pro-assign-copy = Copia fija
+pro-assign-copy-detail = No cambia si edito
+pro-assign-start = Empieza
+pro-assign-today = Hoy
+pro-assign-save-first = Guarda la rutina para asignarla: les llega la versión guardada.
+pro-assign-send = { $count ->
+    [one] Asignar a 1 cliente
+   *[other] Asignar a { $count } clientes
+}
+pro-assign-send-none = Asignar
+pro-assign-sent = { $count ->
+    [one] Asignada a 1 cliente
+   *[other] Asignada a { $count } clientes
+}
+pro-assign-failed = No se asignó a { $names }: ya no comparten su entrenamiento o falló la conexión.
+
+# Navegación
+pro-nav-plans = Planes nutricionales
+pro-nav-reports = Reportes
+pro-nav-metrics = Métricas del gimnasio
+pro-tab-reports = Reportes
+pro-assign-routine = Asignar rutina
+
+# D3: plan vs. realizado
+pro-grid-title = Plan vs. realizado
+pro-grid-routine = Rutina “{ $name }”
+pro-grid-routine-done = Rutina “{ $name }” · { $percent } cumplido
+pro-grid-no-routine = Todavía no sigue una rutina: se ven solo los días entrenados.
+pro-grid-in-order = Esta rutina se sigue en orden, no por día de la semana: no se puede saber qué día faltó.
+pro-grid-this-week = Esta
+pro-grid-weeks-ago = S-{ $count }
+pro-grid-done = Hecho
+pro-grid-partial = Parcial
+pro-grid-missed = Faltó
+pro-grid-planned = Plan
+
+# DP1: detalle de la alerta
+pro-alerts-subtitle-new = { $count } activas · { $new ->
+    [one] 1 nueva hoy
+   *[other] { $new } nuevas hoy
+}
+pro-alerts-back = Todas las alertas
+pro-alert-range = { $min }–{ $upper } series eq.
+pro-alert-volume = { $sets } / { $range }
+pro-advice-title = Sugerencias para su plan
+pro-advice-none = Su análisis no sugiere nada para agregar esta semana.
+pro-advice-add = Agregar { $exercise } al { $day }
+pro-advice-sets = +{ $count } series
+pro-advice-sets-muscle = +{ $count } series de { $muscle }
+pro-advice-apply = Aplicar
+pro-advice-sent = Enviada
+pro-advice-note = Aplicar le envía su rutina con el cambio; la acepta en su app.
+pro-alert-open = Abrir cliente
+pro-alert-write = Escribir a { $name }
+pro-alert-write-placeholder = Un mensaje para { $name }…
+pro-alert-send = Enviar
+pro-alert-sent = Enviado: le llega a su app.
+
+# D4: código e importación
+pro-invite-way-link = Enlace y código
+pro-invite-way-import = Importar
+pro-invite-code-detail = Código para escribir en la app del cliente
+pro-invite-copy-code = Copiar
+pro-invite-code-copied = Código copiado
+pro-import-title = Importar
+pro-import-body = Sube un CSV con nombre y email: cada cliente recibe una invitación por correo con su enlace y su código.
+pro-import-pick = Elegir un CSV
+pro-import-read = { $count ->
+    [one] 1 cliente leído
+   *[other] { $count } clientes leídos
+}
+pro-import-rejected = { $count ->
+    [one] Se saltó 1 línea sin dirección
+   *[other] Se saltaron { $count } líneas sin dirección
+}
+pro-import-more = y { $count } más
+pro-import-over = { $count } más quedaron afuera: hasta 50 por importación.
+pro-import-send = { $count ->
+    [one] Enviar 1 invitación
+   *[other] Enviar { $count } invitaciones
+}
+pro-import-sent = { $count ->
+    [one] 1 invitación enviada
+   *[other] { $count } invitaciones enviadas
+}
+pro-import-invalid = { $count } direcciones no son válidas
+pro-import-not-sent = { $count } no se pudieron enviar: prueba más tarde
+pro-import-daily-limit = { $count } superan el límite de hoy de 100 invitaciones por correo
+pro-import-not-text = Ese archivo no es texto: guárdalo como CSV.
+pro-import-empty = No hay direcciones de email en ese archivo.
+pro-import-unavailable = Este dispositivo no puede elegir archivos.
+pro-import-too-large = Ese archivo es demasiado grande.
+pro-import-failed = No se pudo leer el archivo.
+pro-import-privacy = Las direcciones solo se usan para enviar el correo: Myos no guarda ninguna.
+
+# DP3: plan nutricional
+pro-plan-title = { $plan } · { $client }
+pro-plan-meta = { $owner } · plan v{ $version } desde { $day }
+pro-plan-meta-new = { $owner } · plan nuevo
+pro-plan-default-name = Plan nutricional
+pro-plan-send = Guardar y enviar
+pro-plan-sent = Enviado: lo acepta en su app.
+pro-plan-pick-client = Elige un cliente
+pro-plan-no-diet = no comparte dieta
+pro-plan-no-clients = Todavía no tienes clientes.
+pro-plan-empty-title = Elige para quién es el plan
+pro-plan-empty-body = Empieza desde el último plan que le enviaste.
+pro-plan-energy = Calorías
+pro-plan-protein = Proteína
+pro-plan-carbs = Carbos
+pro-plan-fat = Grasas
+pro-plan-per-day = por día
+pro-plan-every-day = todos los días
+pro-plan-on-rest = { $energy } en descanso
+pro-plan-free = libre
+pro-plan-free-cell = libre
+pro-plan-cell-empty = Sin alimentos
+pro-plan-cell-title = { $meal } · { $day }
+pro-plan-cell-kind = { $kind }: los cambios valen para cada día con este tipo
+pro-plan-swaps = Intercambios permitidos
+pro-plan-swap-empty = Todavía sin alimentos
+pro-plan-swap-name = Grupo nuevo (p. ej. Cereales)
+pro-plan-swap-new = Grupo
+pro-plan-swap-add-food = Agregar un alimento
+pro-plan-swap-remove = Quitar grupo
+pro-plan-targets-of = Objetivos · { $kind }
+pro-plan-client-note = { $name } lo recibe en su app y lo acepta para seguirlo.
+
+# DP4: reportes
+pro-reports-title = Reportes
+pro-reports-subtitle = Un informe para cada cliente · le llega a su app, donde lo puede compartir
+pro-reports-sent = Enviados
+pro-reports-none = Todavía no enviaste reportes.
+pro-reports-client-title = Reportes enviados
+pro-report-new = Nuevo reporte
+pro-report-configure = Configurar
+pro-report-client = Cliente
+pro-report-pick-client = Elige un cliente
+pro-report-no-clients = Todavía no tienes clientes.
+pro-report-period = Período
+pro-report-period-30 = Últimos 30 días
+pro-report-period-month = Este mes
+pro-report-period-last-month = Mes anterior
+pro-report-period-90 = Últimos 90 días
+pro-report-template = Plantilla
+pro-report-template-monthly = Progreso mensual
+pro-report-template-training = Solo entrenamiento
+pro-report-template-body = Cuerpo y alimentación
+pro-report-sections = Secciones
+pro-report-part-map = Mapa muscular
+pro-report-part-strength = Progresión de fuerza
+pro-report-part-body = Cuerpo y medidas
+pro-report-part-diet = Alimentación
+pro-report-part-adherence = Cumplimiento del plan
+pro-report-part-notes = Notas del entrenador
+pro-report-not-shared = no compartido
+pro-report-seen = Lo que vimos
+pro-report-seen-placeholder = Fuerza en alza…
+pro-report-next = Próximo mes
+pro-report-next-placeholder = Bloque de intensificación…
+pro-report-preview = Vista previa
+pro-report-preview-title = El informe como lo verá
+pro-report-preview-body = Elige el cliente, el período y las secciones, y míralo antes de enviar.
+pro-report-send = Enviar a { $name }
+pro-report-send-none = Enviar
+pro-report-sent = Reporte enviado.
+pro-report-delivery-title = Informe de progreso
+pro-report-unread = sin leer
+pro-report-read = leído
+pro-report-dismissed = descartado
+pro-report-withdrawn = retirado
+
+# DP5: métricas del gimnasio
+pro-metrics-title = Métricas del gimnasio
+pro-metrics-subtitle = { $org } · { $sites ->
+    [one] 1 sede
+   *[other] { $sites } sedes
+} · { $range }
+pro-metrics-all-sites = Todas
+pro-metrics-range-30 = últimos 30 días
+pro-metrics-range-90 = últimos 90 días
+pro-metrics-range-180 = últimos 6 meses
+pro-metrics-range-365 = último año
+pro-metrics-active = Clientes activos
+pro-metrics-active-up = +{ $count } vs. hace { $days } días
+pro-metrics-active-down = −{ $count } vs. hace { $days } días
+pro-metrics-retention = Retención a 90 días
+pro-metrics-retention-young = todavía es pronto
+pro-metrics-adherence = Adherencia media
+pro-metrics-adherence-none = sin rutinas seguidas
+pro-metrics-vs-week = { $delta } vs. semana anterior
+pro-metrics-points-up = +{ $count } pts
+pro-metrics-points-down = −{ $count } pts
+pro-metrics-at-risk = En riesgo de abandono
+pro-metrics-at-risk-note = sin entrenar 7+ días
+pro-metrics-cohorts = Retención por cohorte de alta
+pro-metrics-cohorts-none = Sin clientes nuevos en los últimos cinco meses.
+pro-metrics-month = Mes { $count }
+pro-metrics-kinds = Qué entrenan
+pro-metrics-kinds-none = Nadie comparte su entrenamiento todavía.
+pro-metrics-kind-other = Otro
+pro-metrics-imbalance = Desbalance más común: { $rule } ({ $percent } de los clientes).
+pro-rule-push-pull = empuje > tirón
+pro-rule-vertical = empuje vertical > tirón vertical
+pro-rule-deltoids = deltoides frontal > posterior
+pro-rule-quads = cuádriceps > isquios
+pro-rule-trunk = un lado del tronco sin entrenar
+pro-rule-sides = un lado > el otro
+pro-rule-other = otro
+pro-metrics-trainers = Entrenadores
+pro-metrics-col-trainer = Entrenador
+pro-metrics-col-site = Sede
+pro-metrics-col-clients = Clientes
+pro-metrics-col-adherence = Adherencia
+pro-metrics-col-alerts = Alertas abiertas
+pro-metrics-col-response = Respuesta media
+pro-metrics-no-site = Todas
+pro-metrics-unnamed = Sin nombre
+pro-metrics-trainers-none = Todavía no hay miembros.
+pro-metrics-trainer-line = { $site } · { $clients } clientes · { $adherence } · { $alerts } alertas · { $response }
+pro-metrics-minutes = { $count } min
+pro-metrics-hours = { $count } h
+pro-metrics-days = { $count ->
+    [one] 1 día
+   *[other] { $count } días
+}
+pro-metrics-privacy = Solo cuentas: la adherencia y los desbalances cuentan solo para clientes que comparten su entrenamiento con su entrenador, cada alerta solo con su propio permiso.
+
+# Un informe de progreso (cliente y vista previa de DP4)
+report-screen-title = Reporte
+report-title = Informe de progreso
+report-title-for = Informe de progreso · { $name }
+report-line = { $period } · { $count ->
+    [one] 1 sección
+   *[other] { $count } secciones
+}
+report-line-comments = { $period } · solo comentarios
+report-adherence = Cumplimiento
+report-sessions = Sesiones
+report-sessions-of = { $done } ({ $planned } días planeados)
+report-weight = Peso
+report-no-weigh-ins = sin pesajes
+report-diet-days = Días con comidas registradas
+report-diet-energy = Energía media
+report-diet-energy-of = { $kcal } kcal (plan { $target } kcal)
+report-diet-energy-value = { $kcal } kcal
+report-diet-on-plan = Días dentro del plan
+report-disclaimer = Las cifras de carga muscular son estimaciones. Este informe no es consejo médico.
+report-share = Compartir
+report-save-csv = Guardar como CSV
+report-file-name = myos-reporte.csv
+report-saved = Guardado.
+report-save-cancelled = No se guardó.
+report-save-unavailable = Este dispositivo no puede guardar archivos.
+report-save-failed = No se pudo guardar.
+report-unreadable-title = Este reporte no se puede leer
+report-unreadable-body = Lo hizo una versión más nueva de Myos: actualiza la app para leerlo.
+report-gone-title = Este reporte ya no está
+report-gone-body = El profesional lo retiró.
+report-csv-item = Dato
+report-csv-value = Valor
+report-csv-period = Período
+report-csv-professional = Profesional

@@ -27,6 +27,13 @@ use uuid::Uuid;
 
 use super::common;
 use super::settings::{action_error, remote_status};
+
+pub mod alerts;
+pub mod invite;
+pub mod metrics;
+pub mod plans;
+pub mod reports;
+pub mod routines;
 use crate::context::{use_observable, use_shell};
 use crate::platform::Haptic;
 
@@ -39,6 +46,15 @@ pub enum Page {
     Client(Uuid),
     /// DP1: alerts across clients.
     Alerts,
+    /// DP2: the routine library and assignments (a client picked
+    /// beforehand from D3).
+    Routines(Option<Uuid>),
+    /// DP3: a nutrition plan for a client.
+    Plans,
+    /// DP4: reports (a client picked beforehand from D3).
+    Reports(Option<Uuid>),
+    /// DP5: the gym's metrics (owners and admins).
+    Metrics,
     /// DP6: the organization.
     Organization,
 }
@@ -48,7 +64,7 @@ pub enum Page {
 pub struct ProPanel;
 
 /// How a client shows: the name they gave, else "Cliente".
-fn client_name(entry: &ClientEntry) -> String {
+pub(super) fn client_name(entry: &ClientEntry) -> String {
     entry
         .link
         .client_name
@@ -73,7 +89,7 @@ fn goal_name(code: u16) -> Option<String> {
 }
 
 /// An alert in words ("Sin entrenar · 9 días").
-fn alert_text(kind: AlertKind, value: i64) -> String {
+pub(super) fn alert_text(kind: AlertKind, value: i64) -> String {
     match kind {
         AlertKind::NoTraining => t!("pro-alert-no-training", days = value),
         AlertKind::Imbalance => common::t("pro-alert-imbalance"),
@@ -84,7 +100,7 @@ fn alert_text(kind: AlertKind, value: i64) -> String {
 }
 
 /// The signal of an alert: training ones blue (a deficit), the rest coral.
-const fn alert_signal(kind: AlertKind) -> ui::Signal {
+pub(super) const fn alert_signal(kind: AlertKind) -> ui::Signal {
     match kind {
         AlertKind::Imbalance | AlertKind::EffortRising => ui::Signal::Deficit,
         AlertKind::NoTraining | AlertKind::WeightOffTrack | AlertKind::DietOffPlan => {
@@ -138,7 +154,18 @@ impl Component for ProPanel {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
         let core = shell.core().clone();
+        let nav = crate::context::use_nav();
+        let compact = ui::use_width_class() == ui::WidthClass::Compact;
         let mut page = use_state(|| Page::Clients);
+        // The routine editor opens the exercise library as a screen on
+        // narrow windows; in the panel it shows in place of the page.
+        let picking_exercise = nav.read().top().cloned().filter(|route| {
+            matches!(
+                route,
+                crate::nav::Route::Library(crate::nav::LibraryPurpose::PickForRoutine)
+                    | crate::nav::Route::RoutineEditor(_)
+            )
+        });
         let (profile_slot, profile) = use_observable(|| Observable::new(Remote::Idle));
         let (orgs_slot, orgs) =
             use_observable(|| Observable::new(Remote::<Vec<Organization>>::Idle));
@@ -173,14 +200,56 @@ impl Component for ProPanel {
                     .into_element(),
                     Page::Client(client) => ClientPage { client, page }.into_element(),
                     Page::Alerts => AlertsPage { page }.into_element(),
+                    Page::Plans => plans::PlansPage.into_element(),
+                    Page::Reports(client) => reports::ReportsPage { client }.into_element(),
+                    Page::Metrics => match org.clone() {
+                        Some(org) => metrics::MetricsPage { org }.into_element(),
+                        None => ClientsPage {
+                            page,
+                            profile,
+                            org: None,
+                        }
+                        .into_element(),
+                    },
+                    Page::Routines(assign_to) => match picking_exercise {
+                        Some(route) => super::route(&route),
+                        None => routines::RoutinesPage { assign_to }.into_element(),
+                    },
                     Page::Organization => {
                         let core = core;
                         let slot = orgs_slot;
-                        OrgPage {
-                            org: org.clone(),
-                            on_changed: EventHandler::new(move |()| core.orgs().load_list(&slot)),
+                        let manages = org
+                            .as_ref()
+                            .is_some_and(|org| matches!(org.role, OrgRole::Owner | OrgRole::Admin));
+                        let mut more = ui::ListGroup::new().row(
+                            ui::ListRow::new(common::t("pro-nav-plans"))
+                                .leading(ui::Leading::Icon(IconName::Apple))
+                                .trailing(ui::Trailing::Chevron)
+                                .on_press(move || page.set(Page::Plans)),
+                        );
+                        if manages {
+                            more = more.row(
+                                ui::ListRow::new(common::t("pro-nav-metrics"))
+                                    .leading(ui::Leading::Icon(IconName::Progress))
+                                    .trailing(ui::Trailing::Chevron)
+                                    .on_press(move || page.set(Page::Metrics)),
+                            );
                         }
-                        .into_element()
+                        rect()
+                            .expanded()
+                            .maybe_child(compact.then(|| {
+                                rect()
+                                    .width(Size::fill())
+                                    .padding((ui::Space::LG, ui::Space::LG, 0., ui::Space::LG))
+                                    .child(ui::SafeArea::new(ui::Edges::TOP).child(more))
+                            }))
+                            .child(OrgPage {
+                                org: org.clone(),
+                                on_changed: EventHandler::new(move |()| {
+                                    core.orgs().load_list(&slot);
+                                }),
+                            })
+                            .into_element()
                     }
                 },
                 Some(None) => {
@@ -210,6 +279,10 @@ impl Component for ProPanel {
         let destinations = [
             (Page::Clients, IconName::Users, "pro-nav-clients"),
             (Page::Alerts, IconName::Alert, "pro-nav-alerts"),
+            (Page::Routines(None), IconName::Dumbbell, "pro-nav-routines"),
+            (Page::Plans, IconName::Apple, "pro-nav-plans"),
+            (Page::Reports(None), IconName::Document, "pro-nav-reports"),
+            (Page::Metrics, IconName::Progress, "pro-nav-metrics"),
             (
                 Page::Organization,
                 IconName::Settings,
@@ -217,15 +290,30 @@ impl Component for ProPanel {
             ),
         ]
         .into_iter()
+        // The gym's metrics are for its owners and admins.
+        .filter(|(target, _, _)| {
+            *target != Page::Metrics
+                || org
+                    .as_ref()
+                    .is_some_and(|org| matches!(org.role, OrgRole::Owner | OrgRole::Admin))
+        })
         .map(|(target, icon, label)| {
             let active = match (target, current) {
-                (Page::Clients, Page::Clients | Page::Client(_)) => true,
+                (Page::Clients, Page::Clients | Page::Client(_))
+                | (Page::Routines(_), Page::Routines(_))
+                | (Page::Reports(_), Page::Reports(_)) => true,
                 (target, current) => target == current,
             };
-            ui::Destination::new(icon, common::t(label))
+            let destination = ui::Destination::new(icon, common::t(label))
                 .active(active)
-                .on_press(move || page.set(target))
-                .in_tab_bar()
+                .on_press(move || page.set(target));
+            // Phones keep five tabs; plans and metrics open from the
+            // organization's page there.
+            if matches!(target, Page::Plans | Page::Metrics) {
+                destination
+            } else {
+                destination.in_tab_bar()
+            }
         })
         .collect::<Vec<_>>();
         let context = org.as_ref().map_or_else(
@@ -496,7 +584,7 @@ impl Component for ClientsPage {
                 .child(invite)
                 .into_element(),
         );
-        let retry_core = core;
+        let retry_core = core.clone();
         let retry_slot = slot;
         if let Some(status) = remote_status(&clients.read(), now, move || {
             retry_core.pro().load_clients(&retry_slot);
@@ -518,14 +606,42 @@ impl Component for ClientsPage {
             return common::page_of(common::GRID_WIDTH, children);
         }
         if !list.is_empty() {
-            // The figures over the live clients.
-            let adherences: Vec<u32> = live
-                .iter()
-                .filter_map(|card| card.entry.summary.as_ref()?.week_adherence_bp)
-                .collect();
-            let mean = (!adherences.is_empty()).then(|| {
-                adherences.iter().map(|bp| u64::from(*bp)).sum::<u64>() / adherences.len() as u64
+            // The figures over the live clients: adherence of the last four
+            // weeks against the four before, from the weeks summaries carry.
+            let mean_of = |pick: fn(&[Option<u32>]) -> &[Option<u32>]| {
+                let means: Vec<u64> = live
+                    .iter()
+                    .filter_map(|card| {
+                        let weeks = pick(&card.entry.summary.as_ref()?.adherence_weeks);
+                        let known: Vec<u64> =
+                            weeks.iter().flatten().map(|bp| u64::from(*bp)).collect();
+                        (!known.is_empty()).then(|| known.iter().sum::<u64>() / known.len() as u64)
+                    })
+                    .collect();
+                (!means.is_empty()).then(|| means.iter().sum::<u64>() / means.len() as u64)
+            };
+            let mean = mean_of(|weeks| last_weeks(weeks, 4));
+            let before = mean_of(|weeks| {
+                let end = weeks.len().saturating_sub(4);
+                weeks.get(end.saturating_sub(4)..end).unwrap_or(&[])
             });
+            let offset = jiff::tz::Offset::from_seconds(i32::from(core.offset_min()) * 60)
+                .unwrap_or(jiff::tz::Offset::UTC);
+            let new_today = live
+                .iter()
+                .flat_map(|card| {
+                    card.entry
+                        .summary
+                        .iter()
+                        .flat_map(|summary| summary.alerts.iter())
+                })
+                .filter(|alert| {
+                    alert
+                        .since_ms
+                        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+                        .is_some_and(|at| offset.to_datetime(at).date() == today)
+                })
+                .count();
             let week_start = myos_core::volume::DaySpan::iso_week(today).first();
             let trained = live
                 .iter()
@@ -571,7 +687,19 @@ impl Component for ClientsPage {
                         || "\u{2014}".to_owned(),
                         |bp| crate::format::percent(bp as f64 / 10_000.0),
                     ),
-                    common::t("pro-figure-adherence-note"),
+                    match (mean, before) {
+                        (Some(now), Some(before)) => {
+                            let delta = (i64::try_from(now).unwrap_or(0)
+                                - i64::try_from(before).unwrap_or(0))
+                                / 100;
+                            if delta >= 0 {
+                                t!("pro-figure-adherence-up", count = delta)
+                            } else {
+                                t!("pro-figure-adherence-down", count = -delta)
+                            }
+                        }
+                        _ => common::t("pro-figure-adherence-note"),
+                    },
                 ),
                 figure(
                     common::t("pro-figure-trained"),
@@ -584,7 +712,11 @@ impl Component for ClientsPage {
                 figure(
                     common::t("pro-figure-alerts"),
                     live.iter().map(|card| card.alerts).sum::<u32>().to_string(),
-                    t!("pro-figure-alerts-note", count = attention as i64),
+                    if new_today > 0 {
+                        t!("pro-figure-alerts-new", count = new_today as i64)
+                    } else {
+                        t!("pro-figure-alerts-note", count = attention as i64)
+                    },
                 ),
                 figure(
                     common::t("pro-figure-expiring"),
@@ -818,6 +950,7 @@ impl Component for InvitePanel {
             ]
         });
         let mut cycle = use_state(|| None::<CycleLevel>);
+        let mut importing = use_state(|| false);
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
         let (made, created) = use_observable(|| Observable::new(None::<ClientInvite>));
         let org = self.org;
@@ -879,11 +1012,34 @@ impl Component for InvitePanel {
                 .spacing(ui::Space::SM)
                 .children(cycle_chips)
                 .into_element(),
+            ui::SegmentedControl::new(
+                vec![
+                    common::t("pro-invite-way-link").into(),
+                    common::t("pro-invite-way-import").into(),
+                ],
+                usize::from(importing()),
+            )
+            .on_select(move |at: usize| importing.set(at == 1))
+            .into_element(),
         ];
-        match created.read().clone() {
+        if importing() {
+            let mut categories = chosen.read().clone();
+            if cycle().is_some() {
+                categories.push(GrantCategory::Cycle);
+            }
+            children.push(
+                invite::ImportInvites {
+                    categories,
+                    cycle: cycle(),
+                    org,
+                }
+                .into_element(),
+            );
+        }
+        match created.read().clone().filter(|_| !importing()) {
             Some(invite) => {
                 let copy = shell.clone();
-                let share = shell;
+                let share = shell.clone();
                 let url = invite.url.clone();
                 let shared = invite.url.clone();
                 children.push(
@@ -896,6 +1052,25 @@ impl Component for InvitePanel {
                         .role(ui::TextRole::Body)
                         .into_element(),
                 );
+                if let Some(code) = invite.code {
+                    let copy_code = shell;
+                    children.push(
+                        ui::ListRow::new(code.clone())
+                            .subtitle(common::t("pro-invite-code-detail"))
+                            .leading(ui::Leading::Icon(IconName::Lock))
+                            .trailing(ui::Trailing::Element(
+                                ui::Button::secondary(common::t("pro-invite-copy-code"))
+                                    .size(ui::ButtonSize::Small)
+                                    .on_press(move || {
+                                        copy_code.platform().copy_text(&code);
+                                        copy_code.haptic(Haptic::Success);
+                                        common::toast(common::t("pro-invite-code-copied"));
+                                    })
+                                    .into_element(),
+                            ))
+                            .into_element(),
+                    );
+                }
                 children.push(
                     rect()
                         .horizontal()
@@ -929,6 +1104,7 @@ impl Component for InvitePanel {
                         .into_element(),
                 );
             }
+            None if importing() => {}
             None => {
                 children.push(
                     ui::Button::primary(common::t("pro-invite-create"))
@@ -987,6 +1163,7 @@ enum Tab {
     Body,
     Cycle,
     Notes,
+    Reports,
 }
 
 impl Component for ClientPage {
@@ -1054,12 +1231,25 @@ impl Component for ClientPage {
                 return common::page_of(common::GRID_WIDTH, children);
             }
             let shared: Vec<String> = card.shared.iter().map(|c| category_name(*c)).collect();
+            let assign = card.shared.contains(&GrantCategory::Training).then(|| {
+                ui::Button::primary(common::t("pro-assign-routine"))
+                    .size(ui::ButtonSize::Medium)
+                    .icon(IconName::Dumbbell)
+                    .on_press(move || page.set(Page::Routines(Some(client))))
+            });
             children.push(
-                ui::Tag::new(
-                    ui::Signal::Neutral,
-                    t!("pro-client-shares", list = shared.join(", ")),
-                )
-                .into_element(),
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::wrap_spacing(ui::Space::SM))
+                    .cross_align(Alignment::Center)
+                    .spacing(ui::Space::MD)
+                    .child(ui::Tag::new(
+                        ui::Signal::Neutral,
+                        t!("pro-client-shares", list = shared.join(", ")),
+                    ))
+                    .maybe_child(assign)
+                    .into_element(),
             );
         }
         children.push(
@@ -1070,6 +1260,7 @@ impl Component for ClientPage {
                     common::t("pro-tab-body").into(),
                     common::t("pro-tab-cycle").into(),
                     common::t("pro-tab-notes").into(),
+                    common::t("pro-tab-reports").into(),
                 ],
                 match tab() {
                     Tab::Summary => 0,
@@ -1077,6 +1268,7 @@ impl Component for ClientPage {
                     Tab::Body => 2,
                     Tab::Cycle => 3,
                     Tab::Notes => 4,
+                    Tab::Reports => 5,
                 },
             )
             .on_select(move |index: usize| {
@@ -1085,6 +1277,7 @@ impl Component for ClientPage {
                     2 => Tab::Body,
                     3 => Tab::Cycle,
                     4 => Tab::Notes,
+                    5 => Tab::Reports,
                     _ => Tab::Summary,
                 });
             })
@@ -1122,8 +1315,10 @@ impl Component for ClientPage {
                     }
                     .into_element(),
                 });
-                if let Some(sessions) = &data.sessions {
-                    right.push(session_grid(sessions, today));
+                match (&data.grid, &data.sessions) {
+                    (Some(grid), _) if grid.routine.is_some() => right.push(plan_grid(grid, today)),
+                    (_, Some(sessions)) => right.push(session_grid(sessions, today)),
+                    (_, None) => {}
                 }
                 right.push(
                     AlertsCard {
@@ -1255,6 +1450,13 @@ impl Component for ClientPage {
                 }
                 .into_element(),
             ),
+            Tab::Reports => children.push(
+                reports::ClientReports {
+                    client,
+                    on_new: EventHandler::new(move |()| page.set(Page::Reports(Some(client)))),
+                }
+                .into_element(),
+            ),
         }
         common::page_of(common::GRID_WIDTH, children)
     }
@@ -1320,6 +1522,139 @@ fn week_card(week: &[myos_app::training::MuscleLoad]) -> Element {
                 .tone(ui::Tone::Muted),
         )
         .into_element()
+}
+
+/// D3's "Plan vs. realizado": the followed routine's plan against what was
+/// done, four weeks by weekday (Hecho, Parcial, Faltó, Plan; a dot for a
+/// day without plan).
+fn plan_grid(grid: &myos_app::pro::PlanGrid, today: jiff::civil::Date) -> Element {
+    use myos_app::pro::DayMark;
+    let palette = ui::use_theme().palette;
+    let monday = myos_core::volume::DaySpan::iso_week(today).first();
+    let weeks = grid.weeks.len();
+    let rows = grid.weeks.iter().enumerate().map(|(at, week)| {
+        let back = weeks - 1 - at;
+        let week_name = if back == 0 {
+            common::t("pro-grid-this-week")
+        } else {
+            t!("pro-grid-weeks-ago", count = back as i64)
+        };
+        let cells = week.iter().map(|mark| {
+            let (fill, border, ink, text) = match mark {
+                DayMark::Done => (
+                    Some(palette.accent_surface),
+                    None,
+                    palette.accent,
+                    common::t("pro-grid-done"),
+                ),
+                DayMark::Partial => (
+                    Some(palette.surface_sunken),
+                    None,
+                    palette.ink_muted,
+                    common::t("pro-grid-partial"),
+                ),
+                DayMark::Missed => (
+                    Some(palette.excess_surface),
+                    None,
+                    palette.excess,
+                    common::t("pro-grid-missed"),
+                ),
+                DayMark::Planned => (
+                    None,
+                    Some(palette.line),
+                    palette.ink_subtle,
+                    common::t("pro-grid-planned"),
+                ),
+                DayMark::Rest => (None, None, palette.ink_subtle, "\u{00B7}".to_owned()),
+            };
+            let mut cell = rect()
+                .width(Size::flex(1.))
+                .height(Size::px(34.))
+                .corner_radius(10.)
+                .center()
+                .child(
+                    label()
+                        .text(text)
+                        .font_size(12.)
+                        .font_weight(700)
+                        .color(ink)
+                        .max_lines(1)
+                        .text_overflow(TextOverflow::Ellipsis),
+                );
+            if let Some(fill) = fill {
+                cell = cell.background(fill);
+            }
+            if let Some(border) = border {
+                cell = cell.border(
+                    Border::new()
+                        .fill(border)
+                        .width(1.)
+                        .alignment(BorderAlignment::Inner),
+                );
+            }
+            cell.into_element()
+        });
+        rect()
+            .width(Size::fill())
+            .horizontal()
+            .content(Content::flex())
+            .cross_align(Alignment::Center)
+            .spacing(ui::Space::XS)
+            .child(
+                rect()
+                    .width(Size::px(52.))
+                    .child(ui::Text::new(week_name).role(ui::TextRole::Detail)),
+            )
+            .children(cells)
+            .into_element()
+    });
+    let header = rect()
+        .width(Size::fill())
+        .horizontal()
+        .content(Content::flex())
+        .spacing(ui::Space::XS)
+        .child(rect().width(Size::px(52.)))
+        .children((0..7_i64).map(|offset| {
+            let day = monday
+                .checked_add(jiff::Span::new().days(offset))
+                .unwrap_or(monday);
+            rect()
+                .width(Size::flex(1.))
+                .center()
+                .child(
+                    ui::Text::new(crate::format::weekday_initial(day))
+                        .role(ui::TextRole::Label)
+                        .tone(ui::Tone::Muted),
+                )
+                .into_element()
+        }));
+    let subtitle = match (&grid.routine, grid.done_bp) {
+        (Some(name), Some(bp)) => t!(
+            "pro-grid-routine-done",
+            name = name.clone(),
+            percent = crate::format::percent(f64::from(bp) / 10_000.0)
+        ),
+        (Some(name), None) => t!("pro-grid-routine", name = name.clone()),
+        (None, _) => common::t("pro-grid-no-routine"),
+    };
+    let mut card = ui::Card::new()
+        .width(Size::fill())
+        .child(ui::Text::new(common::t("pro-grid-title")).role(ui::TextRole::CardTitle))
+        .child(
+            ui::Text::new(subtitle)
+                .role(ui::TextRole::Detail)
+                .tone(ui::Tone::Muted),
+        )
+        .child(header)
+        .children(rows);
+    if grid.routine.is_some() && !grid.plans_weekdays {
+        card = card.child(
+            ui::Text::new(common::t("pro-grid-in-order"))
+                .role(ui::TextRole::Caption)
+                .tone(ui::Tone::Muted),
+        );
+    }
+    card.into_element()
 }
 
 /// The last four weeks, a cell per day: trained ("Hecho") or not.
@@ -1792,12 +2127,22 @@ impl Component for AlertsPage {
         let mut page = self.page;
         let (slot, clients) = use_observable(|| Observable::new(Remote::<Vec<ClientCard>>::Idle));
         let mut filter = use_state(|| AlertFilter::All);
+        let mut selected = use_state(|| None::<(Uuid, AlertKind)>);
         use_hook({
             let core = core.clone();
             let slot = slot.clone();
             move || core.pro().load_clients(&slot)
         });
         let now = core.now().as_millisecond();
+        let today = core.today();
+        let offset = jiff::tz::Offset::from_seconds(i32::from(core.offset_min()) * 60)
+            .unwrap_or(jiff::tz::Offset::UTC);
+        let since_day = |alert: &myos_api::summary::Alert| {
+            alert
+                .since_ms
+                .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+                .map(|at| offset.to_datetime(at).date())
+        };
         let list: Vec<ClientCard> = clients.read().data().cloned().unwrap_or_default();
         let rows: Vec<(ClientCard, myos_api::summary::Alert, bool)> = list
             .iter()
@@ -1829,12 +2174,16 @@ impl Component for AlertsPage {
                 .count() as i64
         };
         let open = count(AlertFilter::All);
+        let new_today = rows
+            .iter()
+            .filter(|(_, alert, resolved)| !*resolved && since_day(alert) == Some(today))
+            .count() as i64;
         let mut children =
             vec![
                 ui::Text::new(common::t("pro-alerts-page-title"))
                     .role(ui::TextRole::PageTitle)
                     .into_element(),
-                ui::Text::new(t!("pro-alerts-subtitle", count = open))
+                ui::Text::new(t!("pro-alerts-subtitle-new", count = open, new = new_today))
                     .role(ui::TextRole::Detail)
                     .tone(ui::Tone::Muted)
                     .into_element(),
@@ -1869,28 +2218,35 @@ impl Component for AlertsPage {
                     .into_element(),
             ];
         let retry_core = core;
-        let retry_slot = slot;
+        let retry_slot = slot.clone();
         if let Some(status) = remote_status(&clients.read(), now, move || {
             retry_core.pro().load_clients(&retry_slot);
         }) {
             children.push(status);
         }
+        let wide = ui::use_width_class() != ui::WidthClass::Compact;
         let mut group = ui::ListGroup::new();
         let mut shown = 0;
+        let mut first = None;
         for (card, alert, resolved) in &rows {
             if !keep(filter(), alert, *resolved) {
                 continue;
             }
             shown += 1;
             let client = card.entry.link.client_id;
+            let kind = alert.kind;
+            first.get_or_insert((client, kind));
             let name = client_name(&card.entry);
-            group = group.row(
-                ui::ListRow::new(name.clone())
-                    .subtitle(alert_text(alert.kind, alert.value))
-                    .leading(ui::Leading::Avatar(name.into()))
-                    .trailing(ui::Trailing::Chevron)
-                    .on_press(move || page.set(Page::Client(client))),
-            );
+            let mut row = ui::ListRow::new(name.clone())
+                .subtitle(alert_text(alert.kind, alert.value))
+                .leading(ui::Leading::Avatar(name.into()))
+                .selected(selected() == Some((client, kind)))
+                .on_press(move || selected.set(Some((client, kind))));
+            row = match since_day(alert) {
+                Some(day) => row.value(crate::format::relative_day(day, today)),
+                None => row.trailing(ui::Trailing::Chevron),
+            };
+            group = group.row(row);
         }
         if shown == 0 && clients.read().data().is_some() {
             children.push(
@@ -1901,7 +2257,63 @@ impl Component for AlertsPage {
                 .art(ui::EmptyArt::Icon(IconName::Check))
                 .into_element(),
             );
-        } else if shown > 0 {
+            return common::page_of(common::GRID_WIDTH, children);
+        }
+        if shown == 0 {
+            return common::page_of(common::GRID_WIDTH, children);
+        }
+        // On wide windows the first alert is open beside the list.
+        let current = selected()
+            .filter(|(client, kind)| {
+                rows.iter().any(|(card, alert, resolved)| {
+                    card.entry.link.client_id == *client
+                        && alert.kind == *kind
+                        && keep(filter(), alert, *resolved)
+                })
+            })
+            .or(if wide { first } else { None });
+        let detail = current.and_then(|(client, kind)| {
+            rows.iter()
+                .find(|(card, alert, _)| card.entry.link.client_id == client && alert.kind == kind)
+                .map(|(card, alert, resolved)| {
+                    let reload_core = shell.core().clone();
+                    let reload_slot = slot.clone();
+                    rect()
+                        .width(Size::fill())
+                        .key(format!("{client}-{kind:?}"))
+                        .child(alerts::AlertDetail {
+                            client,
+                            name: client_name(&card.entry),
+                            alert: *alert,
+                            resolved: *resolved,
+                            on_open: EventHandler::new(move |()| page.set(Page::Client(client))),
+                            on_resolved: EventHandler::new(move |()| {
+                                reload_core.pro().load_clients(&reload_slot);
+                            }),
+                        })
+                        .into_element()
+                })
+        });
+        if wide {
+            children.push(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .spacing(ui::Space::LG)
+                    .child(rect().width(Size::flex(1.)).child(group))
+                    .child(rect().width(Size::flex(1.2)).maybe_child(detail))
+                    .into_element(),
+            );
+        } else if let Some(detail) = detail {
+            children.push(
+                ui::Button::ghost(common::t("pro-alerts-back"))
+                    .icon(IconName::ChevronLeft)
+                    .on_press(move || selected.set(None))
+                    .into_element(),
+            );
+            children.push(detail);
+        } else {
             children.push(group.into_element());
         }
         common::page_of(common::GRID_WIDTH, children)

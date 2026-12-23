@@ -116,6 +116,8 @@ pub trait UiPlatform {
     fn saved_navigation(&self) -> Option<String>;
     /// Offer `url` to the system share sheet, titled `subject`.
     fn share_link(&self, subject: &str, url: &str);
+    /// Open the share sheet with `text` (a report).
+    fn share_text(&self, subject: &str, text: &str);
     /// Put `text` on the clipboard.
     fn copy_text(&self, text: &str);
     /// Whether this device has a camera scanner (phones); desktops offer
@@ -152,6 +154,8 @@ pub enum Recorded {
     RestAlarmCancelled,
     /// [`UiPlatform::share_link`]: subject and link.
     SharedLink(String, String),
+    /// [`UiPlatform::share_text`]: subject and text.
+    SharedText(String, String),
     /// [`UiPlatform::copy_text`].
     Copied(String),
     /// [`UiPlatform::scan`]: what it looked for and the prompt.
@@ -247,6 +251,10 @@ impl UiPlatform for Recorder {
 
     fn share_link(&self, subject: &str, url: &str) {
         self.push(Recorded::SharedLink(subject.to_owned(), url.to_owned()));
+    }
+
+    fn share_text(&self, subject: &str, text: &str) {
+        self.push(Recorded::SharedText(subject.to_owned(), text.to_owned()));
     }
 
     fn copy_text(&self, text: &str) {
