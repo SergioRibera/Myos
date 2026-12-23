@@ -262,6 +262,68 @@ impl<B: Backend> Pro<B> {
         })
     }
 
+    /// Put a client who stopped sharing away (D5 "Archivar al cliente").
+    pub fn archive(&self, client: Uuid) -> Result<(), AppError> {
+        self.core
+            .session
+            .call("archive client", |api| api.archive_client(client))
+    }
+
+    /// Ask a client for one more category (D5 "Pedir acceso"); once per
+    /// category and link.
+    pub fn request_access(
+        &self,
+        client: Uuid,
+        category: GrantCategory,
+        cycle_level: Option<CycleLevel>,
+    ) -> Result<Uuid, AppError> {
+        let request = myos_api::links::RequestAccess {
+            category,
+            cycle_level,
+        };
+        request
+            .validate()
+            .map_err(|_| AppError::Invalid { field: "request" })?;
+        self.core
+            .session
+            .call("request access", |api| api.request_access(client, &request))
+    }
+
+    /// Mark a client's alert resolved (DP1 "Marcar resuelta") or open it
+    /// again.
+    pub fn resolve_alert(
+        &self,
+        client: Uuid,
+        kind: myos_api::summary::AlertKind,
+        resolved: bool,
+    ) -> Result<(), AppError> {
+        self.core.session.call("resolve alert", |api| {
+            api.resolve_alert(client, kind, resolved)
+        })
+    }
+
+    /// Export the private notes about `client` as CSV at `dest` (D5
+    /// "Exportar tus notas"): written, body.
+    pub fn export_notes(&self, client: Uuid, dest: &std::path::Path) -> Result<u32, AppError> {
+        let notes = self
+            .core
+            .db
+            .read("read notes", |store| store.client_notes(client))?;
+        let mut csv = String::from("written_at_ms,note\n");
+        for (_, note) in &notes {
+            let body = note.body.replace('"', "\"\"");
+            csv.push_str(&format!(
+                "{},\"{body}\"\n",
+                note.created_at.as_millisecond()
+            ));
+        }
+        std::fs::write(dest, csv).map_err(|source| AppError::File {
+            operation: "write the notes",
+            source,
+        })?;
+        Ok(u32::try_from(notes.len()).unwrap_or(u32::MAX))
+    }
+
     /// Withdraw an unused invitation.
     pub fn revoke_invite(&self, invite: Uuid) -> Result<(), AppError> {
         self.core.session.call("withdraw invitation", |api| {

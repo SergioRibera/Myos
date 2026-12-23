@@ -637,6 +637,27 @@ impl Backend for FakeBackend {
     ) -> Result<PullPage, ApiError> {
         Ok(self.authorized("client rows")?.page(after, limit))
     }
+    fn archive_client(&mut self, _client: Uuid) -> Result<(), ApiError> {
+        self.authorized("archive")?.calls.push("archive");
+        Ok(())
+    }
+    fn request_access(
+        &mut self,
+        _client: Uuid,
+        _request: &myos_api::links::RequestAccess,
+    ) -> Result<Uuid, ApiError> {
+        self.authorized("request")?.calls.push("request");
+        Ok(Uuid::from_u128(9))
+    }
+    fn resolve_alert(
+        &mut self,
+        _client: Uuid,
+        _kind: myos_api::summary::AlertKind,
+        _resolved: bool,
+    ) -> Result<(), ApiError> {
+        self.authorized("resolve")?.calls.push("resolve");
+        Ok(())
+    }
     fn strava_status(&mut self) -> Result<myos_api::strava::StravaStatus, ApiError> {
         let state = self.authorized("strava status")?;
         Ok(strava_status(&state))

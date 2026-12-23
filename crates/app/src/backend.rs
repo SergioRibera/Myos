@@ -233,6 +233,18 @@ backend! {
     fn set_share_limit(share: Uuid, limit: &ShareLimit) -> ();
     /// Redemptions of a share.
     fn share_uses(share: Uuid) -> ShareUses;
+    /// Put a client's ended link away.
+    fn archive_client(client: Uuid) -> ();
+    /// Ask a client for one more category.
+    fn request_access(client: Uuid, request: &myos_api::links::RequestAccess) -> Uuid;
+    /// Answer a professional's request.
+    fn answer_request(request: Uuid, accepted: bool) -> ();
+    /// Mark a client's alert resolved or open again.
+    fn resolve_alert(client: Uuid, kind: myos_api::summary::AlertKind, resolved: bool) -> ();
+    /// Name the client on a link.
+    fn set_client_name(link: Uuid, name: &myos_api::links::SetClientName) -> ();
+    /// DP5's dashboard.
+    fn org_dashboard(org: Uuid, site: Option<Uuid>) -> myos_api::orgs::OrgDashboard;
     /// Whether Strava can be linked and the account's link.
     fn strava_status() -> StravaStatus;
     /// Link Strava with a browser flow's code.

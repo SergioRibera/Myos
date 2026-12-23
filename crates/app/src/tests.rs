@@ -2508,3 +2508,32 @@ fn followed_routines_update_on_their_own_only_while_shared() {
         routine(45.0).days[0].blocks[0].items[0].load
     );
 }
+
+#[test]
+fn the_panel_archives_asks_resolves_and_exports_notes() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let pro = harness.app.pro();
+    let client = Uuid::from_u128(5);
+    pro.archive(client).unwrap();
+    assert!(
+        pro.request_access(client, myos_api::GrantCategory::Cycle, None)
+            .is_err(),
+        "the cycle needs a level"
+    );
+    pro.request_access(client, myos_api::GrantCategory::Diet, None)
+        .unwrap();
+    pro.resolve_alert(client, myos_api::summary::AlertKind::NoTraining, true)
+        .unwrap();
+    let calls = harness.server.lock().unwrap().calls.clone();
+    for call in ["archive", "request", "resolve"] {
+        assert!(calls.contains(&call), "{call} reached the server");
+    }
+    pro.add_note(client, None, "Molestia leve en el hombro, \"press\" bajado")
+        .unwrap();
+    let dest = harness.stores.dir.join("notes.csv");
+    assert_eq!(pro.export_notes(client, &dest).unwrap(), 1);
+    let csv = std::fs::read_to_string(&dest).unwrap();
+    assert!(csv.starts_with("written_at_ms,note\n"));
+    assert!(csv.contains("\"\"press\"\""), "quotes doubled: {csv}");
+}

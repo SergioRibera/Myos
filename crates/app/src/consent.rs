@@ -294,6 +294,30 @@ impl<B: Backend> Consent<B> {
         Ok(applied)
     }
 
+    /// Answer a professional's request for one more category: sharing it
+    /// adds the grant, then the request is answered.
+    pub fn answer_request(
+        &self,
+        link: &LinkInfo,
+        request: &myos_api::links::AccessRequest,
+        share: bool,
+    ) -> Result<(), AppError> {
+        if share {
+            self.add_grant(
+                link.id,
+                GrantChoice {
+                    category: request.category,
+                    cycle_level: request.cycle_level,
+                    data_from: None,
+                    expires_at: None,
+                },
+            )?;
+        }
+        self.core.session.call("answer request", |api| {
+            api.answer_request(request.id, share)
+        })
+    }
+
     /// Dismiss a delivery.
     pub fn dismiss_delivery(&self, delivery: uuid::Uuid) -> Result<(), AppError> {
         self.core

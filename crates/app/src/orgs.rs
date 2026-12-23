@@ -140,6 +140,19 @@ impl<B: Backend> Orgs<B> {
         });
     }
 
+    /// Fetch DP5's dashboard of `org` (one site when given) into `slot`.
+    pub fn load_dashboard(
+        &self,
+        org: Uuid,
+        site: Option<Uuid>,
+        slot: &Observable<Remote<myos_api::orgs::OrgDashboard>>,
+    ) {
+        self.core.fetch(slot, move |core| {
+            core.session
+                .call("read dashboard", |api| api.org_dashboard(org, site))
+        });
+    }
+
     /// Create an organization (the caller owns it; needs a professional
     /// profile).
     pub fn create(&self, name: &str) -> Result<Organization, AppError> {
