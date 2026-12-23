@@ -5,7 +5,6 @@
 use freya::prelude::*;
 use myos_app::error::ErrorId;
 use myos_app::health::HealthAvailability;
-use myos_app::state::Remote;
 use myos_app::{Action, Observable, UserError};
 use myos_uikit::{self as ui, IconName};
 
@@ -84,21 +83,17 @@ impl Component for HealthConnect {
         let availability = use_data(|core| core.health().availability());
         let (connect, connecting) = use_observable(|| Observable::new(Action::Idle));
         let (open, opening) = use_observable(|| Observable::new(Action::Idle));
-        let (slot, connected) = use_observable(|| Observable::new(Remote::<bool>::Idle));
+        let (slot, connected) = use_observable(|| Observable::new(false));
         // Asked again on every change: the store's own settings can take the
         // access back while the app is away.
         use_side_effect({
             let core = shell.core().clone();
             move || {
                 let _seen = *revision.read();
-                core.load(&slot, |app| app.health().connected());
+                core.health().check_connected(&slot);
             }
         });
-        let step = Step::of(
-            availability(),
-            &connecting.read(),
-            connected.read().data().copied() == Some(true),
-        );
+        let step = Step::of(availability(), &connecting.read(), *connected.read());
         let core = shell.core().clone();
         let ask = {
             let core = core.clone();

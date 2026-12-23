@@ -31,6 +31,7 @@ use myos_store::{ActivityOutcome, ExternalActivity, Store};
 use crate::Core;
 use crate::backend::Backend;
 use crate::error::{AppError, PlatformError};
+use crate::observe::Observable;
 
 /// Device setting holding the change anchor of every kind.
 pub(crate) const ANCHORS_KEY: &str = "health-anchors";
@@ -756,6 +757,20 @@ impl<B: Backend> Health<B> {
         }
         let kinds = self.wanted_kinds()?;
         Ok(!self.core.platform.health.granted(&kinds)?.is_empty())
+    }
+
+    /// Look at [`Self::connected`] on a worker thread and put it in `slot`.
+    /// A store that cannot be read counts as not connected. Needs no
+    /// account.
+    pub fn check_connected(&self, slot: &Observable<bool>) {
+        let slot = slot.clone();
+        self.core.spawn("myos-health", move |core| {
+            let connected = Self::new(Arc::clone(core)).connected();
+            slot.set(connected.unwrap_or_else(|err| {
+                log::warn!("health connection not read: {err}");
+                false
+            }));
+        });
     }
 
     /// What the app reads (cycle kinds only when cycle tracking is on).
