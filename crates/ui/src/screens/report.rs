@@ -211,31 +211,42 @@ pub fn as_text(report: &Report) -> String {
 }
 
 /// The report's figures and comments as CSV (item, value).
+///
+/// Text the professional wrote (their name, lift names, comments) is
+/// neutralised against spreadsheet formulas; values the app formats from
+/// numbers keep their sign.
 #[must_use]
 pub fn as_csv(report: &Report) -> String {
-    let quote = |text: &str| format!("\"{}\"", text.replace('"', "\"\""));
-    let mut rows = vec![
-        (common::t("report-csv-item"), common::t("report-csv-value")),
-        (common::t("report-csv-period"), period(report)),
-        (
-            common::t("report-csv-professional"),
-            report.professional_name.clone(),
-        ),
-    ];
-    rows.extend(figures(report));
-    rows.extend(
-        report
-            .comments
-            .iter()
-            .map(|comment| (comment.heading.clone(), comment.body.clone())),
-    );
-    rows.iter().fold(String::new(), |mut csv, (item, value)| {
-        csv.push_str(&quote(item));
+    use myos_core::csv::{push_text_cell, push_value_cell};
+    let mut csv = String::new();
+    let mut row = |item: &str, value: &str, value_is_text: bool| {
+        push_text_cell(&mut csv, item);
         csv.push(',');
-        csv.push_str(&quote(value));
+        if value_is_text {
+            push_text_cell(&mut csv, value);
+        } else {
+            push_value_cell(&mut csv, value);
+        }
         csv.push('\n');
-        csv
-    })
+    };
+    row(
+        &common::t("report-csv-item"),
+        &common::t("report-csv-value"),
+        true,
+    );
+    row(&common::t("report-csv-period"), &period(report), false);
+    row(
+        &common::t("report-csv-professional"),
+        &report.professional_name,
+        true,
+    );
+    for (label, value) in figures(report) {
+        row(&label, &value, false);
+    }
+    for comment in &report.comments {
+        row(&comment.heading, &comment.body, true);
+    }
+    csv
 }
 
 /// DP4's document.
@@ -517,5 +528,42 @@ mod tests {
         assert!(change(100_000, 94_000).is_some_and(|text| text.starts_with('\u{2212}')));
         assert_eq!(change(0, 5), None);
         assert!(weight_change(64_000, 63_200).starts_with('\u{2212}'));
+    }
+
+    #[test]
+    fn text_from_the_report_cannot_run_as_a_formula() {
+        let report = Report {
+            version: myos_api::report::REPORT_VERSION,
+            first_day: 20_000,
+            last_day: 20_030,
+            professional_name: "=HYPERLINK(\"http://x\")".to_owned(),
+            org_name: None,
+            client_name: None,
+            sections: vec![ReportSection::Strength {
+                lifts: vec![myos_api::report::LiftChange {
+                    name: "@SUM(A1:A9)".to_owned(),
+                    start_g: Some(100_000),
+                    end_g: Some(106_000),
+                }],
+            }],
+            comments: vec![myos_api::report::ReportComment {
+                heading: "+cmd".to_owned(),
+                body: "-2+3\tx".to_owned(),
+            }],
+        };
+        let csv = as_csv(&report);
+        for line in csv.lines().skip(1) {
+            let item = line.split(',').next().unwrap_or_default();
+            let item = item.trim_start_matches('"');
+            assert!(
+                !item.starts_with(['=', '+', '-', '@', '\t', '\r']),
+                "{line}"
+            );
+        }
+        assert!(csv.contains("'=HYPERLINK"), "{csv}");
+        assert!(csv.contains("'@SUM(A1:A9)"), "{csv}");
+        assert!(csv.contains("'+cmd"), "{csv}");
+        assert!(csv.contains("'-2+3"), "{csv}");
+        assert!(csv.contains(",+6"), "app changes keep their sign: {csv}");
     }
 }

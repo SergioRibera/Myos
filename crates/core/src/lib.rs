@@ -23,6 +23,7 @@
 //! - [`import`]: workout history from CSV exports and wearable activities.
 //! - [`alerts`]: alerts on a client's card for professionals.
 //! - [`code`]: stable storage codes for the enums above.
+//! - [`csv`]: formula-safe CSV cells for exported files.
 //! - [`load`]: weighted load (versioned), the per-set metric behind the map.
 //! - [`strength`]: estimated one-rep max.
 //! - [`volume`]: per-muscle, per-side totals over a period.
@@ -39,6 +40,7 @@ pub mod body;
 pub mod calibration;
 pub mod cardio;
 pub mod code;
+pub mod csv;
 pub mod cycle;
 pub mod diet;
 pub mod equipment;

@@ -111,18 +111,7 @@ fn field(out: &mut String, value: ValueRef<'_>) {
             let _ = write!(out, "{value}");
         }
         ValueRef::Text(bytes) => {
-            let mut text = String::from_utf8_lossy(bytes).into_owned();
-            // Spreadsheets run cells starting with these as formulas.
-            if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-                text.insert(0, '\'');
-            }
-            if text.contains([',', '"', '\n', '\r']) {
-                out.push('"');
-                out.push_str(&text.replace('"', "\"\""));
-                out.push('"');
-            } else {
-                out.push_str(&text);
-            }
+            myos_core::csv::push_text_cell(out, &String::from_utf8_lossy(bytes));
         }
         ValueRef::Blob(bytes) => {
             for byte in bytes {

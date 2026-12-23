@@ -2657,4 +2657,10 @@ fn the_panel_archives_asks_resolves_and_exports_notes() {
     let csv = std::fs::read_to_string(&dest).unwrap();
     assert!(csv.starts_with("written_at_ms,note\n"));
     assert!(csv.contains("\"\"press\"\""), "quotes doubled: {csv}");
+    pro.add_note(client, None, "=HYPERLINK(\"http://x\")")
+        .unwrap();
+    assert_eq!(pro.export_notes(client, &dest).unwrap(), 2);
+    let csv = std::fs::read_to_string(&dest).unwrap();
+    assert!(csv.contains("\"'=HYPERLINK"), "formula neutralised: {csv}");
+    assert!(!csv.contains(",=") && !csv.contains(",\"="), "{csv}");
 }

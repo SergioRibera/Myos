@@ -1063,7 +1063,10 @@ Where `crates/store` refines or departs from the sections above.
   export also lists the files attached to live rows (`attachment` table,
   `CategoryExport::attachments` with their bytes); text a spreadsheet
   would run as a formula (`=`, `+`, `-`, `@`, tab, CR first) gets a
-  leading `'`.
+  leading `'`. Every CSV the app writes (category export, the private
+  notes export, a delivered report) goes through `myos_core::csv`: text
+  cells are neutralised that way, values the app formats from numbers
+  (a signed change such as `+6 %`) are written as they are.
 - **Erasure.** A delete erases the row on the device (`sync::enqueue` with
   `Op::Delete`): data columns become NULL, their default or a neutral
   placeholder that satisfies the checks (`payload::scrub_row`; a test
