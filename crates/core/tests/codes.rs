@@ -348,3 +348,16 @@ fn code_sets_store_bit_code_minus_one_and_keep_unknown_bits() {
     assert!(EquipmentSet::EMPTY.is_subset(set));
     assert!(set.intersects(EquipmentSet::EMPTY.with(Equipment::Bench)));
 }
+
+#[test]
+fn notification_kind_codes() {
+    use myos_core::reminder::NotificationKind;
+    pinned(&[
+        (NotificationKind::Reminders, 1),
+        (NotificationKind::Suggestions, 2),
+        (NotificationKind::SyncProblems, 3),
+        (NotificationKind::Professionals, 4),
+        (NotificationKind::Records, 5),
+        (NotificationKind::WeeklySummary, 6),
+    ]);
+}

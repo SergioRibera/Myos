@@ -89,7 +89,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Apariencia | `Route::Settings(Some(Appearance))` | A1, DB7 | the three theme cards and what the choice means, text size and reduce motion from the system (with their current value), vibration on this device |
 | Idioma | `Route::Settings(Some(Language))` | (follows M9) | follow the system or English / Español (`Preferences::locale`, synced; the interface switches at once through istmo-i18n, catalog names follow) |
 | Unidades | `Route::Settings(Some(Units))` | A2 | weight kg / lb, distance km / mi, measurements cm / in, energy kcal / kJ, swimming m / yd, effort RIR / RPE (stacked above 130 % text); the note that history is kept metric; unreadable settings |
-| Notificaciones | `Route::Settings(Some(Notifications))` | A3 | permission not asked (allow), granted, denied, unsupported; reminders with their schedule ("Mar, Jue, Sáb · 18:30", paused), edit and switch each, add one; nothing yet; the rest alarm of this device |
+| Notificaciones | `Route::Settings(Some(Notifications))` | A3 | permission not asked (allow), granted, denied, unsupported; reminders with their schedule ("Mar, Jue, Sáb · 18:30", paused), edit and switch each, add one; nothing yet; "Avisos de la semana": the week's suggestions (lunes a las 8:00) and the weekly summary (domingo a las 20:00), synced switches; "Durante la sesión": gym mode (during a session only the rest timer sounds) and the rest alarm of this device |
 | Recordatorio | `Sheet::Reminder(id)` | (follows A3) | new: what (train, check-in, meals, weigh-in, before the period for tracked cycles); every day or some days (at least one, inline), days before the period (0–14), the time; saved: edit, delete with a confirm |
 | Objetivo y nivel | `Route::Settings(Some(Goal))` | A4 | the goal (O2's options, Recomposición's guidance), level, the note that ranges change from today, what is trained and days per week (synced habits), "Volver a calibrar" (started or already running) |
 | Tu cuerpo | `Route::Settings(Some(Body))` | (follows A4) | year of birth (refused under 16, inline), height in the user's length unit (inline error), sex (the cycle settings follow it), saved |
@@ -351,6 +351,23 @@ phone at 200 % text (`tests/screens.rs`).
   Enter after choosing an option continues instead of pressing it again.
 
 ## Settings: decisions
+
+- A3's "Mensajes de profesionales · Notas y rutinas nuevas" is not shown:
+  a professional's note or routine reaches the client on the next sync,
+  and there is no server push to notify it when the app is closed; a
+  switch would promise what does not happen. Routines sent wait in R1's
+  "Asignadas". A3's "Recordatorio de comidas · Solo si tienes plan" is the
+  meals reminder of the reminders list.
+- Gym mode follows A3's line ("Durante una sesión solo suena el
+  descanso"): while a session is logged (its first three hours, or until
+  it ends) no reminder or weekly notice is scheduled; ending the session
+  schedules them again. Keeping the screen on while logging is not done:
+  istmo has no screen wake lock yet (`istmo-plugins` only holds CPU wake
+  locks for services).
+- The weekly notices are scheduled ahead like the reminders, so their
+  text says nothing about the week (it is not known yet and shows on the
+  lock screen): "Tu semana en Myos · Mira qué le puede faltar…" and "Tu
+  resumen semanal · Mira cómo te fue en la semana.".
 
 - The import keeps the file and what each name was matched to in the
   navigation (`Nav::import`, shared, never written down), so matching a

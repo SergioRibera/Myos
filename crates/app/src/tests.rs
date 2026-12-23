@@ -1248,9 +1248,19 @@ fn reminders_schedule_two_weeks_and_follow_permission() {
             enabled: true,
         })
         .unwrap();
-    assert_eq!(harness.notifier.scheduled.lock().unwrap().len(), 14);
+    let reminders_scheduled = || {
+        harness
+            .notifier
+            .scheduled
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| n.id.starts_with("reminder:"))
+            .count()
+    };
+    assert_eq!(reminders_scheduled(), 14);
     reminders.delete(id).unwrap();
-    assert!(harness.notifier.scheduled.lock().unwrap().is_empty());
+    assert_eq!(reminders_scheduled(), 0);
     *harness.notifier.denied.lock().unwrap() = true;
     assert!(matches!(reminders.view(), Screen::Empty(Empty::NothingYet)));
 }
@@ -2202,4 +2212,83 @@ fn a_strong_export_is_reviewed_imported_once_and_undone() {
         imports.review(vec![0xff, 0xfe, 0x00]),
         Err(AppError::ImportFile(ImportFileProblem::Unreadable))
     ));
+}
+
+#[test]
+fn weekly_notifications_follow_the_preferences_and_gym_mode_quiets_a_session() {
+    use crate::platform::Topic;
+    use myos_core::reminder::NotificationKind;
+    let parts = Parts::new();
+    let harness = parts.start();
+    let reminders = harness.app.reminders();
+    // Wednesday 2027-03-03 10:00 UTC: a reminder every day at 11:00.
+    reminders
+        .add(&Reminder {
+            kind: ReminderKind::Workout,
+            schedule: Schedule::Daily(jiff::civil::time(11, 0, 0, 0)),
+            enabled: true,
+        })
+        .unwrap();
+    let scheduled = || harness.notifier.scheduled.lock().unwrap().clone();
+    let weekly = |topic| {
+        scheduled()
+            .into_iter()
+            .filter(|n| n.topic == topic)
+            .map(|n| n.at)
+            .collect::<Vec<_>>()
+    };
+    let offset = harness.app.offset_min();
+    let local = |day: jiff::civil::Date, hour: i8| {
+        jiff::tz::Offset::from_seconds(i32::from(offset) * 60)
+            .unwrap()
+            .to_timestamp(day.at(hour, 0, 0, 0))
+            .unwrap()
+    };
+    // Two Mondays at 8:00 and two Sundays at 20:00 in the two weeks ahead.
+    assert_eq!(
+        weekly(Topic::WeeklySuggestions),
+        [
+            local(jiff::civil::date(2027, 3, 8), 8),
+            local(jiff::civil::date(2027, 3, 15), 8)
+        ]
+    );
+    assert_eq!(weekly(Topic::WeeklySummary).len(), 2);
+
+    // The summary switched off: only the suggestions stay.
+    let settings = harness.app.settings();
+    let mut preferences = settings.view().data().unwrap().preferences.clone();
+    preferences.notifications = preferences
+        .notifications
+        .without(NotificationKind::WeeklySummary);
+    preferences.gym_mode = true;
+    settings.set_preferences(&preferences).unwrap();
+    reminders.reschedule().unwrap();
+    assert_eq!(weekly(Topic::WeeklySummary), Vec::new());
+    assert_eq!(weekly(Topic::WeeklySuggestions).len(), 2);
+
+    // Gym mode: a session started now quiets the next three hours.
+    let today_at_11 = local(harness.app.today(), 11);
+    let reminder_at = |at| {
+        scheduled()
+            .iter()
+            .any(|n| n.topic == Topic::Reminder(ReminderKind::Workout) && n.at == at)
+    };
+    let now = harness.app.now();
+    if today_at_11 > now {
+        assert!(reminder_at(today_at_11), "scheduled before the session");
+    }
+    let session = harness.app.training().start_session().unwrap();
+    let quiet_until = now
+        .checked_add(jiff::SignedDuration::from_hours(
+            crate::reminders::GYM_QUIET_HOURS,
+        ))
+        .unwrap();
+    assert!(
+        scheduled().iter().all(|n| n.at >= quiet_until),
+        "nothing fires during the session"
+    );
+    harness.app.training().end_session(session).unwrap();
+    if today_at_11 > now {
+        assert!(reminder_at(today_at_11), "back once the session ended");
+    }
 }

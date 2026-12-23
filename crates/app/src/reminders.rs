@@ -10,20 +10,32 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
+use myos_core::code::Code as _;
 use myos_core::cycle::Outlook;
-use myos_core::reminder::{Reminder, Schedule};
+use myos_core::reminder::{NotificationKind, Reminder, Schedule};
 use myos_store::ReminderId;
 
 use crate::Core;
 use crate::backend::Backend;
 use crate::error::AppError;
-use crate::platform::{Notification, NotificationPermission};
+use crate::platform::{Notification, NotificationPermission, Topic};
 use crate::state::{Empty, Screen};
 
 /// Days of occurrences scheduled ahead.
 const HORIZON_DAYS: i64 = 14;
 /// Prefix of every reminder notification id.
 const PREFIX: &str = "reminder:";
+/// Prefix of the weekly notifications' ids.
+const WEEKLY: &str = "weekly:";
+/// When the week's suggestions are announced: Monday morning, the first
+/// morning after the analysed week ended (A3's "Lunes a la mañana").
+const SUGGESTIONS_AT: (jiff::civil::Weekday, i8) = (jiff::civil::Weekday::Monday, 8);
+/// When the week's summary is announced (A3's "Domingo 20:00").
+const SUMMARY_AT: (jiff::civil::Weekday, i8) = (jiff::civil::Weekday::Sunday, 20);
+/// How long after a session started gym mode keeps everything but the rest
+/// timer quiet (a session ends earlier as a rule; ending it schedules what
+/// is left again at once).
+pub const GYM_QUIET_HOURS: i64 = 3;
 
 /// The reminders screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,31 +154,88 @@ impl<B: Backend> Reminders<B> {
     }
 
     /// Schedule the next two weeks again (on start, daily, after a period
-    /// is logged, and after every change).
+    /// is logged, after every change, and when a session starts or ends):
+    /// the reminders that are on, and the weekly suggestions and summary
+    /// the preferences allow. In gym mode nothing fires in the first
+    /// [`GYM_QUIET_HOURS`] of a session being logged (the rest timer is
+    /// its own notification).
     pub fn reschedule(&self) -> Result<(), AppError> {
         let notifier = &self.core.platform.notifier;
         notifier.cancel_prefixed(PREFIX)?;
+        notifier.cancel_prefixed(WEEKLY)?;
         if notifier.permission() != NotificationPermission::Granted {
             return Ok(());
         }
         let clock = self.core.clock();
         let (today, now, offset) = (clock.today(), clock.now(), clock.offset_min());
-        let (reminders, period) = self.core.db.read("read reminders", |store| {
-            let period = if store.cycle_unavailable()?.is_none() {
-                match store.cycle_outlook(today)? {
-                    Outlook::Forecast(forecast) => Some(forecast.next_from),
-                    Outlook::None(_) => None,
+        let live_since = now
+            .checked_sub(jiff::SignedDuration::from_hours(12))
+            .unwrap_or(now);
+        let (reminders, period, preferences, live) =
+            self.core.db.read("read reminders", |store| {
+                let period = if store.cycle_unavailable()?.is_none() {
+                    match store.cycle_outlook(today)? {
+                        Outlook::Forecast(forecast) => Some(forecast.next_from),
+                        Outlook::None(_) => None,
+                    }
+                } else {
+                    None
+                };
+                Ok((
+                    store.reminders()?,
+                    period,
+                    store.preferences()?,
+                    store.live_session(live_since)?,
+                ))
+            })?;
+        // Gym mode: quiet until this instant.
+        let quiet_until = live.filter(|_| preferences.gym_mode).and_then(|live| {
+            live.started_at
+                .checked_add(jiff::SignedDuration::from_hours(GYM_QUIET_HOURS))
+                .ok()
+        });
+        let audible = |at: &Timestamp| quiet_until.is_none_or(|until| *at >= until);
+        let allowed = |kind| preferences.notifications.contains(kind);
+        if allowed(NotificationKind::Reminders) {
+            for (id, reminder) in reminders.iter().filter(|(_, reminder)| reminder.enabled) {
+                for at in occurrences(&reminder.schedule, today, offset, now, period)
+                    .into_iter()
+                    .filter(audible)
+                {
+                    notifier.schedule(&Notification {
+                        id: format!("{PREFIX}{}:{}", id.uuid(), at.as_second()),
+                        topic: Topic::Reminder(reminder.kind),
+                        at,
+                    })?;
                 }
-            } else {
-                None
+            }
+        }
+        for (kind, topic, (weekday, hour)) in [
+            (
+                NotificationKind::Suggestions,
+                Topic::WeeklySuggestions,
+                SUGGESTIONS_AT,
+            ),
+            (
+                NotificationKind::WeeklySummary,
+                Topic::WeeklySummary,
+                SUMMARY_AT,
+            ),
+        ] {
+            if !allowed(kind) {
+                continue;
+            }
+            let schedule = Schedule::Weekly {
+                days: vec![weekday],
+                at: Time::constant(hour, 0, 0, 0),
             };
-            Ok((store.reminders()?, period))
-        })?;
-        for (id, reminder) in reminders.iter().filter(|(_, reminder)| reminder.enabled) {
-            for at in occurrences(&reminder.schedule, today, offset, now, period) {
+            for at in occurrences(&schedule, today, offset, now, period)
+                .into_iter()
+                .filter(audible)
+            {
                 notifier.schedule(&Notification {
-                    id: format!("{PREFIX}{}:{}", id.uuid(), at.as_second()),
-                    kind: reminder.kind,
+                    id: format!("{WEEKLY}{}:{}", kind.code(), at.as_second()),
+                    topic,
                     at,
                 })?;
             }

@@ -645,3 +645,46 @@ fn a_csv_export_holds_the_categories_and_period_chosen() {
         "body left out"
     );
 }
+
+#[test]
+fn weekly_notices_and_gym_mode_are_switched_in_a3() {
+    use myos_core::reminder::NotificationKind;
+    let harness = start("settings-notices", Seed::Trained, Theme::Dark);
+    let mut test = phone(&harness, settings(Some(Section::Notifications)));
+    let preferences = || {
+        harness
+            .core
+            .settings()
+            .view()
+            .data()
+            .map(|view| view.preferences.clone())
+            .expect("preferences")
+    };
+    assert!(
+        preferences()
+            .notifications
+            .contains(NotificationKind::WeeklySummary)
+    );
+    assert!(!preferences().gym_mode);
+    expect(&test, "Monday at 8:00", "the suggestions' time");
+    press(&mut test, "Weekly summary");
+    assert!(
+        !preferences()
+            .notifications
+            .contains(NotificationKind::WeeklySummary),
+        "the summary is off"
+    );
+    assert!(
+        preferences()
+            .notifications
+            .contains(NotificationKind::Suggestions)
+    );
+    press(&mut test, "Gym mode");
+    assert!(preferences().gym_mode, "gym mode is on");
+    expect(
+        &test,
+        "During a session only the rest timer sounds.",
+        "what it does",
+    );
+    snap(&mut test, "settings-notifications-notices");
+}

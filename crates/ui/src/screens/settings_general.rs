@@ -10,7 +10,7 @@ use myos_app::{Action, Observable};
 use myos_core::profile::{
     DistanceUnit, EnergyUnit, LengthUnit, MassUnit, Preferences, SwimUnit, Theme,
 };
-use myos_core::reminder::{Reminder, ReminderKind, Schedule};
+use myos_core::reminder::{NotificationKind, Reminder, ReminderKind, Schedule};
 use myos_store::ReminderId;
 use myos_uikit::{self as ui, IconName, ThemeMode};
 
@@ -20,6 +20,13 @@ use crate::context::{use_data, use_nav, use_observable, use_shell};
 use crate::messages::MessageId as _;
 use crate::nav::{Section, Sheet};
 use crate::platform::Haptic;
+
+/// Schedule the notifications again after a change of what may notify.
+fn reschedule(shell: &crate::context::Shell) {
+    if let Err(err) = shell.core().reminders().reschedule() {
+        log::warn!("notifications not rescheduled: {err}");
+    }
+}
 
 /// Save `change` applied to the stored preferences.
 pub(crate) fn change_preferences(
@@ -571,11 +578,61 @@ impl Component for NotificationsSection {
         if permission != NotificationPermission::Granted {
             children.push(note(common::t("settings-reminders-need-permission")));
         }
+        // The weekly notices: synced with the preferences, scheduled on this
+        // device with the reminders.
+        let preferences = use_data(|core| {
+            core.settings()
+                .view()
+                .data()
+                .map(|view| view.preferences.clone())
+        });
+        let current = preferences.read().clone().unwrap_or_default();
+        let notice = |kind: NotificationKind, title: &str, detail: &str| {
+            let notice_shell = shell.clone();
+            ui::ListRow::new(common::t(title))
+                .subtitle(common::t(detail))
+                .trailing(ui::Trailing::Switch(current.notifications.contains(kind)))
+                .on_press(move || {
+                    change_preferences(&notice_shell, |preferences| {
+                        preferences.notifications = if preferences.notifications.contains(kind) {
+                            preferences.notifications.without(kind)
+                        } else {
+                            preferences.notifications.with(kind)
+                        };
+                    });
+                    reschedule(&notice_shell);
+                })
+        };
+        children.extend(group(
+            "settings-weekly",
+            vec![
+                notice(
+                    NotificationKind::Suggestions,
+                    "settings-weekly-suggestions",
+                    "settings-weekly-suggestions-when",
+                ),
+                notice(
+                    NotificationKind::WeeklySummary,
+                    "settings-weekly-summary",
+                    "settings-weekly-summary-when",
+                ),
+            ],
+        ));
+        let gym_shell = shell.clone();
         let alarm_shell = shell;
         let alarm_on = rest_alarm();
         children.extend(group(
             "settings-during-session",
             vec![
+                ui::ListRow::new(common::t("settings-gym-mode"))
+                    .subtitle(common::t("settings-gym-mode-detail"))
+                    .trailing(ui::Trailing::Switch(current.gym_mode))
+                    .on_press(move || {
+                        change_preferences(&gym_shell, |preferences| {
+                            preferences.gym_mode = !preferences.gym_mode;
+                        });
+                        reschedule(&gym_shell);
+                    }),
                 ui::ListRow::new(common::t("settings-rest-alarm"))
                     .subtitle(common::t("settings-rest-alarm-detail"))
                     .trailing(ui::Trailing::Switch(alarm_on))

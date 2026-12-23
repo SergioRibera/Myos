@@ -213,6 +213,20 @@ pub const fn reminder(kind: ReminderKind) -> (&'static str, &'static str) {
     }
 }
 
+/// Title and body ids of a local notification: a reminder's, or the
+/// weekly suggestions' and summary's (neither says what the week held: it
+/// shows on the lock screen).
+#[must_use]
+pub const fn notification(topic: myos_app::platform::Topic) -> (&'static str, &'static str) {
+    match topic {
+        myos_app::platform::Topic::Reminder(kind) => reminder(kind),
+        myos_app::platform::Topic::WeeklySuggestions => {
+            ("notify-suggestions-title", "notify-suggestions-body")
+        }
+        myos_app::platform::Topic::WeeklySummary => ("notify-summary-title", "notify-summary-body"),
+    }
+}
+
 /// Name and description ids of the reminders notification channel.
 pub const REMINDER_CHANNEL: (&str, &str) =
     ("reminder-channel-name", "reminder-channel-description");
@@ -261,6 +275,9 @@ mod tests {
             E::DatabaseUnavailable,
             E::AccountMismatch,
             E::AlreadyImported,
+            E::ImportUnreadable,
+            E::ImportUnknownFormat,
+            E::ImportTooLarge,
             E::StorageFailed,
             E::PermissionDenied,
             E::PlatformUnavailable,
@@ -388,6 +405,12 @@ mod tests {
             ids.extend(<[&str; 2]>::from((title, body)));
         }
         ids.extend([REMINDER_CHANNEL.0, REMINDER_CHANNEL.1, "app-name"]);
+        for topic in [
+            myos_app::platform::Topic::WeeklySuggestions,
+            myos_app::platform::Topic::WeeklySummary,
+        ] {
+            ids.extend(<[&str; 2]>::from(notification(topic)));
+        }
         ids
     }
 

@@ -101,6 +101,20 @@ impl<T: Code> CodeSet<T> {
         self
     }
 
+    /// Take `value` out (unknown bits stay).
+    pub fn remove(&mut self, value: T) {
+        if let Some(bit) = Self::bit(value) {
+            self.bits &= !bit;
+        }
+    }
+
+    /// The set without `value`.
+    #[must_use]
+    pub fn without(mut self, value: T) -> Self {
+        self.remove(value);
+        self
+    }
+
     /// Whether nothing is in the set (unknown bits included).
     #[must_use]
     pub const fn is_empty(self) -> bool {

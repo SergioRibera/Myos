@@ -1789,3 +1789,8 @@ Where `crates/store` refines or departs from the sections above.
   `core::import::detect_source` and `parse`, writes through
   `import_workouts` and undoes through `revert_import`; nothing new is
   stored.
+- **Weekly notices.** `NotificationKind::WeeklySummary` (code 6, appended,
+  pinned in `crates/core/tests/codes.rs`) joins the preferences'
+  `notifications` bits; `Suggestions` (2) now also gates the Monday
+  notice. Both are on by default (bits never set read as every kind) and
+  sync with the preferences; nothing new is stored.

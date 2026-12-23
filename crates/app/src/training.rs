@@ -453,9 +453,21 @@ impl<B: Backend> Training<B> {
     /// Start a session now.
     pub fn start_session(&self) -> Result<SessionId, AppError> {
         let draft = self.draft(SessionOrigin::Manual);
-        self.core
+        let id = self
+            .core
             .db
-            .write("start session", |store| store.start_session(draft))
+            .write("start session", |store| store.start_session(draft))?;
+        self.session_changed();
+        Ok(id)
+    }
+
+    /// A session started or ended: gym mode keeps notifications quiet while
+    /// one is logged, so they are scheduled again. A failure leaves the
+    /// previous schedule and is only logged: the session itself stands.
+    fn session_changed(&self) {
+        if let Err(err) = crate::reminders::Reminders::new(Arc::clone(&self.core)).reschedule() {
+            log::warn!("notifications not rescheduled: {err}");
+        }
     }
 
     /// Start a session now that follows `day` of routine `version` (from
@@ -468,13 +480,15 @@ impl<B: Backend> Training<B> {
         day: RoutineDayId,
     ) -> Result<SessionId, AppError> {
         let draft = self.draft(SessionOrigin::Routine);
-        self.core.db.write("start routine day", |store| {
+        let id = self.core.db.write("start routine day", |store| {
             let content = store.routine_version(version)?;
             if content.day_index(day).is_none() {
                 return Err(myos_store::Error::NotFound("routine day"));
             }
             store.start_routine_session(draft, version, Some(day))
-        })
+        })?;
+        self.session_changed();
+        Ok(id)
     }
 
     fn draft(&self, origin: SessionOrigin) -> SessionDraft {
@@ -519,7 +533,9 @@ impl<B: Backend> Training<B> {
         let now = self.core.clock().now();
         self.core
             .db
-            .write("end session", |store| store.end_session(session, now))
+            .write("end session", |store| store.end_session(session, now))?;
+        self.session_changed();
+        Ok(())
     }
 
     /// Record how a session felt (the summary's "¿Cómo te sentiste?");
@@ -538,7 +554,9 @@ impl<B: Backend> Training<B> {
     pub fn delete_session(&self, session: SessionId) -> Result<(), AppError> {
         self.core
             .db
-            .write("delete session", |store| store.delete_session(session))
+            .write("delete session", |store| store.delete_session(session))?;
+        self.session_changed();
+        Ok(())
     }
 
     /// A session with its sets grouped by exercise and, when it follows a

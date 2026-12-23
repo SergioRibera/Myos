@@ -341,7 +341,7 @@ pub struct Preferences {
     pub locale: Option<String>,
     /// Notifications the user allows (all by default).
     pub notifications: crate::reminder::NotificationSet,
-    /// Gym mode: bigger controls and the screen kept on while logging.
+    /// Gym mode: while a session is logged only the rest timer notifies.
     pub gym_mode: bool,
     /// What the user trains and how often; `None` until answered.
     pub habits: Option<TrainingHabits>,

@@ -12,7 +12,7 @@ use istmo_notifications::{
     NotificationsClient, PermissionRequest, PermissionState, Trigger,
 };
 use myos_app::PlatformError;
-use myos_app::platform::{Notification, NotificationPermission, Notifier};
+use myos_app::platform::{Notification, NotificationPermission, Notifier, Topic};
 use myos_core::reminder::ReminderKind;
 
 use super::block_on;
@@ -113,16 +113,22 @@ impl IstmoNotifier {
 
     /// The notification of a reminder.
     fn shown(notification: &Notification) -> Result<Shown, PlatformError> {
-        let (title, body) = messages::reminder(notification.kind);
+        let (title, body) = messages::notification(notification.topic);
         let shown = Shown::new(&notification.id, text(title))
             .and_then(|shown| shown.with_body(text(body)).with_channel(CHANNEL))
             .map_err(|err| failed(&err))?;
-        Ok(match notification.kind {
-            ReminderKind::PeriodSoon => shown.with_lock_screen(LockScreen::HideContent),
-            ReminderKind::Workout
-            | ReminderKind::CheckIn
-            | ReminderKind::Meals
-            | ReminderKind::WeighIn => shown,
+        Ok(match notification.topic {
+            Topic::Reminder(ReminderKind::PeriodSoon) => {
+                shown.with_lock_screen(LockScreen::HideContent)
+            }
+            Topic::Reminder(
+                ReminderKind::Workout
+                | ReminderKind::CheckIn
+                | ReminderKind::Meals
+                | ReminderKind::WeighIn,
+            )
+            | Topic::WeeklySuggestions
+            | Topic::WeeklySummary => shown,
         })
     }
 }
@@ -228,7 +234,7 @@ mod tests {
         let at = jiff::Timestamp::from_second(1_800_000_000).expect("timestamp");
         let reminder = |kind| Notification {
             id: format!("reminder:{}:1800000000", uuid::Uuid::nil()),
-            kind,
+            topic: Topic::Reminder(kind),
             at,
         };
         let period = IstmoNotifier::shown(&reminder(ReminderKind::PeriodSoon)).expect("valid");
@@ -243,6 +249,13 @@ mod tests {
         let workout = IstmoNotifier::shown(&reminder(ReminderKind::Workout)).expect("valid");
         assert_eq!(workout.title, text("reminder-workout-title"));
         assert!(period.validate().is_ok() && workout.validate().is_ok());
+        let summary = IstmoNotifier::shown(&Notification {
+            id: "weekly:6:1800000000".to_owned(),
+            topic: Topic::WeeklySummary,
+            at,
+        })
+        .expect("valid");
+        assert_eq!(summary.title, text("notify-summary-title"));
     }
 
     #[test]

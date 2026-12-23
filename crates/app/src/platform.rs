@@ -217,10 +217,21 @@ impl Executor for InlineExecutor {
 pub struct Notification {
     /// Stable id: scheduling it again replaces it.
     pub id: String,
-    /// What it is about; the shell picks the translated text by kind.
-    pub kind: myos_core::reminder::ReminderKind,
+    /// What it is about; the shell picks the translated text by it.
+    pub topic: Topic,
     /// When it fires.
     pub at: Timestamp,
+}
+
+/// What a local notification is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Topic {
+    /// A reminder the user set.
+    Reminder(myos_core::reminder::ReminderKind),
+    /// Monday morning: the week's suggestions are there to look at.
+    WeeklySuggestions,
+    /// Sunday evening: the week's summary is there to look at.
+    WeeklySummary,
 }
 
 /// Whether the app may notify.
