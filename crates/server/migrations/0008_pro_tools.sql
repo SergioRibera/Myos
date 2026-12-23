@@ -85,9 +85,14 @@ ALTER TABLE client_summary ADD CONSTRAINT client_summary_adherence_weeks_check
   CHECK (cardinality(adherence_weeks) <= 8);
 ALTER TABLE client_summary ADD COLUMN alert_details smallint[] NOT NULL DEFAULT '{}';
 ALTER TABLE client_summary ADD COLUMN alert_since timestamptz[] NOT NULL DEFAULT '{}';
+-- Row-level security is lifted for the backfill only (FORCE applies the
+-- policies to the owner, and none lets it write); one transaction, so no
+-- other session sees the table without it.
+ALTER TABLE client_summary NO FORCE ROW LEVEL SECURITY;
 UPDATE client_summary
 SET alert_details = array_fill(NULL::smallint, ARRAY[cardinality(alert_kinds)]),
     alert_since = array_fill(updated_at, ARRAY[cardinality(alert_kinds)]);
+ALTER TABLE client_summary FORCE ROW LEVEL SECURITY;
 ALTER TABLE client_summary ADD CONSTRAINT client_summary_alert_parts
   CHECK (cardinality(alert_details) = cardinality(alert_kinds)
          AND cardinality(alert_since) = cardinality(alert_kinds));

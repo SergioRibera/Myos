@@ -54,8 +54,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON email_guard TO myos_runtime;
 
 -- When the session last proved who it is (its sign-in, or a re-check):
 -- linking or removing identities and asking for deletion need it recent.
+-- Backfills run with row-level security lifted for the migration role
+-- (FORCE applies the policies to the tables' owner too, and none of them
+-- lets the owner write): the whole migration is one transaction, so no
+-- other session ever sees the tables without it.
 ALTER TABLE auth_session ADD COLUMN verified_at timestamptz;
+ALTER TABLE auth_session NO FORCE ROW LEVEL SECURITY;
 UPDATE auth_session SET verified_at = created_at;
+ALTER TABLE auth_session FORCE ROW LEVEL SECURITY;
 ALTER TABLE auth_session ALTER COLUMN verified_at SET NOT NULL;
 ALTER TABLE auth_session ALTER COLUMN verified_at SET DEFAULT now();
 
@@ -198,10 +204,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON worker_lease TO myos_runtime;
 -- statement triggers below; pushes past the quota are refused.
 ALTER TABLE user_rev ADD COLUMN row_count bigint NOT NULL DEFAULT 0;
 ALTER TABLE user_rev ADD COLUMN payload_bytes bigint NOT NULL DEFAULT 0;
+ALTER TABLE user_rev NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE sync_row NO FORCE ROW LEVEL SECURITY;
 UPDATE user_rev u SET row_count = s.rows, payload_bytes = s.bytes
 FROM (SELECT user_id, count(*) AS rows, sum(octet_length(payload)) AS bytes
       FROM sync_row GROUP BY user_id) s
 WHERE s.user_id = u.user_id;
+ALTER TABLE user_rev FORCE ROW LEVEL SECURITY;
+ALTER TABLE sync_row FORCE ROW LEVEL SECURITY;
 
 CREATE FUNCTION sync_row_usage_insert() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$

@@ -1922,3 +1922,10 @@ Where `crates/store` refines or departs from the sections above.
   in `x-myos-epoch`. The runtime may no longer create objects in `public`,
   update an organization beyond its name, or write invitation columns
   other than at creation and `revoked_at`.
+- **Server backfills and upgrade test.** Every server table forces
+  row-level security on its owner too, so the migrations that rewrite
+  existing rows (`0008` alert details, `0011` session `verified_at` and the
+  storage counters) lift it for those tables around the statement inside
+  the migration's transaction. `crates/server/tests/upgrade.rs` migrates a
+  database to each older version with the rows a server of that version
+  writes, then to the newest, and checks the backfills and the runtime.

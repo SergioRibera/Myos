@@ -56,6 +56,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_hardening.sql"),
 ];
 
+/// Newest schema version this build migrates to.
+pub const SCHEMA_VERSION: usize = MIGRATIONS.len();
+
 /// Largest payload of one row.
 pub(crate) const PAYLOAD_LIMIT: usize = 1024 * 1024;
 /// Largest number of ops in one push.
@@ -486,6 +489,15 @@ impl Db {
     /// applied migration keeps the SHA-256 of its text; a migration whose
     /// text changed after it was applied stops the server.
     pub async fn migrate(&self) -> Result<(), DbError> {
+        self.migrate_to(MIGRATIONS.len()).await
+    }
+
+    /// Apply pending migrations up to version `target` (clamped to the
+    /// newest this build carries), as [`Db::migrate`] does. Upgrade tests
+    /// stop at an older version, write rows of that schema, then migrate
+    /// the rest of the way.
+    pub async fn migrate_to(&self, target: usize) -> Result<(), DbError> {
+        let target = target.min(MIGRATIONS.len());
         let mut client = self.pool.get().await?;
         let tx = client.transaction().await?;
         tx.execute("SELECT pg_advisory_xact_lock(7419)", &[])
@@ -496,7 +508,7 @@ impl Db {
         )
         .await?;
         let applied = verify_checksums(&tx, true).await?;
-        for (index, sql) in MIGRATIONS.iter().enumerate() {
+        for (index, sql) in MIGRATIONS.iter().enumerate().take(target) {
             let version = i32::try_from(index + 1).unwrap_or(i32::MAX);
             if version <= applied {
                 continue;

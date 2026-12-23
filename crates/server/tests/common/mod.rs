@@ -139,8 +139,13 @@ impl Cluster {
 
     /// Connection settings of `user` on the `myos` database.
     pub(crate) fn config_as(&self, user: &str) -> tokio_postgres::Config {
+        self.config_on(user, "myos")
+    }
+
+    /// Connection settings of `user` on `database`.
+    pub(crate) fn config_on(&self, user: &str, database: &str) -> tokio_postgres::Config {
         let mut config = tokio_postgres::Config::new();
-        config.host_path(&self.dir).user(user).dbname("myos");
+        config.host_path(&self.dir).user(user).dbname(database);
         config
     }
 

@@ -54,6 +54,19 @@ reaches its own rows through `app.user_id`, sign-in material through
 `app.maintenance = 'on'`. Anything that crosses accounts runs in a
 `SECURITY DEFINER` function that checks the caller itself.
 
+FORCE applies the policies to the tables' owner too, and no policy lets
+the owner write, so a migration that rewrites existing rows (a backfill)
+lifts it around the statement (`ALTER TABLE … NO FORCE ROW LEVEL
+SECURITY`, the backfill, `… FORCE ROW LEVEL SECURITY`); the migration is
+one transaction, so no other session sees the table without it.
+`tests/upgrade.rs` checks every upgrade path with data: for each older
+version it migrates a fresh database step by step, writing at each step
+the rows a server of that version writes (accounts, sessions, sync rows,
+links, grants, summaries, push targets), then migrates to the newest
+version and checks the backfills and that the runtime still signs
+requests, reads, writes and runs its jobs. A new migration adds the rows
+of its own version to that test (`seed`).
+
 Each applied migration keeps the SHA-256 of its text in `schema_version`;
 a migration whose text changed after it was applied stops both the
 migration run and the runtime check.
