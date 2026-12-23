@@ -754,6 +754,45 @@ impl<B: Backend> Training<B> {
         })
     }
 
+    /// Add `item` at the end of day `day` of `routine` as the routine's
+    /// next version (DB3's "Agregar a rutina"). Refused for a routine
+    /// whose new versions come from someone else (a professional's, or one
+    /// followed from a link).
+    pub fn add_to_routine(
+        &self,
+        routine: RoutineId,
+        day: usize,
+        item: myos_core::routine::RoutineItem,
+    ) -> Result<RoutineVersionId, AppError> {
+        let editable = self
+            .core
+            .db
+            .read("read routines", myos_store::Store::routines)?
+            .into_iter()
+            .find(|summary| summary.id == routine)
+            .is_some_and(|summary| {
+                matches!(
+                    RoutineOrigin::of(&summary),
+                    RoutineOrigin::Own | RoutineOrigin::Saved { follows: false }
+                )
+            });
+        if !editable {
+            return Err(AppError::Invalid { field: "routine" });
+        }
+        self.core.db.write("add to routine", |store| {
+            let mut content = store.routine(routine)?.content;
+            let target = content
+                .days
+                .get_mut(day)
+                .ok_or(myos_store::Error::NotFound("routine day"))?;
+            target.blocks.push(myos_core::routine::RoutineBlock {
+                items: vec![item],
+                ..myos_core::routine::RoutineBlock::default()
+            });
+            store.save_routine_version(routine, &content)
+        })
+    }
+
     /// Rename a routine.
     pub fn rename_routine(&self, id: RoutineId, name: &str) -> Result<(), AppError> {
         self.core

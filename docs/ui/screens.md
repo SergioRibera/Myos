@@ -59,6 +59,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Sesión en vivo | `Route::Live` | M3, R7 | following a routine day: the day's name as the title, its items in order (with the sets done, it resumes at the first item with sets left), "Objetivo: 4 × 6–8 · RPE 8 · 2 min" and the item's note (in a deload or taper week the reduced sets with the routine's own, "2 × 6–8 · RPE 8 · 2 min (antes 4)"), the planned sets still to do as pending rows, sets tied to the item, the rest timer starting at the item's rest; strength (steppers, sides, RIR / RPE, superset), cardio and swimming (time, distance, stroke), set rows (previous session, edit, delete), rest timer with its notification, offline pill, finish dialog; no exercise yet; no session (finished elsewhere) |
 | Biblioteca | `Route::Library` | R3, E6 | browse, for a muscle, pick for the session (multi-select, add N), pick the exercise to test in a calibration phase (strength first, a row opens P4); filters (muscle, my equipment, kind); no match (E6); no catalog |
 | Ficha de ejercicio | `Route::Exercise` | R4 (Cómo se hace), DB3 (expanded: title with the muscles, equipment and level, the main action; the body map and the steps on the left; the muscles with role and share of a set and what it needs, then the history with the 1RM, chart, records and variants on the right) | tabs Cómo se hace / Músculos / Tu historial (stacked one a row above 150 % text); how: numbered steps in the interface language, steps only in English (note above them), no steps for the exercise, catalog from before steps (they come with an update), unknown exercise; the source line says when the steps are translated by Myos; muscles on the body map, kind / equipment / level, your history (1RM, chart, records), variants for your equipment; never done; gone |
+| Agregar a rutina | `Sheet::AddToRoutine(exercise)` | DB3 ("Agregar a rutina") | the days of the user's own routines and saved copies, each adding the exercise at the day's end (3 × 8–12, 90 s) as the next version with a toast; none (a new routine holding it, in the editor); failed read |
 | Técnica | `Sheet::Technique` | R7 | opened by "Cómo" on the live session: body map, steps as dotted lines (same states as R4), your last time, Cambiar (variants for your equipment in place of the steps; the chosen one takes a planned exercise's place, or comes next after one with sets) and Ver ficha (R4); unknown exercise (no body map) |
 | Resumen | `Route::Summary` | M4 | muscles it added with status, duration / sets / tonnage, the routine day it followed with its planned sets done ("B · Tirón · 10 de 12 series"), the most notable record highlighted as in Penpot ("Nuevo récord": an improvement before a first record, loads before reps and session volume; value with its reps, "+5 kg vs." the record it beat) above the feeling, the other records listed after it so the feeling stays on a 390 × 844 phone's first screen, "¿Cómo te sentiste?" (Liviano / Bien / Duro / Al límite: saved on press, the same answer again clears it; unanswered, answered; a failed save as a toast) |
 | Progreso | tab root | M7, DB5 | exercise chips, estimated 1RM and chart, records, latest sessions; no history (E4). Expanded (DB5): "Fuerza, cuerpo y récords"; the exercises with their best 1RM and the change over the window, the chosen one outlined; its trend card (1RM, the change pill, 8 sem / 6 meses / Todo, the chart over the window or a note when it holds fewer than two estimates); its records beside the body card (Yo's); the latest sessions |
@@ -254,6 +255,10 @@ phone at 200 % text (`tests/screens.rs`).
   same workout skipped as a duplicate; an unknown file, a binary file and a
   closed picker.
 - `tests/screens.rs` (import): start, review, the match sheet, done.
+- `tests/routines.rs`: on desktop DB3's "Add to routine" lists the own
+  routine's days, "A · Empuje" adds the exercise at the day's end with
+  3 × 8–12 and closes; `tests/screens.rs` draws the sheet with routines
+  and without any.
 - `tests/flow.rs` (D1): the weekly groups card with its legend; the
   pointer over the front figure shows a muscle's sets and range, and the
   popover leaves with it.
@@ -362,10 +367,15 @@ phone at 200 % text (`tests/screens.rs`).
   estimate and carries "no es un método anticonceptivo" with the core's
   explanation template (`docs/science/cycle.md` §4). Confidence is the
   forecast's own (`CycleRules`); the fertile window's is never high.
-- DB3's video and "Agregar a rutina" are not shown: no exercise has a
-  video (free-exercise-db's images are not used), and adding to a routine
-  happens in the routine editor; the main action starts a session with it
-  (or adds it to the one being logged).
+- DB3's video is not shown: no exercise has a video (free-exercise-db's
+  images are not used). "Agregar a rutina" is the main action, as drawn: a
+  sheet lists the days of the user's own routines and of copies saved
+  from links (a professional's routine, or one followed from a link,
+  changes only when its author changes it), and a day takes the exercise
+  at its end with the usual targets (3 × 8–12, 90 s) as the routine's next
+  version; without such a routine it offers a new one holding the
+  exercise. Starting a session with it (or adding it to the one being
+  logged) sits beside it.
 - DB5's "descarga" band over the chart is not drawn: the trend shows
   estimates per day, and the plan's phases are on DB6.
 - D1's "Series por semana" stacks push, pull and legs per week for the
@@ -458,5 +468,6 @@ phone at 200 % text (`tests/screens.rs`).
   imports back. "Notas de profesionales" is not offered: what a
   professional writes about a client stays on the professional's side
   (category `Practice`, never exported to the client). The board's "Último
-  export: 2 nov · 3,4 MB" is not shown: nothing records past exports on
-  the device.
+  export: 2 nov · 3,4 MB" is the last file the save dialog saved on this
+  device (`Account::last_export`, a device setting under `last-export`:
+  kind, instant, size; never synced, the file lives here).

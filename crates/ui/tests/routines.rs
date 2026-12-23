@@ -629,3 +629,39 @@ fn the_desktop_editor_renames_the_routine_in_its_title() {
     );
     assert!(!shows(&test, "Give the routine a name."));
 }
+
+#[test]
+fn an_exercise_is_added_to_a_routine_day_from_its_desktop_sheet() {
+    let harness = start("routine-add-exercise", Seed::Routines, Theme::Dark);
+    let routine = own_routine(&harness);
+    let mut environment = support::desktop();
+    environment.reduced_motion = true;
+    let mut nav = Nav::default();
+    nav.select(Tab::Progress);
+    nav.push(Route::Exercise(exercise(support::LATERAL)));
+    let mut test = support::window(&harness, nav, environment, (1440., 900.));
+    settle(&mut test);
+    press(&mut test, "Add to routine");
+    assert!(
+        shows(&test, "EMPUJE / TIRÓN / PIERNAS"),
+        "the own routine is listed"
+    );
+    snap(&mut test, "flow-exercise-add-to-routine");
+    press(&mut test, "A · Empuje");
+    assert!(
+        !shows(&test, "EMPUJE / TIRÓN / PIERNAS"),
+        "the sheet closed"
+    );
+    let view = harness
+        .core
+        .training()
+        .routine(routine)
+        .data()
+        .cloned()
+        .expect("routine");
+    let day = &view.routine.content.days[0];
+    let last = day.blocks.last().expect("a block");
+    assert_eq!(last.items.len(), 1);
+    assert_eq!(last.items[0].exercise, exercise(support::LATERAL));
+    assert_eq!(last.items[0].reps, Some((8, 12)), "the usual targets");
+}

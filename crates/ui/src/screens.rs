@@ -159,5 +159,6 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::Density => settings_general::DensitySheet.into_element(),
         Sheet::Shortcuts => search::ShortcutsSheet.into_element(),
         Sheet::Search => search::SearchSheet.into_element(),
+        Sheet::AddToRoutine(id) => exercise::AddToRoutineSheet(*id).into_element(),
     }
 }

@@ -14,7 +14,7 @@ use myos_uikit::{self as ui, IconName};
 use super::common::{self, failed, nav_bar, page, page_of};
 use super::technique::{self, Layout};
 use crate::context::{use_data, use_nav, use_revision, use_shell};
-use crate::nav::Route;
+use crate::nav::{Route, Sheet};
 
 /// One exercise.
 #[derive(Clone, PartialEq)]
@@ -329,10 +329,20 @@ impl Component for ExerciseScreen {
                 } else {
                     common::t("exercise-start-with")
                 };
-                let action = ui::Button::primary(label)
-                    .size(ui::ButtonSize::Medium)
-                    .icon(IconName::Plus)
-                    .on_press(move || super::register::begin(&start, nav, &[id], None))
+                let action = rect()
+                    .horizontal()
+                    .spacing(ui::Space::SM)
+                    .child(
+                        ui::Button::secondary(label)
+                            .size(ui::ButtonSize::Medium)
+                            .on_press(move || super::register::begin(&start, nav, &[id], None)),
+                    )
+                    .child(
+                        ui::Button::primary(common::t("exercise-add-to-routine"))
+                            .size(ui::ButtonSize::Medium)
+                            .icon(IconName::Plus)
+                            .on_press(move || nav.write().open(Sheet::AddToRoutine(id))),
+                    )
                     .into_element();
                 return page_of(common::GRID_WIDTH, desktop(detail, units(), action));
             }
@@ -438,5 +448,127 @@ impl Component for ExerciseScreen {
             }
         }
         page(children)
+    }
+}
+
+/// DB3's "Agregar a rutina": the days of the user's own routines (and
+/// copies saved from links); a day adds the exercise at its end with the
+/// usual targets, as the routine's next version.
+#[derive(Clone, PartialEq)]
+pub struct AddToRoutineSheet(pub ExerciseId);
+
+impl Component for AddToRoutineSheet {
+    fn render(&self) -> impl IntoElement {
+        use myos_app::training::RoutineOrigin;
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let exercise = self.0;
+        let list = use_data(|core| core.training().routine_list());
+        let name = use_data(move |core| match core.training().exercise(exercise) {
+            Read::Ready(detail) => detail.exercise.name,
+            Read::Empty(_) | Read::Failed(_) => None,
+        });
+        let mut body: Vec<Element> = Vec::new();
+        let editable: Vec<myos_app::training::RoutineCard> = match &*list.read() {
+            Read::Ready(view) => view
+                .cards
+                .iter()
+                .filter(|card| {
+                    matches!(
+                        card.origin,
+                        RoutineOrigin::Own | RoutineOrigin::Saved { follows: false }
+                    )
+                })
+                .cloned()
+                .collect(),
+            Read::Empty(_) => Vec::new(),
+            Read::Failed(error) => {
+                body.push(failed(error, None));
+                Vec::new()
+            }
+        };
+        if editable.is_empty() && body.is_empty() {
+            let create = shell.clone();
+            body.push(
+                ui::EmptyState::new(
+                    common::t("exercise-add-to-routine-none-title"),
+                    common::t("exercise-add-to-routine-none-body"),
+                )
+                .art(ui::EmptyArt::Icon(IconName::Dumbbell))
+                .into_element(),
+            );
+            body.push(
+                ui::Button::primary(common::t("exercise-add-to-routine-new"))
+                    .size(ui::ButtonSize::Large)
+                    .expanded()
+                    .on_press(move || {
+                        if let Some(mut draft) = super::routines::draft_for(&create, None) {
+                            if let Some(day) = draft.content.days.first_mut() {
+                                day.blocks.push(myos_core::routine::RoutineBlock {
+                                    items: vec![super::routines::new_item(exercise)],
+                                    ..myos_core::routine::RoutineBlock::default()
+                                });
+                            }
+                            let mut nav = nav.write();
+                            nav.close();
+                            nav.edit(draft);
+                        }
+                    })
+                    .into_element(),
+            );
+        }
+        for card in editable {
+            let mut group = ui::ListGroup::new();
+            for (index, day) in card.days.iter().enumerate() {
+                let shell = shell.clone();
+                let routine = card.id;
+                let routine_name = card.name.clone();
+                let chip = super::routines::day_chip(index, &day.name);
+                let added = chip.clone();
+                group = group.row(
+                    ui::ListRow::new(chip)
+                        .trailing(ui::Trailing::Element(
+                            ui::Icon::new(IconName::Plus).size(20.).into_element(),
+                        ))
+                        .on_press(move || {
+                            let item = super::routines::new_item(exercise);
+                            match shell.core().training().add_to_routine(routine, index, item) {
+                                Ok(_) => {
+                                    shell.haptic(crate::platform::Haptic::Success);
+                                    common::toast(istmo_i18n::t!(
+                                        "exercise-added-to-routine",
+                                        day = added.clone(),
+                                        routine = routine_name.clone()
+                                    ));
+                                    nav.write().close();
+                                }
+                                Err(err) => {
+                                    log::warn!("the exercise was not added: {err}");
+                                    shell.haptic(crate::platform::Haptic::Warning);
+                                    common::toast(crate::messages::error_text(&err.user_error()));
+                                }
+                            }
+                        }),
+                );
+            }
+            body.push(
+                rect()
+                    .width(Size::fill())
+                    .spacing(ui::Space::SM)
+                    .child(ui::SectionHeader::new(card.name.to_uppercase()))
+                    .child(group)
+                    .into_element(),
+            );
+        }
+        let mut sheet = ui::Sheet::new()
+            .title(common::t("exercise-add-to-routine"))
+            .on_dismiss(move || nav.write().close());
+        if let Some(name) = name.read().clone() {
+            sheet = sheet.subtitle(istmo_i18n::t!(
+                "exercise-add-to-routine-subtitle",
+                name = name
+            ));
+        }
+        sheet.children(body).into_element()
     }
 }

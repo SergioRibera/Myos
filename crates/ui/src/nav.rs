@@ -397,6 +397,8 @@ pub enum Sheet {
     Shortcuts,
     /// The search over screens, exercises and routines (`⌘K` / `Ctrl+K`).
     Search,
+    /// DB3: the routine day an exercise is added to.
+    AddToRoutine(ExerciseId),
 }
 
 /// The routine to show beside the list once unsaved changes are discarded

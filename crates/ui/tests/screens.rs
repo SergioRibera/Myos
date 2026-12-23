@@ -384,6 +384,11 @@ fn library_and_exercise() {
         "exercise-unknown",
         &at(Tab::Progress, &[Route::Exercise(exercise(0xdead))]),
     );
+    let mut adding = at(Tab::Progress, &[Route::Exercise(exercise(support::SQUAT))]);
+    adding.open(Sheet::AddToRoutine(exercise(support::SQUAT)));
+    draw_settled(&trained, "exercise-add-to-routine-none", &adding);
+    let routines = start("library-routines", Seed::Routines, Theme::Dark);
+    draw_settled(&routines, "exercise-add-to-routine", &adding);
     let first = start("library-first", Seed::FirstDay, Theme::Dark);
     draw(
         &first,

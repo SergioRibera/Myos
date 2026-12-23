@@ -657,6 +657,32 @@ fn a_routine_day_reports_its_progress() {
 }
 
 #[test]
+fn an_exercise_is_added_to_a_day_of_an_own_routine() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let training = harness.app.training();
+    let content = routine(50.0);
+    let id = training.save_routine_edit(None, "A", &content).unwrap();
+    let exercise = myos_core::exercise::ExerciseId::generate();
+    let item = myos_core::routine::RoutineItem::new(exercise, 3);
+    let version = training.add_to_routine(id, 0, item.clone()).unwrap();
+    let Screen::Ready(view) = training.routine(id) else {
+        panic!("routine")
+    };
+    assert_eq!(view.routine.version, version, "the next version");
+    let last = view.routine.content.days[0].blocks.last().unwrap();
+    assert_eq!(
+        last.items,
+        vec![item.clone()],
+        "a block of its own, at the end"
+    );
+    assert!(
+        training.add_to_routine(id, 3, item).is_err(),
+        "a day the routine does not have"
+    );
+}
+
+#[test]
 fn the_routine_list_follows_the_day_last_trained() {
     use crate::training::RoutineOrigin;
     let parts = Parts::new();

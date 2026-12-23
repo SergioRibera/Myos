@@ -38,7 +38,7 @@ pub enum RoutineOrigin {
 }
 
 impl RoutineOrigin {
-    const fn of(summary: &RoutineSummary) -> Self {
+    pub(crate) const fn of(summary: &RoutineSummary) -> Self {
         if summary.from_professional {
             return Self::Professional;
         }
