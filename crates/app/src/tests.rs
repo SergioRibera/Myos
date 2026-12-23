@@ -1469,6 +1469,20 @@ fn reminders_schedule_two_weeks_and_follow_permission() {
 }
 
 #[test]
+fn passing_an_onboarding_step_tells_screens_to_read_again() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let changes = harness.app.changes();
+    let before = changes.get();
+    harness
+        .app
+        .settings()
+        .pass_step(OnboardingStep::Connect)
+        .unwrap();
+    assert_ne!(changes.get(), before);
+}
+
+#[test]
 fn onboarding_walks_the_steps_and_profiles_are_checked() {
     let parts = Parts::new();
     let harness = parts.start();

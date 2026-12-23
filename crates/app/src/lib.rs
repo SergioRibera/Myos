@@ -435,6 +435,11 @@ impl<B: Backend> App<B> {
         autosync: bool,
     ) -> Self {
         let db = Arc::new(Database::new(store, Arc::clone(&platform.stores)));
+        let mut platform = platform;
+        platform.settings = Arc::new(db::NotifyingSettings::new(
+            Arc::clone(&platform.settings),
+            Arc::downgrade(&db),
+        ));
         let session = Arc::new(Session::restore(
             backend,
             Arc::clone(&platform.secrets),

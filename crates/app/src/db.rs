@@ -212,3 +212,44 @@ impl Database {
         self.store.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
+
+/// Device settings that tell screens to re-read after every change, like a
+/// database write does: screens read settings (onboarding progress, panel
+/// mode, density) through the same revision.
+pub(crate) struct NotifyingSettings {
+    inner: Arc<dyn crate::platform::KeyValue>,
+    db: std::sync::Weak<Database>,
+}
+
+impl NotifyingSettings {
+    pub(crate) fn new(
+        inner: Arc<dyn crate::platform::KeyValue>,
+        db: std::sync::Weak<Database>,
+    ) -> Self {
+        Self { inner, db }
+    }
+
+    fn touched(&self) {
+        if let Some(db) = self.db.upgrade() {
+            db.touched();
+        }
+    }
+}
+
+impl crate::platform::KeyValue for NotifyingSettings {
+    fn get(&self, key: &str) -> Result<Option<String>, crate::error::PlatformError> {
+        self.inner.get(key)
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), crate::error::PlatformError> {
+        self.inner.set(key, value)?;
+        self.touched();
+        Ok(())
+    }
+
+    fn remove(&self, key: &str) -> Result<(), crate::error::PlatformError> {
+        self.inner.remove(key)?;
+        self.touched();
+        Ok(())
+    }
+}
