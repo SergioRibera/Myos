@@ -4,15 +4,13 @@
 //! (`assets/fonts/OFL.txt`). Only the weights the type scale uses are
 //! shipped: 500, 600, 700, 800.
 
-use crate::tokens::FONT_FAMILY;
-
 macro_rules! font {
     ($file:literal) => {
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/", $file))
     };
 }
 
-/// Every embedded face. Each one registers under [`FONT_FAMILY`]; Skia picks
+/// Every embedded face. Each one registers under [`crate::tokens::FONT_FAMILY`]; Skia picks
 /// the face by weight.
 pub const FACES: [&[u8]; 4] = [
     font!("Figtree-Medium.ttf"),
@@ -38,7 +36,9 @@ impl LaunchConfigExt for freya::prelude::LaunchConfig {
     fn with_myos_fonts(self) -> Self {
         FACES
             .into_iter()
-            .fold(self, |config, face| config.with_font(FONT_FAMILY, face))
-            .with_default_font(FONT_FAMILY)
+            .fold(self, |config, face| {
+                config.with_font(crate::tokens::FONT_FAMILY, face)
+            })
+            .with_default_font(crate::tokens::FONT_FAMILY)
     }
 }
