@@ -514,3 +514,29 @@ settings-weekly-summary = Weekly summary
 settings-weekly-summary-when = Sunday at 20:00
 settings-gym-mode = Gym mode
 settings-gym-mode-detail = During a session only the rest timer sounds.
+strava-name = Strava
+strava-what = Cardio activities
+strava-needs-account = Cardio activities · needs your account
+strava-unavailable = Not offered on this server
+strava-not-offered = Not offered
+strava-not-connected = Not connected
+strava-connect = Connect
+strava-connected = Connected
+strava-never-imported = Connected · nothing imported yet
+strava-last-import = Last sync { $ago }
+strava-cannot-read = Strava did not let Myos read your activities. Connect again and keep "View data about your activities" ticked.
+strava-importing-overline = Importing from Strava
+strava-imported-overline = Imported from Strava
+strava-importing-count = { $count ->
+    [one] 1 activity
+   *[other] { $count } activities
+} · last { $days } days
+strava-import = Import now
+strava-import-detail = One session per run, ride, swim or row
+strava-import-now = Import
+strava-imported = Strava activities are up to date.
+strava-disconnect = Disconnect Strava
+strava-disconnect-detail = What was imported stays in your log
+strava-disconnect-title = Disconnect Strava?
+strava-disconnect-body = Myos stops receiving your activities and gives Strava back its access. What was imported stays in your log.
+strava-disconnected = Strava is disconnected.

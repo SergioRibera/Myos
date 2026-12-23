@@ -39,7 +39,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Punto de partida | `StartingPoint` | O3b | chosen; calibration note (and the injury note) when it calibrates — a restart adds a two-week calibration phase |
 | Equipo | `Equipment` | O4 | pieces chosen or "sin equipo"; saved as the default equipment profile |
 | Tu cuerpo | `Body` | O5 | optional (skip); year refused under 16 with the field's error |
-| Conectar | `Connect` | O6 | health available / unavailable (its availability message), allowed; notifications asked, granted; each explained before the system asks; failures as banners |
+| Conectar | `Connect` | O6 | health available / unavailable (its availability message), allowed; Strava (the row with "Conectar", "Conectado", needs the account when signed out, not offered by the server) and, once linked, "IMPORTANDO DE STRAVA · 38 actividades · últimos 90 días" with its bar (the server's first read, then what this device imported); notifications asked, granted; each explained before the system asks; failures as banners |
 | Hoy | tab root | M1, DB1, DB9, P3, P5, P6 | leads with the plan, in this order (`plan().today_focus()`, deterministic): a calibration phase in force (P3: "Calibración · semana 1 de 2", the strength and bodyweight test counts, today's tests from the followed routine or the first listed, "Empezar test" opens P4, "Saltar calibración" ends the phase yesterday; without a routine "Elige qué medir" opens the library to pick one; all of today's done), else a deload or taper week (P5: from a plan phase or an event's taper window; the volume share and its bar, the next routine day with today's sets "2 × 6–8 (antes 4)", "¿Cómo llegas?" with the day's check-in, the main button starts that day with the reduced sets), else the next day of a professional's routine (P6: the routine being followed when it came from a professional, or one accepted and not started; the professional's name kept when the routine was accepted, else "De tu profesional"; 32 px thumbnails, the suggestion under it, "Empezar Día B · Tirón", no starter card next to it), else the next day of the routine the user follows (their own or one saved from a link: P6's card without the professional's chip, "TU RUTINA · …", "Empezar Día B · Tirón"; a day planned for today's weekday comes next unless it was trained today), else the ordinary screen. The map card gives way to the plan's cards in P3 and P5 (and the suggestion too) and to the day's card in P6 and with a followed routine. The week strip draws the days the followed routine plans from today on as dashed rings (kit `DayState::Planned`), trained days full, the rest a dot. Ordinary: ready (week strip, muscle week with goal ring and legend, suggestion, start or resume session); first day (E1: empty map, import when the health store is available; the "Para empezar" card with the starter routine's split, level, ≈ minutes, exercises per session and equipment, opening its preview; once saved, "Tu rutina" and the main button starts its day 1 with the day's exercises planned; a banner when nothing in the catalog fits the equipment; no card without a goal or a catalog, or after the user deleted it); notices (no catalog, no goal); failed. Below the suggestion (phones) or beside it (DB1), the day's check-in card (not on the first day; P5 carries its own); more than one open suggestion adds "Ver las N sugerencias" (M6). DB1 shows today's eating (the diet card) under the map. DB9 (expanded, first day): the empty map at full height with the health import where available, the plan's lead (P3) or the starter routine, and "Para sacarle provecho" (body, a routine, the health store, the diet; each checked once done, "1 de 4"; each row opens where it is done) |
 | Rutina para empezar | `Sheet::Starter` | E1 (follows "Para empezar") | offer: days with their exercises, sets × reps and rest, slots nothing fits for (named), assumed three days, estimate note, Crear rutina (a failed save as a banner); created: the saved days and Empezar día 1; nothing to show (`docs/science/starter-routine.md`) |
 | Registrar | `Sheet::Register` | M2 | kinds (kit `KindTile`, 102 px at 100 %, two a row; one a row above 130 % text; each opens the live session and the library for that kind), the "Comida" chip (a new meal in the user's logging mode: N3 / N2, on desktop DB4's card) and the "Peso y medidas" chip (the weigh-in sheet), recent sessions with repeat, import from the health store when available |
@@ -106,7 +106,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Registro del día | `Sheet::CycleDay(day)` | (follows Ciclo) | start, end or open the period on that day; bleeding chips (none, spotting, light, medium, heavy), pain 1–5, symptoms (twelve chips), a note (inline error past 500); clear the log with a confirm; saving an empty log deletes it; failed |
 | Menstruación | `Sheet::Period(start)` | (follows Ciclo) | first and last day with the kit calendar (up to today), still going; refused in place (ends before it starts, longer than 60 days, starts after today); delete with a confirm; gone |
 | Tu situación | `Sheet::CycleContext` | (follows Ciclo) | contraception (ten methods), regularity, stage; each optional; applies from today |
-| Integraciones | `Route::Settings(Some(Health))` | A7 | the health store's availability (available, not installed, update required, unsupported, restricted), access, import now, write weigh-ins (done or failed), the dedupe note |
+| Integraciones | `Route::Settings(Some(Health))` | A7 | the health store's availability (available, not installed, update required, unsupported, restricted), access, import now, write weigh-ins (done or failed); Strava (`screens/strava.rs`): signed out (Conectar opens the sign-in sheet), not offered by the server, not connected (Conectar: the browser, then the code to the server and the first import), connected with "Última sincronización hace 1 h" or nothing imported yet, the first 90 days coming in, activities not readable (connect again), "Importar ahora" (done banner), "Desconectar Strava" with its question (tokens given back, what was imported stays), loading, offline, failed; the dedupe note |
 | Profesionales | `Route::Settings(Some(Professionals))` (the sidebar's "Mis profesionales") | A8, A11 | "Tengo un código", what professionals sent waiting (add, dismiss), each professional with since when, a switch per category, the cycle as its own control (no / today only / everything, female profiles or when shared), "Revocar todo" (A11's confirm), who read what, organizations (leave with a confirm, not the owner); signed out; loading, offline with the last answer or nothing, failed |
 | Tengo un código | `Sheet::Code` (A8, Yo's "Compartes con") | (follows E5) | scan the QR (phones; camera refused, no scanner, failed as banners), paste or type a link of any kind or a share code: it opens R6 like the link; refused in place |
 | Agregar un correo | `Sheet::LinkEmail` | (follows Cuenta) | address, the mailed code, failures as banners |
@@ -274,6 +274,13 @@ phone at 200 % text (`tests/screens.rs`).
   both themes, three widths and 200 % text, as
   `<screen>-loading-<theme>-<width>.png`. Device reads are synchronous and
   have no loading state.
+- `tests/strava.rs` (loopback server): A7's "Connect" sends the browser's
+  code (a recorded grant) and imports both runs as sessions; "Import"
+  reads the feed again; "Disconnect Strava" asks, unlinks and says so;
+  every state of the card on A7 (signed out, not offered, not connected,
+  the first import, connected, not readable, failed, offline) and O6 (not
+  connected, the first import) in both themes, three widths and 200 %
+  text.
 - `tests/catalog.rs`: language parity and every id used exists.
 - `tests/screens.rs` (check-in, cycle, suggestions): Hoy with the check-in
   not yet, imported sleep only, done; the sheet in each of those, an
@@ -452,6 +459,22 @@ phone at 200 % text (`tests/screens.rs`).
   The modifier is named as the keyboard prints it (⌘ on Apple systems,
   Ctrl elsewhere) from the OS istmo's `DeviceInfo` reports; a phone does
   not show either row.
+
+## Strava: decisions
+
+- Garmin Connect (A7 and O6 on the boards) is not shown anywhere: there is
+  no Garmin developer access yet, and a row that cannot work is not
+  offered.
+- Strava needs the account: the server keeps the tokens (sealed) and
+  receives the webhook; signed out, "Conectar" opens the sign-in sheet.
+- Activities become sessions like the health stores' workouts (one cardio
+  set of the catalog's exercise for the sport, distance and heart rate),
+  with the same dedupe: a run that came from Health Connect and Strava is
+  kept once. Strength, yoga and other sports carry no sets and are skipped.
+  An activity deleted on Strava stays in the log, as with the health
+  stores.
+- Imports run right after linking, from "Importar ahora", and when the app
+  comes to the foreground on a device that imported before.
 
 ## Settings: decisions
 

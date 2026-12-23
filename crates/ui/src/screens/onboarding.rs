@@ -1180,6 +1180,7 @@ impl Component for ConnectStep {
                 .trailing(ui::Trailing::Element(health_button.into_element()))
                 .into_element(),
         );
+        content.push(super::strava::StravaCard(super::strava::Place::Onboarding).into_element());
         let notify_button = {
             let core = shell.core().clone();
             let action = notify_action;

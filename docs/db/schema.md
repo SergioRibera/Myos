@@ -1801,3 +1801,16 @@ Where `crates/store` refines or departs from the sections above.
   `notifications` bits; `Suggestions` (2) now also gates the Monday
   notice. Both are on by default (bits never set read as every kind) and
   sync with the preferences; nothing new is stored.
+- **Strava (app, `myos_app::strava`).** The server links the account and
+  reads activities (`docs/api.md`, Strava); the device pages through the
+  server's feed from a cursor kept in the device settings
+  (`strava-cursor`; `strava-imported` = last import instant and sessions
+  created; both account settings, cleared on sign-out and erase) and
+  records each activity with `record_external_activity` (source
+  `ActivitySource::Strava` = 2, the platform id Strava's activity id,
+  dedupe as for the health stores). Server tables (migration
+  `0006_strava.sql`): `strava_link` (sealed tokens, athlete, scope, first
+  read done), `strava_event` (webhook events, unique per athlete, object,
+  aspect and event time, retried with a doubling wait), `strava_activity`
+  (the feed, `rev` from the sequence `strava_rev`); row-level security as
+  everywhere (own rows, maintenance for the webhook and the worker).

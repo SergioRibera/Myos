@@ -702,6 +702,7 @@ impl Component for HealthSection {
                 }
             }
         }
+        children.push(super::strava::StravaCard(super::strava::Place::Settings).into_element());
         children.push(
             ui::Banner::new(
                 ui::Signal::Neutral,

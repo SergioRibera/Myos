@@ -35,6 +35,7 @@ pub mod settings_general;
 pub mod settings_training;
 pub mod sign_in;
 pub mod starter;
+pub mod strava;
 pub mod suggestion;
 pub mod summary;
 pub mod technique;

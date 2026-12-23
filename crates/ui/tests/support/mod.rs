@@ -557,6 +557,19 @@ impl SignInProvider for NoSignIn {
     fn credential(&self, _request: &CredentialRequest) -> Result<Credential, SignInError> {
         Err(SignInError::Unavailable)
     }
+    /// The browser comes back with a fixed code, as a user who allowed
+    /// it.
+    fn authorize(
+        &self,
+        request: &myos_app::platform::AuthorizeRequest,
+    ) -> Result<myos_app::platform::AuthorizationGrant, SignInError> {
+        assert_eq!(request.scope, myos_api::strava::SCOPE);
+        Ok(myos_app::platform::AuthorizationGrant {
+            code: myos_api::Secret("strava-code".into()),
+            redirect_uri: "https://myos.example/strava/callback".into(),
+            scope: "read,activity:read_all".into(),
+        })
+    }
 }
 
 /// Notifications with a permission the test sets (not asked yet at

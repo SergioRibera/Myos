@@ -514,3 +514,29 @@ settings-weekly-summary = Resumen semanal
 settings-weekly-summary-when = Domingo a las 20:00
 settings-gym-mode = Modo gimnasio
 settings-gym-mode-detail = Durante una sesión solo suena el descanso.
+strava-name = Strava
+strava-what = Actividades de cardio
+strava-needs-account = Actividades de cardio · necesita tu cuenta
+strava-unavailable = No disponible en este servidor
+strava-not-offered = No disponible
+strava-not-connected = No conectado
+strava-connect = Conectar
+strava-connected = Conectado
+strava-never-imported = Conectado · todavía sin importar
+strava-last-import = Última sincronización { $ago }
+strava-cannot-read = Strava no le dio a Myos permiso para leer tus actividades. Conecta de nuevo y deja marcado "Ver datos de tus actividades".
+strava-importing-overline = Importando de Strava
+strava-imported-overline = Importado de Strava
+strava-importing-count = { $count ->
+    [one] 1 actividad
+   *[other] { $count } actividades
+} · últimos { $days } días
+strava-import = Importar ahora
+strava-import-detail = Una sesión por carrera, salida, nado o remo
+strava-import-now = Importar
+strava-imported = Las actividades de Strava están al día.
+strava-disconnect = Desconectar Strava
+strava-disconnect-detail = Lo importado queda en tu registro
+strava-disconnect-title = ¿Desconectar Strava?
+strava-disconnect-body = Myos deja de recibir tus actividades y le devuelve el acceso a Strava. Lo importado queda en tu registro.
+strava-disconnected = Strava está desconectado.
