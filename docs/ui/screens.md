@@ -214,7 +214,7 @@ phone at 200 % text (`tests/screens.rs`).
   attempts, bodyweight, unknown; the library picking what to test.
 - `tests/screens_es.rs` (plan): P1, P2 saved and new with its proposal,
   the taper sheet, P3, P4, P5 and its check-in sheet, P6 in Spanish.
-- `tests/diet.rs`: a quick meal (protein asked for, plate and protein saved, the day's total an estimate); a detailed meal found by search ("huevo"), one egg as its portion stepped to two, saved with the portion; a scanned product (fake scanner) found in the products file and added (Open Food Facts item with its brand); an unknown barcode created as the user's food with its barcode (a name required); the camera refused, no products file for the region, no scanner on desktop; a weigh-in with a waist measurement (tape); a scanned QR code opening the shared routine's screen.
+- `tests/diet.rs`: a quick meal (protein asked for, plate and protein saved, the day's total an estimate); a detailed meal found by search ("huevo"), one egg as its portion stepped to two, saved with the portion; a scanned product (fake scanner) found in the products file and added (Open Food Facts item with its brand); an unknown barcode created as the user's food with its barcode (a name required); the camera refused, no products file for the region, no scanner on desktop; a weigh-in with a waist measurement (tape); a scanned QR code opening the shared routine's screen. On desktop (DB4) the meal card's "Save breakfast" sits between the meal's total and "Save as a frequent meal" and saves the meal.
 - `tests/screens.rs` (diet): N1 / DB4 with a professional's plan (logged, changed and planned meals), another day, the day sheet, without a plan, empty, failed; N2 with foods and the portion card, with recent foods, nothing added, editing (time and barcode sheets, the create food sheet), N3 with and without an estimate; N4 from a professional, empty, own, the editor new and editing, failed; N5 projected, the goal sheet, not enough weigh-ins, no weigh-ins, stale, failed; Yo with the body and diet cards, the weigh-in sheet, M2 with its chips. The test catalog carries ten foods with portions (`support::FOODS`) and `Harness::attach_food_facts` a products file; `Seed::Diet` adds Ana López's plan, today's meals, six weeks of weigh-ins, body fat, waist and a weight goal.
 - `tests/screens_es.rs` (diet): N1, N3, N2, the barcode sheet, N4, N5, Yo and E5, the weigh-in sheet and M2 in Spanish.
 - `tests/diet.rs`: back from a meal with a scanned product asks, "Seguir
@@ -373,9 +373,11 @@ phone at 200 % text (`tests/screens.rs`).
   "Desde cero" is the "Nueva" button. The editor keeps its name field
   (the board has none: renaming needs a place).
 - DB4: the day is one card holding the totals and the meals (kit
-  `OnSurface` makes the cards inside it wells). The meal card on the right
-  keeps the user's foods, recent foods and saving in N2's order, so
-  "Guardar" sits under them rather than right after the total.
+  `OnSurface` makes the cards inside it wells). In the meal card on the
+  right, a detailed meal with foods puts "Guardar merienda" right after
+  the total, as the board does; "Guardar como comida frecuente" and the
+  recent foods follow it. A quick meal, or one with no foods yet, keeps
+  the button at the end. Phones (N2) keep "Listo" in the bar.
 - DB6: phases are tinted pills (the current one with a stronger outline),
   the planned volume line carries its label, and a "hoy" chip marks
   today's line.

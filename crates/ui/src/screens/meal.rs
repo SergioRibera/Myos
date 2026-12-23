@@ -593,6 +593,8 @@ fn food_row(
 #[derive(Clone, PartialEq)]
 struct DetailedSection {
     draft: MealDraft,
+    /// Beside the day (DB4): "Guardar" follows the meal's total.
+    inline: bool,
 }
 
 impl Component for DetailedSection {
@@ -807,12 +809,23 @@ impl Component for DetailedSection {
                     )
                     .into_element(),
             );
-            let save_shell = shell;
             let name = draft
                 .title
                 .clone()
                 .or_else(|| draft.slot.map(slot_name))
                 .unwrap_or_else(|| common::t("diet-meal"));
+            if self.inline {
+                let save_shell = shell.clone();
+                children.push(
+                    ui::Button::primary(t!("diet-save-slot", meal = name.to_lowercase()))
+                        .size(ui::ButtonSize::Medium)
+                        .expanded()
+                        .height(Size::auto())
+                        .on_press(move || save(&save_shell, nav))
+                        .into_element(),
+                );
+            }
+            let save_shell = shell;
             let items = draft.meal_items();
             children.push(
                 ui::Button::ghost(common::t("diet-save-frequent"))
@@ -927,6 +940,7 @@ impl Component for MealEditor {
                 .into_element(),
             MealMode::Detailed => DetailedSection {
                 draft: draft.clone(),
+                inline: self.inline,
             }
             .into_element(),
         };
@@ -963,6 +977,9 @@ impl Component for MealEditor {
         });
         let dialog = confirm_delete().then_some(delete).flatten();
         if self.inline {
+            // With foods in a detailed meal, "Guardar" already follows the
+            // total (DB4).
+            let saved_after_total = draft.mode == MealMode::Detailed && !draft.items.is_empty();
             let header = rect()
                 .width(Size::fill())
                 .horizontal()
@@ -983,13 +1000,13 @@ impl Component for MealEditor {
                 .child(when_row(&draft, nav))
                 .child(mode)
                 .child(body)
-                .child(
+                .maybe_child((!saved_after_total).then(|| {
                     ui::Button::primary(t!("diet-save-slot", meal = title.to_lowercase()))
                         .size(ui::ButtonSize::Medium)
                         .expanded()
                         .height(Size::auto())
-                        .on_press(move || save(&shell, nav)),
-                )
+                        .on_press(move || save(&shell, nav))
+                }))
                 .maybe_child(dialog)
                 .into_element();
         }

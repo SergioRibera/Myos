@@ -352,3 +352,45 @@ fn back_asks_before_a_meal_with_unsaved_foods_is_lost() {
     assert!(!shows(&test, "Yogur griego natural"), "left the meal");
     assert!(logged(&harness).is_empty(), "nothing was saved");
 }
+
+/// The top edge of the first node showing `label`.
+fn top_of(test: &TestingRunner, label: &str) -> f32 {
+    test.query(&find::text(label)).all().first().map_or_else(
+        || panic!("{label:?} is on screen"),
+        |node| node.layout().area.min_y(),
+    )
+}
+
+#[test]
+fn the_desktop_meal_card_saves_right_after_its_total() {
+    let harness = start("diet-desk-save", Seed::FirstDay, Theme::Dark);
+    let mut environment = support::desktop();
+    environment.reduced_motion = true;
+    let mut test = support::window(&harness, diet_nav(), environment, (1440., 1400.));
+    settle(&mut test);
+    press(&mut test, "Detailed");
+    press(&mut test, "Search foods");
+    test.write_text("huevo");
+    settle(&mut test);
+    press(&mut test, "Huevo entero");
+    let save = test
+        .find_many(|node, _| node.text())
+        .into_iter()
+        .find(|text: &String| text.starts_with("Save ") && text != "Save as a frequent meal")
+        .expect("the meal card's save button");
+    let total = top_of(&test, "This meal");
+    let saving = top_of(&test, &save);
+    let frequent = top_of(&test, "Save as a frequent meal");
+    assert!(
+        total < saving && saving < frequent,
+        "DB4: the total, then {save:?}, then the rest ({total} < {saving} < {frequent})"
+    );
+    assert_eq!(
+        test.query(&find::text(&save)).count(),
+        1,
+        "one save button, after the total"
+    );
+    snap(&mut test, "flow-meal-desk-save");
+    press(&mut test, &save);
+    assert_eq!(logged(&harness).len(), 1, "the meal is saved");
+}
