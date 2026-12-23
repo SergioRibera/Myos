@@ -1026,6 +1026,11 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
         ErrorCode::Forbidden,
         "not someone who is not a client"
     );
+    assert_eq!(
+        code(coach.resolve_alert(client_id, AlertKind::DietOffPlan, true)),
+        ErrorCode::Forbidden,
+        "not an alert of a category the coach cannot read"
+    );
 
     // Asking for diet once; the client declines; not again.
     let asked = coach

@@ -569,7 +569,8 @@ impl Db {
             .collect();
         let resolutions = tx
             .query(
-                "SELECT client_id, kind FROM alert_resolution WHERE professional_id = $1",
+                "SELECT client_id, kind FROM alert_resolution
+                 WHERE professional_id = $1 AND alert_resolution_allowed(client_id, kind)",
                 &[&professional],
             )
             .await?;
@@ -901,10 +902,23 @@ impl Db {
         let mut client = self.client().await?;
         let tx = client.transaction().await?;
         act_as(&tx, professional).await?;
+        // Only alerts the professional may see: a live grant of the
+        // alert's category on a live link (the policy checks it too).
+        let allowed: bool = tx
+            .query_one(
+                "SELECT alert_resolution_allowed($1, $2)",
+                &[&client_id, &kind.code()],
+            )
+            .await?
+            .get(0);
+        if !allowed {
+            return Err(DbError::Refused(ErrorCode::Forbidden));
+        }
         if resolved {
             tx.execute(
                 "INSERT INTO alert_resolution (professional_id, client_id, kind)
-                 VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+                 SELECT $1, $2, $3 WHERE alert_resolution_allowed($2, $3)
+                 ON CONFLICT DO NOTHING",
                 &[&professional, &client_id, &kind.code()],
             )
             .await?;

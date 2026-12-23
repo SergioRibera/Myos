@@ -1483,6 +1483,15 @@ fn scheduling_deletion_shows_the_date_and_summaries_publish() {
     account.publish_summary().unwrap();
     let summary = harness.server.lock().unwrap().summaries[0].clone();
     assert_eq!(summary.last_session_day, None);
+    assert_eq!(
+        summary.adherence_weeks,
+        vec![None; 4],
+        "four weeks, none followed"
+    );
+    assert!(
+        summary.map.iter().all(|cell| cell.level == 0),
+        "an untrained week's map"
+    );
     let dest = harness.stores.dir.join("export.myos");
     assert!(matches!(
         account.export_local(&dest, "short"),

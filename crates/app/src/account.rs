@@ -8,7 +8,7 @@ use std::sync::Arc;
 use myos_api::Secret;
 use myos_api::account::{AccountExport, DeletionScheduled};
 use myos_api::auth::{EmailStart, IdentityInfo, LinkEmail, LinkIdToken, SessionInfo};
-use myos_api::summary::{Alert, AlertKind, PublishSummary};
+use myos_api::summary::{Alert, AlertKind, MapCell, PublishSummary};
 use myos_core::volume::DaySpan;
 use myos_sync_http::api::apple_nonce;
 use uuid::Uuid;
@@ -193,50 +193,9 @@ impl<B: Backend> Account<B> {
     /// day, the week's routine adherence and the alerts.
     pub fn summary(&self) -> Result<PublishSummary, AppError> {
         let today = self.core.clock().today();
-        let week = DaySpan::iso_week(today);
-        self.core.db.refresh("compute summary", |store| {
-            let catalog = store.catalog()?;
-            store.refresh_derived(&catalog, catalog.version)?;
-            let first = today
-                .checked_sub(jiff::Span::new().days(365))
-                .unwrap_or(today);
-            let span = DaySpan::new(first, today).ok_or(myos_store::Error::OutOfRange("span"))?;
-            let last = store
-                .sessions_in(span)?
-                .sessions
-                .iter()
-                .map(|session| session.day)
-                .max();
-            let mut adherence: Option<u32> = None;
-            for routine in store.routines()? {
-                let version = store.routine(routine.id)?.version;
-                let progress = store.routine_adherence(version, week)?;
-                if progress.days_done > 0 {
-                    let bp = u32::from(progress.sets_bp).min(10_000);
-                    adherence = Some(adherence.map_or(bp, |best| best.max(bp)));
-                }
-            }
-            let mut alerts: Vec<Alert> = Vec::new();
-            for alert in store.client_alerts(today, &catalog)? {
-                let kind = wire_alert(alert.kind);
-                if !alerts.iter().any(|known| known.kind == kind) {
-                    alerts.push(Alert {
-                        kind,
-                        value: alert.value,
-                    });
-                }
-            }
-            alerts.truncate(myos_api::summary::ALERTS_MAX);
-            Ok(PublishSummary {
-                goal: None,
-                adherence_weeks: Vec::new(),
-                map: Vec::new(),
-                kinds: Vec::new(),
-                last_session_day: last.and_then(day_number),
-                week_adherence_bp: adherence,
-                alerts,
-            })
-        })
+        self.core
+            .db
+            .refresh("compute summary", |store| compute_summary(store, today))
     }
 
     /// Publish [`Account::summary`] (after sync, when linked to a
@@ -246,6 +205,114 @@ impl<B: Backend> Account<B> {
         self.core
             .session
             .call("publish summary", |api| api.publish_summary(&summary))
+    }
+}
+
+/// The summary professionals see, computed from `store` on `today`: last
+/// session day, routine adherence of this week and the three before, the
+/// week's body map, alerts, goal and kinds trained.
+pub(crate) fn compute_summary(
+    store: &mut myos_store::Store,
+    today: jiff::civil::Date,
+) -> Result<PublishSummary, myos_store::Error> {
+    let week = DaySpan::iso_week(today);
+    let catalog = store.catalog()?;
+    store.refresh_derived(&catalog, catalog.version)?;
+    let first = today
+        .checked_sub(jiff::Span::new().days(365))
+        .unwrap_or(today);
+    let span = DaySpan::new(first, today).ok_or(myos_store::Error::OutOfRange("span"))?;
+    let last = store
+        .sessions_in(span)?
+        .sessions
+        .iter()
+        .map(|session| session.day)
+        .max();
+    let mut adherence: Option<u32> = None;
+    for routine in store.routines()? {
+        let version = store.routine(routine.id)?.version;
+        let progress = store.routine_adherence(version, week)?;
+        if progress.days_done > 0 {
+            let bp = u32::from(progress.sets_bp).min(10_000);
+            adherence = Some(adherence.map_or(bp, |best| best.max(bp)));
+        }
+    }
+    let mut alerts: Vec<Alert> = Vec::new();
+    for alert in store.client_alerts(today, &catalog)? {
+        let kind = wire_alert(alert.kind);
+        if !alerts.iter().any(|known| known.kind == kind) {
+            alerts.push(Alert {
+                kind,
+                value: alert.value,
+            });
+        }
+    }
+    alerts.truncate(myos_api::summary::ALERTS_MAX);
+    // Four ISO weeks, oldest first: the best routine's adherence.
+    let mut adherence_weeks = Vec::with_capacity(4);
+    for back in (0..4_i64).rev() {
+        let day = today
+            .checked_sub(jiff::Span::new().weeks(back))
+            .unwrap_or(today);
+        let span = DaySpan::iso_week(day);
+        let mut best: Option<u32> = None;
+        for routine in store.routines()? {
+            let version = store.routine(routine.id)?.version;
+            let progress = store.routine_adherence(version, span)?;
+            if progress.days_done > 0 {
+                let bp = u32::from(progress.sets_bp).min(10_000);
+                best = Some(best.map_or(bp, |known| known.max(bp)));
+            }
+        }
+        adherence_weeks.push(best);
+    }
+    let analysis = store.analyze_week(today, today, &catalog)?;
+    let report = store.cached_week(today)?;
+    let map = crate::training::muscle_loads(report.as_ref(), &analysis)
+        .iter()
+        .map(|load| MapCell {
+            muscle: myos_core::code::Code::code(load.muscle),
+            level: map_level(load),
+        })
+        .take(myos_api::summary::MAP_MAX)
+        .collect();
+    let goal = store
+        .goal_on(today)?
+        .map(|period| myos_core::code::Code::code(period.goal));
+    let kinds = store
+        .preferences()?
+        .habits
+        .map(|habits| {
+            habits
+                .modalities
+                .iter()
+                .map(myos_core::code::Code::code)
+                .take(8)
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(PublishSummary {
+        last_session_day: last.and_then(day_number),
+        week_adherence_bp: adherence,
+        alerts,
+        goal,
+        adherence_weeks,
+        map,
+        kinds,
+    })
+}
+
+/// A muscle's level on a summary's map (`MapCell::level`).
+fn map_level(load: &crate::training::MuscleLoad) -> u8 {
+    use crate::training::RangeStatus;
+    if load.volume <= 0.0 {
+        return 0;
+    }
+    match (load.status, load.range) {
+        (RangeStatus::Below, Some((min, _, _))) if load.volume < min / 2.0 => 1,
+        (RangeStatus::Below, _) => 2,
+        (RangeStatus::Within | RangeStatus::NoRange, _) => 3,
+        (RangeStatus::Above, _) => 4,
     }
 }
 

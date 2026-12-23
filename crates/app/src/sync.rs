@@ -303,6 +303,7 @@ impl<B: Backend> Worker<B> {
         let mut foreground = true;
         let mut online = true;
         let mut failures = 0_u32;
+        let mut published: Option<myos_api::summary::PublishSummary> = None;
         // Sync at once on start.
         let mut wait: Option<Duration> = Some(Duration::ZERO);
         loop {
@@ -359,10 +360,52 @@ impl<B: Backend> Worker<B> {
                 0
             };
             wait = next_delay(&round, failures.saturating_sub(1), foreground);
+            if matches!(
+                round,
+                Round::Synced {
+                    read_only: false,
+                    ..
+                }
+            ) {
+                self.publish_summary(&mut api, &mut store, &mut published);
+            }
             self.report(&round, &store, wait);
             if matches!(round, Round::AccountDeleted) {
                 return;
             }
+        }
+    }
+
+    /// Publish the summary professionals read when it changed and the
+    /// account shares with someone (a failure waits for the next round).
+    fn publish_summary(
+        &self,
+        api: &mut B,
+        store: &mut Store,
+        published: &mut Option<myos_api::summary::PublishSummary>,
+    ) {
+        let today = self.clock.today();
+        let summary = match crate::account::compute_summary(store, today) {
+            Ok(summary) => summary,
+            Err(error) => {
+                log::warn!("summary not computed: {error}");
+                return;
+            }
+        };
+        if published.as_ref() == Some(&summary) {
+            return;
+        }
+        let shares = api.links().is_ok_and(|links| {
+            links
+                .iter()
+                .any(|link| link.ended_at_ms.is_none() && link.client_id == self.account)
+        });
+        if !shares {
+            return;
+        }
+        match api.publish_summary(&summary) {
+            Ok(()) => *published = Some(summary),
+            Err(error) => log::info!("summary not published: {error}"),
         }
     }
 

@@ -338,6 +338,19 @@ END $$;
 
 -- A professional marks a client's alert resolved; it stays resolved until
 -- the client's device publishes a summary without that alert.
+-- Whether the caller (a professional) may see alerts of `p_kind` for
+-- `p_client`: a live grant of the alert's category on a live link.
+CREATE FUNCTION alert_resolution_allowed(p_client uuid, p_kind smallint) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+    SELECT EXISTS (
+      SELECT 1 FROM public.consent_grant g
+      JOIN public.client_link l ON l.id = g.link_id AND l.ended_at IS NULL
+      WHERE g.client_id = p_client
+        AND g.professional_id = nullif(current_setting('app.user_id', true), '')::uuid
+        AND g.category = public.alert_category(p_kind)
+        AND public.grant_live(g))
+  $$;
+
 CREATE TABLE alert_resolution (
   professional_id uuid        NOT NULL,
   client_id       uuid        NOT NULL,
@@ -348,12 +361,10 @@ CREATE TABLE alert_resolution (
 ALTER TABLE alert_resolution ENABLE ROW LEVEL SECURITY;
 ALTER TABLE alert_resolution FORCE ROW LEVEL SECURITY;
 CREATE POLICY own ON alert_resolution TO myos_runtime
-  USING (professional_id = nullif(current_setting('app.user_id', true), '')::uuid)
+  USING (professional_id = nullif(current_setting('app.user_id', true), '')::uuid
+         AND alert_resolution_allowed(client_id, kind))
   WITH CHECK (professional_id = nullif(current_setting('app.user_id', true), '')::uuid
-              AND EXISTS (SELECT 1 FROM client_link l
-                          WHERE l.client_id = alert_resolution.client_id
-                            AND l.professional_id = alert_resolution.professional_id
-                            AND l.ended_at IS NULL));
+              AND alert_resolution_allowed(client_id, kind));
 CREATE POLICY definer ON alert_resolution TO CURRENT_USER USING (true) WITH CHECK (true);
 GRANT SELECT, INSERT, DELETE ON alert_resolution TO myos_runtime;
 
@@ -365,8 +376,10 @@ CREATE FUNCTION alert_resolution_clear(p_kinds smallint[]) RETURNS void
     WHERE client_id = public.consent_caller() AND NOT (kind = ANY (p_kinds))
   $$;
 
-REVOKE ALL ON FUNCTION alert_resolution_clear(smallint[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION alert_resolution_clear(smallint[]) TO myos_runtime;
+REVOKE ALL ON FUNCTION alert_resolution_clear(smallint[]),
+  alert_resolution_allowed(uuid, smallint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION alert_resolution_clear(smallint[]),
+  alert_resolution_allowed(uuid, smallint), alert_category(smallint) TO myos_runtime;
 
 REVOKE ALL ON FUNCTION client_link_set_name(uuid, text), client_link_archive(uuid),
   access_request_create(uuid, smallint, smallint), access_request_answer(uuid, boolean),
