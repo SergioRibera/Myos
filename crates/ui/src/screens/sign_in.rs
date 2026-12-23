@@ -81,11 +81,15 @@ impl Component for SignIn {
             | AuthState::AccountDeleted => {}
         }
         if let Action::Failed(error) = &*progress.read() {
-            sheet = sheet.child(ui::Banner::new(
-                ui::Signal::Excess,
-                IconName::Alert,
-                crate::messages::error_text(error),
-            ));
+            // Too many tries lock the mailed code: a new one is the way on.
+            let text = if matches!(state, AuthState::CodeSent { .. })
+                && error.id == myos_app::ErrorId::RateLimited
+            {
+                common::t("sign-in-code-locked")
+            } else {
+                crate::messages::error_text(error)
+            };
+            sheet = sheet.child(ui::Banner::new(ui::Signal::Excess, IconName::Alert, text));
         }
         for method in methods {
             let core = core.clone();

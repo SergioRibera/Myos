@@ -353,6 +353,14 @@ pub(crate) enum SyncScript {
 }
 
 /// Server state shared by every client fork.
+/// The owner's confirmation the fake server asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reauth {
+    NotNeeded,
+    Needed,
+    Given,
+}
+
 pub(crate) struct ServerState {
     pub(crate) user: Uuid,
     pub(crate) refresh: String,
@@ -386,6 +394,9 @@ pub(crate) struct ServerState {
     pub(crate) push_vapid: Option<String>,
     /// Push targets registered, in order.
     pub(crate) push_targets: Vec<myos_api::push::RegisterPush>,
+    /// Whether asking for deletion needs a fresh confirmation of the
+    /// owner, and whether it was given.
+    pub(crate) reauth: Reauth,
 }
 
 impl ServerState {
@@ -417,6 +428,7 @@ impl ServerState {
             calls: Vec::new(),
             push_vapid: Some("vapid-public".to_owned()),
             push_targets: Vec::new(),
+            reauth: Reauth::NotNeeded,
         }
     }
 
@@ -617,7 +629,7 @@ impl Backend for FakeBackend {
         if request.attempt.as_ref().map(Secret::expose) != Some("attempt-1") {
             return Err(server_error(401, Some(ErrorCode::InvalidCode)));
         }
-        if request.code.expose() != "123456" {
+        if request.code.expose() != "K7QM2XPA" {
             return Err(server_error(401, Some(ErrorCode::InvalidCode)));
         }
         Ok(self.state.lock().unwrap().signed())
@@ -650,8 +662,40 @@ impl Backend for FakeBackend {
         })
     }
     fn schedule_deletion(&mut self) -> Result<DeletionScheduled, ApiError> {
-        drop(self.authorized("schedule deletion")?);
+        let state = self.authorized("schedule deletion")?;
+        if state.reauth == Reauth::Needed {
+            return Err(server_error(403, Some(ErrorCode::ReauthRequired)));
+        }
         Ok(DeletionScheduled { due_at_ms: 42 })
+    }
+    fn reauth_id_token(
+        &mut self,
+        request: &myos_api::auth::ReauthIdToken,
+    ) -> Result<myos_api::auth::Reauthenticated, ApiError> {
+        let mut state = self.authorized("reauth")?;
+        // The provider's subject is the account's user id in these tests.
+        let subject = request
+            .id_token
+            .expose()
+            .split('|')
+            .next()
+            .unwrap_or_default();
+        if subject != state.user.to_string() {
+            return Err(server_error(403, Some(ErrorCode::Forbidden)));
+        }
+        state.reauth = Reauth::Given;
+        Ok(myos_api::auth::Reauthenticated { valid_for_s: 600 })
+    }
+    fn reauth_email(
+        &mut self,
+        request: &myos_api::auth::ReauthEmail,
+    ) -> Result<myos_api::auth::Reauthenticated, ApiError> {
+        let mut state = self.authorized("reauth")?;
+        if request.attempt.expose() != "attempt-1" || request.code.expose() != "K7QM2XPA" {
+            return Err(server_error(401, Some(ErrorCode::InvalidCode)));
+        }
+        state.reauth = Reauth::Given;
+        Ok(myos_api::auth::Reauthenticated { valid_for_s: 600 })
     }
     fn push_config(&mut self) -> Result<myos_api::push::PushConfig, ApiError> {
         let state = self.authorized("push config")?;

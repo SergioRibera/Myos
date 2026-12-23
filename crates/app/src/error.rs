@@ -64,6 +64,11 @@ pub enum ErrorId {
     DatabaseUnavailable,
     /// The device holds another account's data.
     AccountMismatch,
+    /// The change needs a fresh confirmation of who owns the session
+    /// (adding or removing a way to sign in, asking for deletion).
+    ReauthRequired,
+    /// The confirmation used a way to sign in of another account.
+    NotThisAccount,
     /// Local changes are not on the server (parameters `pending` and
     /// `failed`): erasing now would lose them.
     UnsyncedChanges,
@@ -117,6 +122,8 @@ impl ErrorId {
             Self::DatabaseUnavailable => "error-database-unavailable",
             Self::AccountMismatch => "error-account-mismatch",
             Self::UnsyncedChanges => "error-unsynced-changes",
+            Self::ReauthRequired => "error-reauth-required",
+            Self::NotThisAccount => "error-not-this-account",
             Self::AlreadyImported => "error-already-imported",
             Self::ImportUnreadable => "error-import-unreadable",
             Self::ImportUnknownFormat => "error-import-unknown-format",
@@ -257,6 +264,10 @@ pub enum AppError {
     /// The database could not be opened at start.
     #[error("database unavailable")]
     DatabaseUnavailable,
+    /// A confirmation of who owns the session used a way to sign in that
+    /// belongs to another account (or none).
+    #[error("identity of another account")]
+    NotThisAccount,
     /// Local changes did not reach the server: the erase that asked for
     /// it was not done.
     #[error("{pending} pending and {failed} failed local changes")]
@@ -339,6 +350,7 @@ impl AppError {
                 UserError::new(ErrorId::InvalidInput).with("field", Param::Key(field))
             }
             Self::DatabaseUnavailable => ErrorId::DatabaseUnavailable.into(),
+            Self::NotThisAccount => ErrorId::NotThisAccount.into(),
             Self::Unsynced { pending, failed } => UserError::new(ErrorId::UnsyncedChanges)
                 .with("pending", Param::Count(i64::from(*pending)))
                 .with("failed", Param::Count(i64::from(*failed))),
@@ -410,7 +422,8 @@ fn api_error(error: &ApiError) -> UserError {
 #[must_use]
 pub const fn code_error(code: ErrorCode) -> ErrorId {
     match code {
-        ErrorCode::Unauthorized | ErrorCode::ReauthRequired => ErrorId::SignInRequired,
+        ErrorCode::Unauthorized => ErrorId::SignInRequired,
+        ErrorCode::ReauthRequired => ErrorId::ReauthRequired,
         ErrorCode::AccountDeleted => ErrorId::AccountDeleted,
         ErrorCode::Forbidden => ErrorId::Forbidden,
         ErrorCode::NotFound => ErrorId::NotFound,
@@ -504,6 +517,8 @@ mod tests {
             E::DatabaseUnavailable,
             E::AccountMismatch,
             E::UnsyncedChanges,
+            E::ReauthRequired,
+            E::NotThisAccount,
             E::AlreadyImported,
             E::StorageFailed,
             E::PermissionDenied,

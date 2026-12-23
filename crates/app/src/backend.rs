@@ -9,7 +9,8 @@ use myos_api::Secret;
 use myos_api::account::{AccountExport, AccountInfo, DeletionScheduled};
 use myos_api::auth::{
     CodeSignIn, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail,
-    LinkIdToken, NonceResponse, SessionInfo, SignedIn, TokenPair,
+    LinkIdToken, NonceResponse, ReauthEmail, ReauthIdToken, Reauthenticated, SessionInfo, SignedIn,
+    TokenPair,
 };
 use myos_api::deliveries::{CreateDelivery, DeliveryInfo};
 use myos_api::links::{
@@ -143,6 +144,10 @@ backend! {
     fn link_email(request: &LinkEmail) -> Vec<IdentityInfo>;
     /// Remove an identity.
     fn unlink_identity(identity: Uuid) -> ();
+    /// Prove again who owns the session with a provider's ID token.
+    fn reauth_id_token(request: &ReauthIdToken) -> Reauthenticated;
+    /// Prove again who owns the session with a mailed code.
+    fn reauth_email(request: &ReauthEmail) -> Reauthenticated;
     /// The account and its key.
     fn account() -> AccountInfo;
     /// What the server keeps about the account.

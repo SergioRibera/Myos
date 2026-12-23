@@ -354,6 +354,8 @@ impl Component for Identities {
             use_observable(|| Observable::new(Remote::<Vec<IdentityInfo>>::Idle));
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
         let mut remove = use_state(|| None::<IdentityInfo>);
+        // The change tried last, run again once the owner confirmed.
+        let mut retry = use_state(|| None::<ui::Action>);
         use_hook({
             let core = core.clone();
             let slot = slot.clone();
@@ -412,12 +414,19 @@ impl Component for Identities {
                 ui::ListRow::new(t!("settings-identity-add", name = identity_name(kind)))
                     .leading(ui::Leading::Icon(IconName::Plus))
                     .on_press(move || {
+                        let core = link_core.clone();
                         let slot = link_slot.clone();
-                        link_core.perform(&action, move |app| {
-                            let linked = app.account().link_provider(method).map(drop);
-                            app.account().load_identities(&slot);
-                            linked
+                        let action = action.clone();
+                        let link = ui::Action::new(move || {
+                            let slot = slot.clone();
+                            core.perform(&action, move |app| {
+                                let linked = app.account().link_provider(method).map(drop);
+                                app.account().load_identities(&slot);
+                                linked
+                            });
                         });
+                        retry.set(Some(link.clone()));
+                        link.call();
                     }),
             );
         }
@@ -430,8 +439,8 @@ impl Component for Identities {
             );
         }
         children.push(group.into_element());
-        if let Some(error) = action_error(&progress.read()) {
-            children.push(error);
+        if let Some(shown) = super::reauth::confirm_or_error(&progress.read(), &action, retry) {
+            children.push(shown);
         }
         if let Some(identity) = remove.read().clone() {
             let unlink = core;
@@ -449,12 +458,19 @@ impl Component for Identities {
                 .kind(ui::DialogKind::Destructive)
                 .on_confirm(move || {
                     remove.set(None);
+                    let core = unlink.clone();
                     let slot = unlink_slot.clone();
-                    unlink.perform(&action, move |app| {
-                        let unlinked = app.account().unlink(id);
-                        app.account().load_identities(&slot);
-                        unlinked
+                    let action = action.clone();
+                    let drop_identity = ui::Action::new(move || {
+                        let slot = slot.clone();
+                        core.perform(&action, move |app| {
+                            let unlinked = app.account().unlink(id);
+                            app.account().load_identities(&slot);
+                            unlinked
+                        });
                     });
+                    retry.set(Some(drop_identity.clone()));
+                    drop_identity.call();
                 })
                 .cancel(common::t("action-cancel"), move || remove.set(None))
                 .into_element(),
@@ -570,6 +586,8 @@ impl Component for LinkEmailSheet {
         let typed_code = use_state(String::new);
         let (mail, sending) = use_observable(|| Observable::new(Action::Idle));
         let (verify, verifying) = use_observable(|| Observable::new(Action::Idle));
+        let mut retry = use_state(|| None::<ui::Action>);
+        let verify_for_press = verify.clone();
         let sent = matches!(*sending.read(), Action::Done);
         use_side_effect(move || {
             if matches!(*verifying.read(), Action::Done) {
@@ -596,11 +614,17 @@ impl Component for LinkEmailSheet {
                     .expanded()
                     .loading(matches!(*verifying.read(), Action::Running))
                     .on_press(move || {
-                        let email = email.read().clone();
-                        let mailed = typed_code.read().clone();
-                        core.perform(&verify, move |app| {
-                            app.account().link_email(&email, &mailed).map(drop)
+                        let core = core.clone();
+                        let verify = verify_for_press.clone();
+                        let add = ui::Action::new(move || {
+                            let email = email.read().clone();
+                            let mailed = typed_code.read().clone();
+                            core.perform(&verify, move |app| {
+                                app.account().link_email(&email, &mailed).map(drop)
+                            });
                         });
+                        retry.set(Some(add.clone()));
+                        add.call();
                     })
                     .into_element(),
             );
@@ -617,10 +641,11 @@ impl Component for LinkEmailSheet {
                     .into_element(),
             );
         }
-        for state in [&*sending.read(), &*verifying.read()] {
-            if let Some(error) = action_error(state) {
-                content.push(error);
-            }
+        if let Some(error) = action_error(&sending.read()) {
+            content.push(error);
+        }
+        if let Some(shown) = super::reauth::confirm_or_error(&verifying.read(), &verify, retry) {
+            content.push(shown);
         }
         ui::Sheet::new()
             .title(common::t("settings-identity-add-email"))
@@ -1360,6 +1385,7 @@ impl Component for DeleteSection {
             move || core.auth_state()
         });
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
+        let mut retry = use_state(|| None::<ui::Action>);
         let typed = use_state(String::new);
         let palette = ui::use_theme().palette;
         let state = auth.read().clone();
@@ -1368,6 +1394,7 @@ impl Component for DeleteSection {
             AuthState::SignedIn(view) => match view.deletion_due_at_ms {
                 Some(due) => {
                     let cancel = core.clone();
+                    let cancel_action = action.clone();
                     children.push(
                         ui::Card::new()
                             .width(Size::fill())
@@ -1384,7 +1411,7 @@ impl Component for DeleteSection {
                                     common::t("settings-delete-cancel"),
                                     Some(IconName::Check),
                                     move || {
-                                        cancel.perform(&action, |app| {
+                                        cancel.perform(&cancel_action, |app| {
                                             app.account().cancel_deletion()
                                         });
                                     },
@@ -1471,17 +1498,22 @@ impl Component for DeleteSection {
                             .into_element(),
                     );
                     let schedule = core;
+                    let schedule_action = action.clone();
+                    let ask = ui::Action::new(move || {
+                        schedule.perform(&schedule_action, |app| {
+                            app.account().schedule_deletion().map(drop)
+                        });
+                    });
+                    if retry.peek().is_none() {
+                        retry.set(Some(ask.clone()));
+                    }
                     children.push(
                         ui::Button::destructive(common::t("settings-delete-confirm"))
                             .size(ui::ButtonSize::Large)
                             .expanded()
                             .enabled(matches_word)
                             .loading(matches!(*progress.read(), Action::Running))
-                            .on_press(move || {
-                                schedule.perform(&action, |app| {
-                                    app.account().schedule_deletion().map(drop)
-                                });
-                            })
+                            .on_press(move || ask.call())
                             .into_element(),
                     );
                 }
@@ -1516,8 +1548,8 @@ impl Component for DeleteSection {
                     .into_element(),
             ),
         }
-        if let Some(error) = action_error(&progress.read()) {
-            children.push(error);
+        if let Some(shown) = super::reauth::confirm_or_error(&progress.read(), &action, retry) {
+            children.push(shown);
         }
         framed(self.0, Section::DeleteAccount, children)
     }

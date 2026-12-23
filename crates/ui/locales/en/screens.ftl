@@ -487,7 +487,7 @@ sign-in-email = Email
 sign-in-email-hint = you@example.com
 sign-in-send-code = Send me a code
 sign-in-code = Code
-sign-in-code-hint = The digits we sent you
+sign-in-code-hint = The 8 characters we sent you, like K7QM-2XPA
 sign-in-verify = Sign in
 sign-in-mismatch = This device holds another account's data. Sign this account out to keep it, export a copy, or erase it to continue.
 sign-in-erase-continue = Erase and continue
@@ -498,6 +498,11 @@ sign-in-erase-body = Everything on this device from the other account is deleted
 sign-in-code-sent-to = We sent a code to { $email }.
 sign-in-resend = Send the code again
 sign-in-other-email = Use another email
+sign-in-code-locked = Too many tries for this code. Send a new one.
+reauth-title = Confirm it's you
+reauth-body = Sign in again with Google or Apple, or with a code sent to one of your addresses. Then the change goes ahead.
+reauth-email = One of your addresses
+reauth-confirm = Confirm
 
 ## Links
 

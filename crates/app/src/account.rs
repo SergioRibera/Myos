@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use myos_api::Secret;
 use myos_api::account::{AccountExport, DeletionScheduled};
-use myos_api::auth::{EmailStart, IdentityInfo, LinkEmail, LinkIdToken, SessionInfo};
+use myos_api::auth::{
+    EmailStart, IdentityInfo, LinkEmail, LinkIdToken, ReauthEmail, ReauthIdToken, Reauthenticated,
+    SessionInfo,
+};
 use myos_api::summary::{Alert, AlertKind, MapCell, PublishSummary};
 use myos_core::volume::DaySpan;
 use myos_sync_http::api::apple_nonce;
@@ -123,12 +126,74 @@ impl<B: Backend> Account<B> {
     pub fn link_email(&self, email: &str, code: &str) -> Result<Vec<IdentityInfo>, AppError> {
         let request = LinkEmail {
             email: Secret(email.trim().to_owned()),
-            code: Secret(code.trim().to_owned()),
+            code: Secret(
+                myos_api::auth::EmailCode::parse(code)
+                    .ok_or(AppError::Invalid { field: "code" })?
+                    .as_str()
+                    .to_owned(),
+            ),
             attempt: self.core.session.attempt_for(email),
         };
         self.core
             .session
             .call("link address", |api| api.link_email(&request))
+    }
+
+    /// Confirm who owns the session with a provider (native methods: the
+    /// server takes an ID token). Opens adding or removing ways to sign in
+    /// and asking for deletion for a few minutes.
+    pub fn reauthenticate_provider(&self, method: SignInMethod) -> Result<(), AppError> {
+        let session = &self.core.session;
+        let nonce = session.call_public("sign-in nonce", Backend::nonce)?.nonce;
+        let request = CredentialRequest {
+            method,
+            apple_nonce: apple_nonce(&nonce),
+            nonce: nonce.clone(),
+        };
+        let credential = self
+            .core
+            .platform
+            .sign_in
+            .credential(&request)
+            .map_err(AppError::Provider)?;
+        let Credential::IdToken(id_token) = credential else {
+            return Err(AppError::Invalid {
+                field: "sign_in_method",
+            });
+        };
+        let request = ReauthIdToken {
+            provider: method.provider(),
+            id_token,
+            nonce,
+        };
+        not_this_account(session.call("confirm identity", |api| api.reauth_id_token(&request)))
+    }
+
+    /// Mail a code to `email` (a way to sign in of this account) to confirm
+    /// who owns the session.
+    pub fn start_reauth_email(&self, email: &str) -> Result<(), AppError> {
+        self.start_link_email(email)
+    }
+
+    /// Confirm who owns the session with the code mailed to `email`.
+    pub fn reauthenticate_email(&self, email: &str, code: &str) -> Result<(), AppError> {
+        let code =
+            myos_api::auth::EmailCode::parse(code).ok_or(AppError::Invalid { field: "code" })?;
+        let attempt = self
+            .core
+            .session
+            .attempt_for(email)
+            .ok_or(AppError::Invalid { field: "code" })?;
+        let request = ReauthEmail {
+            email: Secret(email.trim().to_owned()),
+            code: Secret(code.as_str().to_owned()),
+            attempt,
+        };
+        not_this_account(
+            self.core
+                .session
+                .call("confirm identity", |api| api.reauth_email(&request)),
+        )
     }
 
     /// Remove a way to sign in (never the last).
@@ -322,6 +387,23 @@ fn map_level(load: &crate::training::MuscleLoad) -> u8 {
         (RangeStatus::Below, _) => 2,
         (RangeStatus::Within | RangeStatus::NoRange, _) => 3,
         (RangeStatus::Above, _) => 4,
+    }
+}
+
+/// A confirmation refused as `forbidden` used another account's way to
+/// sign in.
+fn not_this_account(result: Result<Reauthenticated, AppError>) -> Result<(), AppError> {
+    match result {
+        Ok(_) => Ok(()),
+        Err(AppError::Api {
+            source:
+                myos_sync_http::api::ApiError::Server {
+                    code: Some(myos_api::ErrorCode::Forbidden),
+                    ..
+                },
+            ..
+        }) => Err(AppError::NotThisAccount),
+        Err(other) => Err(other),
     }
 }
 

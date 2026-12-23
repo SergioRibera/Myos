@@ -171,7 +171,7 @@ fn signed_in_from(name: &str, mode: Mode, seed: Seed) -> (Harness, TestServer, A
     let action = Observable::new(Action::Idle);
     harness
         .core
-        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+        .verify_email_code("ana@example.com".into(), "K7QM-2XPA".into(), &action);
     assert_eq!(action.get(), Action::Done, "signed in");
     (harness, server, state)
 }

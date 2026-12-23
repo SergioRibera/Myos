@@ -140,7 +140,7 @@ fn signed_in(name: &str) -> (Harness, Shared) {
     let action = Observable::new(Action::Idle);
     harness
         .core
-        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+        .verify_email_code("ana@example.com".into(), "K7QM-2XPA".into(), &action);
     assert_eq!(action.get(), Action::Done, "signed in");
     (harness, server)
 }
@@ -406,6 +406,13 @@ fn pushed_messages_show_as_notices_and_taps_open_their_screen() {
         .expect("sent");
     settle(&mut test);
     assert!(shows(&test, "Delete account and data"), "A10 opened");
+    // A security notice (an identity linked, deletion asked) opens the
+    // ways to sign in and devices.
+    destination
+        .send(PushDestination::AccountSecurity)
+        .expect("sent");
+    settle(&mut test);
+    assert!(shows(&test, "WAYS TO SIGN IN"), "the account opened");
     assert_eq!(
         harness.core.settings().panel_mode().unwrap_or_default(),
         myos_app::settings::PanelMode::Personal

@@ -134,7 +134,7 @@ fn a_wrong_mailed_code_keeps_the_code_screen() {
     );
     harness
         .app
-        .verify_email_code("ana@example.com".into(), "000000".into(), &action);
+        .verify_email_code("ana@example.com".into(), "AAAA-AAAA".into(), &action);
     assert!(matches!(action.get(), Action::Failed(error) if error.id == ErrorId::InvalidCode));
     assert_eq!(
         harness.app.auth_state().get(),
@@ -144,7 +144,7 @@ fn a_wrong_mailed_code_keeps_the_code_screen() {
     );
     harness
         .app
-        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+        .verify_email_code("ana@example.com".into(), "K7QM-2XPA".into(), &action);
     assert_eq!(action.get(), Action::Done);
     harness
         .app
@@ -2961,13 +2961,39 @@ fn a_mailed_code_goes_back_with_the_attempt_it_belongs_to() {
     // Without asking for a code first there is no attempt: refused.
     harness
         .app
-        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+        .verify_email_code("ana@example.com".into(), "K7QM-2XPA".into(), &action);
     assert!(matches!(action.get(), Action::Failed(error) if error.id == ErrorId::InvalidCode));
     harness
         .app
         .start_email_sign_in("Ana@Example.com".into(), &action);
     harness
         .app
-        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+        .verify_email_code("ana@example.com".into(), "K7QM-2XPA".into(), &action);
     assert_eq!(action.get(), Action::Done);
+}
+
+#[test]
+fn asking_for_deletion_after_a_while_needs_the_owner_to_confirm() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    harness.server.lock().unwrap().reauth = crate::fakes::Reauth::Needed;
+    let account = harness.app.account();
+    let refused = account.schedule_deletion();
+    assert!(
+        matches!(&refused, Err(error) if error.user_error().id == ErrorId::ReauthRequired),
+        "{refused:?}"
+    );
+    // Another account's identity does not count.
+    *harness.provider.subject.lock().unwrap() = Uuid::from_u128(77).to_string();
+    let other = account.reauthenticate_provider(SignInMethod::Google);
+    assert!(
+        matches!(&other, Err(error) if error.user_error().id == ErrorId::NotThisAccount),
+        "{other:?}"
+    );
+    // A code mailed to the owner's address does.
+    account.start_reauth_email("ana@example.com").unwrap();
+    account
+        .reauthenticate_email("ana@example.com", "k7qm 2xpa")
+        .unwrap();
+    assert_eq!(account.schedule_deletion().unwrap().due_at_ms, 42);
 }

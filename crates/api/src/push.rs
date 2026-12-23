@@ -226,6 +226,9 @@ pub enum PushDestination {
     Client(Uuid),
     /// The account's pending deletion.
     AccountDeletion,
+    /// The account's ways to sign in and devices (an identity linked or
+    /// removed, deletion requested): [`SECURITY_URL`].
+    AccountSecurity,
 }
 
 impl PushDestination {
@@ -237,6 +240,7 @@ impl PushDestination {
             Self::Report(id) => format!("myos://open/report/{id}"),
             Self::Client(id) => format!("myos://open/client/{id}"),
             Self::AccountDeletion => "myos://open/account-deletion".to_owned(),
+            Self::AccountSecurity => SECURITY_URL.to_owned(),
         }
     }
 
@@ -254,6 +258,7 @@ impl PushDestination {
         match (kind, id) {
             ("professionals", None) => Some(Self::Professionals),
             ("account-deletion", None) => Some(Self::AccountDeletion),
+            ("account-security", None) => Some(Self::AccountSecurity),
             ("report", Some(id)) => Uuid::parse_str(id).ok().map(Self::Report),
             ("client", Some(id)) => Uuid::parse_str(id).ok().map(Self::Client),
             _ => None,
@@ -306,12 +311,17 @@ mod tests {
             PushDestination::Report(id),
             PushDestination::Client(id),
             PushDestination::AccountDeletion,
+            PushDestination::AccountSecurity,
         ] {
             assert_eq!(
                 PushDestination::parse(&destination.url()),
                 Some(destination)
             );
         }
+        assert_eq!(
+            PushDestination::parse(SECURITY_URL),
+            Some(PushDestination::AccountSecurity)
+        );
         assert_eq!(PushDestination::parse("myos://open/report/nope"), None);
         assert_eq!(PushDestination::parse("myos://r/abc"), None);
         assert_eq!(PushDestination::parse("myos://open/professionals/x"), None);

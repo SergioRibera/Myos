@@ -295,6 +295,8 @@ mod tests {
             E::DatabaseUnavailable,
             E::AccountMismatch,
             E::UnsyncedChanges,
+            E::ReauthRequired,
+            E::NotThisAccount,
             E::AlreadyImported,
             E::ImportUnreadable,
             E::ImportUnknownFormat,

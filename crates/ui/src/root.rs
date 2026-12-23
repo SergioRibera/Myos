@@ -36,7 +36,8 @@ pub(crate) fn open_destination(
         PushDestination::Client(_) => PanelMode::Professional,
         PushDestination::Professionals
         | PushDestination::Report(_)
-        | PushDestination::AccountDeletion => PanelMode::Personal,
+        | PushDestination::AccountDeletion
+        | PushDestination::AccountSecurity => PanelMode::Personal,
     };
     let settings = shell.core().settings();
     if settings.panel_mode().unwrap_or_default() != mode
@@ -53,6 +54,7 @@ pub(crate) fn open_destination(
         }
         PushDestination::Client(client) => nav.open_pro_client(client),
         PushDestination::AccountDeletion => nav.open_settings(Some(Section::DeleteAccount)),
+        PushDestination::AccountSecurity => nav.open_settings(Some(Section::Account)),
     }
 }
 

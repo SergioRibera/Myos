@@ -168,7 +168,7 @@ pub struct Session<B> {
     /// The address last mailed a code and the attempt the code belongs to
     /// (sign-in or adding the address): the server takes the code only
     /// with it.
-    mailed: Mutex<Option<(String, Secret)>>,
+    mailed: Mutex<std::collections::HashMap<String, Secret>>,
 }
 
 impl<B> std::fmt::Debug for Session<B> {
@@ -189,6 +189,19 @@ const fn is_invalid_code(error: &AppError) -> bool {
         AppError::Api {
             source: ApiError::Server {
                 code: Some(ErrorCode::InvalidCode),
+                ..
+            },
+            ..
+        }
+    )
+}
+
+const fn is_rate_limited(error: &AppError) -> bool {
+    matches!(
+        error,
+        AppError::Api {
+            source: ApiError::Server {
+                code: Some(ErrorCode::RateLimited),
                 ..
             },
             ..
@@ -236,7 +249,7 @@ impl<B: Backend> Session<B> {
             device,
             state: Observable::new(state),
             on_deleted: OnceLock::new(),
-            mailed: Mutex::new(None),
+            mailed: Mutex::default(),
         }
     }
 
@@ -355,18 +368,23 @@ impl<B: Backend> Session<B> {
         }
     }
 
-    /// Keep the attempt a code mailed to `email` belongs to.
+    /// Keep the attempt a code mailed to `email` belongs to (one per
+    /// address: a sign-in confirmation may be mailed while an address is
+    /// being added).
     pub(crate) fn remember_attempt(&self, email: &str, attempt: Secret) {
-        *lock(&self.mailed) = Some((email.trim().to_lowercase(), attempt));
+        let mut mailed = lock(&self.mailed);
+        // A handful at most: forget old ones rather than grow.
+        if mailed.len() >= 8 {
+            mailed.clear();
+        }
+        mailed.insert(email.trim().to_lowercase(), attempt);
     }
 
-    /// The attempt of the last code mailed to `email`, if that address was
-    /// the last one mailed.
+    /// The attempt of the last code mailed to `email`.
     pub(crate) fn attempt_for(&self, email: &str) -> Option<Secret> {
         lock(&self.mailed)
-            .as_ref()
-            .filter(|(mailed, _)| *mailed == email.trim().to_lowercase())
-            .map(|(_, attempt)| attempt.clone())
+            .get(&email.trim().to_lowercase())
+            .cloned()
     }
 
     /// Leave the code screen (another address, or no code came): back to
@@ -379,10 +397,10 @@ impl<B: Backend> Session<B> {
 
     /// Sign in with the mailed `code`.
     pub fn verify_email(&self, email: &str, code: &str) -> Result<AccountView, AppError> {
-        let code = code.trim();
-        if !(6..=32).contains(&code.len()) {
+        let Some(code) = myos_api::auth::EmailCode::parse(code) else {
             return Err(AppError::Invalid { field: "code" });
-        }
+        };
+        let code = code.as_str();
         self.state.set(AuthState::SigningIn(SignInStep::Verifying));
         let result = lock(&self.api)
             .email_verify(&EmailVerify {
@@ -393,8 +411,9 @@ impl<B: Backend> Session<B> {
             })
             .map_err(|err| AppError::api("verify sign-in code", err));
         match result {
-            Err(error) if is_invalid_code(&error) => {
-                // A wrong code keeps the code screen.
+            // A wrong code keeps the code screen; so does a code locked
+            // after too many tries (a new one is sent from there).
+            Err(error) if is_invalid_code(&error) || is_rate_limited(&error) => {
                 self.state.set(AuthState::CodeSent {
                     email: email.trim().to_owned(),
                 });

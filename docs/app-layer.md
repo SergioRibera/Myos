@@ -158,7 +158,24 @@ App<B: Backend>
   (`reminder:`, `weekly:`) and drops the professional panel's client
   copies; signing out or switching accounts drops those copies too.
 - `AuthState::CodeSent { email }` keeps the address the code went to;
-  `cancel_email_sign_in` leaves the code screen.
+  `cancel_email_sign_in` leaves the code screen. Mailed codes go through
+  `email_start_attempt`: the session keeps each address's attempt secret
+  (never in an observable) and sends it with the code (`EmailVerify`,
+  `LinkEmail`, `ReauthEmail`). Codes are read with
+  `myos_api::auth::EmailCode::parse` (8 Crockford base-32 characters; case,
+  blanks and dashes ignored) and refused locally otherwise. A wrong code
+  and a code locked after too many tries (`rate_limited`) keep the code
+  screen, which offers a new one.
+- Step-up: linking or removing a way to sign in and asking for deletion
+  answer `ErrorId::ReauthRequired` when the server wants a fresh
+  confirmation; `Account::reauthenticate_provider` (native Google / Apple
+  ID token with a fresh nonce) or `start_reauth_email` +
+  `reauthenticate_email` confirm it for ten minutes, and the UI runs the
+  change again. An identity of another account is
+  `ErrorId::NotThisAccount`.
+- Pushed account security notices (`myos://open/account-security`,
+  `PushDestination::AccountSecurity`) open the account's ways to sign in
+  and devices.
 
 ## Sync scheduling (`sync`)
 

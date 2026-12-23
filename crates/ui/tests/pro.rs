@@ -336,7 +336,7 @@ fn panel(
     let action = Observable::new(Action::Idle);
     harness
         .core
-        .verify_email_code("martina@example.com".into(), "123456".into(), &action);
+        .verify_email_code("martina@example.com".into(), "K7QM-2XPA".into(), &action);
     assert_eq!(action.get(), Action::Done, "signed in");
     harness
         .core

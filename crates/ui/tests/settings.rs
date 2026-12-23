@@ -44,6 +44,10 @@ struct Server {
     delay: Duration,
     /// The account a mailed code signs in to (8 when unset).
     user: Option<u128>,
+    /// Asking for deletion needs the owner to confirm first.
+    needs_reauth: bool,
+    /// Mailed codes are locked after too many tries.
+    codes_locked: bool,
 }
 
 /// How the server answers.
@@ -78,6 +82,9 @@ fn answer(state: &mut Server, method: &str, path: &str, body: &[u8]) -> (u16, St
     }
     let json = |value: serde_json::Result<String>| (200, value.expect("answers serialize"));
     match (method, path) {
+        ("POST", "/v1/auth/email/verify") if state.codes_locked => {
+            (429, r#"{"error":"rate_limited"}"#.to_owned())
+        }
         ("POST", "/v1/auth/email/verify") => json(serde_json::to_string(&SignedIn {
             tokens: TokenPair {
                 access_token: Secret("access".into()),
@@ -187,6 +194,9 @@ fn answer(state: &mut Server, method: &str, path: &str, body: &[u8]) -> (u16, St
                 current: false,
             },
         ])),
+        ("POST", "/v1/account/deletion") if state.needs_reauth => {
+            (403, r#"{"error":"reauth_required"}"#.to_owned())
+        }
         ("POST", "/v1/account/deletion") => json(serde_json::to_string(&DeletionScheduled {
             due_at_ms: 1_797_588_000_000,
         })),
@@ -194,6 +204,10 @@ fn answer(state: &mut Server, method: &str, path: &str, body: &[u8]) -> (u16, St
             202,
             r#"{"attempt":"attempt-1","expires_in_s":600}"#.to_owned(),
         ),
+        ("POST", "/v1/auth/reauth/email") => {
+            state.needs_reauth = false;
+            (200, r#"{"valid_for_s":600}"#.to_owned())
+        }
         ("POST", "/v1/auth/sign-out" | "/v1/auth/sign-out-all")
         | ("DELETE", "/v1/account/deletion") => (204, String::new()),
         ("GET", "/v1/account/export") => json(serde_json::to_string(&AccountExport {
@@ -361,7 +375,7 @@ fn signed_in(name: &str) -> (Harness, Shared) {
     let action = Observable::new(Action::Idle);
     harness
         .core
-        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+        .verify_email_code("ana@example.com".into(), "K7QM-2XPA".into(), &action);
     assert_eq!(action.get(), Action::Done, "signed in");
     (harness, server)
 }
@@ -602,7 +616,7 @@ fn professionals_show_loading_while_the_server_answers() {
     let action = Observable::new(Action::Idle);
     harness
         .core
-        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+        .verify_email_code("ana@example.com".into(), "K7QM-2XPA".into(), &action);
     for _ in 0..200 {
         if action.get() == Action::Done {
             break;
@@ -916,7 +930,7 @@ fn another_accounts_data_is_kept_exported_or_erased_after_a_confirmation() {
     server.lock().expect("lock").user = Some(9);
     harness
         .core
-        .verify_email_code("bea@example.com".into(), "123456".into(), &action);
+        .verify_email_code("bea@example.com".into(), "K7QM-2XPA".into(), &action);
     assert!(matches!(
         harness.core.auth_state().get(),
         myos_app::AuthState::AccountMismatch { .. }
@@ -977,4 +991,47 @@ fn the_code_screen_offers_another_address_and_a_new_code() {
     );
     press(&mut test, "Use another email");
     expect(&test, "Send me a code", "back to the address");
+    // A code locked after too many tries asks for a new one.
+    harness
+        .core
+        .start_email_sign_in("ana@example.com".into(), &action);
+    let mut nav = Nav::default();
+    nav.open(myos_ui::nav::Sheet::SignIn);
+    let mut test = phone(&harness, nav);
+    server.lock().expect("lock").codes_locked = true;
+    press(&mut test, "The 8 characters we sent you, like K7QM-2XPA");
+    test.write_text("K7QM-2XPA");
+    settle(&mut test);
+    press(&mut test, "Sign in");
+    expect(
+        &test,
+        "Too many tries for this code. Send a new one.",
+        "a locked code asks for a new one",
+    );
+    expect(&test, "Send the code again", "from the code screen");
+}
+
+#[test]
+fn asking_for_deletion_confirms_the_owner_first_and_then_goes_ahead() {
+    let (harness, server) = signed_in("settings-delete-reauth");
+    server.lock().expect("lock").needs_reauth = true;
+    let mut test = phone(&harness, settings(Some(Section::DeleteAccount)));
+    type_into(&mut test, "Type DELETE to confirm", "delete");
+    press(&mut test, "Delete account and data");
+    expect(&test, "Confirm it's you", "the owner is asked to confirm");
+    snap(&mut test, "settings-reauth");
+    type_into(&mut test, "One of your addresses", "ana@example.com");
+    press(&mut test, "Send me a code");
+    // The code field, by its placeholder.
+    press(&mut test, "The 8 characters we sent you, like K7QM-2XPA");
+    test.write_text("k7qm2xpa");
+    settle(&mut test);
+    press(&mut test, "Confirm");
+    assert!(
+        called(&server, "POST", "/v1/auth/reauth/email"),
+        "{:?}",
+        server.lock().expect("lock").calls
+    );
+    expect(&test, "Deletion scheduled", "the change went ahead");
+    assert!(!shows(&test, "Confirm it's you"));
 }
