@@ -122,6 +122,14 @@ impl<B: Backend> Wellbeing<B> {
         }
     }
 
+    /// The cycle settings, whether tracking is on or not (the settings
+    /// screen reads them to turn it on).
+    pub fn cycle_settings(&self) -> Result<CycleSettings, AppError> {
+        self.core
+            .db
+            .read("read cycle settings", myos_store::Store::cycle_settings)
+    }
+
     /// Why cycle tracking is unavailable, if it is.
     pub fn cycle_unavailable(&self) -> Result<Option<CycleUnavailable>, AppError> {
         self.core.db.read(

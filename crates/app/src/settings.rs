@@ -4,13 +4,18 @@
 use std::sync::Arc;
 
 use myos_core::equipment::{EquipmentProfile, EquipmentProfileId};
+use myos_core::muscle::Muscle;
 use myos_core::profile::{GoalPeriod, Preferences, Profile};
+use myos_core::ranges::{
+    ActivePhase, OverrideAuthor, RangeInputs, RangeModel, RangeOverride, RangeSource, VolumeRange,
+    age_on,
+};
 
 use crate::Core;
 use crate::backend::Backend;
 use crate::error::AppError;
 use crate::quantity::Units;
-use crate::state::Screen;
+use crate::state::{Empty, Screen};
 
 /// Device setting holding the onboarding steps already passed.
 pub(crate) const ONBOARDING_KEY: &str = "onboarding";
@@ -90,6 +95,76 @@ pub(crate) const HABITS_KEY: &str = "training-habits";
 pub(crate) const START_KEY: &str = "starting-point";
 /// Length of the calibration phase a restart opens.
 const CALIBRATION_DAYS: i64 = 14;
+
+/// A setting that belongs to this device, not the account: it is not
+/// synced, each device keeps its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeviceToggle {
+    /// Vibration on a logged set and on steppers (on by default).
+    Haptics,
+    /// The notification when the rest timer ends (on by default).
+    RestAlarm,
+}
+
+impl DeviceToggle {
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Haptics => "haptics",
+            Self::RestAlarm => "rest-alarm",
+        }
+    }
+}
+
+/// One muscle's weekly range on the ranges screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeRow {
+    /// Muscle.
+    pub muscle: myos_core::muscle::Muscle,
+    /// The range in force for the goal and level, before any phase.
+    pub range: VolumeRange,
+    /// What the reference model says for the goal and level.
+    pub reference: VolumeRange,
+    /// Where `range` comes from (the model, the user, a professional).
+    pub source: RangeSource,
+    /// Explanations shown with it.
+    pub notes: Vec<myos_core::ranges::RangeNote>,
+}
+
+/// The weekly volume ranges (A6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangesView {
+    /// Goal and level the ranges are for.
+    pub goal: GoalPeriod,
+    /// Version of the reference model.
+    pub model: RangeModel,
+    /// Every muscle, in the body's order.
+    pub rows: Vec<RangeRow>,
+}
+
+impl RangesView {
+    /// Muscles set by the user.
+    #[must_use]
+    pub fn set_by_user(&self) -> usize {
+        self.rows
+            .iter()
+            .filter(|row| row.source == RangeSource::Override(OverrideAuthor::User))
+            .count()
+    }
+
+    /// Professionals who set ranges, each once, in muscle order.
+    #[must_use]
+    pub fn professionals(&self) -> Vec<uuid::Uuid> {
+        let mut found = Vec::new();
+        for row in &self.rows {
+            if let RangeSource::Override(OverrideAuthor::Professional(account)) = row.source
+                && !found.contains(&account)
+            {
+                found.push(account);
+            }
+        }
+        found
+    }
+}
 
 pub use myos_core::profile::TrainingHabits;
 
@@ -347,6 +422,150 @@ impl<B: Backend> Settings<B> {
                 .write("add calibration", |store| store.add_phase(phase))?;
         }
         Ok(())
+    }
+
+    /// Whether a device toggle is on.
+    pub fn toggle(&self, toggle: DeviceToggle) -> Result<bool, AppError> {
+        Ok(self
+            .core
+            .platform
+            .settings
+            .get(toggle.key())?
+            .is_none_or(|value| value != "off"))
+    }
+
+    /// Turn a device toggle on or off.
+    pub fn set_toggle(&self, toggle: DeviceToggle, on: bool) -> Result<(), AppError> {
+        self.core
+            .platform
+            .settings
+            .set(toggle.key(), if on { "on" } else { "off" })?;
+        self.core.db.touched();
+        Ok(())
+    }
+
+    /// The weekly ranges for the goal and level in force (A6); empty
+    /// without a goal.
+    #[must_use]
+    pub fn ranges(&self) -> Screen<RangesView> {
+        let today = self.core.clock().today();
+        let result = self.core.db.read("read ranges", |store| {
+            let Some(goal) = store.goal_on(today)? else {
+                return Ok(None);
+            };
+            let profile = store.profile()?;
+            let overrides = store.range_overrides()?;
+            let model = RangeModel::default();
+            let inputs = RangeInputs {
+                goal: goal.goal,
+                level: goal.level,
+                age: age_on(profile.birth_year, today),
+                sex: profile.sex,
+                phase: ActivePhase::DEFAULT,
+            };
+            let rows = Muscle::ALL
+                .into_iter()
+                .map(|muscle| {
+                    let resolved = model.resolve(muscle, &inputs, &overrides);
+                    RangeRow {
+                        muscle,
+                        range: resolved.base,
+                        reference: model.resolve(muscle, &inputs, &[]).base,
+                        source: resolved.source,
+                        notes: resolved.notes,
+                    }
+                })
+                .collect();
+            Ok(Some(RangesView { goal, model, rows }))
+        });
+        match result {
+            Ok(Some(view)) => Screen::Ready(view),
+            Ok(None) => Screen::Empty(Empty::NoGoal),
+            Err(error) => Screen::Failed(error.user_error()),
+        }
+    }
+
+    /// Set `muscle`'s weekly range by hand for the goal and level in force
+    /// (it replaces the reference, and a professional's, until reset).
+    pub fn set_range(&self, muscle: Muscle, range: VolumeRange) -> Result<(), AppError> {
+        let today = self.core.clock().today();
+        self.core.db.write("set range", |store| {
+            let goal = store
+                .goal_on(today)?
+                .ok_or(myos_store::Error::NotFound("goal"))?;
+            store.set_range_override(&RangeOverride {
+                muscle,
+                goal: goal.goal,
+                level: goal.level,
+                range,
+                author: OverrideAuthor::User,
+            })
+        })
+    }
+
+    /// Back to the reference for `muscle` (whoever set it).
+    pub fn reset_range(&self, muscle: Muscle) -> Result<(), AppError> {
+        let today = self.core.clock().today();
+        self.core.db.write("reset range", |store| {
+            let goal = store
+                .goal_on(today)?
+                .ok_or(myos_store::Error::NotFound("goal"))?;
+            store.delete_range_override(muscle, goal.goal, goal.level)
+        })
+    }
+
+    /// Back to the reference for every muscle the user set by hand
+    /// (ranges a professional set stay).
+    pub fn reset_ranges(&self) -> Result<u32, AppError> {
+        let today = self.core.clock().today();
+        self.core.db.write("reset ranges", |store| {
+            let Some(goal) = store.goal_on(today)? else {
+                return Ok(0);
+            };
+            let mine: Vec<Muscle> = store
+                .range_overrides()?
+                .into_iter()
+                .filter(|entry| {
+                    entry.author == OverrideAuthor::User
+                        && entry.goal == goal.goal
+                        && entry.level == goal.level
+                })
+                .map(|entry| entry.muscle)
+                .collect();
+            for muscle in &mine {
+                store.delete_range_override(*muscle, goal.goal, goal.level)?;
+            }
+            Ok(u32::try_from(mine.len()).unwrap_or(u32::MAX))
+        })
+    }
+
+    /// Open a two-week calibration phase from today (tests instead of
+    /// targets), unless one is in force: `false` then.
+    pub fn recalibrate(&self) -> Result<bool, AppError> {
+        let today = self.core.clock().today();
+        let ends_on = today
+            .checked_add(jiff::Span::new().days(CALIBRATION_DAYS - 1))
+            .map_err(|_| AppError::Invalid { field: "phase_end" })?;
+        self.core.db.write("recalibrate", |store| {
+            let span = myos_core::volume::DaySpan::new(today, today)
+                .ok_or(myos_store::Error::OutOfRange("day"))?;
+            let calibrating = store
+                .phases_in(span)?
+                .rows
+                .iter()
+                .any(|(_, phase)| phase.kind == myos_core::plan::PhaseKind::Calibration);
+            if calibrating {
+                return Ok(false);
+            }
+            store.add_phase(myos_core::plan::Phase {
+                starts_on: today,
+                ends_on,
+                kind: myos_core::plan::PhaseKind::Calibration,
+                volume: myos_core::plan::Multiplier::NEUTRAL,
+                intensity: myos_core::plan::Multiplier::NEUTRAL,
+            })?;
+            Ok(true)
+        })
     }
 
     /// Mark `step` passed (done or skipped).

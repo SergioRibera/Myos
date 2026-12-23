@@ -107,7 +107,8 @@ fn feeling_codes() {
 #[test]
 fn profile_codes() {
     use myos_core::profile::{
-        DietMode, DistanceUnit, EffortScale, EnergyUnit, Goal, Level, MassUnit, Sex, Theme,
+        DietMode, DistanceUnit, EffortScale, EnergyUnit, Goal, LengthUnit, Level, MassUnit, Sex,
+        SwimUnit, Theme,
     };
     pinned(&[(Sex::Female, 1), (Sex::Male, 2), (Sex::Other, 3)]);
     pinned(&[
@@ -128,6 +129,8 @@ fn profile_codes() {
     pinned(&[(MassUnit::Kilogram, 1), (MassUnit::Pound, 2)]);
     pinned(&[(DistanceUnit::Kilometer, 1), (DistanceUnit::Mile, 2)]);
     pinned(&[(EnergyUnit::Kilocalorie, 1), (EnergyUnit::Kilojoule, 2)]);
+    pinned(&[(LengthUnit::Centimeter, 1), (LengthUnit::Inch, 2)]);
+    pinned(&[(SwimUnit::Meter, 1), (SwimUnit::Yard, 2)]);
     pinned(&[(EffortScale::Rir, 1), (EffortScale::Rpe, 2)]);
     pinned(&[(DietMode::Quick, 1), (DietMode::Detailed, 2)]);
 }

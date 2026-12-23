@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use myos_core::exercise::ExerciseId;
 use myos_store::FoodId;
-use myos_store::catalog::{Hit, Product};
+use myos_store::catalog::{CatalogSource, FoodFactsInfo, Hit, Product};
 
 use crate::Core;
 use crate::backend::Backend;
@@ -36,6 +36,22 @@ pub struct CatalogInfo<B> {
 impl<B: Backend> CatalogInfo<B> {
     pub(crate) const fn new(core: Arc<Core<B>>) -> Self {
         Self { core }
+    }
+
+    /// Where the installed catalog's data comes from, with the license and
+    /// attribution of each source (empty without a catalog).
+    pub fn sources(&self) -> Result<Vec<CatalogSource>, AppError> {
+        self.core
+            .db
+            .read("read catalog sources", myos_store::Store::catalog_sources)
+    }
+
+    /// License and attribution of the products file of the region, if one
+    /// is attached.
+    pub fn food_facts(&self) -> Result<Option<FoodFactsInfo>, AppError> {
+        self.core
+            .db
+            .read("read food facts", myos_store::Store::food_facts_info)
     }
 
     /// The installed catalog; [`Empty::NoCatalog`] before the first install.

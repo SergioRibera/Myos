@@ -237,6 +237,22 @@ pub struct FoodFactsInfo {
     pub attribution: Option<String>,
 }
 
+/// A source the exercise and food catalog was built from, with its
+/// license and the attribution it asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogSource {
+    /// Name of the dataset.
+    pub name: String,
+    /// License (SPDX id or name).
+    pub license: String,
+    /// Attribution to show.
+    pub attribution: String,
+    /// Where it comes from.
+    pub url: Option<String>,
+    /// Version or date of the data used.
+    pub version: Option<String>,
+}
+
 /// `file:` URI of `path`, percent-encoded (`?`, `#`, `%` and spaces must
 /// not reach the URI parser raw).
 fn file_uri(path: &Path) -> Result<String, Error> {
@@ -764,6 +780,28 @@ impl Store {
                 density: decode_nutrients(&nutrients).ok()?,
             })
         }))
+    }
+
+    /// Sources of the attached catalog, in their order; empty without a
+    /// catalog.
+    pub fn catalog_sources(&self) -> Result<Vec<CatalogSource>, Error> {
+        let conn = self.conn();
+        if !attached(conn, Reference::Catalog)? {
+            return Ok(Vec::new());
+        }
+        let mut statement = conn.prepare_cached(
+            "SELECT name, license, attribution, url, version FROM catalog.source ORDER BY id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(CatalogSource {
+                name: row.get(0)?,
+                license: row.get(1)?,
+                attribution: row.get(2)?,
+                url: row.get(3)?,
+                version: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Country, license and attribution of the attached products file;

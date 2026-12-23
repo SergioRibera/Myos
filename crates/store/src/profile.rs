@@ -8,7 +8,8 @@ use myos_core::body::{
 use myos_core::code::{Code, CodeSet};
 use myos_core::id::Id;
 use myos_core::profile::{
-    Goal, GoalPeriod, Level, Preferences, Profile, Sex, Somatotype, TrainingHabits,
+    DistanceUnit, Goal, GoalPeriod, LengthUnit, Level, Preferences, Profile, Sex, Somatotype,
+    TrainingHabits,
 };
 use myos_core::projection::{Intake, TrendModel, WeightOutlook, WeightSample, WeightTarget};
 use myos_core::reminder::{NotificationSet, all_notifications};
@@ -216,47 +217,57 @@ impl Store {
     /// App preferences; defaults until changed. Unknown or unspecified codes
     /// read as their default.
     pub fn preferences(&self) -> Result<Preferences, Error> {
-        type Codes = [Option<i64>; 6];
+        type Codes = [Option<i64>; 8];
         type Habits = (Option<i64>, Option<i64>);
         type Columns = (Codes, Option<String>, Option<i64>, bool, Habits);
         let read: Option<Columns> = self
             .conn()
             .query_row(
                 "SELECT theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
+                        unit_length, unit_swim,
                         locale, notifications, gym_mode, train_modalities, train_days
                  FROM preferences WHERE id = ?1 AND deleted_at IS NULL",
                 [ids::PREFERENCES.as_bytes().as_slice()],
                 |row| {
-                    let mut codes: Codes = [None; 6];
+                    let mut codes: Codes = [None; 8];
                     for (at, code) in codes.iter_mut().enumerate() {
                         *code = row.get(at)?;
                     }
                     Ok((
                         codes,
-                        row.get(6)?,
-                        row.get(7)?,
                         row.get(8)?,
-                        (row.get(9)?, row.get(10)?),
+                        row.get(9)?,
+                        row.get(10)?,
+                        (row.get(11)?, row.get(12)?),
                     ))
                 },
             )
             .optional()?;
         Ok(read.map_or_else(
             Preferences::default,
-            |(codes, locale, notifications, gym_mode, (modalities, days))| Preferences {
-                theme: decode_code(codes[0]).unwrap_or_default(),
-                mass_unit: decode_code(codes[1]).unwrap_or_default(),
-                distance_unit: decode_code(codes[2]).unwrap_or_default(),
-                energy_unit: decode_code(codes[3]).unwrap_or_default(),
-                effort_scale: decode_code(codes[4]).unwrap_or_default(),
-                diet_mode: decode_code(codes[5]).unwrap_or_default(),
-                locale,
-                // Stored bits are kept whole (unknown kinds included).
-                notifications: notifications.map_or_else(all_notifications, |bits| {
-                    NotificationSet::from_bits(u64::from_ne_bytes(bits.to_ne_bytes()))
-                }),
-                gym_mode,
-                habits: decode_habits(modalities, days),
+            |(codes, locale, notifications, gym_mode, (modalities, days))| {
+                let distance_unit: DistanceUnit = decode_code(codes[2]).unwrap_or_default();
+                Preferences {
+                    theme: decode_code(codes[0]).unwrap_or_default(),
+                    mass_unit: decode_code(codes[1]).unwrap_or_default(),
+                    distance_unit,
+                    energy_unit: decode_code(codes[3]).unwrap_or_default(),
+                    // Unset before the column existed: inches went with miles.
+                    length_unit: decode_code(codes[6]).unwrap_or(match distance_unit {
+                        DistanceUnit::Kilometer => LengthUnit::Centimeter,
+                        DistanceUnit::Mile => LengthUnit::Inch,
+                    }),
+                    swim_unit: decode_code(codes[7]).unwrap_or_default(),
+                    effort_scale: decode_code(codes[4]).unwrap_or_default(),
+                    diet_mode: decode_code(codes[5]).unwrap_or_default(),
+                    locale,
+                    // Stored bits are kept whole (unknown kinds included).
+                    notifications: notifications.map_or_else(all_notifications, |bits| {
+                        NotificationSet::from_bits(u64::from_ne_bytes(bits.to_ne_bytes()))
+                    }),
+                    gym_mode,
+                    habits: decode_habits(modalities, days),
+                }
             },
         ))
     }
@@ -280,8 +291,9 @@ impl Store {
                 "INSERT INTO preferences
                    (id, theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
                     locale, hlc, node, local_seq, notifications, gym_mode,
-                    train_modalities, train_days)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                    train_modalities, train_days, unit_length, unit_swim)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                         ?16, ?17)
                  ON CONFLICT (id) DO UPDATE SET
                    theme = excluded.theme, unit_mass = excluded.unit_mass,
                    unit_distance = excluded.unit_distance, unit_energy = excluded.unit_energy,
@@ -289,7 +301,8 @@ impl Store {
                    locale = excluded.locale, hlc = excluded.hlc, node = excluded.node,
                    local_seq = excluded.local_seq, notifications = excluded.notifications,
                    gym_mode = excluded.gym_mode, train_modalities = excluded.train_modalities,
-                   train_days = excluded.train_days, deleted_at = NULL",
+                   train_days = excluded.train_days, unit_length = excluded.unit_length,
+                   unit_swim = excluded.unit_swim, deleted_at = NULL",
                 params![
                     id.as_bytes().as_slice(),
                     preferences.theme.code(),
@@ -308,6 +321,8 @@ impl Store {
                         .habits
                         .map(|habits| i64::from_ne_bytes(habits.modalities.bits().to_ne_bytes())),
                     preferences.habits.map(|habits| habits.days_per_week),
+                    preferences.length_unit.code(),
+                    preferences.swim_unit.code(),
                 ],
             )?;
             sync::enqueue(tx, Entity::Preferences, id, op, stamp)

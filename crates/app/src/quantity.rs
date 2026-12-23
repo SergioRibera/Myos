@@ -6,6 +6,7 @@
 //! to become a stored quantity.
 
 use myos_core::profile::{DistanceUnit, EffortScale, EnergyUnit, MassUnit, Preferences};
+pub use myos_core::profile::{LengthUnit, SwimUnit};
 use myos_core::units::{Distance, Mass};
 
 /// Grams in a pound (exact by definition).
@@ -17,16 +18,8 @@ const KJ_PER_KCAL: f64 = 4.184;
 
 /// Millimeters in an inch (exact by definition).
 const MM_PER_INCH: f64 = 25.4;
-
-/// Unit of body circumferences: centimeters where distances are metric,
-/// inches where they are in miles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LengthUnit {
-    /// Centimeters.
-    Centimeter,
-    /// Inches.
-    Inch,
-}
+/// Meters in a yard (exact by definition).
+const METERS_PER_YARD: f64 = 0.9144;
 
 /// The user's display units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -39,6 +32,10 @@ pub struct Units {
     pub energy: EnergyUnit,
     /// How effort is entered and shown.
     pub effort: EffortScale,
+    /// Body circumferences.
+    pub length: LengthUnit,
+    /// Swimming distances.
+    pub swim: SwimUnit,
 }
 
 impl From<&Preferences> for Units {
@@ -48,6 +45,8 @@ impl From<&Preferences> for Units {
             distance: preferences.distance_unit,
             energy: preferences.energy_unit,
             effort: preferences.effort_scale,
+            length: preferences.length_unit,
+            swim: preferences.swim_unit,
         }
     }
 }
@@ -120,10 +119,41 @@ impl Units {
     /// Unit of body circumferences.
     #[must_use]
     pub const fn length_unit(self) -> LengthUnit {
-        match self.distance {
-            DistanceUnit::Kilometer => LengthUnit::Centimeter,
-            DistanceUnit::Mile => LengthUnit::Inch,
+        self.length
+    }
+
+    /// A swimming distance in the user's unit.
+    #[must_use]
+    pub fn swim_distance(self, distance: Distance) -> Amount<SwimUnit> {
+        let meters = f64::from(distance.meters());
+        let value = match self.swim {
+            SwimUnit::Meter => meters,
+            SwimUnit::Yard => meters / METERS_PER_YARD,
+        };
+        Amount {
+            value,
+            unit: self.swim,
         }
+    }
+
+    /// A swimming distance typed in the user's unit; `None` when out of
+    /// range.
+    #[must_use]
+    pub fn parse_swim(self, value: f64) -> Option<Distance> {
+        let meters = match self.swim {
+            SwimUnit::Meter => value,
+            SwimUnit::Yard => value * METERS_PER_YARD,
+        };
+        if !meters.is_finite() || !(0.0..=f64::from(u32::MAX)).contains(&meters) {
+            return None;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "range checked above"
+        )]
+        let meters = meters.round() as u32;
+        Some(Distance::from_meters(meters))
     }
 
     /// A body circumference stored in millimeters, in the user's unit.
@@ -178,6 +208,7 @@ mod tests {
         let units = Units {
             mass: MassUnit::Pound,
             distance: DistanceUnit::Mile,
+            length: LengthUnit::Inch,
             ..Units::default()
         };
         let mass = units.parse_mass(225.0).expect("in range");
@@ -195,5 +226,22 @@ mod tests {
             ..Units::default()
         };
         assert!((kj.energy(100.0).value - 418.4).abs() < 1e-9);
+    }
+
+    #[test]
+    fn yards_round_trip_and_lengths_follow_their_own_unit() {
+        let yards = Units {
+            swim: SwimUnit::Yard,
+            ..Units::default()
+        };
+        let pool = yards.parse_swim(25.0).expect("in range");
+        assert_eq!(pool.meters(), 23);
+        assert!((yards.swim_distance(Distance::from_meters(914)).value - 999.56).abs() < 0.01);
+        assert!((Units::default().swim_distance(pool).value - 23.0).abs() < 1e-9);
+        let miles_in_centimeters = Units {
+            distance: DistanceUnit::Mile,
+            ..Units::default()
+        };
+        assert_eq!(miles_in_centimeters.length_unit(), LengthUnit::Centimeter);
     }
 }

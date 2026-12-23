@@ -246,6 +246,36 @@ crate::codes!(DistanceUnit {
     Mile = 2,
 });
 
+/// Unit for body circumferences (waist, arm, thigh).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum LengthUnit {
+    /// Centimeters.
+    #[default]
+    Centimeter,
+    /// Inches.
+    Inch,
+}
+
+crate::codes!(LengthUnit {
+    Centimeter = 1,
+    Inch = 2,
+});
+
+/// Unit for swimming distances (pool lengths are counted in it).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum SwimUnit {
+    /// Meters.
+    #[default]
+    Meter,
+    /// Yards.
+    Yard,
+}
+
+crate::codes!(SwimUnit {
+    Meter = 1,
+    Yard = 2,
+});
+
 /// Unit for food energy.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum EnergyUnit {
@@ -299,6 +329,10 @@ pub struct Preferences {
     pub distance_unit: DistanceUnit,
     /// Energy unit.
     pub energy_unit: EnergyUnit,
+    /// Body circumference unit.
+    pub length_unit: LengthUnit,
+    /// Swimming distance unit.
+    pub swim_unit: SwimUnit,
     /// Effort scale.
     pub effort_scale: EffortScale,
     /// Default diet logging mode.
@@ -353,6 +387,8 @@ impl Default for Preferences {
             mass_unit: MassUnit::default(),
             distance_unit: DistanceUnit::default(),
             energy_unit: EnergyUnit::default(),
+            length_unit: LengthUnit::default(),
+            swim_unit: SwimUnit::default(),
             effort_scale: EffortScale::default(),
             diet_mode: DietMode::default(),
             locale: None,

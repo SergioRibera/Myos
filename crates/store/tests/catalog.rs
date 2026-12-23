@@ -225,6 +225,7 @@ fn catalog_exercises_and_foods_are_found() {
     build_catalog(&path, 3);
     let mut store = store();
     assert!(store.catalog().unwrap().is_empty(), "nothing attached yet");
+    assert_eq!(store.catalog_sources().unwrap(), Vec::new());
     assert_eq!(
         store
             .attach_reference(Reference::Catalog, &path)
@@ -235,6 +236,14 @@ fn catalog_exercises_and_foods_are_found() {
 
     let catalog = store.catalog().unwrap();
     assert_eq!((catalog.version, catalog.len()), (3, 3));
+    let sources = store.catalog_sources().unwrap();
+    assert_eq!(
+        sources
+            .iter()
+            .map(|source| (source.name.as_str(), source.license.as_str()))
+            .collect::<Vec<_>>(),
+        [("test", "Unlicense")]
+    );
     let bench = catalog.exercise(Id::from(BENCH)).unwrap();
     assert_eq!(bench.targets[0].muscle, Muscle::Chest);
     assert_eq!(bench.activity, None);

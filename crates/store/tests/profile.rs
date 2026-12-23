@@ -7,7 +7,8 @@ use myos_core::body::{
     BodyMeasurement, MeasurementError, MeasurementKind, MeasurementMethod, MeasurementSource,
 };
 use myos_core::profile::{
-    Goal, GoalPeriod, Level, MassUnit, Preferences, Profile, ProfileError, Sex, Somatotype, Theme,
+    DistanceUnit, Goal, GoalPeriod, LengthUnit, Level, MassUnit, Preferences, Profile,
+    ProfileError, Sex, Somatotype, SwimUnit, Theme,
 };
 use myos_core::session::Side;
 use myos_core::units::{HeartRate, Length};
@@ -94,6 +95,24 @@ fn preferences_round_trip() {
         store.set_preferences(&long),
         Err(Error::OutOfRange("locale"))
     ));
+}
+
+#[test]
+fn length_and_swim_units_are_chosen_apart_from_distances() {
+    let mut store = store();
+    let defaults = store.preferences().unwrap();
+    assert_eq!(
+        (defaults.length_unit, defaults.swim_unit),
+        (LengthUnit::Centimeter, SwimUnit::Meter)
+    );
+    let preferences = Preferences {
+        distance_unit: DistanceUnit::Mile,
+        length_unit: LengthUnit::Centimeter,
+        swim_unit: SwimUnit::Yard,
+        ..Preferences::default()
+    };
+    store.set_preferences(&preferences).unwrap();
+    assert_eq!(store.preferences().unwrap(), preferences);
 }
 
 #[test]

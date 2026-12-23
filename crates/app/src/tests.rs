@@ -1286,6 +1286,83 @@ fn onboarding_walks_the_steps_and_profiles_are_checked() {
 }
 
 #[test]
+fn ranges_follow_the_goal_and_take_the_users_own() {
+    use myos_core::muscle::Muscle;
+    use myos_core::profile::{Goal, GoalPeriod, Level};
+    use myos_core::ranges::{OverrideAuthor, RangeSource, VolumeRange};
+    let parts = Parts::new();
+    let harness = parts.start();
+    let settings = harness.app.settings();
+    assert_eq!(settings.ranges(), Screen::Empty(Empty::NoGoal));
+    assert_eq!(settings.reset_ranges().unwrap(), 0, "nothing to reset");
+    settings
+        .set_goal(GoalPeriod {
+            from: harness.app.today(),
+            goal: Goal::Hypertrophy,
+            level: Level::Intermediate,
+        })
+        .unwrap();
+    let Screen::Ready(view) = settings.ranges() else {
+        panic!("ranges")
+    };
+    assert_eq!(view.rows.len(), Muscle::ALL.len());
+    assert_eq!(view.set_by_user(), 0);
+    let chest = |view: &crate::settings::RangesView| {
+        view.rows
+            .iter()
+            .find(|row| row.muscle == Muscle::Chest)
+            .cloned()
+            .unwrap()
+    };
+    let reference = chest(&view).reference;
+    assert_eq!(chest(&view).range, reference);
+    let mine = VolumeRange::from_milli(8_000, 12_000, 16_000).unwrap();
+    settings.set_range(Muscle::Chest, mine).unwrap();
+    let Screen::Ready(view) = settings.ranges() else {
+        panic!("ranges")
+    };
+    assert_eq!(chest(&view).range, mine);
+    assert_eq!(chest(&view).reference, reference);
+    assert_eq!(
+        chest(&view).source,
+        RangeSource::Override(OverrideAuthor::User)
+    );
+    assert_eq!(view.set_by_user(), 1);
+    settings.reset_range(Muscle::Chest).unwrap();
+    let Screen::Ready(view) = settings.ranges() else {
+        panic!("ranges")
+    };
+    assert_eq!(chest(&view).range, reference);
+    settings.set_range(Muscle::Chest, mine).unwrap();
+    settings.set_range(Muscle::Calves, mine).unwrap();
+    assert_eq!(settings.reset_ranges().unwrap(), 2);
+    let Screen::Ready(view) = settings.ranges() else {
+        panic!("ranges")
+    };
+    assert_eq!(view.set_by_user(), 0);
+}
+
+#[test]
+fn device_toggles_start_on_and_recalibrating_opens_one_phase() {
+    use crate::settings::DeviceToggle;
+    let parts = Parts::new();
+    let harness = parts.start();
+    let settings = harness.app.settings();
+    assert!(settings.toggle(DeviceToggle::Haptics).unwrap());
+    assert!(settings.toggle(DeviceToggle::RestAlarm).unwrap());
+    settings.set_toggle(DeviceToggle::Haptics, false).unwrap();
+    assert!(!settings.toggle(DeviceToggle::Haptics).unwrap());
+    assert!(settings.toggle(DeviceToggle::RestAlarm).unwrap(), "apart");
+    assert!(settings.recalibrate().unwrap(), "a calibration phase opens");
+    assert!(!settings.recalibrate().unwrap(), "not twice");
+    assert_eq!(
+        harness.app.wellbeing().cycle_settings().unwrap(),
+        myos_core::cycle::CycleSettings::default()
+    );
+    assert_eq!(harness.app.catalog().sources().unwrap(), Vec::new());
+}
+
+#[test]
 fn server_reads_go_offline_with_the_last_answer() {
     let parts = Parts::new();
     let harness = signed_in(&parts);

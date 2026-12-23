@@ -364,6 +364,26 @@ fn session_feeling_syncs_and_merges_with_other_fields() {
 }
 
 #[test]
+fn length_and_swim_units_sync_with_the_preferences() {
+    use myos_core::profile::{LengthUnit, SwimUnit};
+    let (mut phone, mut tablet, mut link) = pair();
+    phone
+        .set_preferences(&Preferences {
+            length_unit: LengthUnit::Inch,
+            swim_unit: SwimUnit::Yard,
+            ..Preferences::default()
+        })
+        .unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    let synced = tablet.preferences().unwrap();
+    assert_eq!(
+        (synced.length_unit, synced.swim_unit),
+        (LengthUnit::Inch, SwimUnit::Yard)
+    );
+}
+
+#[test]
 fn training_habits_sync_with_the_preferences() {
     use myos_core::code::CodeSet;
     use myos_core::exercise::Modality;
