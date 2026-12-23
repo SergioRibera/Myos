@@ -358,8 +358,11 @@ impl Store {
 impl Store {
     /// Candidate Myos exercises for each imported name, for the review
     /// step: the user's own exercises with the same name first (case
-    /// ignored), then catalog matches in `lang` (best first, up to
-    /// `limit`). Names without any candidate map to an empty list.
+    /// ignored), then catalog matches (best first, up to `limit`) of the
+    /// name and of the name without its qualifiers in parentheses
+    /// (Strong's and Hevy's "Bench Press (Barbell)"), in `lang` and in
+    /// English (the language those apps export in). Names without any
+    /// candidate map to an empty list.
     pub fn exercise_candidates_for(
         &self,
         names: &std::collections::BTreeSet<String>,
@@ -376,14 +379,61 @@ impl Store {
                 .map(|exercise| exercise.exercise.id)
                 .collect();
             if catalog_attached {
-                for hit in self.search_exercises(name, lang, limit)? {
-                    if !candidates.contains(&hit.id) {
-                        candidates.push(hit.id);
+                let bare = import_search_name(name);
+                let mut terms = vec![name.as_str()];
+                if !bare.is_empty() && bare != *name {
+                    terms.push(bare.as_str());
+                }
+                let mut langs = vec![lang];
+                if lang != "en" {
+                    langs.push("en");
+                }
+                let found = candidates.len();
+                for term in terms {
+                    for lang in &langs {
+                        for hit in self.search_exercises(term, lang, limit)? {
+                            if candidates.len() - found >= limit as usize {
+                                break;
+                            }
+                            if !candidates.contains(&hit.id) {
+                                candidates.push(hit.id);
+                            }
+                        }
                     }
                 }
             }
             out.insert(name.clone(), candidates);
         }
         Ok(out)
+    }
+}
+
+/// An imported exercise name without its qualifiers in parentheses
+/// ("Bench Press (Barbell)" is searched as "Bench Press").
+#[must_use]
+pub fn import_search_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut depth = 0_u32;
+    for c in name.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn qualifiers_in_parentheses_are_left_out_of_the_search() {
+        assert_eq!(
+            super::import_search_name("Bench Press (Barbell)"),
+            "Bench Press"
+        );
+        assert_eq!(super::import_search_name("Curl [EZ] (Cable) "), "Curl");
+        assert_eq!(super::import_search_name("Squat"), "Squat");
     }
 }

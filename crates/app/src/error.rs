@@ -66,6 +66,12 @@ pub enum ErrorId {
     AccountMismatch,
     /// The file was imported before.
     AlreadyImported,
+    /// The file is not a CSV this build reads.
+    ImportUnreadable,
+    /// The file has no date or exercise column: not a known export.
+    ImportUnknownFormat,
+    /// The file is larger than an import takes.
+    ImportTooLarge,
     /// Saving failed (disk, database).
     StorageFailed,
     /// The platform refused a permission (health data, notifications).
@@ -108,6 +114,9 @@ impl ErrorId {
             Self::DatabaseUnavailable => "error-database-unavailable",
             Self::AccountMismatch => "error-account-mismatch",
             Self::AlreadyImported => "error-already-imported",
+            Self::ImportUnreadable => "error-import-unreadable",
+            Self::ImportUnknownFormat => "error-import-unknown-format",
+            Self::ImportTooLarge => "error-import-too-large",
             Self::StorageFailed => "error-storage-failed",
             Self::PermissionDenied => "error-permission-denied",
             Self::PlatformUnavailable => "error-platform-unavailable",
@@ -250,6 +259,9 @@ pub enum AppError {
         /// What it was.
         what: &'static str,
     },
+    /// A file to import is not one this build reads.
+    #[error("import file: {0:?}")]
+    ImportFile(crate::imports::ImportFileProblem),
     /// A file on the device could not be written or read during
     /// `operation`.
     #[error("{operation} failed")]
@@ -318,6 +330,13 @@ impl AppError {
                 UserError::new(ErrorId::Unexpected).with("what", Param::Key(what))
             }
             Self::File { .. } => ErrorId::StorageFailed.into(),
+            Self::ImportFile(problem) => match problem {
+                crate::imports::ImportFileProblem::Unreadable => ErrorId::ImportUnreadable.into(),
+                crate::imports::ImportFileProblem::UnknownFormat => {
+                    ErrorId::ImportUnknownFormat.into()
+                }
+                crate::imports::ImportFileProblem::TooLarge => ErrorId::ImportTooLarge.into(),
+            },
         }
     }
 }

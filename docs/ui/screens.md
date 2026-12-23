@@ -109,6 +109,8 @@ phone at 200 % text (`tests/screens.rs`).
 | Exportar mis datos | `Route::Settings(Some(Export))` | A9 | the format (CSV (planilla), the default, or Copia cifrada). CSV: "Qué incluir" (training with routines and plans, body, eating, the daily check-ins, cycle, settings; the first four on), nothing chosen refused in place, the period (todo el historial "desde sep 2026" or nothing logged yet, the last 12 months, 3 months, the last month "Desde el 18 oct", where routines, foods and settings go whole), "Preparar archivo" (a `myos-<day>.zip` through the save dialog). Encrypted: what the `.myos` holds, the passphrase twice (8 characters or more, mismatch, inline), "Preparar archivo"; both with the save dialog's outcome (saved, cancelled, no dialog, failed), what the server keeps (signed in: load, the counts, loading, offline, failed) |
 | Borrar cuenta | `Route::Settings(Some(DeleteAccount))` | A10 | what goes, the grace period, export first, the typed word ("BORRAR"), scheduled with its date and "Conservar mi cuenta", deleted; no account (to delete this device's data) |
 | Acerca de | `Route::Settings(Some(About))` | (follows M9) | version, not medical advice, the catalog's sources with license and attribution (`catalog.source`), free-exercise-db's images not used, the products file's license and attribution or none, the open-source licenses of every linked package by license (`assets/licenses.tsv`, written by `cargo run -p licenses`) |
+| Importar historial | `Route::Import` (R1's "Importar archivo" tile, A7's "Importar historial desde un archivo") | R1 (AGREGAR) | start: what can be imported (Strong, Hevy, a spreadsheet as CSV, where each app exports it), "Elegir archivo" (istmo-file-picker, CSV and text types, up to 64 MiB), the file read on the device; picker closed (nothing), no picker, too large, failed, not text, no date or exercise column (as banners). Review: "DESDE STRONG" / HEVY / PLANILLA, workouts and sets, the days it covers, rows that cannot be read with their line and why (five, then how many more), "EJERCICIOS · N DE M ASIGNADOS" with each name, its sets and what it imports as ("Como Press de banca") or "Sin asignar"; a name opens its sheet; "Importar N entrenamientos" (off with nothing matched), the duplicates note; the same file again refused in place. Done: sessions and sets written, workouts already here skipped, sets left out unmatched or out of range, the unreadable rows; "Ver historial", "Deshacer importación" (confirm) |
+| Asignar ejercicio | `Sheet::ImportMatch(name)` | (follows the import) | the candidates (the user's own exercise of that name, then catalog matches of the name and of the name without "(Barbell)", in the interface language and in English), the chosen one checked; none; "Buscar en la biblioteca" (R3 `LibraryPurpose::MatchImport`, searching the name without qualifiers; a row assigns it and goes back); "No importar este ejercicio" |
 | Enlace | `Route::Link` | R6 | routine share preview (copy or follow, save; saved, "Ver mis rutinas" opens R1 where it is listed under Guardadas), professional invitation (only the categories asked for, cycle as its own switch, accept), organization invitation (join); loading, offline, failed, sign-in required, done |
 
 ## Tests
@@ -220,6 +222,14 @@ phone at 200 % text (`tests/screens.rs`).
   routine and Hoy leads with the day planned for today; the editor comes
   back from a saved navigation with its unsaved name and days and still
   asks before they are lost.
+- `tests/imports.rs`: a Strong export (`crates/app/tests/fixtures`) picked
+  through a recorded file picker, reviewed (source, workouts, the rest timer
+  and bad rows skipped with their lines), a name matched from the library,
+  one left out, one workout imported, the same file refused, the import
+  undone with its confirm; a Hevy export imported, then a file holding the
+  same workout skipped as a duplicate; an unknown file, a binary file and a
+  closed picker.
+- `tests/screens.rs` (import): start, review, the match sheet, done.
 - `tests/catalog.rs`: language parity and every id used exists.
 - `tests/screens.rs` (check-in, cycle, suggestions): Hoy with the check-in
   not yet, imported sleep only, done; the sheet in each of those, an
@@ -342,6 +352,11 @@ phone at 200 % text (`tests/screens.rs`).
 
 ## Settings: decisions
 
+- The import keeps the file and what each name was matched to in the
+  navigation (`Nav::import`, shared, never written down), so matching a
+  name in the library comes back to the review. The match sheet reads the
+  name it is about from the open sheet when a button is pressed (the kit
+  keeps a button's first handler).
 - A9 puts the format first (the board shows it between "Qué incluir" and
   the period): the categories and the period only apply to the CSV, so the
   choice that changes the rest of the screen leads. The board's "JSON

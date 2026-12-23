@@ -1780,3 +1780,12 @@ Where `crates/store` refines or departs from the sections above.
   `Store::open_suggestions` leaves out that rule's suggestions while it is
   off, so turning it off clears one already waiting. Opaque on the server
   like the rest of the preferences.
+- **Import candidates.** `Store::exercise_candidates_for` searches each
+  imported name as written and without its qualifiers in parentheses
+  (`import_search_name`: "Bench Press (Barbell)" → "Bench Press"), in the
+  interface language and in English (Strong and Hevy export English
+  names), up to the limit per name after the user's own exercises of the
+  same name. The app's import (`myos_app::imports`) reads the file with
+  `core::import::detect_source` and `parse`, writes through
+  `import_workouts` and undoes through `revert_import`; nothing new is
+  stored.

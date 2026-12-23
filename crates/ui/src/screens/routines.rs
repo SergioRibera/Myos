@@ -421,7 +421,8 @@ fn empty_state(
 }
 
 /// AGREGAR: from scratch, from a link (a QR code opens Myos from the
-/// camera), the starter routine while it is offered.
+/// camera), history from another app's file, the starter routine while it
+/// is offered.
 fn add_section(
     starter: &Read<StarterView>,
     wide: bool,
@@ -447,6 +448,13 @@ fn add_section(
         )
         .on_press(move || nav.write().open(Sheet::RoutineLink))
         .into_element(),
+        tile(
+            IconName::Upload,
+            "routines-add-import",
+            "routines-add-import-detail",
+        )
+        .on_press(move || nav.write().open_import())
+        .into_element(),
     ];
     if offer {
         tiles.push(
@@ -465,6 +473,26 @@ fn add_section(
             .width(Size::fill())
             .spacing(ui::Space::SM)
             .children(tiles)
+    } else if tiles.len() > 3 {
+        // Four tiles: two rows of two.
+        let mut tiles = tiles.into_iter();
+        let mut rows = Vec::new();
+        while let Some(first) = tiles.next() {
+            rows.push(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .spacing(ui::Space::SM)
+                    .child(first)
+                    .maybe_child(tiles.next())
+                    .into_element(),
+            );
+        }
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::SM)
+            .children(rows)
     } else {
         rect()
             .width(Size::fill())

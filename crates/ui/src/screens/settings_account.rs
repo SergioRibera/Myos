@@ -708,6 +708,18 @@ impl Component for HealthSection {
             .into_element(),
         );
         children.push(note(common::t("settings-health-reads")));
+        // History kept in another app comes in from its exported file.
+        let mut nav = use_nav();
+        children.extend(group(
+            "settings-import-files",
+            vec![
+                ui::ListRow::new(common::t("settings-import-file"))
+                    .subtitle(common::t("settings-import-file-detail"))
+                    .leading(ui::Leading::Icon(IconName::Upload))
+                    .trailing(ui::Trailing::Chevron)
+                    .on_press(move || nav.write().open_import()),
+            ],
+        ));
         framed(self.0, Section::Health, children)
     }
 }

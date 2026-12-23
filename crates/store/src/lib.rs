@@ -44,7 +44,9 @@ pub use diet::{FoodId, MealsRead};
 pub use exercises::{CustomExercise, ExerciseDraft};
 pub use export::EXPORT_KDF_ITER;
 pub use hlc::Hlc;
-pub use imports::{ActivityOutcome, ExternalActivity, ImportBatchId, ImportReport};
+pub use imports::{
+    ActivityOutcome, ExternalActivity, ImportBatchId, ImportReport, import_search_name,
+};
 pub use key::{DatabaseKey, KeySource, MIN_PASSPHRASE_CHARS};
 pub use local::{
     Attachment, AttachmentId, AttachmentOwner, ClientNote, ClientNoteId, MAX_ATTACHMENT_BYTES,

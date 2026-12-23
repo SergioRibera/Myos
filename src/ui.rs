@@ -18,7 +18,10 @@ use istmo::Runtime;
 use istmo::plugins::{ColorScheme, SafeArea, ThemePreference, ThemePreferenceClient};
 use myos_app::links::Route;
 use myos_app::platform::KeyValue;
-use myos_ui::platform::{Haptic, RestAlarm, SaveOutcome, ScanKind, ScanOutcome, UiPlatform};
+use myos_ui::platform::{
+    Haptic, OPEN_LIMIT, OpenKind, OpenOutcome, RestAlarm, SaveOutcome, ScanKind, ScanOutcome,
+    UiPlatform,
+};
 use myos_ui::{Feeds, ShellInit};
 use myos_uikit::{Appearance, Environment, Insets, Pointer};
 
@@ -64,6 +67,10 @@ enum Command {
         name: String,
         mime: String,
         reply: flume::Sender<SaveOutcome>,
+    },
+    Open {
+        kind: OpenKind,
+        reply: flume::Sender<OpenOutcome>,
     },
 }
 
@@ -139,6 +146,11 @@ fn run(
                 log::debug!("the screen that asked to save is gone");
             }
         }
+        Command::Open { kind, reply } => {
+            if reply.send(open(runtime, kind)).is_err() {
+                log::debug!("the screen that asked for a file is gone");
+            }
+        }
         Command::BackEnabled(enabled) => {
             if let Ok(client) = istmo_back::BackNavigationClient::from_runtime(runtime)
                 && let Err(err) = block_on(client.set_enabled(enabled))
@@ -208,6 +220,65 @@ fn save(runtime: &Arc<Runtime>, source: &Path, name: String, mime: String) -> Sa
         Err(err) => {
             log::warn!("the file was not written: {err}");
             SaveOutcome::Failed
+        }
+    }
+}
+
+/// Let the user pick a file of `kind` (istmo-file-picker) and read it, up
+/// to [`OPEN_LIMIT`].
+fn open(runtime: &Arc<Runtime>, kind: OpenKind) -> OpenOutcome {
+    use istmo_file_picker::{FileFilter, FilePickerClient, PickConfig};
+    use std::io::Read as _;
+    let client = match FilePickerClient::from_runtime(runtime) {
+        Ok(client) => client,
+        Err(err) => {
+            log::warn!("no file picker: {err}");
+            return OpenOutcome::Unavailable;
+        }
+    };
+    let filter = match kind {
+        OpenKind::Csv => FileFilter {
+            mime_types: vec![
+                "text/csv".into(),
+                "text/comma-separated-values".into(),
+                "application/csv".into(),
+                "text/plain".into(),
+            ],
+            extensions: vec!["csv".into(), "txt".into()],
+            uti_types: vec![
+                "public.comma-separated-values-text".into(),
+                "public.plain-text".into(),
+            ],
+        },
+    };
+    let config = PickConfig {
+        filter,
+        ..PickConfig::default()
+    };
+    let picked = match block_on(client.pick_file_owned(config)) {
+        Ok(Some(picked)) => Arc::new(picked),
+        Ok(None) => return OpenOutcome::Cancelled,
+        Err(err) => {
+            log::warn!("the file picker failed: {err}");
+            return OpenOutcome::Failed;
+        }
+    };
+    let mut bytes = Vec::new();
+    let read = block_on(picked.open_reader(&client))
+        .map_err(|err| err.to_string())
+        .and_then(|reader| {
+            // One byte past the limit tells a file that is too large.
+            reader
+                .take(OPEN_LIMIT + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|err| err.to_string())
+        });
+    match read {
+        Ok(_) if bytes.len() as u64 > OPEN_LIMIT => OpenOutcome::TooLarge,
+        Ok(_) => OpenOutcome::Opened(bytes),
+        Err(err) => {
+            log::warn!("the file was not read: {err}");
+            OpenOutcome::Failed
         }
     }
 }
@@ -351,6 +422,12 @@ impl UiPlatform for ShellPlatform {
             mime: mime.to_owned(),
             reply,
         });
+        outcome
+    }
+
+    fn open_file(&self, kind: OpenKind) -> flume::Receiver<OpenOutcome> {
+        let (reply, outcome) = flume::bounded(1);
+        self.send(Command::Open { kind, reply });
         outcome
     }
 }

@@ -1750,3 +1750,42 @@ fn draw_answered(harness: &Harness, name: &str) {
     }
     set_theme(harness, Theme::Dark);
 }
+
+#[test]
+fn import_states() {
+    use myos_ui::nav::ImportDraft;
+    let harness = start("import", Seed::Trained, Theme::Dark);
+    draw(
+        &harness,
+        "import-start",
+        &at(Tab::Me, &[Route::Routines, Route::Import]),
+    );
+    let review = harness
+        .core
+        .imports()
+        .review(include_bytes!("../../app/tests/fixtures/strong.csv").to_vec())
+        .expect("a Strong export");
+    let mut nav = at(Tab::Me, &[Route::Routines, Route::Import]);
+    nav.set_import(ImportDraft::new(review.clone()));
+    draw(&harness, "import-review", &nav);
+    let mut sheet = nav.clone();
+    sheet.open(Sheet::ImportMatch("Lat Pulldown (Cable)".to_owned()));
+    draw_settled(&harness, "import-match", &sheet);
+    let draft = ImportDraft::new(review);
+    let report = harness
+        .core
+        .imports()
+        .commit(&draft.review, &draft.chosen())
+        .expect("imported");
+    let mut done = at(Tab::Me, &[Route::Routines, Route::Import]);
+    let mut finished = ImportDraft::new(
+        harness
+            .core
+            .imports()
+            .review(include_bytes!("../../app/tests/fixtures/strong.csv").to_vec())
+            .expect("again"),
+    );
+    finished.report = Some(report);
+    done.set_import(finished);
+    draw(&harness, "import-done", &done);
+}

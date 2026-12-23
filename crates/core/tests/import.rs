@@ -8,7 +8,7 @@ use jiff::civil::date;
 use myos_core::code::Code;
 use myos_core::import::{
     ActivitySource, Column, ColumnMap, ImportError, ImportSource, ImportUnits, RowProblem,
-    overlaps, parse, parse_date_time, rows,
+    detect_source, overlaps, parse, parse_date_time, rows,
 };
 use myos_core::profile::{DistanceUnit, MassUnit};
 use myos_core::session::{Effort, Rpe, SetKind};
@@ -247,4 +247,17 @@ fn many_workouts_group_in_linear_time() {
         began.elapsed() < Duration::from_secs(20),
         "grouping is quadratic"
     );
+}
+
+#[test]
+fn the_app_that_wrote_a_file_is_told_by_its_header() {
+    assert_eq!(detect_source(STRONG), ImportSource::Strong);
+    let hevy = "\u{feff}title,start_time,end_time,description,exercise_title,superset_id,\
+                exercise_notes,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe\n";
+    assert_eq!(detect_source(hevy), ImportSource::Hevy);
+    assert_eq!(
+        detect_source("Fecha,Ejercicio,Peso,Repeticiones\n"),
+        ImportSource::Generic
+    );
+    assert_eq!(detect_source(""), ImportSource::Generic);
 }

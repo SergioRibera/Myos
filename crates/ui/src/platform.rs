@@ -71,6 +71,31 @@ pub enum SaveOutcome {
     Failed,
 }
 
+/// How picking a file to read ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenOutcome {
+    /// The file's bytes.
+    Opened(Vec<u8>),
+    /// The user closed the picker.
+    Cancelled,
+    /// The device has no file picker.
+    Unavailable,
+    /// The file is larger than [`OPEN_LIMIT`].
+    TooLarge,
+    /// Reading failed (the platform's message went to the log).
+    Failed,
+}
+
+/// Largest file read for an import (the CSV reader's own limit).
+pub const OPEN_LIMIT: u64 = myos_core::import::MAX_BYTES as u64;
+
+/// What a file the user picks may be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OpenKind {
+    /// A CSV export of another app (or a spreadsheet saved as CSV).
+    Csv,
+}
+
 /// Device services the screens use.
 pub trait UiPlatform {
     /// Play `feedback` (no-op where the device has no haptics).
@@ -107,6 +132,9 @@ pub trait UiPlatform {
     /// `source` is removed afterwards whatever the outcome, which arrives
     /// on the receiver.
     fn save_file(&self, source: &Path, name: &str, mime: &str) -> flume::Receiver<SaveOutcome>;
+    /// Let the user pick a file of `kind` (the system file picker) and read
+    /// it, up to [`OPEN_LIMIT`]; the outcome arrives on the receiver.
+    fn open_file(&self, kind: OpenKind) -> flume::Receiver<OpenOutcome>;
 }
 
 /// What a [`Recorder`] saw.
@@ -130,6 +158,8 @@ pub enum Recorded {
     Scanned(ScanKind, String),
     /// [`UiPlatform::save_file`]: the name offered and the type.
     Saved(String, String),
+    /// [`UiPlatform::open_file`].
+    Opened(OpenKind),
 }
 
 /// A platform that records every call: previews, tests, the desktop until
@@ -141,6 +171,7 @@ pub struct Recorder {
     no_scanner: Rc<Cell<bool>>,
     scans: Rc<RefCell<VecDeque<ScanOutcome>>>,
     saves: Rc<RefCell<VecDeque<SaveOutcome>>>,
+    opens: Rc<RefCell<VecDeque<OpenOutcome>>>,
     scratch: Rc<RefCell<Option<PathBuf>>>,
 }
 
@@ -164,6 +195,12 @@ impl Recorder {
     /// cancelled).
     pub fn queue_scan(&self, outcome: ScanOutcome) {
         self.scans.borrow_mut().push_back(outcome);
+    }
+
+    /// The next file picked ends with `outcome` (picks with nothing queued
+    /// are cancelled).
+    pub fn queue_open(&self, outcome: OpenOutcome) {
+        self.opens.borrow_mut().push_back(outcome);
     }
 
     /// The next save ends with `outcome` (saves with nothing queued are
@@ -276,6 +313,20 @@ impl UiPlatform for Recorder {
         let (tell, told) = flume::bounded(1);
         if tell.send(outcome).is_err() {
             log::debug!("the save outcome had no reader");
+        }
+        told
+    }
+
+    fn open_file(&self, kind: OpenKind) -> flume::Receiver<OpenOutcome> {
+        self.push(Recorded::Opened(kind));
+        let outcome = self
+            .opens
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or(OpenOutcome::Cancelled);
+        let (tell, told) = flume::bounded(1);
+        if tell.send(outcome).is_err() {
+            log::debug!("the open outcome had no reader");
         }
         told
     }

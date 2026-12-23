@@ -208,6 +208,7 @@ today-routine-tag = Tu rutina · { $routine }
 ## Test de calibración (P4)
 
 library-calibrate-title = Elige qué medir
+library-match-title = ¿Qué ejercicio es?
 calibration-title-strength = Test de fuerza
 calibration-title-reps = Test con tu peso
 calibration-position = { $number } de { $total }

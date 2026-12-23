@@ -2131,3 +2131,75 @@ fn a_csv_export_of_a_period_holds_the_chosen_categories() {
     assert!(summary.rows >= 1 && summary.bytes > 0);
     let _removed = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_strong_export_is_reviewed_imported_once_and_undone() {
+    use crate::imports::ImportFileProblem;
+    use myos_core::import::ImportSource;
+    let parts = Parts::new();
+    let harness = parts.start();
+    // The user's own exercise matches the file's name.
+    let bench = harness
+        .app
+        .core
+        .db
+        .write("custom exercise", |store| {
+            store.create_custom_exercise(&myos_store::ExerciseDraft::new(
+                "Bench Press (Barbell)",
+                myos_core::exercise::Modality::Strength,
+            ))
+        })
+        .unwrap();
+    let imports = harness.app.imports();
+    let strong = include_bytes!("../tests/fixtures/strong.csv").to_vec();
+    let review = imports.review(strong.clone()).unwrap();
+    assert_eq!(review.source, ImportSource::Strong);
+    assert_eq!(review.preview.workouts.len(), 2);
+    assert_eq!(
+        review.sets, 4,
+        "the rest timer and the bad rows are not sets"
+    );
+    assert_eq!(review.preview.skipped.len(), 3);
+    assert_eq!(
+        review.days,
+        Some((
+            jiff::civil::date(2026, 11, 2),
+            jiff::civil::date(2026, 11, 4)
+        ))
+    );
+    let bench_name = review
+        .names
+        .iter()
+        .find(|name| name.name == "Bench Press (Barbell)")
+        .unwrap();
+    assert_eq!(bench_name.sets, 2);
+    assert_eq!(bench_name.candidates[0].id, bench);
+    let matches = review.suggested();
+    assert_eq!(matches.len(), 1, "only the bench press has a candidate");
+
+    let report = imports.commit(&review, &matches).unwrap();
+    assert_eq!((report.sessions, report.sets), (1, 2));
+    assert_eq!(report.unmatched_sets, 2, "pulldown and squat left out");
+    let again = imports.review(strong).unwrap();
+    assert!(matches!(
+        imports.commit(&again, &again.suggested()),
+        Err(error) if error.user_error().id == ErrorId::AlreadyImported
+    ));
+    assert_eq!(imports.revert(report.batch).unwrap(), 1);
+
+    let hevy = imports
+        .review(include_bytes!("../tests/fixtures/hevy.csv").to_vec())
+        .unwrap();
+    assert_eq!(hevy.source, ImportSource::Hevy);
+    assert_eq!(hevy.sets, 3);
+
+    let unknown = imports.review(include_bytes!("../tests/fixtures/unknown.csv").to_vec());
+    assert!(matches!(
+        unknown,
+        Err(AppError::ImportFile(ImportFileProblem::UnknownFormat))
+    ));
+    assert!(matches!(
+        imports.review(vec![0xff, 0xfe, 0x00]),
+        Err(AppError::ImportFile(ImportFileProblem::Unreadable))
+    ));
+}

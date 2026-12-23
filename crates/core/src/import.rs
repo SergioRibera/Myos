@@ -525,6 +525,27 @@ fn duration_seconds(value: &str) -> Option<u64> {
     Some(total)
 }
 
+/// Which app wrote `text`, from its header line: Hevy's snake-case
+/// `start_time` and `exercise_title`, Strong's `Exercise Name` and `Set
+/// Order`; anything else is a spreadsheet.
+#[must_use]
+pub fn detect_source(text: &str) -> ImportSource {
+    let header = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    let has = |name: &str| header.contains(name);
+    if has("exercise_title") && has("start_time") {
+        ImportSource::Hevy
+    } else if has("exercise name") && has("set order") {
+        ImportSource::Strong
+    } else {
+        ImportSource::Generic
+    }
+}
+
 /// Read a CSV export. `map` overrides the recognized columns (`None`: from
 /// the header line).
 pub fn parse(

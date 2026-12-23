@@ -79,18 +79,33 @@ impl Component for Library {
         let shell = use_shell();
         let mut nav = use_nav();
         let revision = use_revision();
-        let query = use_state(String::new);
+        // Matching an imported name starts from the name itself.
+        let start_query = if purpose == LibraryPurpose::MatchImport {
+            nav.peek()
+                .import()
+                .and_then(|draft| draft.picking.as_deref().map(myos_store::import_search_name))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let query = use_state(move || start_query);
         let initial_muscle = filter_muscle(purpose);
         let initial_modality = match purpose {
             LibraryPurpose::AddToSession(modality) => modality,
             LibraryPurpose::Calibrate => Some(Modality::Strength),
             LibraryPurpose::Browse
             | LibraryPurpose::ForMuscle(_)
-            | LibraryPurpose::PickForRoutine => None,
+            | LibraryPurpose::PickForRoutine
+            | LibraryPurpose::MatchImport => None,
         };
         let mut muscle = use_state(move || initial_muscle);
         let mut modality = use_state(move || initial_modality);
-        let mut mine = use_state(|| purpose != LibraryPurpose::Browse);
+        let mut mine = use_state(|| {
+            !matches!(
+                purpose,
+                LibraryPurpose::Browse | LibraryPurpose::MatchImport
+            )
+        });
         let mut picked = use_state(Vec::<ExerciseId>::new);
         let list_shell = shell.clone();
         let entries = use_memo(move || {
@@ -107,7 +122,10 @@ impl Component for Library {
             LibraryPurpose::AddToSession(_) | LibraryPurpose::PickForRoutine
         );
         let calibrating = purpose == LibraryPurpose::Calibrate;
-        let title = if calibrating {
+        let matching = purpose == LibraryPurpose::MatchImport;
+        let title = if matching {
+            common::t("library-match-title")
+        } else if calibrating {
             common::t("library-calibrate-title")
         } else if picking {
             common::t("library-add-title")
@@ -185,7 +203,24 @@ impl Component for Library {
                     .subtitle(subtitle(entry))
                     .leading(ui::Leading::Element(preview(entry)))
                     .selected(chosen);
-                    let row = if calibrating {
+                    let row = if matching {
+                        let name = entry.exercise.name.clone();
+                        row.trailing(ui::Trailing::Chevron).on_press(move || {
+                            let mut nav = nav.write();
+                            if let Some(draft) = nav.import_mut()
+                                && let Some(picking) = draft.picking.take()
+                            {
+                                draft.matches.insert(
+                                    picking,
+                                    crate::nav::NamedChoice {
+                                        id,
+                                        name: name.clone(),
+                                    },
+                                );
+                            }
+                            nav.back();
+                        })
+                    } else if calibrating {
                         row.trailing(ui::Trailing::Chevron).on_press(move || {
                             nav.write().replace(Route::Calibration(id));
                         })
@@ -202,7 +237,15 @@ impl Component for Library {
                         row.trailing(ui::Trailing::Chevron)
                             .on_press(move || nav.write().push(Route::Exercise(id)))
                     };
-                    children.push(row.into_element());
+                    // Keyed: a filtered list keeps no row's handler for
+                    // another exercise.
+                    children.push(
+                        rect()
+                            .width(Size::fill())
+                            .key(id.uuid().to_string())
+                            .child(row)
+                            .into_element(),
+                    );
                 }
                 if entries.len() > SHOWN {
                     children.push(
@@ -302,6 +345,7 @@ pub const fn filter_muscle(purpose: LibraryPurpose) -> Option<Muscle> {
         LibraryPurpose::Browse
         | LibraryPurpose::AddToSession(_)
         | LibraryPurpose::PickForRoutine
-        | LibraryPurpose::Calibrate => None,
+        | LibraryPurpose::Calibrate
+        | LibraryPurpose::MatchImport => None,
     }
 }

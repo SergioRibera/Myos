@@ -23,6 +23,8 @@ myos-sync-wire = { path = "../sync-wire" }
 thiserror = "2.0"
 uuid = { version = "1.29", features = ["v7"] }
 zeroize = "1.9"
+# Tells an imported file from another without comparing its bytes.
+sha2 = { version = "0.11", default-features = false }
 # A CSV export of several categories is one .zip file the save dialog
 # takes (deflate only: the same build the catalog tool uses).
 zip = { version = "2.6", default-features = false, features = ["deflate"] }

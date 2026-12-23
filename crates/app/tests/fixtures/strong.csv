@@ -1,0 +1,8 @@
+Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE
+2026-11-02 18:30:00,Upper A,1h 2m,Bench Press (Barbell),1,80,8,,,,,8
+2026-11-02 18:30:00,Upper A,1h 2m,Bench Press (Barbell),2,80,7,,,,,
+2026-11-02 18:30:00,Upper A,1h 2m,Lat Pulldown (Cable),1,55,10,,,,,
+2026-11-02 18:30:00,Upper A,1h 2m,Bench Press (Barbell),Rest Timer,,,,90,,,
+2026-11-04 07:00:00,Legs,45m,Squat (Barbell),1,100,5,,,,,
+2026-11-04 07:00:00,Legs,45m,Squat (Barbell),2,abc,5,,,,,
+not a date,Legs,45m,Squat (Barbell),3,100,5,,,,,

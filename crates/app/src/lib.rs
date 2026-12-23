@@ -29,6 +29,7 @@ pub mod error;
 #[cfg(test)]
 mod fakes;
 pub mod health;
+pub mod imports;
 pub mod insights;
 pub mod links;
 pub mod observe;
@@ -594,6 +595,12 @@ impl<B: Backend> App<B> {
     #[must_use]
     pub fn account(&self) -> account::Account<B> {
         account::Account::new(Arc::clone(&self.core))
+    }
+
+    /// Workout history from another app's file.
+    #[must_use]
+    pub fn imports(&self) -> imports::Imports<B> {
+        imports::Imports::new(Arc::clone(&self.core))
     }
 
     /// Health data import and export.

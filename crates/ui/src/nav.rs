@@ -69,6 +69,9 @@ pub enum LibraryPurpose {
     PickForRoutine,
     /// Pick an exercise to test in the calibration phase.
     Calibrate,
+    /// Pick the exercise a name of the file being imported is
+    /// ([`ImportDraft::picking`]).
+    MatchImport,
 }
 
 /// A part of the settings (M9's rows, A1–A11, DB7's index).
@@ -203,6 +206,9 @@ pub enum Route {
     Cycle,
     /// Earlier check-ins and today's.
     CheckIns,
+    /// Workout history from another app's file (the file in
+    /// [`Nav::import`]).
+    Import,
 }
 
 impl Route {
@@ -244,6 +250,7 @@ impl Route {
             Self::Settings(Some(section)) => format!("settings:{}", section.key()),
             Self::Cycle => "cycle".to_owned(),
             Self::CheckIns => "checkins".to_owned(),
+            Self::Import => "import".to_owned(),
 
             Self::Routines => "routines".to_owned(),
             Self::RoutineEditor(None) => "routine:new".to_owned(),
@@ -254,8 +261,11 @@ impl Route {
             Self::Live => "live".to_owned(),
             Self::Summary(id, day) => format!("summary:{}:{day}", id.uuid()),
             // Tokens are secrets: never written down; the meal draft is not
-            // kept either (a restart drops a meal not saved).
-            Self::Link(..) | Self::Meal => return None,
+            // kept either (a restart drops a meal not saved), nor the file
+            // being imported (so neither is its library).
+            Self::Link(..) | Self::Meal | Self::Library(LibraryPurpose::MatchImport) => {
+                return None;
+            }
         })
     }
 
@@ -293,6 +303,7 @@ impl Route {
             "settings" => Self::Settings(Some(Section::from_key(rest)?)),
             "cycle" => Self::Cycle,
             "checkins" => Self::CheckIns,
+            "import" => Self::Import,
             "routines" => Self::Routines,
             "routine" if rest == "new" => Self::RoutineEditor(None),
             "routine" => {
@@ -377,6 +388,9 @@ pub enum Sheet {
     Snooze(SuggestionId),
     /// Why a suggestion does not apply ("No aplica").
     NotApplicable(SuggestionId),
+    /// What a name of the file being imported is (its candidates, the
+    /// library, or leave it out).
+    ImportMatch(String),
 }
 
 /// The routine to show beside the list once unsaved changes are discarded
@@ -667,6 +681,82 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// A file being imported: what it holds, what each exercise name was
+/// matched to, and once written, what the import did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportDraft {
+    /// What the file holds.
+    pub review: myos_app::imports::ImportReview,
+    /// The exercise each name imports as; names left out are not imported.
+    pub matches: std::collections::BTreeMap<String, NamedChoice>,
+    /// The name being matched in the library.
+    pub picking: Option<String>,
+    /// What writing it did.
+    pub report: Option<myos_store::ImportReport>,
+}
+
+/// The exercise a name of an imported file is matched to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedChoice {
+    /// The exercise.
+    pub id: ExerciseId,
+    /// Its name.
+    pub name: Option<String>,
+}
+
+impl ImportDraft {
+    /// A draft of `review` with each name matched to its first candidate.
+    #[must_use]
+    pub fn new(review: myos_app::imports::ImportReview) -> Self {
+        let matches = review
+            .names
+            .iter()
+            .filter_map(|name| {
+                name.candidates.first().map(|first| {
+                    (
+                        name.name.clone(),
+                        NamedChoice {
+                            id: first.id,
+                            name: first.name.clone(),
+                        },
+                    )
+                })
+            })
+            .collect();
+        Self {
+            review,
+            matches,
+            picking: None,
+            report: None,
+        }
+    }
+
+    /// The matches as the import writes them.
+    #[must_use]
+    pub fn chosen(&self) -> std::collections::HashMap<String, ExerciseId> {
+        self.matches
+            .iter()
+            .map(|(name, choice)| (name.clone(), choice.id))
+            .collect()
+    }
+
+    /// Workouts with at least one set whose exercise is matched.
+    #[must_use]
+    pub fn importable_workouts(&self) -> usize {
+        self.review
+            .preview
+            .workouts
+            .iter()
+            .filter(|workout| {
+                workout
+                    .sets
+                    .iter()
+                    .any(|set| self.matches.contains_key(&set.exercise))
+            })
+            .count()
+    }
+}
+
 /// The usual slot of a meal eaten at `minute` (the draft's default; the
 /// user changes it).
 #[must_use]
@@ -696,6 +786,8 @@ pub struct Nav {
     switch_to: Option<SwitchTo>,
     /// The meal being logged.
     meal: Option<MealDraft>,
+    /// The file being imported (shared: the preview can be large).
+    import: Option<std::rc::Rc<ImportDraft>>,
     /// The meal as it was when the editor opened, to tell unsaved changes.
     meal_opened: Option<MealDraft>,
     /// Back was asked while the meal had unsaved changes.
@@ -893,6 +985,40 @@ impl Nav {
         self.remove(|route| matches!(route, Route::Meal));
     }
 
+    /// The file being imported.
+    #[must_use]
+    pub fn import(&self) -> Option<&ImportDraft> {
+        self.import.as_deref()
+    }
+
+    /// The file being imported, to change it.
+    pub fn import_mut(&mut self) -> Option<&mut ImportDraft> {
+        self.import.as_mut().map(std::rc::Rc::make_mut)
+    }
+
+    /// Hold `draft` as the file being imported.
+    pub fn set_import(&mut self, draft: ImportDraft) {
+        self.import = Some(std::rc::Rc::new(draft));
+    }
+
+    /// Open the import on Yo's stack (from R1 and the integrations).
+    pub fn open_import(&mut self) {
+        self.import = None;
+        self.push(Route::Import);
+    }
+
+    /// Leave the import (done or dropped).
+    pub fn close_import(&mut self) {
+        self.import = None;
+        self.sheet = None;
+        self.remove(|route| {
+            matches!(
+                route,
+                Route::Import | Route::Library(LibraryPurpose::MatchImport)
+            )
+        });
+    }
+
     /// The routine being edited.
     #[must_use]
     pub const fn editor(&self) -> Option<&EditorDraft> {
@@ -1024,6 +1150,9 @@ impl Nav {
         if popped == Some(Route::Meal) {
             self.meal = None;
             self.meal_opened = None;
+        }
+        if popped == Some(Route::Import) {
+            self.import = None;
         }
         popped.is_some()
     }
@@ -1272,6 +1401,7 @@ mod tests {
         diet.push(Route::NutritionPlanEditor);
         diet.push(Route::Projection);
         diet.push(Route::CheckIns);
+        diet.push(Route::Import);
         assert_eq!(Nav::decode(&diet.encode()), diet);
         for section in Section::ALL {
             let mut settings = Nav::default();

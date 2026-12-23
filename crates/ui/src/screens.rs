@@ -9,6 +9,7 @@ pub mod diet;
 mod diet_desk;
 pub mod exercise;
 pub mod first_use;
+pub mod import;
 pub mod library;
 pub mod link;
 pub mod live;
@@ -93,6 +94,7 @@ pub fn route(route: &Route) -> Element {
         Route::Settings(section) => settings::SettingsScreen(*section).into_element(),
         Route::Cycle => cycle::CycleScreen.into_element(),
         Route::CheckIns => check_in::CheckInsScreen.into_element(),
+        Route::Import => import::ImportScreen.into_element(),
         Route::Calibration(id) => rect()
             .width(Size::fill())
             .height(Size::fill())
@@ -152,5 +154,6 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::CycleContext => cycle::CycleContextSheet.into_element(),
         Sheet::Snooze(id) => answer::SnoozeSheet(*id).into_element(),
         Sheet::NotApplicable(id) => answer::NotApplicableSheet(*id).into_element(),
+        Sheet::ImportMatch(name) => import::ImportMatchSheet(name.clone()).into_element(),
     }
 }

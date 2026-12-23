@@ -496,3 +496,6 @@ settings-export-period-month = Último mes
 settings-export-since-start = Todo el historial · desde { $month } { $year }
 settings-export-no-history = Todo el historial · todavía no hay registros
 settings-export-since = Desde el { $day } · rutinas, alimentos y ajustes van completos
+settings-import-files = Archivos
+settings-import-file = Importar historial desde un archivo
+settings-import-file-detail = Strong, Hevy o una planilla (CSV)
