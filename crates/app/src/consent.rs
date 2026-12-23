@@ -265,7 +265,12 @@ impl<B: Backend> Consent<B> {
             // Taken without asking only while the professional still has a
             // live link with a live grant of the delivery's category; else it
             // waits for the user.
-            let links = core.session.call("read links", Backend::links)?;
+            // Without the links (an older server, offline in between),
+            // nothing is taken on its own.
+            let links = core
+                .session
+                .call("read links", Backend::links)
+                .unwrap_or_default();
             let sendable = |delivery: &DeliveryInfo| {
                 links.iter().any(|link| {
                     link.professional_id == delivery.professional_id
@@ -319,26 +324,46 @@ impl<B: Backend> Consent<B> {
 
     /// Answer a professional's request for one more category: sharing it
     /// adds the grant, then the request is answered.
+    ///
+    /// For the cycle the user picks the level (`cycle_level`), never wider
+    /// than asked for; a request without a level counts as the day's state
+    /// only.
     pub fn answer_request(
         &self,
         link: &LinkInfo,
         request: &myos_api::links::AccessRequest,
         share: bool,
+        cycle_level: Option<CycleLevel>,
     ) -> Result<(), AppError> {
+        let level = if request.category == GrantCategory::Cycle {
+            let asked = request.cycle_level.unwrap_or(CycleLevel::Limited);
+            let chosen = cycle_level.unwrap_or(CycleLevel::Limited);
+            if chosen == CycleLevel::Full && asked == CycleLevel::Limited {
+                return Err(AppError::Invalid {
+                    field: "cycle_level",
+                });
+            }
+            Some(chosen)
+        } else {
+            None
+        };
+        // The answer first: the server refuses a level wider than asked,
+        // and then nothing is shared.
+        self.core.session.call("answer request", |api| {
+            api.answer_request(request.id, share, level.filter(|_| share))
+        })?;
         if share {
             self.add_grant(
                 link.id,
                 GrantChoice {
                     category: request.category,
-                    cycle_level: request.cycle_level,
+                    cycle_level: level,
                     data_from: None,
                     expires_at: None,
                 },
             )?;
         }
-        self.core.session.call("answer request", |api| {
-            api.answer_request(request.id, share)
-        })
+        Ok(())
     }
 
     /// Dismiss a delivery.

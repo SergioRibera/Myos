@@ -368,54 +368,26 @@ impl Component for Shared {
                 .iter()
                 .filter(|request| request.answer.is_none())
             {
-                let share_core = acting.clone();
-                let decline_core = acting.clone();
-                let share_action = action.clone();
-                let decline_action = action.clone();
-                let share_link = link.clone();
-                let decline_link = link.clone();
+                let answer_core = acting.clone();
+                let answer_action = action.clone();
+                let answer_link = link.clone();
                 let asked = *request;
                 card = card.child(
                     rect()
                         .key(request.id.to_string())
                         .width(Size::fill())
-                        .spacing(ui::Space::SM)
-                        .child(
-                            ui::Text::new(t!(
-                                "settings-pro-request",
-                                category = category_name(request.category).to_lowercase()
-                            ))
-                            .role(ui::TextRole::Body),
-                        )
-                        .child(
-                            rect()
-                                .horizontal()
-                                .spacing(ui::Space::SM)
-                                .child(
-                                    ui::Button::primary(common::t("settings-pro-request-share"))
-                                        .size(ui::ButtonSize::Small)
-                                        .enabled(!offline)
-                                        .on_press(move || {
-                                            let link = share_link.clone();
-                                            share_core.perform(&share_action, move |app| {
-                                                app.consent().answer_request(&link, &asked, true)
-                                            });
-                                        }),
-                                )
-                                .child(
-                                    ui::Button::secondary(common::t(
-                                        "settings-pro-request-decline",
-                                    ))
-                                    .size(ui::ButtonSize::Small)
-                                    .enabled(!offline)
-                                    .on_press(move || {
-                                        let link = decline_link.clone();
-                                        decline_core.perform(&decline_action, move |app| {
-                                            app.consent().answer_request(&link, &asked, false)
-                                        });
-                                    }),
-                                ),
-                        ),
+                        .child(RequestRow {
+                            request: asked,
+                            offline,
+                            on_answer: EventHandler::new(
+                                move |(share, level): (bool, Option<myos_api::CycleLevel>)| {
+                                    let link = answer_link.clone();
+                                    answer_core.perform(&answer_action, move |app| {
+                                        app.consent().answer_request(&link, &asked, share, level)
+                                    });
+                                },
+                            ),
+                        }),
                 );
             }
             let mut rows = ui::ListGroup::new();
@@ -769,6 +741,78 @@ impl Component for CodeSheet {
                                 let text = typed.read().clone();
                                 submit(text);
                             }),
+                    ),
+            )
+            .into_element()
+    }
+}
+
+/// A professional's request for one more category. For the cycle the
+/// user reads what each level exposes and picks one, the day's state
+/// first; "everything" is offered only when it was asked for (a request
+/// without a level asks for the day's state).
+#[derive(Clone, PartialEq)]
+struct RequestRow {
+    request: myos_api::links::AccessRequest,
+    offline: bool,
+    on_answer: EventHandler<(bool, Option<myos_api::CycleLevel>)>,
+}
+
+impl Component for RequestRow {
+    fn render(&self) -> impl IntoElement {
+        use myos_api::CycleLevel;
+        let mut level = use_state(|| CycleLevel::Limited);
+        let cycle = self.request.category == GrantCategory::Cycle;
+        let asked_full = self.request.cycle_level == Some(CycleLevel::Full);
+        let share = self.on_answer.clone();
+        let decline = self.on_answer.clone();
+        let text = if cycle {
+            common::t("settings-pro-request-cycle")
+        } else {
+            t!(
+                "settings-pro-request",
+                category = category_name(self.request.category).to_lowercase()
+            )
+        };
+        let mut column = rect()
+            .width(Size::fill())
+            .spacing(ui::Space::SM)
+            .child(ui::Text::new(text).role(ui::TextRole::Body));
+        if cycle {
+            let mut options = ui::ListGroup::new().row(
+                ui::ListRow::new(common::t("settings-pro-cycle-limited"))
+                    .subtitle(common::t("settings-pro-request-cycle-limited"))
+                    .trailing(ui::Trailing::Check(level() == CycleLevel::Limited))
+                    .on_press(move || level.set(CycleLevel::Limited)),
+            );
+            if asked_full {
+                options = options.row(
+                    ui::ListRow::new(common::t("settings-pro-cycle-full"))
+                        .subtitle(common::t("settings-pro-request-cycle-full"))
+                        .trailing(ui::Trailing::Check(level() == CycleLevel::Full))
+                        .on_press(move || level.set(CycleLevel::Full)),
+                );
+            }
+            column = column.child(options);
+        }
+        column
+            .child(
+                rect()
+                    .horizontal()
+                    .spacing(ui::Space::SM)
+                    .child(
+                        ui::Button::primary(common::t("settings-pro-request-share"))
+                            .size(ui::ButtonSize::Small)
+                            .enabled(!self.offline)
+                            .on_press(move || {
+                                share.call((true, cycle.then(|| *level.peek())));
+                            }),
+                    )
+                    .child(
+                        ui::Button::secondary(common::t("settings-pro-request-decline"))
+                            .size(ui::ButtonSize::Small)
+                            .enabled(!self.offline)
+                            .on_press(move || decline.call((false, None))),
                     ),
             )
             .into_element()

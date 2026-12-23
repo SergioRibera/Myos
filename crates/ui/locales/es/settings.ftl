@@ -544,3 +544,6 @@ settings-delivery-report = Informe de progreso
 settings-pro-request = Pide ver también { $category }.
 settings-pro-request-share = Compartir
 settings-pro-request-decline = Ahora no
+settings-pro-request-cycle = Pide ver también tu ciclo. Elige cuánto:
+settings-pro-request-cycle-limited = Solo el estado del día (habitual, menstruación, menstruación esperada) y cómo pesa en el entrenamiento. Sin fechas, síntomas ni pronóstico.
+settings-pro-request-cycle-full = Las fechas de tus menstruaciones, los registros diarios con síntomas y el pronóstico con la ventana fértil estimada.

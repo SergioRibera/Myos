@@ -544,3 +544,6 @@ settings-delivery-report = Progress report
 settings-pro-request = Asks to also see { $category }.
 settings-pro-request-share = Share it
 settings-pro-request-decline = Not now
+settings-pro-request-cycle = Asks to also see your cycle. Choose how much:
+settings-pro-request-cycle-limited = Only the day's state (usual, period, period expected) and how it weighs on training. No dates, symptoms or forecast.
+settings-pro-request-cycle-full = Your periods' dates, day logs with symptoms, and the forecast with the estimated fertile window.

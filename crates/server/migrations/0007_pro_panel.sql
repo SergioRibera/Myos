@@ -81,23 +81,38 @@ BEGIN
     RAISE EXCEPTION 'asked before' USING ERRCODE = 'MYCF0';
   END IF;
   INSERT INTO public.access_request (id, link_id, category, cycle_access)
-  VALUES (v_id, v_link, p_category, p_cycle);
+  -- A cycle request without a level asks for the day's state only.
+  VALUES (v_id, v_link, p_category,
+          CASE WHEN p_category = 5 THEN coalesce(p_cycle, 1) END);
   RETURN v_id;
 END $$;
 
--- The client answers a request (sharing is a grant of its own).
-CREATE FUNCTION access_request_answer(p_request uuid, p_accepted boolean) RETURNS void
+-- The client answers a request (sharing is a grant of its own). For the
+-- cycle, the level shared may not be wider than the one asked for (a
+-- request without a level asks for the day's state only).
+CREATE FUNCTION access_request_answer(p_request uuid, p_accepted boolean, p_cycle smallint)
+  RETURNS void
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
   v_caller uuid := public.consent_caller();
+  v_request public.access_request;
 BEGIN
-  UPDATE public.access_request r SET answered_at = now(), accepted = p_accepted
-  FROM public.client_link l
-  WHERE r.id = p_request AND l.id = r.link_id AND l.client_id = v_caller
-    AND r.answered_at IS NULL;
+  SELECT r.* INTO v_request FROM public.access_request r
+  JOIN public.client_link l ON l.id = r.link_id
+  WHERE r.id = p_request AND l.client_id = v_caller AND r.answered_at IS NULL
+  FOR UPDATE OF r;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'no open request' USING ERRCODE = 'MYNF0';
   END IF;
+  IF p_accepted AND v_request.category = 5
+     AND coalesce(p_cycle, 1) > coalesce(v_request.cycle_access, 1) THEN
+    RAISE EXCEPTION 'wider than asked' USING ERRCODE = 'MYIR0';
+  END IF;
+  IF v_request.category <> 5 AND p_cycle IS NOT NULL THEN
+    RAISE EXCEPTION 'a level only for the cycle' USING ERRCODE = 'MYIR0';
+  END IF;
+  UPDATE public.access_request SET answered_at = now(), accepted = p_accepted
+  WHERE id = p_request;
 END $$;
 
 -- The summary grows: goal, four weeks of adherence, the week's map, kinds.
@@ -382,8 +397,8 @@ GRANT EXECUTE ON FUNCTION alert_resolution_clear(smallint[]),
   alert_resolution_allowed(uuid, smallint), alert_category(smallint) TO myos_runtime;
 
 REVOKE ALL ON FUNCTION client_link_set_name(uuid, text), client_link_archive(uuid),
-  access_request_create(uuid, smallint, smallint), access_request_answer(uuid, boolean),
+  access_request_create(uuid, smallint, smallint), access_request_answer(uuid, boolean, smallint),
   pro_client_summaries(uuid), client_team(uuid), org_dashboard(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION client_link_set_name(uuid, text), client_link_archive(uuid),
-  access_request_create(uuid, smallint, smallint), access_request_answer(uuid, boolean),
+  access_request_create(uuid, smallint, smallint), access_request_answer(uuid, boolean, smallint),
   pro_client_summaries(uuid), client_team(uuid), org_dashboard(uuid, uuid) TO myos_runtime;

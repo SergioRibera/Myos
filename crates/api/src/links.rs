@@ -158,8 +158,21 @@ pub struct RequestAccess {
 impl RequestAccess {
     /// Check the shape.
     pub fn validate(&self) -> Result<(), ErrorCode> {
-        check((self.category == GrantCategory::Cycle) == self.cycle_level.is_some())
+        // A cycle request without a level asks for the day's state only.
+        check(self.category == GrantCategory::Cycle || self.cycle_level.is_none())
     }
+}
+
+/// `POST /v1/requests/{id}`: the client's answer to a request for one more
+/// category (sharing it is the grant added with it). For the cycle, the
+/// level the client shared: never wider than the one asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerRequest {
+    /// Shared.
+    pub accepted: bool,
+    /// The cycle level shared.
+    #[serde(default)]
+    pub cycle_level: Option<CycleLevel>,
 }
 
 /// A professional's request for one more category.

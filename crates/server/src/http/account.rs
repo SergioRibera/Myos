@@ -234,22 +234,15 @@ async fn set_client_name(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `POST /v1/requests/{id}`: the client's answer to a request for more
-/// data (sharing is the grant added with it).
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-struct Answer {
-    accepted: bool,
-}
-
 async fn answer_request(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
     Params(request): Params<Uuid>,
-    Body(answer): Body<Answer>,
+    Body(answer): Body<myos_api::links::AnswerRequest>,
 ) -> Result<StatusCode, ApiError> {
     state
         .db
-        .answer_request(principal.user, request, answer.accepted)
+        .answer_request(principal.user, request, answer.accepted, answer.cycle_level)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

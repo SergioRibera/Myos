@@ -238,7 +238,7 @@ backend! {
     /// Ask a client for one more category.
     fn request_access(client: Uuid, request: &myos_api::links::RequestAccess) -> Uuid;
     /// Answer a professional's request.
-    fn answer_request(request: Uuid, accepted: bool) -> ();
+    fn answer_request(request: Uuid, accepted: bool, cycle_level: Option<CycleLevel>) -> ();
     /// Mark a client's alert resolved or open again.
     fn resolve_alert(client: Uuid, kind: myos_api::summary::AlertKind, resolved: bool) -> ();
     /// Name the client on a link.

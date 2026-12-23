@@ -37,8 +37,8 @@ struct Server {
     calls: Vec<(String, String)>,
     revoked: Vec<uuid::Uuid>,
     ended: bool,
-    /// The request for diet was declined.
-    declined: bool,
+    /// Answers to requests for more data, by request.
+    answers: Vec<(uuid::Uuid, myos_api::links::AnswerRequest)>,
     mode: Mode,
     /// Answers wait this long.
     delay: Duration,
@@ -70,7 +70,7 @@ const fn grant(id: u128, category: GrantCategory) -> GrantInfo {
     }
 }
 
-fn answer(state: &mut Server, method: &str, path: &str) -> (u16, String) {
+fn answer(state: &mut Server, method: &str, path: &str, body: &[u8]) -> (u16, String) {
     if state.mode == Mode::Failing && path != "/v1/auth/email/verify" {
         return (500, String::new());
     }
@@ -107,18 +107,28 @@ fn answer(state: &mut Server, method: &str, path: &str) -> (u16, String) {
                 vec![LinkInfo {
                     archived: false,
                     client_name: None,
-                    requests: if state.declined {
-                        Vec::new()
-                    } else {
-                        vec![myos_api::links::AccessRequest {
-                            id: uuid::Uuid::from_u128(0x40),
+                    requests: [
+                        (0x40, GrantCategory::Diet, None),
+                        (0x41, GrantCategory::Cycle, Some(myos_api::CycleLevel::Full)),
+                    ]
+                    .into_iter()
+                    .map(
+                        |(id, category, cycle_level)| myos_api::links::AccessRequest {
+                            id: uuid::Uuid::from_u128(id),
                             link_id: uuid::Uuid::from_u128(LINK),
-                            category: GrantCategory::Diet,
-                            cycle_level: None,
+                            category,
+                            cycle_level,
                             created_at_ms: 1_794_900_000_000,
                             answer: None,
-                        }]
-                    },
+                        },
+                    )
+                    .filter(|request| {
+                        !state
+                            .answers
+                            .iter()
+                            .any(|(answered, _)| *answered == request.id)
+                    })
+                    .collect(),
                     id: uuid::Uuid::from_u128(LINK),
                     client_id: uuid::Uuid::from_u128(8),
                     professional_id: uuid::Uuid::from_u128(PRO),
@@ -200,7 +210,12 @@ fn answer(state: &mut Server, method: &str, path: &str) -> (u16, String) {
             (204, String::new())
         }
         ("POST", path) if path.starts_with("/v1/requests/") => {
-            state.declined = true;
+            if let (Ok(id), Ok(answer)) = (
+                path.trim_start_matches("/v1/requests/").parse(),
+                serde_json::from_slice(body),
+            ) {
+                state.answers.push((id, answer));
+            }
             (204, String::new())
         }
         ("DELETE", path) if path.starts_with("/v1/links/") => {
@@ -249,7 +264,7 @@ fn serve() -> (String, Shared) {
                     if state.mode == Mode::Offline && path != "/v1/auth/email/verify" {
                         continue;
                     }
-                    let (status, reply) = answer(&mut state, &method, &path);
+                    let (status, reply) = answer(&mut state, &method, &path, &body);
                     (status, reply, state.delay)
                 };
                 std::thread::sleep(delay);
@@ -793,7 +808,15 @@ fn a_request_for_more_data_is_declined_from_a8() {
         "the request shows on the professional's card",
     );
     snap(&mut test, "settings-professionals-request");
-    press(&mut test, "Not now");
+    // Diet's buttons come before the cycle's.
+    let first = test
+        .query(&find::text("Not now"))
+        .all()
+        .first()
+        .map(freya_testing::TestingNode::center)
+        .expect("diet's answer");
+    test.click_at(first);
+    settle(&mut test);
     assert!(called(
         &server,
         "POST",
@@ -801,4 +824,40 @@ fn a_request_for_more_data_is_declined_from_a8() {
     ));
     settle(&mut test);
     assert!(!shows(&test, "Asks to also see diet."), "answered once");
+}
+
+#[test]
+fn a_cycle_request_says_what_each_level_shows_and_shares_the_least_by_default() {
+    let (harness, server) = signed_in("settings-request-cycle");
+    let mut test = phone(&harness, settings(Some(Section::Professionals)));
+    expect(
+        &test,
+        "Asks to also see your cycle. Choose how much:",
+        "the cycle request is its own",
+    );
+    expect(
+        &test,
+        "Only the day's state (usual, period, period expected) and how it weighs on training. No dates, symptoms or forecast.",
+        "what the day's state shows",
+    );
+    expect(
+        &test,
+        "Your periods' dates, day logs with symptoms, and the forecast with the estimated fertile window.",
+        "what everything shows, offered because it was asked for",
+    );
+    snap(&mut test, "settings-professionals-request-cycle");
+    // The cycle's buttons are the last ones on the card.
+    press(&mut test, "Share it");
+    let answers = server.lock().expect("lock").answers.clone();
+    assert_eq!(
+        answers,
+        [(
+            uuid::Uuid::from_u128(0x41),
+            myos_api::links::AnswerRequest {
+                accepted: true,
+                cycle_level: Some(myos_api::CycleLevel::Limited),
+            }
+        )],
+        "the least detailed level unless the client picks more"
+    );
 }

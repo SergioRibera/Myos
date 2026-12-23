@@ -854,11 +854,19 @@ impl ApiClient {
     }
 
     /// The client answers a request for more data.
-    pub fn answer_request(&self, request: Uuid, accepted: bool) -> Result<(), ApiError> {
+    pub fn answer_request(
+        &self,
+        request: Uuid,
+        accepted: bool,
+        cycle_level: Option<myos_api::CycleLevel>,
+    ) -> Result<(), ApiError> {
         self.empty(
             &Method::Post,
             &format!("/v1/requests/{request}"),
-            Some(&serde_json::json!({ "accepted": accepted })),
+            Some(&myos_api::links::AnswerRequest {
+                accepted,
+                cycle_level,
+            }),
             true,
         )
     }

@@ -934,19 +934,21 @@ impl Db {
         Ok(())
     }
 
-    /// The client answers a request for more data.
+    /// The client answers a request for more data; for the cycle, with the
+    /// level shared (never wider than asked for).
     pub(crate) async fn answer_request(
         &self,
         user: Uuid,
         request: Uuid,
         accepted: bool,
+        cycle: Option<CycleLevel>,
     ) -> Result<(), DbError> {
         let mut client = self.client().await?;
         let tx = client.transaction().await?;
         act_as(&tx, user).await?;
         tx.execute(
-            "SELECT access_request_answer($1, $2)",
-            &[&request, &accepted],
+            "SELECT access_request_answer($1, $2, $3)",
+            &[&request, &accepted, &level_code(cycle)],
         )
         .await?;
         tx.commit().await?;

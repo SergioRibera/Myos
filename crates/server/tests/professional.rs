@@ -1057,11 +1057,30 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
         "what is shared is not asked for"
     );
     assert_eq!(
-        code(coach.answer_request(asked, false)),
+        code(coach.answer_request(asked, false, None)),
         ErrorCode::NotFound,
         "only the client answers"
     );
-    client.answer_request(asked, false).unwrap();
+    client.answer_request(asked, false, None).unwrap();
+    // The cycle without a level asks for the day's state: the client may
+    // not answer with more, nor attach a level to another category.
+    let cycle = coach
+        .request_access(
+            client_id,
+            &myos_api::links::RequestAccess {
+                category: GrantCategory::Cycle,
+                cycle_level: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        code(client.answer_request(cycle, true, Some(myos_api::CycleLevel::Full))),
+        ErrorCode::InvalidRequest,
+        "never wider than asked for"
+    );
+    client
+        .answer_request(cycle, true, Some(myos_api::CycleLevel::Limited))
+        .unwrap();
     assert_eq!(
         code(coach.request_access(
             client_id,

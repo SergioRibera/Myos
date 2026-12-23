@@ -2517,9 +2517,13 @@ fn the_panel_archives_asks_resolves_and_exports_notes() {
     let client = Uuid::from_u128(5);
     pro.archive(client).unwrap();
     assert!(
-        pro.request_access(client, myos_api::GrantCategory::Cycle, None)
-            .is_err(),
-        "the cycle needs a level"
+        pro.request_access(
+            client,
+            myos_api::GrantCategory::Diet,
+            Some(myos_api::CycleLevel::Full)
+        )
+        .is_err(),
+        "a level only for the cycle"
     );
     pro.request_access(client, myos_api::GrantCategory::Diet, None)
         .unwrap();

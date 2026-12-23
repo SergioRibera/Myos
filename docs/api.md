@@ -152,7 +152,7 @@ erasing synced rows that do not come back (`myos_store` does this).
 | `POST /v1/deliveries/{id}/dismiss` | bearer (client) | — | `204` |
 | `POST /v1/deliveries/{id}/withdraw` | bearer (professional) | — | `204` |
 | `PUT /v1/links/{id}/name` | bearer (client) | `SetClientName` | `204`: how the professional sees the client (also `AcceptLink.client_name`) |
-| `POST /v1/requests/{id}` | bearer (client) | `{"accepted": bool}` | `204`: the answer to a professional's request for one more category (sharing it is the grant added with it) |
+| `POST /v1/requests/{id}` | bearer (client) | `AnswerRequest` | `204`: the answer to a professional's request for one more category (sharing it is the grant added with it). For the cycle, `cycle_level` is the level the client chose: wider than the one asked for is `invalid_request`, a level on another category too; a cycle request without a level asks for the day's state only |
 
 Grants: one per category (training, body, diet, wellbeing, cycle); cycle
 needs a level (`limited`: the day's status only; `full`: every cycle
