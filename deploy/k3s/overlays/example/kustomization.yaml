@@ -37,6 +37,11 @@ patches:
       - op: replace
         path: /data/MYOS_PUSH_CONTACT
         value: mailto:contact@sergioribera.rs
+      # Traefik's pod range only: the single node's podCIDR
+      # (`kubectl get node -o jsonpath='{.items[*].spec.podCIDR}'`).
+      - op: replace
+        path: /data/MYOS_TRUSTED_PROXIES
+        value: 10.42.0.0/24
   - target:
       kind: Ingress
       name: myos-server

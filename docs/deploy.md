@@ -145,8 +145,12 @@ dispositivos tienen que volver a registrar push.
 - [ ] En `kustomization.yaml`: dominio (Ingress, `MYOS_PUBLIC_URL`),
   `MYOS_MAIL_FROM`, `MYOS_PUSH_CONTACT`, email de Let's Encrypt, bucket y
   endpoint S3 (`ObjectStore`), y el `digest` de la imagen.
-- [ ] Si el clúster k3s no usa la red de pods por defecto
-  (`10.42.0.0/16`), cambia `MYOS_TRUSTED_PROXIES` en el ConfigMap.
+- [ ] `MYOS_TRUSTED_PROXIES` = el rango de pods del nodo donde corre
+  Traefik (`kubectl get node -o jsonpath='{.items[*].spec.podCIDR}'`,
+  normalmente `10.42.0.0/24` en un solo nodo). Solo Traefik puede abrir
+  conexiones al puerto del servidor (NetworkPolicy `myos-server`; las
+  sondas del kubelet las permite k3s sin regla), así que ningún otro pod
+  puede saltarse Traefik ni falsear `X-Forwarded-For`.
 - [ ] Fija versiones: `imageName` de PostgreSQL (p. ej. `…/postgresql:17.6`)
   y la imagen de ntfy si lo usas.
 - [ ] Comprueba sin clúster:

@@ -8,9 +8,12 @@ data:
   MYOS_LISTEN: "0.0.0.0:8080"
   MYOS_LOG_FORMAT: json
   RUST_LOG: info
-  # Traefik reaches the pods from the k3s pod network (default cluster CIDR
-  # 10.42.0.0/16): only its X-Forwarded-For is believed. Change it if the
-  # cluster was installed with another --cluster-cidr.
+  # Where Traefik's pods get their addresses: the k3s pod network (default
+  # --cluster-cidr 10.42.0.0/16). Only Traefik may connect to the server
+  # (NetworkPolicy myos-server), so no other pod in this range can present
+  # a forged X-Forwarded-For. Narrow it to the node's pod range (one node:
+  # 10.42.0.0/24, `kubectl get node -o jsonpath='{.items[*].spec.podCIDR}'`)
+  # and change it if the cluster uses another CIDR.
   MYOS_TRUSTED_PROXIES: 10.42.0.0/16
   MYOS_DB_POOL: "16"
   # Pod grace (45 s) = preStop pause (10 s) + this drain + margin.
