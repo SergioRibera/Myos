@@ -51,7 +51,9 @@ Every route of `crates/server`. Request and response types are in
   sign-in, refresh and share previews: 20 in a burst, 10 a minute. Per
   account: 300 in a burst, 600 a minute, at most 4 requests in flight. 64
   authenticated requests run at once in total (more wait); 64 anonymous
-  ones (sign-in, share previews), more are refused with `429` at once.
+  ones (sign-in, share previews), more are refused with `429` at once; an
+  anonymous request's body (at most 512 KiB, within 10 s) is read before
+  it takes one of those slots.
   Behind the reverse proxy the client address is the last
   `X-Forwarded-For` entry not in `MYOS_TRUSTED_PROXIES`; IPv6 clients
   share a bucket per `/64`. Each response carries `x-request-id`.

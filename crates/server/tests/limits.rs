@@ -97,3 +97,37 @@ fn anonymous_requests_past_their_slots_are_refused_not_queued() {
     server.dev("dev").account().unwrap();
     assert_eq!(health(&agent, &server.base, &[]), 200);
 }
+
+#[test]
+fn a_slow_anonymous_body_holds_no_slot() {
+    use std::io::Write as _;
+    let Some(server) = Server::start_with_http(
+        DevTokens::default(),
+        myos_server::http::HttpConfig {
+            rates: generous(),
+            anonymous_slots: 1,
+            ..myos_server::http::HttpConfig::default()
+        },
+    ) else {
+        return;
+    };
+    // A client announces a body and sends it a byte at a time.
+    let address = server.base.trim_start_matches("http://");
+    let mut slow = std::net::TcpStream::connect(address).unwrap();
+    write!(
+        slow,
+        "POST /v1/auth/email/start HTTP/1.1\r\nHost: {address}\r\n\
+         Content-Type: application/json\r\nContent-Length: 64\r\n\r\n{{"
+    )
+    .unwrap();
+    slow.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    // Everyone else still gets the one slot.
+    let agent = agent();
+    let nonce = agent
+        .post(&format!("{}/v1/auth/nonce", server.base))
+        .send_empty()
+        .unwrap();
+    assert_eq!(nonce.status().as_u16(), 200);
+    drop(slow);
+}

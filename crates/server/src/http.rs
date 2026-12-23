@@ -430,11 +430,21 @@ async fn limit_sensitive(State(state): State<AppState>, request: Request, next: 
 }
 
 /// Anonymous routes: a free slot or `429` at once (no queue an attacker
-/// could fill to delay everyone's sign-in).
+/// could fill to delay everyone's sign-in). The body (small JSON) is read
+/// first, within [`BODY_TIMEOUT`]: a client sending it slowly holds its own
+/// connection, never one of the slots everyone's sign-in shares.
 async fn shed_public(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let (parts, body) = request.into_parts();
+    let read = axum::body::to_bytes(body, myos_api::common::BODY_LIMIT);
+    let bytes = match tokio::time::timeout(BODY_TIMEOUT, read).await {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => return ApiError(ErrorCode::TooLarge).into_response(),
+        Err(_) => return StatusCode::REQUEST_TIMEOUT.into_response(),
+    };
     let Ok(slot) = Arc::clone(&state.public_slots).try_acquire_owned() else {
         return ApiError(ErrorCode::RateLimited).into_response();
     };
+    let request = Request::from_parts(parts, axum::body::Body::from(bytes));
     let response = next.run(request).await;
     drop(slot);
     response
