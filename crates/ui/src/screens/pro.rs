@@ -1263,6 +1263,8 @@ impl Component for ClientPage {
         let (slot, detail) = use_observable(|| Observable::new(Remote::<ClientDetail>::Idle));
         let (list_slot, list) = use_observable(|| Observable::new(Remote::<Vec<ClientCard>>::Idle));
         let mut tab = use_state(|| Tab::Summary);
+        // The professional's own units: a client's weight shows in them.
+        let units = crate::context::use_data(|core| core.settings().units().unwrap_or_default())();
         use_hook({
             let core = core.clone();
             let slot = slot.clone();
@@ -1498,7 +1500,7 @@ impl Component for ClientPage {
                     for point in points.iter().rev().take(12) {
                         group = group.row(
                             ui::ListRow::new(crate::format::day_month(point.day))
-                                .value(format!("{} kg", crate::format::decimal(point.trend_kg))),
+                                .value(crate::format::tonnage_precise(units, point.trend_kg)),
                         );
                     }
                     children.push(

@@ -98,6 +98,21 @@ pub fn tonnage(units: Units, kilograms: f64) -> String {
     )
 }
 
+/// A body mass of `kilograms` in the user's unit, with the unit, to one
+/// decimal (`82,4 kg`, `181.7 lb`).
+#[must_use]
+pub fn tonnage_precise(units: Units, kilograms: f64) -> String {
+    let value = match units.mass {
+        MassUnit::Kilogram => kilograms,
+        MassUnit::Pound => kilograms / 0.453_592_37,
+    };
+    format!(
+        "{} {}",
+        formatter().number(value, Fraction::up_to(1)),
+        mass_label(units)
+    )
+}
+
 /// `martes 18 nov` style overline of a day.
 #[must_use]
 pub fn day_overline(day: Date) -> String {
@@ -502,4 +517,20 @@ pub fn region_week_start() -> jiff::civil::Weekday {
     let day = formatter().first_day_of_week();
     jiff::civil::Weekday::from_monday_one_offset(i8::try_from(day.iso()).unwrap_or(1))
         .unwrap_or(jiff::civil::Weekday::Monday)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn body_masses_follow_the_users_unit() {
+        let pounds = Units {
+            mass: MassUnit::Pound,
+            ..Units::default()
+        };
+        assert!(tonnage_precise(Units::default(), 82.4).ends_with("kg"));
+        let lb = tonnage_precise(pounds, 82.4);
+        assert!(lb.starts_with("181") && lb.ends_with("lb"), "{lb}");
+    }
 }

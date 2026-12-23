@@ -12,10 +12,12 @@ use freya::prelude::*;
 use istmo_i18n::t;
 use myos_api::deliveries::{DeliveryInfo, DeliveryKind};
 use myos_api::report::{Report, ReportSection};
+use myos_app::quantity::Units;
 use myos_app::state::Remote;
 use myos_app::{Action, Observable};
 use myos_core::code::Code as _;
 use myos_core::muscle::Muscle;
+use myos_core::units::Mass;
 use myos_uikit::{self as ui, IconName, MuscleMapState, RegionState};
 use uuid::Uuid;
 
@@ -75,21 +77,25 @@ fn change(start: u32, end: u32) -> Option<String> {
     })
 }
 
-/// A weight change in kg ("−0,8 kg").
-fn weight_change(start: u32, end: u32) -> String {
-    let delta = (f64::from(end) - f64::from(start)) / 1_000.0;
-    let text = crate::format::decimal(delta.abs());
-    if delta >= 0.0 {
-        format!("+{text} kg")
+/// A mass of `grams` in the user's unit ("82,4 kg", "181.7 lb").
+fn mass_text(units: Units, grams: u32) -> String {
+    crate::format::load(units, Mass::from_grams(grams))
+}
+
+/// A weight change in the user's unit ("−0,8 kg").
+fn weight_change(units: Units, start: u32, end: u32) -> String {
+    let text = mass_text(units, start.abs_diff(end));
+    if end >= start {
+        format!("+{text}")
     } else {
-        format!("\u{2212}{text} kg")
+        format!("\u{2212}{text}")
     }
 }
 
 /// The key figures of the report, as (label, value) pairs, in section
 /// order: what the document lists and the text and CSV carry.
 #[must_use]
-pub fn figures(report: &Report) -> Vec<(String, String)> {
+pub fn figures(report: &Report, units: Units) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for section in &report.sections {
         match section {
@@ -97,12 +103,10 @@ pub fn figures(report: &Report) -> Vec<(String, String)> {
             ReportSection::Strength { lifts } => {
                 for lift in lifts {
                     let value = match (lift.start_g, lift.end_g) {
-                        (Some(start), Some(end)) => change(start, end).unwrap_or_else(|| {
-                            format!("{} kg", crate::format::decimal(f64::from(end) / 1_000.0))
-                        }),
-                        (None, Some(end)) => {
-                            format!("{} kg", crate::format::decimal(f64::from(end) / 1_000.0))
+                        (Some(start), Some(end)) => {
+                            change(start, end).unwrap_or_else(|| mass_text(units, end))
                         }
+                        (None, Some(end)) => mass_text(units, end),
                         (_, None) => "\u{2014}".to_owned(),
                     };
                     out.push((lift.name.clone(), value));
@@ -133,12 +137,14 @@ pub fn figures(report: &Report) -> Vec<(String, String)> {
             }
             ReportSection::Body { start_g, end_g } => match (start_g, end_g) {
                 (Some(start), Some(end)) => {
-                    out.push((common::t("report-weight"), weight_change(*start, *end)));
+                    out.push((
+                        common::t("report-weight"),
+                        weight_change(units, *start, *end),
+                    ));
                 }
-                (None, Some(end)) | (Some(end), None) => out.push((
-                    common::t("report-weight"),
-                    format!("{} kg", crate::format::decimal(f64::from(*end) / 1_000.0)),
-                )),
+                (None, Some(end)) | (Some(end), None) => {
+                    out.push((common::t("report-weight"), mass_text(units, *end)));
+                }
                 (None, None) => {
                     out.push((common::t("report-weight"), common::t("report-no-weigh-ins")));
                 }
@@ -195,9 +201,9 @@ fn byline(report: &Report) -> String {
 
 /// The report as text, for the share sheet.
 #[must_use]
-pub fn as_text(report: &Report) -> String {
+pub fn as_text(report: &Report, units: Units) -> String {
     let mut lines = vec![title(report), byline(report), String::new()];
-    for (label, value) in figures(report) {
+    for (label, value) in figures(report, units) {
         lines.push(format!("{label}: {value}"));
     }
     for comment in &report.comments {
@@ -216,7 +222,7 @@ pub fn as_text(report: &Report) -> String {
 /// neutralised against spreadsheet formulas; values the app formats from
 /// numbers keep their sign.
 #[must_use]
-pub fn as_csv(report: &Report) -> String {
+pub fn as_csv(report: &Report, units: Units) -> String {
     use myos_core::csv::{push_text_cell, push_value_cell};
     let mut csv = String::new();
     let mut row = |item: &str, value: &str, value_is_text: bool| {
@@ -240,7 +246,7 @@ pub fn as_csv(report: &Report) -> String {
         &report.professional_name,
         true,
     );
-    for (label, value) in figures(report) {
+    for (label, value) in figures(report, units) {
         row(&label, &value, false);
     }
     for comment in &report.comments {
@@ -253,16 +259,22 @@ pub fn as_csv(report: &Report) -> String {
 #[derive(Clone, PartialEq)]
 pub struct ReportDocument(pub Report);
 
+/// The user's units (kilograms until the settings say otherwise).
+fn use_report_units() -> Memo<Units> {
+    crate::context::use_data(|core| core.settings().units().unwrap_or_default())
+}
+
 impl Component for ReportDocument {
     fn render(&self) -> impl IntoElement {
         let report = &self.0;
+        let units = use_report_units()();
         let wide = ui::use_width_class() != ui::WidthClass::Compact;
         let map = report.sections.iter().find_map(|section| match section {
             ReportSection::Map { cells } => Some(map_state(cells)),
             _ => None,
         });
         let mut figures_list = rect().width(Size::flex(1.)).spacing(ui::Space::SM);
-        for (label, value) in figures(report) {
+        for (label, value) in figures(report, units) {
             figures_list = figures_list.child(
                 rect()
                     .width(Size::fill())
@@ -346,6 +358,7 @@ impl Component for ReportScreen {
         let shell = use_shell();
         let core = shell.core().clone();
         let id = self.0;
+        let core_units = use_report_units()();
         let (slot, deliveries) =
             use_observable(|| Observable::new(Remote::<Vec<DeliveryInfo>>::Idle));
         let (read, _) = use_observable(|| Observable::new(Action::Idle));
@@ -398,9 +411,10 @@ impl Component for ReportScreen {
         match (&delivery, report) {
             (Some(_), Some(report)) => {
                 let share = shell.clone();
-                let text = as_text(&report);
+                let units = core_units;
+                let text = as_text(&report, units);
                 let save = shell;
-                let csv = as_csv(&report);
+                let csv = as_csv(&report, units);
                 let subject = title(&report);
                 children.push(ReportDocument(report).into_element());
                 children.push(
@@ -527,7 +541,14 @@ mod tests {
         assert!(change(100_000, 106_000).is_some_and(|text| text.starts_with('+')));
         assert!(change(100_000, 94_000).is_some_and(|text| text.starts_with('\u{2212}')));
         assert_eq!(change(0, 5), None);
-        assert!(weight_change(64_000, 63_200).starts_with('\u{2212}'));
+        let pounds = Units {
+            mass: myos_core::profile::MassUnit::Pound,
+            ..Units::default()
+        };
+        assert!(weight_change(Units::default(), 64_000, 63_200).starts_with('\u{2212}'));
+        assert!(weight_change(Units::default(), 64_000, 63_200).ends_with("kg"));
+        assert!(weight_change(pounds, 64_000, 63_200).ends_with("lb"));
+        assert!(mass_text(pounds, 100_000).starts_with("220"));
     }
 
     #[test]
@@ -551,7 +572,7 @@ mod tests {
                 body: "-2+3\tx".to_owned(),
             }],
         };
-        let csv = as_csv(&report);
+        let csv = as_csv(&report, Units::default());
         for line in csv.lines().skip(1) {
             let item = line.split(',').next().unwrap_or_default();
             let item = item.trim_start_matches('"');
