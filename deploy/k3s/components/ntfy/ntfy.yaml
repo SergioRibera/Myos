@@ -19,6 +19,15 @@ data:
     web-root: disable
     visitor-request-limit-burst: 60
     visitor-request-limit-replenish: 5s
+    # The Myos server publishes every notification and reaches this
+    # distributor through the node's public address and Traefik, so ntfy
+    # sees one visitor with an in-cluster address (the server pod, or the
+    # ServiceLB pod that forwarded it): exempted, or every account's
+    # notifications would share one visitor's ~12 requests a minute.
+    # Outside clients keep their own addresses (externalTrafficPolicy:
+    # Local, Traefik replaces X-Forwarded-For) and their limits. The
+    # cluster's pod range (k3s default; match --cluster-cidr).
+    visitor-request-limit-exempt-hosts: "10.42.0.0/16"
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

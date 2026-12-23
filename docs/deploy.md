@@ -51,8 +51,13 @@ ya es seguro con varias.
 
 ### 2. DNS
 
-- [ ] Registro `A` (y `AAAA` si el VPS tiene IPv6) del host público → IP del
-  VPS. Si usas ntfy propio, otro para `push.<dominio>`.
+- [ ] Registro `A` del host público → IPv4 del VPS. Si usas ntfy propio,
+  otro para `push.<dominio>`. **Sin `AAAA`**: k3s instala por defecto un
+  clúster solo IPv4 y ServiceLB solo escucha en IPv4, así que un `AAAA`
+  mandaría a los clientes con IPv6 (y a Let's Encrypt, que prefiere IPv6
+  para validar) a una dirección donde nadie atiende el 443. Añádelo solo
+  si montas el clúster dual-stack (`--cluster-cidr` y `--service-cidr` con
+  un rango IPv6 cada uno) y compruebas `curl -6 https://<host>/health`.
 - [ ] Espera a que resuelva (`dig +short myos.sergioribera.rs`) antes del
   paso 5: Let's Encrypt valida por HTTP.
 
@@ -251,7 +256,14 @@ otro `barmanObjectName` (no reutilices el mismo destino).
 - ntfy propio (opcional): añade el componente al overlay, su DNS
   `push.<dominio>`, y en la app Android de ntfy el usuario elige ese
   servidor. El servidor de Myos le envía como a cualquier distribuidor
-  (solo direcciones públicas, por HTTPS).
+  (solo direcciones públicas, por HTTPS): sale por la IP pública del nodo
+  y vuelve a entrar por ServiceLB y Traefik, que la NetworkPolicy
+  `myos-server` permite (pods de ServiceLB en 80/443, de Traefik en
+  8000/8443). ntfy ve todas esas publicaciones como un solo visitante con
+  dirección del clúster, así que el componente exime el rango de pods de
+  su límite de peticiones (`visitor-request-limit-exempt-hosts`,
+  `10.42.0.0/16`; cámbialo si el clúster usa otro `--cluster-cidr`); los
+  clientes de fuera conservan su dirección y su límite.
 
 ## Lo que queda fuera de esta guía
 

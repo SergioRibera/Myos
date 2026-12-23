@@ -1,8 +1,9 @@
 # k3s enforces NetworkPolicy (kube-router). Only Traefik reaches the
 # server's port, so nothing in the pod network can bypass it and forge
 # X-Forwarded-For (kubelet probes from the node are allowed by k3s's
-# policy controller without a rule); the server reaches DNS, its database and the internet (mail,
-# push services, identity providers, Strava) but not other pods.
+# policy controller without a rule); the server reaches DNS, its database,
+# the internet (mail, push services, identity providers, Strava) and the
+# cluster's own public names through Traefik, but no other pods.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -39,6 +40,31 @@ spec:
               cnpg.io/cluster: myos-db
       ports:
         - port: 5432
+    # The cluster's own public names (a UnifiedPush distributor at
+    # push.<domain>, the server's own host): a connection to the node's
+    # public address is rewritten to the ServiceLB pod and then to Traefik
+    # before the policy sees it, so those pods are allowed on their ports
+    # (80/443 on ServiceLB, 8000/8443 in Traefik's pods).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik
+      ports:
+        - { port: 80, protocol: TCP }
+        - { port: 443, protocol: TCP }
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - { port: 8000, protocol: TCP }
+        - { port: 8443, protocol: TCP }
     # Public addresses only (the server also refuses private ones itself).
     - to:
         - ipBlock:

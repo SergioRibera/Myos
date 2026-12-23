@@ -3,6 +3,12 @@
 
 # Bodies above the largest sync message (8 MiB) plus framing are refused
 # at the edge; the server enforces its own, smaller, per-route limits.
+# Traefik receives a body whole before it forwards the request, so a slow
+# upload never holds one of the server's shared request slots. The same
+# middleware buffers responses too (Traefik has no request-only variant):
+# up to memResponseBodyBytes in memory, larger ones (a pull page reaches
+# about 7 MiB) in Traefik's temporary directory (an emptyDir in the k3s
+# chart), each sent once complete. maxResponseBodyBytes 0 = no size limit.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -11,8 +17,8 @@ spec:
   buffering:
     maxRequestBodyBytes: 9437184
     memRequestBodyBytes: 1048576
-    # The response is streamed: pull pages are large.
     maxResponseBodyBytes: 0
+    memResponseBodyBytes: 1048576
 ---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
