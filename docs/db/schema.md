@@ -191,7 +191,9 @@ CREATE TABLE preferences (
   notifications INTEGER,                                     -- 0005: NotificationKind bits; NULL = all
   gym_mode      INTEGER NOT NULL DEFAULT 0,                  -- 0005
   train_modalities INTEGER,                                  -- 0009: Modality bits (code - 1); NULL = unanswered
-  train_days    INTEGER CHECK (train_days BETWEEN 1 AND 7)   -- 0009: training days per week
+  train_days    INTEGER CHECK (train_days BETWEEN 1 AND 7),  -- 0009: training days per week
+  unit_length   INTEGER,                                     -- 0012: LengthUnit code; NULL = inches with miles, else cm
+  unit_swim     INTEGER                                      -- 0012: SwimUnit code; NULL = meters
   -- sync columns + field_hlc
 ) STRICT;
 ```
@@ -1721,3 +1723,25 @@ Where `crates/store` refines or departs from the sections above.
   the region has none). The app wires `App::set_food_facts_country` to the
   system region (istmo `SystemInfo::current_locale`). The server keeps the
   rows as opaque payloads, so there is no server column to mirror.
+- **Length and swimming units, catalog sources (migration 0012,
+  `0012_length_swim_units.sql`).** `preferences.unit_length`
+  (`LengthUnit`: centimeter 1, inch 2) and `preferences.unit_swim`
+  (`SwimUnit`: meter 1, yard 2), payload tags 21 and 22 of entity 5,
+  pinned in `tests/golden/payload_tags.txt`; they merge per field like the
+  rest of the preferences. Body circumferences followed the distance unit
+  before: a NULL `unit_length` reads as inches when distances are in miles
+  and centimeters otherwise, so nothing changes for a user until they
+  choose; a NULL `unit_swim` reads as meters. Everything is still stored in
+  millimeters and meters (`myos_app::quantity::Units::{body_length,
+  swim_distance}` convert). The week keeps starting on Monday: weekly
+  volume, ranges, findings and the derived cache are ISO weeks, so a
+  configurable first day is not offered. `Store::catalog_sources()` reads
+  `catalog.source` (name, license, attribution, url, version, in id order;
+  empty without a catalog) for the About screen. Device settings that are
+  not synced (`myos_app::settings::DeviceToggle`): `haptics` and
+  `rest-alarm` (`on` / `off`, on when absent). Range overrides the user sets
+  from the ranges screen are `volume_range_override` rows with no
+  `set_by_user_id` (`OverrideAuthor::User`) for the goal and level in
+  force; resetting deletes the row (tombstone), professionals' rows stay.
+  The server keeps preferences as an opaque payload, so there is no server
+  column to mirror; `tests/sync.rs` carries both units between devices.

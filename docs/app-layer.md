@@ -39,9 +39,10 @@ App<B: Backend>
   user-facing text is built in the layer. `ErrorId::retryable()` tells the
   UI to offer "retry".
 - **Quantities** stay metric in view models (`Mass`, `Distance`, kcal,
-  body lengths in millimeters). `quantity::Units` (from the preferences)
-  converts to the user's unit (body lengths in centimeters, or inches where
-  distances are in miles) and parses typed input back; formatting with the locale is the UI's
+  body lengths in millimeters). `quantity::Units` (from the preferences:
+  mass, distance, energy, effort, body lengths in centimeters or inches,
+  swimming in meters or yards) converts to the user's unit and parses
+  typed input back; formatting with the locale is the UI's
   (istmo-i18n).
 
 ## Platform services (implemented by the shell)
@@ -80,7 +81,7 @@ App<B: Backend>
   `DocumentsPublisher`) and the UI takes them with `App::next_link`.
   Public `https` links open the app through App Links and universal links
   of the public host.
-- **Screens** (`crates/ui`, `docs/ui/screens.md`): the window and every screen; `src/ui.rs` feeds them from istmo (environment, links, system back, on-screen keyboard) and implements their device services (haptics, back, rest notification, saved navigation, the share sheet through istmo-share, copying through istmo-clipboard, the camera scanner through istmo-barcode-scanner: EAN / UPC for foods, QR for routine links; desktops have none and type the code).
+- **Screens** (`crates/ui`, `docs/ui/screens.md`): the window and every screen; `src/ui.rs` feeds them from istmo (environment, links, system back, on-screen keyboard) and implements their device services (haptics, back, rest notification, saved navigation, the share sheet through istmo-share, copying through istmo-clipboard, saving an export where the user chooses through istmo-file-picker's save dialog (a scratch file under istmo's cache directory, copied into the picked file and removed), the camera scanner through istmo-barcode-scanner: EAN / UPC for foods, QR for routine links; desktops have none and type the code).
 - **Products by region**: `App::new` attaches the Open Food Facts file of the system region (istmo `SystemInfo::current_locale`, ISO 3166-1 alpha-2) with `set_food_facts_country`, and catalog updates fetch it from then on.
 - **Translations** (`crates/ui/locales/en`, `crates/ui/locales/es`, `myos.ftl`, `screens.ftl`): `build.rs`
   runs `istmo_i18n::build::emit()` (every language has exactly the
@@ -97,7 +98,7 @@ App<B: Backend>
   `NetworkStatePublisher`, `DeviceInfoPublisher`, sampled every 5 s).
 - **Desktop hosts** (`src/desktop.rs`): data store, notifications,
   web-auth, haptics (`DesktopHaptics`), health (`UnavailableHealth`),
-  share, clipboard (`DesktopClipboard`) and the barcode scanner
+  share, clipboard (`DesktopClipboard`), file picker (`DesktopFilePicker`, the system save dialog) and the barcode scanner
   (`DesktopBarcodeScanner`, always unavailable) run in-process; anything else (native Google sign-in) is answered
   with an error by the emulator.
 - Secrets and the database key live in istmo-secure-storage; where it reports itself unavailable (an unsigned macOS build, a Linux session without a Secret Service collection) the `myos_vault` credential store keeps serving.
@@ -154,16 +155,16 @@ minutes. Offline it waits for the network. `SyncPhase`: `NotSignedIn`,
 | `diet` | `day(date)` → meals, plan in force, adherence; `day_view(date)` → `DietDayView` (N1: logged meals and the plan's meals still to eat by time, each with foods, kcal, protein, the planned meal's outcome; totals against the day type's targets, quick logs counted with their estimate and marked `estimated`; the plan with `PlanOwner::Own` or `Professional { name }`; empty without meals and plan); `meal(id, day)`; `choice(food)` (what a food is now, with its portions); `search_foods(query)` → `FoodChoice` (own foods, saved meals, catalog, Open Food Facts products by name; portions, source); `recent_foods()` (last 60 days, most used first, last amount and portion, the food's portions as it is now); `barcode(code)` → `BarcodeLookup` (`Own`, `Product`, `NotFound`, `NoProducts` without a products file for the region, `Invalid`; a UPC-A and its EAN-13 spelling are the same product); `food_facts()` (country, license, attribution); `quick_guess(day, slot)` (quartiles of the own detailed meals of the slot, the planned meal's energy; `docs/science/nutrition-adherence.md`); `frequent_meals(slot)` (saved meals, then meals repeated twice or more, the slot's first); `plan_view()` → `PlanView` (N4: day types with targets and planned meals with foods, time and energy, today's day type, swap groups, the goal's cited guidance and protein for the latest weigh-in); `planned_energy(foods)` | log / edit / delete meal, `eat_planned(day, planned, at)` ("Lo comí": the planned foods with the nutrients known now), `save_meal(name, items)` (a saved meal is a recipe whose yield is the sum of its amounts), custom foods, nutrition plans, recipes |
 | `body` (Yo) | `summary()` → `BodySummary` (latest of each measurement and side over a year, smoothed weight change over 30 days) | `record_all(measurements)` (a weigh-in with tape measurements; all checked before any is saved) |
 | `body` | `weight()` → trend, outlook, goal; `measurements(kind, span)` | record / delete measurement, body goals |
-| `wellbeing` | `check_in(day)` with availability; `cycle()` (`Empty::NotEnabled` when the profile does not track it; `CycleView::fertile` = estimated ovulation and fertile window, shown with its `explanation` template as an estimate, never a contraception method) | check-in, cycle settings and context, periods, day logs, erase cycle data; the day status shared with professionals is republished after each change |
-| `settings` | `view()` → profile, preferences, units, goal, equipment; `onboarding()` → next step (welcome, goal, training, starting point, equipment, body, connect); `habits()`, `starting_point()` | profile (checked: minimum age), preferences, goal, equipment, `pass_step`, `set_habits` (kinds trained, days per week; synced in the preferences, `TrainingHabits` from `myos_core::profile`; the setting older builds kept on the device moves there once at start), `set_starting_point` (a restart opens one two-week calibration phase) |
+| `wellbeing` | `check_in(day)` with availability; `cycle_settings()` (also while tracking is off, to turn it on); `cycle()` (`Empty::NotEnabled` when the profile does not track it; `CycleView::fertile` = estimated ovulation and fertile window, shown with its `explanation` template as an estimate, never a contraception method) | check-in, cycle settings and context, periods, day logs, erase cycle data; the day status shared with professionals is republished after each change |
+| `settings` | `view()` → profile, preferences, units, goal, equipment; `onboarding()` → next step (welcome, goal, training, starting point, equipment, body, connect); `habits()`, `starting_point()`; `ranges()` → `RangesView` (A6: the goal and level in force, every muscle's weekly range before any phase, the model's reference beside it, where it comes from — the model, the user or a professional by account — and its `RangeNote`s; `set_by_user()`, `professionals()`; empty without a goal); `toggle(DeviceToggle)` (`Haptics`, `RestAlarm`: device settings, not synced, on when absent) | profile (checked: minimum age), preferences, goal, equipment, `pass_step`, `set_habits` (kinds trained, days per week; synced in the preferences, `TrainingHabits` from `myos_core::profile`; the setting older builds kept on the device moves there once at start), `set_starting_point` (a restart opens one two-week calibration phase), `set_range(muscle, range)` / `reset_range(muscle)` (the user's own range for the goal and level in force, replacing the reference and a professional's until reset), `reset_ranges()` (the user's ranges only; returns how many), `recalibrate()` (a two-week calibration phase from today unless one is in force; `false` then), `set_toggle(DeviceToggle, on)` |
 | `sharing` | `shares(routine)`, `load_uses` | `create` → link and QR payload (shown once), revoke, limit, `preview(link)` (no account), `redeem(link)` (follow mode keeps the token), `update_followed()` |
 | `consent` | `load_links`, `load_audit`, `load_deliveries` (pending first) | `preview(invitation)`, `accept(invitation, preview, choices)` (all or nothing; only what the preview asked for, cycle no wider than asked — the server checks the same; cycle is never part of `GrantChoice::everything()`), add grant, change cycle level, revoke, end link, accept delivery (routine — kept as a copy owned by the professional with the professional's name from the links, listed under "Asignadas" —, nutrition plan or periodization added here, then the server is told) or dismiss |
 | `pro` | `load_clients` (alerts first, shared categories), `load_alerts`, `load_client(id)` → `ClientDetail`, `load_sent` | profile, invite client (link and QR payload), withdraw invitation, send routine / plan / periodization / comment, withdraw delivery, private notes |
 | `orgs` | `load_list`, `load(org)` → `OrgView` (members, sites, invitations and metrics for owners and admins, seat and client limits reached) | create, rename, sites, member role and site, remove or leave, invite, revoke invitation, join; `Permissions::of(role)` |
-| `account` | `load_sessions`, `load_identities`, `load_server_export`; `summary()` | end session, link provider or address, unlink, `export_local(path, passphrase)`, schedule / cancel deletion (the date shows in `AccountView`), `publish_summary()` |
+| `account` | `load_sessions`, `load_identities`, `load_server_export`; `summary()`; `App::account_id()` (the signed-in account, to leave an organization) | end session, link provider or address, unlink, `export_local(path, passphrase)`, schedule / cancel deletion (the date shows in `AccountView`), `publish_summary()` |
 | `health` | `availability()` | `request_access()`, `import()`, `export_weights()` |
-| `reminders` | `view()` with the notification permission | add / update / delete (each reschedules), `request_permission`, `reschedule()` |
-| `catalog` | `state()` (`Empty::NoCatalog`), search exercises and foods, products | `update(…)` for the shell's installer |
+| `reminders` | `view()` with the notification permission; `permission()` (also without reminders) | add / update / delete (each reschedules), `request_permission`, `reschedule()` |
+| `catalog` | `state()` (`Empty::NoCatalog`), search exercises and foods, products; `sources()` (the catalog's `source` rows: name, license, attribution, url, version), `food_facts()` (the products file's license and attribution) | `update(…)` for the shell's installer |
 
 ## Professional reads
 
@@ -216,6 +217,9 @@ nothing is scheduled.
   consent and deliveries, followed shares, the professional's client copy
   and grant changes, health import with anchors and expiry, reminders,
   onboarding, offline reads, deletion and summary.
+- `src/tests.rs` also covers the ranges screen (reference, the user's
+  own, reset one and all), device toggles, recalibration once, cycle
+  settings while off and catalog sources without a catalog.
 - `tests/e2e.rs` against the real server over a throwaway PostgreSQL
   cluster: Google sign-in with a signed ID token, logging and sync,
   invitation, consent, audited professional reads, a routine delivery,
