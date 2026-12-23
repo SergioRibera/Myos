@@ -1484,10 +1484,16 @@ Where `crates/store` refines or departs from the sections above.
 - **First catalog (bundled).** `assets/catalog/` (`[[assets]]` in
   `istmo.toml`, not committed) is filled before each release build by
   `.github/scripts/fetch-catalog.sh`: the newest `catalog-v<version>`
-  release whose catalog schema equals `CATALOG_SCHEMA_VERSION` (the moving
-  release may carry a newer or older schema), its signature and hashes
+  release whose catalog schema equals `CATALOG_SCHEMA_VERSION`; while none
+  of that schema is published yet, the newest one the build still reads
+  (`CATALOG_MIN_SCHEMA_VERSION` up to it, read without what the newer
+  schema added, with a warning in the job log), so raising the schema does
+  not block a release until the catalog workflow runs
+  (`.github/scripts/catalog-pick.sh`, pinned by
+  `crates/store/tests/release_catalog.rs`). The moving release may carry a
+  newer or older schema and is never taken. Signature and hashes are
   verified (`.github/scripts/catalog-sig.sh`, same bytes as the Rust
-  verifier, pinned by a test). No matching catalog or no `PUBLIC_KEY` fails
+  verifier, pinned by a test). No readable catalog or no `PUBLIC_KEY` fails
   the release. `just catalog` builds one locally from the pinned sources
   with an unsigned manifest for development. About 7 MB uncompressed
   (8 070 foods, 757 exercises).
