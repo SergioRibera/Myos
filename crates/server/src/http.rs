@@ -21,6 +21,7 @@ pub use site::{APP_PATHS, SiteAssociation, SiteError};
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -41,13 +42,14 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tower::limit::GlobalConcurrencyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
-use tower_http::trace::TraceLayer;
+use tower_http::trace::{DefaultOnFailure, DefaultOnResponse, TraceLayer};
+use tracing::Level;
 use uuid::Uuid;
 
 use crate::auth::{Authenticated, Authenticator};
 use crate::db::{AccountState, Db, DbError, OrgDefaults};
 use crate::identity::Identity;
-use crate::limit::{Limits, Rates, client_address};
+use crate::limit::{ClientKey, Limits, Rates, TrustedProxies};
 
 /// Settings of the HTTP surface.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +59,7 @@ pub struct HttpConfig {
     /// Seats and clients of new organizations.
     pub org_defaults: OrgDefaults,
     /// Proxies whose `X-Forwarded-For` is believed.
-    pub trusted_proxies: Vec<IpAddr>,
+    pub trusted_proxies: TrustedProxies,
     /// Request rates.
     pub rates: Rates,
     /// The `.well-known` files of the public host.
@@ -72,7 +74,7 @@ impl Default for HttpConfig {
         Self {
             min_proto: 1,
             org_defaults: OrgDefaults::default(),
-            trusted_proxies: Vec::new(),
+            trusted_proxies: TrustedProxies::default(),
             rates: Rates::default(),
             site: SiteAssociation::default(),
             public_url: None,
@@ -97,6 +99,7 @@ pub struct AppState {
     pub push: Option<Arc<crate::push::Pusher>>,
     users: Arc<UserSlots>,
     limits: Arc<Limits>,
+    draining: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -117,7 +120,14 @@ impl AppState {
             strava: None,
             push: None,
             users: Arc::default(),
+            draining: Arc::default(),
         }
+    }
+
+    /// The server is shutting down: `/ready` answers `503` from now on so
+    /// load balancers stop sending requests while in-flight ones finish.
+    pub fn start_draining(&self) {
+        self.draining.store(true, Ordering::Relaxed);
     }
 
     /// The same state with remote push.
@@ -327,17 +337,19 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for QueryOf<T> {
     }
 }
 
-/// The caller's address (see [`client_address`]).
-fn address(state: &AppState, request: &Request) -> IpAddr {
+/// The caller's bucket key (see [`TrustedProxies::client_address`]).
+fn address(state: &AppState, request: &Request) -> ClientKey {
     let peer = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip());
+    // Every header line: proxies may add their own instead of appending.
     let forwarded = request
         .headers()
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok());
-    client_address(peer, forwarded, &state.config.trusted_proxies)
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|value| value.to_str().ok());
+    ClientKey::from(state.config.trusted_proxies.client_address(peer, forwarded))
 }
 
 /// Every request: one bucket per client address.
@@ -415,8 +427,12 @@ async fn authenticate(State(state): State<AppState>, mut request: Request, next:
     response
 }
 
-/// Readiness: the database answers.
+/// Readiness: not shutting down, and the database answers (bounded by the
+/// pool's timeouts).
 async fn ready(State(state): State<AppState>) -> StatusCode {
+    if state.draining.load(Ordering::Relaxed) {
+        return StatusCode::SERVICE_UNAVAILABLE;
+    }
     match state.db.ping().await {
         Ok(()) => StatusCode::OK,
         Err(error) => {
@@ -476,18 +492,22 @@ pub fn router(state: AppState) -> Router {
             Duration::from_secs(30),
         ))
         .layer(
-            TraceLayer::new_for_http().make_span_with(|request: &Request| {
-                let route = request
-                    .extensions()
-                    .get::<MatchedPath>()
-                    .map_or("unmatched", MatchedPath::as_str);
-                let id = request
-                    .headers()
-                    .get("x-request-id")
-                    .and_then(|value| value.to_str().ok())
-                    .unwrap_or("");
-                tracing::info_span!("request", method = %request.method(), route, id)
-            }),
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &Request| {
+                    let route = request
+                        .extensions()
+                        .get::<MatchedPath>()
+                        .map_or("unmatched", MatchedPath::as_str);
+                    let id = request
+                        .headers()
+                        .get("x-request-id")
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or("");
+                    tracing::info_span!("request", method = %request.method(), route, id)
+                })
+                // One line per request (status and latency) at the default level.
+                .on_response(DefaultOnResponse::new().level(Level::INFO))
+                .on_failure(DefaultOnFailure::new().level(Level::WARN)),
         )
         .layer(PropagateRequestIdLayer::x_request_id())
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))

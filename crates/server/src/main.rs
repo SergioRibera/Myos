@@ -2,6 +2,15 @@
 //! with the `dev-auth` feature, `MYOS_DEV_TOKENS` (`token=uuid,…`) adds
 //! static development tokens.
 //!
+//! `myos-server migrate` applies pending migrations as the migration role
+//! (`MYOS_MIGRATE_URL`, and `MYOS_DATABASE_CA` when needed) and exits: the
+//! deployment runs it as a job before new server pods start, which never
+//! get the migration role.
+//!
+//! On `SIGTERM` (or Ctrl-C) the server stops accepting connections, answers
+//! `/ready` with `503`, and gives in-flight requests
+//! `MYOS_SHUTDOWN_GRACE_S` seconds to finish.
+//!
 //! `myos-server vapid-key` prints a new VAPID key pair for remote push
 //! (the PKCS#8 PEM to keep as a secret, then the public key) and exits.
 //!
@@ -11,14 +20,15 @@
 //! handshake while the subscription is made.
 
 use std::collections::HashMap;
+use std::future::IntoFuture as _;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use myos_api::auth::Provider;
 use myos_server::auth::SessionAuth;
-use myos_server::config::{Config, Env};
-use myos_server::db::{Db, DbTls};
+use myos_server::config::{Config, ConfigError, Env, LogFormat, Source as _};
+use myos_server::db::{Db, DbTls, PoolSettings};
 use myos_server::http::{AppState, HttpConfig, router};
 use myos_server::identity::Identity;
 use myos_server::mail::{Mailer, NoMailer, SmtpMailer};
@@ -40,7 +50,9 @@ enum StartError {
     Listen(#[source] std::io::Error),
     #[error("Strava setup failed")]
     Strava(#[from] myos_server::strava::StravaError),
-    #[error("usage: myos-server vapid-key | strava-subscription create|show|delete <id>")]
+    #[error(
+        "usage: myos-server [migrate | vapid-key | strava-subscription create|show|delete <id>]"
+    )]
     Usage,
     #[error("push setup failed")]
     Push(#[from] myos_server::push::PushSetupError),
@@ -128,18 +140,122 @@ fn http_config(config: &Config) -> HttpConfig {
     }
 }
 
+/// Install the log subscriber: `RUST_LOG` filters (default `info`, so one
+/// line per request), `MYOS_LOG_FORMAT` picks text or JSON. Colours only
+/// on a terminal.
+fn init_logs() -> Result<(), ConfigError> {
+    use std::io::IsTerminal as _;
+    let format = LogFormat::from_source(&Env)?;
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let builder = tracing_subscriber::fmt().with_env_filter(filter);
+    match format {
+        LogFormat::Json => builder
+            .json()
+            .flatten_event(true)
+            .with_current_span(true)
+            .with_span_list(false)
+            .with_ansi(false)
+            .init(),
+        LogFormat::Text => builder.with_ansi(std::io::stdout().is_terminal()).init(),
+    }
+    Ok(())
+}
+
+/// Apply pending migrations as the migration role.
+async fn migrate(url: &str, ca: Option<&std::path::Path>) -> Result<(), StartError> {
+    let tls = DbTls::new(ca).map_err(StartError::Database)?;
+    let owner = Db::new(url.parse().map_err(StartError::MigrateUrl)?, 1, &tls)
+        .map_err(StartError::Database)?;
+    owner.migrate().await.map_err(StartError::Database)?;
+    Ok(())
+}
+
+/// `migrate`: only the migration settings are read.
+async fn migrate_command() -> Result<(), StartError> {
+    let url = Env
+        .get("MYOS_MIGRATE_URL")
+        .ok_or(StartError::Needs("MYOS_MIGRATE_URL"))?;
+    let ca = Env.get("MYOS_DATABASE_CA").map(std::path::PathBuf::from);
+    migrate(&url, ca.as_deref()).await?;
+    tracing::info!("migrations applied");
+    Ok(())
+}
+
+/// Resolves on `SIGTERM` or Ctrl-C.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    _ = terminate.recv() => {}
+                    _ = tokio::signal::ctrl_c() => {}
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "cannot listen for SIGTERM");
+                let _signal = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _signal = tokio::signal::ctrl_c().await;
+    }
+}
+
+/// Serve until `SIGTERM`, then drain: `/ready` turns `503`, no new
+/// connections are taken, and in-flight requests get `grace_s` seconds.
+async fn serve(state: AppState, listen: &str, grace_s: u64) -> Result<(), StartError> {
+    let listener = tokio::net::TcpListener::bind(listen)
+        .await
+        .map_err(StartError::Listen)?;
+    tracing::info!(listen, "myos server listening");
+    let draining = state.clone();
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let graceful = axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        tracing::info!("shutting down: draining requests");
+        draining.start_draining();
+        let _sent = stop_tx.send(());
+    });
+    let mut serving = tokio::spawn(graceful.into_future());
+    tokio::select! {
+        finished = &mut serving => {
+            finished
+                .map_err(|_| StartError::Listen(std::io::Error::other("server task failed")))?
+                .map_err(StartError::Listen)?;
+        }
+        () = async {
+            let _signalled = stop_rx.await;
+            tokio::time::sleep(Duration::from_secs(grace_s)).await;
+        } => {
+            tracing::warn!(grace_s, "requests still running: stopping");
+            serving.abort();
+        }
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .init();
-    // The key generator needs no other setting.
-    if std::env::args().nth(1).as_deref() == Some("vapid-key") {
-        return Ok(print_vapid_key()?);
+    init_logs().map_err(StartError::Config)?;
+    let mut args = std::env::args().skip(1);
+    let command = args.next();
+    // These commands need no other setting.
+    match command.as_deref() {
+        Some("vapid-key") => return Ok(print_vapid_key()?),
+        Some("migrate") => return Ok(migrate_command().await?),
+        _ => {}
     }
     let mut config = Config::from_source(&Env).map_err(StartError::Config)?;
-    let mut args = std::env::args().skip(1);
-    if let Some(command) = args.next() {
+    if let Some(command) = command {
         match command.as_str() {
             "strava-subscription" => strava_subscription(&config, args).await?,
             _ => return Err(StartError::Usage.into()),
@@ -148,16 +264,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let tls = DbTls::new(config.database_ca.as_deref()).map_err(StartError::Database)?;
     if let Some(url) = &config.migrate_url {
-        let owner = Db::new(url.parse().map_err(StartError::MigrateUrl)?, 1, &tls)
-            .map_err(StartError::Database)?;
-        owner.migrate().await.map_err(StartError::Database)?;
+        migrate(url, config.database_ca.as_deref()).await?;
     }
-    let db = Db::new(
+    let db = Db::with_settings(
         config
             .database_url
             .parse()
             .map_err(StartError::DatabaseUrl)?,
-        16,
+        &PoolSettings {
+            max_size: config.db_pool,
+            ..PoolSettings::default()
+        },
         &tls,
     )
     .map_err(StartError::Database)?;
@@ -213,25 +330,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut tick = tokio::time::interval(interval);
         loop {
             tick.tick().await;
-            match db.run_jobs(tombstone_days).await {
-                Ok(report) => tracing::info!(?report, "jobs ran"),
-                Err(error) => tracing::warn!(%error, "jobs failed"),
-            }
+            let report = db.run_jobs(tombstone_days).await;
+            tracing::info!(?report, "jobs ran");
         }
     });
 
-    let listener = tokio::net::TcpListener::bind(&config.listen)
-        .await
-        .map_err(StartError::Listen)?;
-    tracing::info!(listen = %config.listen, "myos server listening");
-    axum::serve(
-        listener,
-        router(state).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async {
-        let _signal = tokio::signal::ctrl_c().await;
-    })
-    .await
-    .map_err(StartError::Listen)?;
+    serve(state, &config.listen, config.shutdown_grace_s).await?;
+    tracing::info!("stopped");
     Ok(())
 }

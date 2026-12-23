@@ -1,8 +1,8 @@
 //! The sync store in `PostgreSQL`.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
+use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod, Runtime, Timeouts};
 use myos_api::ErrorCode;
 use myos_sync_wire::category::Category;
 use myos_sync_wire::merge::{self, Outcome, Version};
@@ -90,8 +90,9 @@ const MERGED: i16 = 4;
 /// Database failure.
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
-    /// `PostgreSQL` reported an error.
-    #[error("database error: {0}")]
+    /// `PostgreSQL` reported an error. Shown by SQLSTATE only: messages
+    /// and details may quote row values.
+    #[error("database error (SQLSTATE {})", sqlstate(.0))]
     Postgres(#[source] tokio_postgres::Error),
     /// The request is refused (permissions, state, limits): an answer for
     /// the caller, not a server failure.
@@ -107,7 +108,7 @@ pub enum DbError {
     #[error("random generator failed")]
     Random(#[from] crate::secret::RandomError),
     /// No connection could be taken from the pool.
-    #[error("database pool error: {0}")]
+    #[error("database pool error: {}", pool_failure(.0))]
     Pool(#[from] deadpool_postgres::PoolError),
     /// The pool could not be built.
     #[error("database pool setup failed")]
@@ -146,6 +147,27 @@ pub enum DbError {
     /// access level on a category without one.
     #[error("invalid consent")]
     InvalidConsent,
+}
+
+/// The SQLSTATE of a database error, `none` for connection failures.
+fn sqlstate(error: &tokio_postgres::Error) -> &str {
+    error
+        .code()
+        .map_or("none", tokio_postgres::error::SqlState::code)
+}
+
+/// What went wrong taking a pooled connection, without server messages.
+fn pool_failure(error: &deadpool_postgres::PoolError) -> String {
+    use deadpool_postgres::PoolError;
+    match error {
+        PoolError::Timeout(kind) => format!("timed out ({kind:?})"),
+        PoolError::Backend(postgres) => {
+            format!("connection failed (SQLSTATE {})", sqlstate(postgres))
+        }
+        PoolError::Closed => "pool closed".to_owned(),
+        PoolError::NoRuntimeSpecified => "no runtime for timeouts".to_owned(),
+        PoolError::PostCreateHook(_) => "connection setup hook failed".to_owned(),
+    }
 }
 
 impl From<tokio_postgres::Error> for DbError {
@@ -257,6 +279,32 @@ pub fn now_ms() -> i64 {
         })
 }
 
+/// Size and time bounds of a connection pool. Every wait is bounded, so a
+/// database that stops answering fails requests (and `/ready`) within
+/// seconds instead of holding them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolSettings {
+    /// Connections kept at most.
+    pub max_size: usize,
+    /// Longest wait for a free connection.
+    pub wait: Duration,
+    /// Longest time to open a connection (TCP, TLS and start-up).
+    pub create: Duration,
+    /// Longest time to check a connection before reuse.
+    pub recycle: Duration,
+}
+
+impl Default for PoolSettings {
+    fn default() -> Self {
+        Self {
+            max_size: 16,
+            wait: Duration::from_secs(5),
+            create: Duration::from_secs(5),
+            recycle: Duration::from_secs(5),
+        }
+    }
+}
+
 /// Connection pool to the sync store.
 #[derive(Clone)]
 pub struct Db {
@@ -330,11 +378,31 @@ impl Db {
     /// over TLS with a verified certificate: `sslmode=disable` or `prefer`
     /// is raised to `require` unless every host is local.
     pub fn new(
-        mut config: tokio_postgres::Config,
+        config: tokio_postgres::Config,
         max_connections: usize,
         tls: &DbTls,
     ) -> Result<Self, DbError> {
+        Self::with_settings(
+            config,
+            &PoolSettings {
+                max_size: max_connections,
+                ..PoolSettings::default()
+            },
+            tls,
+        )
+    }
+
+    /// Pool over `config` bounded by `settings` (TLS as [`Db::new`]). The
+    /// connection timeout of `config` defaults to `settings.create`.
+    pub fn with_settings(
+        mut config: tokio_postgres::Config,
+        settings: &PoolSettings,
+        tls: &DbTls,
+    ) -> Result<Self, DbError> {
         enforce_tls(&mut config);
+        if config.get_connect_timeout().is_none() {
+            config.connect_timeout(settings.create);
+        }
         let manager = Manager::from_config(
             config,
             tls.connect.clone(),
@@ -342,7 +410,15 @@ impl Db {
                 recycling_method: RecyclingMethod::Fast,
             },
         );
-        let pool = Pool::builder(manager).max_size(max_connections).build()?;
+        let pool = Pool::builder(manager)
+            .max_size(settings.max_size.max(1))
+            .timeouts(Timeouts {
+                wait: Some(settings.wait),
+                create: Some(settings.create),
+                recycle: Some(settings.recycle),
+            })
+            .runtime(Runtime::Tokio1)
+            .build()?;
         Ok(Self { pool })
     }
 
@@ -378,7 +454,7 @@ impl Db {
 
     /// Check that the database is migrated to this build and that the
     /// connection's role is bound by row-level security (not a superuser,
-    /// not BYPASSRLS, not the owner of the tables).
+    /// not BYPASSRLS, not the owner of the tables nor a member of it).
     pub async fn check_runtime(&self) -> Result<(), DbError> {
         let mut client = self.pool.get().await?;
         let tx = client.transaction().await?;
@@ -392,7 +468,11 @@ impl Db {
             .query_one(
                 "SELECT r.rolsuper, r.rolbypassrls,
                         EXISTS (SELECT 1 FROM pg_tables t
-                                WHERE t.tablename = 'sync_row' AND t.tableowner = current_user)
+                                WHERE t.tablename = 'sync_row'
+                                  AND pg_has_role(current_user, t.tableowner, 'USAGE')),
+                        EXISTS (SELECT 1 FROM pg_tables t
+                                WHERE t.tablename = 'sync_row'
+                                  AND pg_has_role(current_user, t.tableowner, 'MEMBER'))
                  FROM pg_roles r WHERE r.rolname = current_user",
                 &[],
             )
@@ -405,6 +485,11 @@ impl Db {
         }
         if row.get::<_, bool>(2) {
             return Err(DbError::UnsafeRole("the owner of the tables"));
+        }
+        // A member of the owner role can SET ROLE to it and leave
+        // row-level security behind.
+        if row.get::<_, bool>(3) {
+            return Err(DbError::UnsafeRole("a member of the tables' owner"));
         }
         Ok(())
     }

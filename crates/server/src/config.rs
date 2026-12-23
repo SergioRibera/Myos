@@ -1,6 +1,5 @@
 //! Server settings from the environment (`docs/server.md` lists them).
 
-use std::net::IpAddr;
 use std::path::PathBuf;
 
 use base64::Engine as _;
@@ -60,7 +59,7 @@ pub struct Config {
     pub smtp: Option<(String, String)>,
     /// Proxies whose `X-Forwarded-For` is believed
     /// (`MYOS_TRUSTED_PROXIES`).
-    pub trusted_proxies: Vec<IpAddr>,
+    pub trusted_proxies: crate::limit::TrustedProxies,
     /// Seats and clients of new organizations (`MYOS_ORG_SEATS`,
     /// `MYOS_ORG_CLIENTS`).
     pub org_defaults: OrgDefaults,
@@ -84,6 +83,33 @@ pub struct Config {
     /// Remote push (`MYOS_PUSH_VAPID_KEY_FILE`, `MYOS_PUSH_CONTACT`; both
     /// or none).
     pub push: Option<crate::push::PushSettings>,
+    /// Connections of the runtime pool (`MYOS_DB_POOL`, default 16).
+    pub db_pool: usize,
+    /// Seconds in-flight requests get to finish after `SIGTERM`
+    /// (`MYOS_SHUTDOWN_GRACE_S`, default 25).
+    pub shutdown_grace_s: u64,
+}
+
+/// How log lines are written (`MYOS_LOG_FORMAT`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogFormat {
+    /// Human-readable lines, coloured only on a terminal.
+    Text,
+    /// One JSON object per line, never coloured (log collectors).
+    Json,
+}
+
+impl LogFormat {
+    /// The format named by `MYOS_LOG_FORMAT` (`text`, the default, or
+    /// `json`). Read before the other settings so their errors are logged
+    /// in it.
+    pub fn from_source(source: &impl Source) -> Result<Self, ConfigError> {
+        match source.get("MYOS_LOG_FORMAT").as_deref().map(str::trim) {
+            None | Some("text") => Ok(Self::Text),
+            Some("json") => Ok(Self::Json),
+            Some(_) => Err(ConfigError::Invalid("MYOS_LOG_FORMAT")),
+        }
+    }
 }
 
 impl std::fmt::Debug for Config {
@@ -195,11 +221,6 @@ impl Config {
             (None, None) => None,
             _ => return Err(ConfigError::Invalid("MYOS_MAIL_FROM")),
         };
-        let trusted_proxies = list(source, "MYOS_TRUSTED_PROXIES")
-            .iter()
-            .map(|address| address.parse())
-            .collect::<Result<_, _>>()
-            .map_err(|_| ConfigError::Invalid("MYOS_TRUSTED_PROXIES"))?;
         let defaults = OrgDefaults::default();
         let site = SiteAssociation::new(
             &source
@@ -234,15 +255,36 @@ impl Config {
             google_client,
             apple_client,
             smtp,
-            trusted_proxies,
+            trusted_proxies: trusted_proxies(source)?,
             org_defaults: OrgDefaults {
                 seats: number(source, "MYOS_ORG_SEATS", defaults.seats)?,
                 clients: number(source, "MYOS_ORG_CLIENTS", defaults.clients)?,
             },
             tombstone_days: number(source, "MYOS_TOMBSTONE_DAYS", 400)?,
+            db_pool: db_pool(source)?,
+            shutdown_grace_s: number(source, "MYOS_SHUTDOWN_GRACE_S", 25)?,
             job_interval_s: number(source, "MYOS_JOB_INTERVAL_S", 600)?,
             site,
         })
+    }
+}
+
+/// Proxy ranges (`10.42.0.0/16`, single addresses) whose
+/// `X-Forwarded-For` entries are believed.
+fn trusted_proxies(source: &impl Source) -> Result<crate::limit::TrustedProxies, ConfigError> {
+    Ok(list(source, "MYOS_TRUSTED_PROXIES")
+        .iter()
+        .map(|range| range.parse())
+        .collect::<Result<Vec<crate::limit::Cidr>, _>>()
+        .map_err(|_| ConfigError::Invalid("MYOS_TRUSTED_PROXIES"))?
+        .into())
+}
+
+/// Connections of the runtime pool, at least one.
+fn db_pool(source: &impl Source) -> Result<usize, ConfigError> {
+    match number(source, "MYOS_DB_POOL", 16_usize)? {
+        0 => Err(ConfigError::Invalid("MYOS_DB_POOL")),
+        connections => Ok(connections),
     }
 }
 
@@ -369,7 +411,7 @@ mod tests {
             ("MYOS_AUTH_SECRET", secret.as_str()),
             ("MYOS_DATABASE_URL", "host=/run/postgresql dbname=myos"),
             ("MYOS_GOOGLE_CLIENT_IDS", "a.apps.googleusercontent.com, b"),
-            ("MYOS_TRUSTED_PROXIES", "10.0.0.1"),
+            ("MYOS_TRUSTED_PROXIES", "10.0.0.1, 10.42.0.0/16"),
         ]);
         let config = Config::from_source(&source).expect("valid");
         assert_eq!(
@@ -379,6 +421,38 @@ mod tests {
         assert_eq!(config.tombstone_days, 400);
         assert_eq!(config.listen, "127.0.0.1:8080");
         assert!(config.smtp.is_none());
+        assert_eq!(config.db_pool, 16);
+        assert_eq!(config.shutdown_grace_s, 25);
+        let proxy = "10.42.3.4".parse().expect("address");
+        assert_eq!(
+            config
+                .trusted_proxies
+                .client_address(proxy, ["203.0.113.9"]),
+            "203.0.113.9".parse::<std::net::IpAddr>().expect("address")
+        );
+        assert_eq!(
+            LogFormat::from_source(&source).expect("format"),
+            LogFormat::Text
+        );
+        let json = HashMap::from([("MYOS_LOG_FORMAT", "json")]);
+        assert_eq!(
+            LogFormat::from_source(&json).expect("format"),
+            LogFormat::Json
+        );
+        let bad = HashMap::from([("MYOS_LOG_FORMAT", "xml")]);
+        assert!(LogFormat::from_source(&bad).is_err());
+        let zero_pool = HashMap::from([
+            ("MYOS_AUTH_SECRET", secret.as_str()),
+            ("MYOS_DATABASE_URL", "x"),
+            ("MYOS_DB_POOL", "0"),
+        ]);
+        assert!(Config::from_source(&zero_pool).is_err());
+        let bad_proxy = HashMap::from([
+            ("MYOS_AUTH_SECRET", secret.as_str()),
+            ("MYOS_DATABASE_URL", "x"),
+            ("MYOS_TRUSTED_PROXIES", "10.0.0.0/40"),
+        ]);
+        assert!(Config::from_source(&bad_proxy).is_err());
         let weak = HashMap::from([("MYOS_AUTH_SECRET", "c2hvcnQ="), ("MYOS_DATABASE_URL", "x")]);
         assert!(matches!(
             Config::from_source(&weak),

@@ -1,17 +1,27 @@
 //! Request rate limits: token buckets per client address and per account.
 //!
 //! In memory and per instance: behind a load balancer each instance
-//! enforces its share. Buckets that refilled completely are dropped when
-//! the table grows, so the table stays bounded under address churn.
+//! enforces its share (the deployment runs one instance, see
+//! `docs/deploy.md`). The table stays bounded under address churn: when it
+//! is full, buckets that refilled completely go first, then the least
+//! recently used ones, so a flood of new addresses never locks out the
+//! addresses already known.
+//!
+//! IPv6 clients are keyed by their `/64`: one subscriber usually holds a
+//! whole `/64`, so keying by full address would hand an attacker 2^64
+//! fresh buckets.
 
 use std::collections::HashMap;
 use std::hash::Hash;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
+use std::str::FromStr;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-/// Most keys kept before full buckets are dropped.
+/// Most keys kept; at this size the table is trimmed.
 const MAX_KEYS: usize = 100_000;
+/// Share of the table freed by one trim, so trims stay rare under churn.
+const EVICT_DIVISOR: usize = 10;
 
 /// Size and refill of a bucket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +43,7 @@ struct Bucket {
 #[derive(Debug)]
 pub struct Limiter<K> {
     rate: Rate,
+    max_keys: usize,
     buckets: Mutex<HashMap<K, Bucket>>,
 }
 
@@ -40,8 +51,15 @@ impl<K: Hash + Eq + Copy> Limiter<K> {
     /// Limiter at `rate`.
     #[must_use]
     pub fn new(rate: Rate) -> Self {
+        Self::with_capacity(rate, MAX_KEYS)
+    }
+
+    /// Limiter at `rate` keeping at most `max_keys` keys (at least 10).
+    #[must_use]
+    pub fn with_capacity(rate: Rate, max_keys: usize) -> Self {
         Self {
             rate,
+            max_keys: max_keys.max(EVICT_DIVISOR),
             buckets: Mutex::new(HashMap::new()),
         }
     }
@@ -59,21 +77,37 @@ impl<K: Hash + Eq + Copy> Limiter<K> {
         bucket.last = now;
     }
 
+    /// Make room for one key: drop full buckets (they carry no state), and
+    /// when that is not enough the least recently used tenth.
+    fn trim(&self, buckets: &mut HashMap<K, Bucket>, now: Instant) {
+        let capacity = self.capacity();
+        buckets.retain(|_, bucket| {
+            let mut probe = *bucket;
+            self.refill(&mut probe, now);
+            probe.milli < capacity
+        });
+        if buckets.len() < self.max_keys {
+            return;
+        }
+        let mut by_age: Vec<(Instant, K)> = buckets
+            .iter()
+            .map(|(key, bucket)| (bucket.last, *key))
+            .collect();
+        let evict = (self.max_keys / EVICT_DIVISOR).max(1);
+        if evict < by_age.len() {
+            by_age.select_nth_unstable_by_key(evict, |(last, _)| *last);
+        }
+        for (_, key) in by_age.iter().take(evict) {
+            buckets.remove(key);
+        }
+    }
+
     /// Take one request for `key`; `false` when its bucket is empty.
     pub fn allow(&self, key: K) -> bool {
         let now = Instant::now();
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
-        if buckets.len() >= MAX_KEYS && !buckets.contains_key(&key) {
-            let capacity = self.capacity();
-            buckets.retain(|_, bucket| {
-                self.refill(bucket, now);
-                bucket.milli < capacity
-            });
-            if buckets.len() >= MAX_KEYS {
-                // Under a flood of distinct keys, refuse new ones rather
-                // than grow without bound.
-                return false;
-            }
+        if buckets.len() >= self.max_keys && !buckets.contains_key(&key) {
+            self.trim(&mut buckets, now);
         }
         let capacity = self.capacity();
         let bucket = buckets.entry(key).or_insert(Bucket {
@@ -87,6 +121,21 @@ impl<K: Hash + Eq + Copy> Limiter<K> {
         }
         drop(buckets);
         allowed
+    }
+
+    /// Keys currently kept (tests and metrics).
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.buckets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    /// Whether no key is kept.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 
@@ -127,13 +176,34 @@ impl Default for Rates {
     }
 }
 
+/// The bucket key of a client address: IPv4 as is, IPv6 by its `/64`
+/// (IPv4-mapped IPv6 addresses count as the IPv4 address).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ClientKey(IpAddr);
+
+impl From<IpAddr> for ClientKey {
+    fn from(address: IpAddr) -> Self {
+        match address {
+            IpAddr::V4(v4) => Self(IpAddr::V4(v4)),
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or_else(
+                || {
+                    Self(IpAddr::V6(Ipv6Addr::from_bits(
+                        v6.to_bits() & !u128::from(u64::MAX),
+                    )))
+                },
+                |v4| Self(IpAddr::V4(v4)),
+            ),
+        }
+    }
+}
+
 /// Every limiter of the server.
 #[derive(Debug)]
 pub struct Limits {
     /// Any request, per client address.
-    pub address: Limiter<IpAddr>,
+    pub address: Limiter<ClientKey>,
     /// Sign-in, refresh and anonymous share previews, per client address.
-    pub sensitive: Limiter<IpAddr>,
+    pub sensitive: Limiter<ClientKey>,
     /// Authenticated requests, per account.
     pub account: Limiter<uuid::Uuid>,
     /// Invitation codes typed, per account.
@@ -151,22 +221,135 @@ impl From<Rates> for Limits {
     }
 }
 
-/// The client address of a request: the peer, or, when the peer is a
-/// trusted proxy, the last address of `X-Forwarded-For` it appended.
-#[must_use]
-pub fn client_address(peer: IpAddr, forwarded: Option<&str>, trusted: &[IpAddr]) -> IpAddr {
-    if !trusted.contains(&peer) {
-        return peer;
+/// An address range (`10.42.0.0/16`, `fd00::/8`, or a single address).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cidr {
+    network: IpAddr,
+    prefix: u8,
+}
+
+/// A range that does not parse.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("invalid address range {0:?}")]
+pub struct CidrError(String);
+
+impl FromStr for Cidr {
+    type Err = CidrError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let error = || CidrError(text.to_owned());
+        let (address, prefix) = match text.split_once('/') {
+            Some((address, prefix)) => (address, Some(prefix)),
+            None => (text, None),
+        };
+        let network: IpAddr = address.trim().parse().map_err(|_| error())?;
+        let max = if network.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            Some(prefix) => prefix.trim().parse::<u8>().map_err(|_| error())?,
+            None => max,
+        };
+        if prefix > max {
+            return Err(error());
+        }
+        Ok(Self { network, prefix })
     }
-    forwarded
-        .and_then(|header| header.rsplit(',').next())
-        .and_then(|last| last.trim().parse().ok())
-        .unwrap_or(peer)
+}
+
+impl Cidr {
+    /// Whether `address` is in the range (IPv4-mapped IPv6 addresses match
+    /// IPv4 ranges).
+    #[must_use]
+    pub fn contains(&self, address: IpAddr) -> bool {
+        let address = match address {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(address, IpAddr::V4),
+            IpAddr::V4(_) => address,
+        };
+        match (self.network, address) {
+            (IpAddr::V4(network), IpAddr::V4(address)) => {
+                let mask = u32::MAX
+                    .checked_shl(32 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                network.to_bits() & mask == address.to_bits() & mask
+            }
+            (IpAddr::V6(network), IpAddr::V6(address)) => {
+                let mask = u128::MAX
+                    .checked_shl(128 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                network.to_bits() & mask == address.to_bits() & mask
+            }
+            (IpAddr::V4(_), IpAddr::V6(_)) | (IpAddr::V6(_), IpAddr::V4(_)) => false,
+        }
+    }
+}
+
+/// The proxies whose `X-Forwarded-For` entries are believed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrustedProxies(Vec<Cidr>);
+
+impl From<Vec<Cidr>> for TrustedProxies {
+    fn from(ranges: Vec<Cidr>) -> Self {
+        Self(ranges)
+    }
+}
+
+impl TrustedProxies {
+    fn trusts(&self, address: IpAddr) -> bool {
+        self.0.iter().any(|range| range.contains(address))
+    }
+
+    /// The client address of a request from `peer` carrying the
+    /// `X-Forwarded-For` header lines `forwarded` (every line, in order).
+    ///
+    /// The chain is read right to left, as the proxies appended it: each
+    /// trusted hop is skipped, and the first address not in a trusted range
+    /// is the client. Everything left of it was written by the client
+    /// itself and is never believed. Without a trusted peer the header is
+    /// ignored.
+    #[must_use]
+    pub fn client_address<'a>(
+        &self,
+        peer: IpAddr,
+        forwarded: impl IntoIterator<Item = &'a str>,
+    ) -> IpAddr {
+        if !self.trusts(peer) {
+            return peer;
+        }
+        let entries: Vec<&str> = forwarded
+            .into_iter()
+            .flat_map(|line| line.split(','))
+            .map(str::trim)
+            .collect();
+        let mut client = peer;
+        for entry in entries.iter().rev() {
+            let Ok(address) = entry.parse::<IpAddr>() else {
+                // A malformed hop: stop at the last address believed.
+                return client;
+            };
+            client = address;
+            if !self.trusts(address) {
+                return address;
+            }
+        }
+        client
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ip(text: &str) -> IpAddr {
+        text.parse().expect("address")
+    }
+
+    fn proxies(ranges: &[&str]) -> TrustedProxies {
+        TrustedProxies::from(
+            ranges
+                .iter()
+                .map(|range| range.parse().expect("range"))
+                .collect::<Vec<Cidr>>(),
+        )
+    }
 
     #[test]
     fn bursts_then_refuses_per_key() {
@@ -180,12 +363,91 @@ mod tests {
     }
 
     #[test]
-    fn forwarded_address_only_from_trusted_proxies() {
-        let proxy: IpAddr = "10.0.0.1".parse().expect("address");
-        let client: IpAddr = "203.0.113.9".parse().expect("address");
-        let header = Some("198.51.100.1, 203.0.113.9");
-        assert_eq!(client_address(proxy, header, &[proxy]), client);
-        assert_eq!(client_address(client, header, &[proxy]), client);
-        assert_eq!(client_address(proxy, Some("garbage"), &[proxy]), proxy);
+    fn a_flood_of_new_keys_evicts_the_oldest_instead_of_refusing() {
+        let limiter = Limiter::with_capacity(
+            Rate {
+                burst: 2,
+                per_minute: 1,
+            },
+            100,
+        );
+        // A known key spends its burst: its bucket must be kept.
+        assert!(limiter.allow(u32::MAX));
+        for key in 0..10_000_u32 {
+            assert!(limiter.allow(key), "a new key is never refused");
+            assert!(limiter.len() <= 100);
+        }
+        assert!(limiter.len() <= 100);
+    }
+
+    #[test]
+    fn ipv6_clients_share_their_slash_64() {
+        let a = ClientKey::from(ip("2001:db8:1:2:aaaa::1"));
+        let b = ClientKey::from(ip("2001:db8:1:2:ffff::9"));
+        let c = ClientKey::from(ip("2001:db8:1:3::1"));
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_eq!(
+            ClientKey::from(ip("::ffff:203.0.113.9")),
+            ClientKey::from(ip("203.0.113.9"))
+        );
+    }
+
+    #[test]
+    fn ranges_parse_and_match() {
+        let range: Cidr = "10.42.0.0/16".parse().expect("range");
+        assert!(range.contains(ip("10.42.7.1")));
+        assert!(range.contains(ip("::ffff:10.42.7.1")));
+        assert!(!range.contains(ip("10.43.0.1")));
+        let single: Cidr = "192.0.2.7".parse().expect("range");
+        assert!(single.contains(ip("192.0.2.7")));
+        assert!(!single.contains(ip("192.0.2.8")));
+        let v6: Cidr = "fd00::/8".parse().expect("range");
+        assert!(v6.contains(ip("fd12::1")));
+        assert!(!v6.contains(ip("10.0.0.1")));
+        let all: Cidr = "0.0.0.0/0".parse().expect("range");
+        assert!(all.contains(ip("198.51.100.1")));
+        assert!("10.0.0.0/33".parse::<Cidr>().is_err());
+        assert!("nonsense".parse::<Cidr>().is_err());
+    }
+
+    #[test]
+    fn forwarded_chain_is_walked_past_trusted_hops_only() {
+        let trusted = proxies(&["10.42.0.0/16"]);
+        let proxy = ip("10.42.0.5");
+        // Traefik appends the client it saw.
+        assert_eq!(
+            trusted.client_address(proxy, ["203.0.113.9"]),
+            ip("203.0.113.9")
+        );
+        // A client-forged entry left of the real one is ignored.
+        assert_eq!(
+            trusted.client_address(proxy, ["1.2.3.4, 203.0.113.9"]),
+            ip("203.0.113.9")
+        );
+        // Two trusted hops (node proxy, Traefik) are skipped.
+        assert_eq!(
+            trusted.client_address(proxy, ["1.2.3.4, 203.0.113.9, 10.42.0.9"]),
+            ip("203.0.113.9")
+        );
+        // Several header lines form one chain.
+        assert_eq!(
+            trusted.client_address(proxy, ["9.9.9.9", "203.0.113.9"]),
+            ip("203.0.113.9")
+        );
+        // Not from a trusted peer: the header is not believed.
+        assert_eq!(
+            trusted.client_address(ip("198.51.100.1"), ["203.0.113.9"]),
+            ip("198.51.100.1")
+        );
+        // Garbage at the end stops at the peer.
+        assert_eq!(trusted.client_address(proxy, ["garbage"]), proxy);
+        // A chain of trusted hops only: the leftmost one.
+        assert_eq!(
+            trusted.client_address(proxy, ["10.42.0.8"]),
+            ip("10.42.0.8")
+        );
+        // No header.
+        assert_eq!(trusted.client_address(proxy, []), proxy);
     }
 }

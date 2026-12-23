@@ -321,6 +321,16 @@ impl Server {
         Self::start_full(tokens, rates, None, false).map(|(server, _)| server)
     }
 
+    /// Server with development `tokens`, `rates`, and `X-Forwarded-For`
+    /// believed from `trusted` (the test client connects from loopback).
+    pub(crate) fn start_behind_proxy(
+        tokens: DevTokens,
+        rates: Rates,
+        trusted: myos_server::limit::TrustedProxies,
+    ) -> Option<Self> {
+        Self::start_inner(tokens, rates, None, false, trusted).map(|(server, _)| server)
+    }
+
     /// Server with development `tokens`, generous rates and remote push
     /// to local endpoints (no worker: tests run rounds).
     pub(crate) fn start_push(tokens: DevTokens) -> Option<Self> {
@@ -342,6 +352,22 @@ impl Server {
         rates: Rates,
         strava: Option<myos_server::strava::StravaConfig>,
         push: bool,
+    ) -> Option<(Self, Option<Arc<myos_server::strava::Strava>>)> {
+        Self::start_inner(
+            tokens,
+            rates,
+            strava,
+            push,
+            myos_server::limit::TrustedProxies::default(),
+        )
+    }
+
+    fn start_inner(
+        tokens: DevTokens,
+        rates: Rates,
+        strava: Option<myos_server::strava::StravaConfig>,
+        push: bool,
+        trusted_proxies: myos_server::limit::TrustedProxies,
     ) -> Option<(Self, Option<Arc<myos_server::strava::Strava>>)> {
         let cluster = Cluster::start()?;
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -372,6 +398,7 @@ impl Server {
             Arc::new(identity),
             HttpConfig {
                 rates,
+                trusted_proxies,
                 public_url: Some("https://myos.example".to_owned()),
                 ..HttpConfig::default()
             },
