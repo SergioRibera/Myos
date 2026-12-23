@@ -12,6 +12,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use freya::prelude::{Key, NamedKey};
 use freya_testing::TestingRunner;
 use freya_testing::prelude::find;
 use myos_api::account::{AccountExport, AccountInfo, DeletionScheduled};
@@ -995,6 +996,39 @@ fn another_accounts_data_is_kept_exported_or_erased_after_a_confirmation() {
         myos_app::AuthState::SignedOut
     );
     assert!(harness.core.body().weight().data().is_some(), "kept");
+}
+
+#[test]
+fn signing_in_by_email_works_from_the_keyboard() {
+    let (base, server) = serve();
+    let harness = start_with_server("sign-in-keys", Seed::Trained, Theme::Dark, &base);
+    let mut nav = Nav::default();
+    nav.open(myos_ui::nav::Sheet::SignIn);
+    let mut test = phone(&harness, nav);
+    assert!(
+        !shows(&test, "Or with your email"),
+        "no other way is offered here, so the address needs no \"or\""
+    );
+    press(&mut test, "you@example.com");
+    test.write_text("ana@example.com");
+    settle(&mut test);
+    test.press_key(Key::Named(NamedKey::Enter));
+    settle(&mut test);
+    expect(
+        &test,
+        "We sent a code to ana@example.com.",
+        "Enter sends the code",
+    );
+    press(&mut test, "The 8 characters we sent you, like K7QM-2XPA");
+    test.write_text("K7QM-2XPA");
+    settle(&mut test);
+    test.press_key(Key::Named(NamedKey::Enter));
+    settle(&mut test);
+    assert!(
+        called(&server, "POST", "/v1/auth/email/verify"),
+        "Enter signs in: {:?}",
+        server.lock().expect("lock").calls
+    );
 }
 
 #[test]

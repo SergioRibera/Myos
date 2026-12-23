@@ -90,6 +90,9 @@ impl Component for SignIn {
             };
             sheet = sheet.child(ui::Banner::new(ui::Signal::Excess, IconName::Alert, text));
         }
+        // "Or with your email" follows the other ways; alone, the field
+        // needs no heading.
+        let alternatives = !methods.is_empty();
         for method in methods {
             let core = core.clone();
             let action = action.clone();
@@ -101,11 +104,16 @@ impl Component for SignIn {
                     .on_press(move || core.sign_in(method, &action)),
             );
         }
-        sheet = sheet.child(ui::SectionHeader::new(common::t("sign-in-email-heading")));
+        if alternatives {
+            sheet = sheet.child(ui::SectionHeader::new(common::t("sign-in-email-heading")));
+        }
         if let AuthState::CodeSent { email: sent_to } = &state {
             let verify_core = core.clone();
             let verify_action = action.clone();
             let verify_to = sent_to.clone();
+            let submit_core = core.clone();
+            let submit_action = action.clone();
+            let submit_to = sent_to.clone();
             let resend_core = core.clone();
             let resend_action = action;
             let resend_to = sent_to.clone();
@@ -118,7 +126,18 @@ impl Component for SignIn {
                 .child(
                     ui::TextField::new(typed_code)
                         .label(common::t("sign-in-code"))
-                        .placeholder(common::t("sign-in-code-hint")),
+                        .placeholder(common::t("sign-in-code-hint"))
+                        // Enter verifies, as the button does.
+                        .on_submit(move |typed: String| {
+                            let typed = typed.trim().to_owned();
+                            if !busy && !typed.is_empty() {
+                                submit_core.verify_email_code(
+                                    submit_to.clone(),
+                                    typed,
+                                    &submit_action,
+                                );
+                            }
+                        }),
                 )
                 .child(
                     ui::Button::primary(common::t("sign-in-verify"))
@@ -154,6 +173,8 @@ impl Component for SignIn {
                         }),
                 );
         } else {
+            let submit_core = core.clone();
+            let submit_action = action.clone();
             let start_core = core;
             let start_action = action;
             sheet = sheet
@@ -161,7 +182,14 @@ impl Component for SignIn {
                     ui::TextField::new(email)
                         .label(common::t("sign-in-email"))
                         .placeholder(common::t("sign-in-email-hint"))
-                        .leading(IconName::Note),
+                        .leading(IconName::Note)
+                        // Enter sends the code, as the button does.
+                        .on_submit(move |typed: String| {
+                            let typed = typed.trim().to_owned();
+                            if !busy && typed.contains('@') {
+                                submit_core.start_email_sign_in(typed, &submit_action);
+                            }
+                        }),
                 )
                 .child(
                     ui::Button::primary(common::t("sign-in-send-code"))
