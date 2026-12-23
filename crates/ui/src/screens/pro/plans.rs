@@ -390,6 +390,17 @@ impl Component for PlansPage {
             .map(|day| day.meals.len())
             .max()
             .unwrap_or(0);
+        // Columns in the order the professional's week runs; slots stay
+        // Monday first.
+        let order: Vec<usize> = crate::format::week_days(
+            shell
+                .core()
+                .week_start()
+                .unwrap_or(jiff::civil::Weekday::Monday),
+        )
+        .into_iter()
+        .map(|day| usize::try_from(day.to_monday_zero_offset()).unwrap_or(0))
+        .collect();
         let mut grid = ui::Card::new().width(Size::fill()).child(
             rect()
                 .width(Size::fill())
@@ -397,10 +408,12 @@ impl Component for PlansPage {
                 .content(Content::flex())
                 .spacing(ui::Space::XS)
                 .child(rect().width(Size::px(92.)))
-                .children((0..7_i8).map(|weekday| {
-                    let day = jiff::civil::Weekday::from_monday_zero_offset(weekday)
-                        .unwrap_or(jiff::civil::Weekday::Monday);
-                    let kind = kind_on(&current, usize::try_from(weekday).unwrap_or(0));
+                .children(order.iter().map(|&weekday| {
+                    let day = jiff::civil::Weekday::from_monday_zero_offset(
+                        i8::try_from(weekday).unwrap_or(0),
+                    )
+                    .unwrap_or(jiff::civil::Weekday::Monday);
+                    let kind = kind_on(&current, weekday);
                     let note = kind.and_then(|kind| {
                         current
                             .days
@@ -436,7 +449,7 @@ impl Component for PlansPage {
                 .map_or_else(String::new, |meal| {
                     meal.slot.map_or_else(|| meal.name.clone(), slot_name)
                 });
-            let cells = (0..7_usize).map(|weekday| {
+            let cells = order.iter().map(|&weekday| {
                 let kind = kind_on(&current, weekday);
                 let day_index =
                     kind.and_then(|kind| current.days.iter().position(|day| day.kind == kind));

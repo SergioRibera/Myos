@@ -228,6 +228,7 @@ fn summary(row: &tokio_postgres::Row) -> ClientSummary {
     let details: Vec<Option<i16>> = row.get(11);
     let since: Vec<Option<i64>> = row.get(12);
     ClientSummary {
+        week_first_day: row.get(13),
         goal: goal.and_then(|code| u16::try_from(code).ok()),
         adherence_weeks: weeks
             .into_iter()
@@ -635,7 +636,7 @@ impl Db {
             .query(
                 "SELECT client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
                         epoch_ms(updated_at), goal, adherence_weeks, map_muscles, map_levels, kinds,
-                        alert_details, alert_since
+                        alert_details, alert_since, week_first_day
                  FROM pro_client_summaries(NULL)",
                 &[],
             )
@@ -682,7 +683,7 @@ impl Db {
             .query_opt(
                 "SELECT client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
                         epoch_ms(updated_at), goal, adherence_weeks, map_muscles, map_levels, kinds,
-                        alert_details, alert_since
+                        alert_details, alert_since, week_first_day
                  FROM pro_client_summaries($1)",
                 &[&client_id],
             )
@@ -790,9 +791,10 @@ impl Db {
             // first seen; a new one starts now.
             "INSERT INTO client_summary
                (client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
-                goal, adherence_weeks, map_muscles, map_levels, kinds, alert_details, alert_since)
+                goal, adherence_weeks, map_muscles, map_levels, kinds, alert_details, alert_since,
+                week_first_day)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                     array_fill(now(), ARRAY[cardinality($4::smallint[])]))
+                     array_fill(now(), ARRAY[cardinality($4::smallint[])]), $12)
              ON CONFLICT (client_id) DO UPDATE SET
                last_session_day = excluded.last_session_day,
                week_adherence_bp = excluded.week_adherence_bp,
@@ -808,7 +810,8 @@ impl Db {
                alert_details = excluded.alert_details,
                goal = excluded.goal, adherence_weeks = excluded.adherence_weeks,
                map_muscles = excluded.map_muscles, map_levels = excluded.map_levels,
-               kinds = excluded.kinds, updated_at = now()",
+               kinds = excluded.kinds, week_first_day = excluded.week_first_day,
+               updated_at = now()",
             &[
                 &user,
                 &summary.last_session_day,
@@ -821,6 +824,7 @@ impl Db {
                 &levels,
                 &trained,
                 &details,
+                &summary.week_first_day,
             ],
         )
         .await?;

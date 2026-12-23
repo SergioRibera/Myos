@@ -623,9 +623,9 @@ impl Component for EffortDeload {
 }
 
 /// The span the DB6 timeline covers: from two weeks before today (or the
-/// first phase shown) to a week after the last phase or event, a Monday
-/// to a Sunday.
-fn timeline_span(view: &PlanOverview) -> (Date, Date) {
+/// first phase shown) to a week after the last phase or event, whole weeks
+/// of the user's (from `start`).
+fn timeline_span(view: &PlanOverview, start: jiff::civil::Weekday) -> (Date, Date) {
     let back = view
         .today
         .checked_sub(jiff::Span::new().weeks(2))
@@ -646,44 +646,45 @@ fn timeline_span(view: &PlanOverview) -> (Date, Date) {
         .chain(std::iter::once(view.today))
         .max()
         .unwrap_or(view.today);
-    let monday = myos_core::volume::DaySpan::iso_week(first).first();
+    let first = myos_core::volume::DaySpan::week_of(first, start).first();
     let last = last.checked_add(jiff::Span::new().weeks(1)).unwrap_or(last);
-    let sunday = myos_core::volume::DaySpan::iso_week(last).last();
-    (monday, sunday)
+    let last = myos_core::volume::DaySpan::week_of(last, start).last();
+    (first, last)
 }
 
 /// DB6: the phases as bars over the weeks, the events as flags, the
 /// planned volume as a dashed step line and today's mark.
-fn gantt(view: &PlanOverview) -> Element {
+fn gantt(view: &PlanOverview, start: jiff::civil::Weekday) -> Element {
     let palette = ui::use_theme().palette;
-    let (first, last) = timeline_span(view);
+    let (first, last) = timeline_span(view, start);
     let total = f32::from(i16::try_from((last - first).get_days() + 1).unwrap_or(i16::MAX));
     let at = |day: Date| {
         let offset = f32::from(i16::try_from((day - first).get_days()).unwrap_or(0));
         (offset / total * 100.0).clamp(0.0, 100.0)
     };
     let mut weeks = Vec::new();
-    let mut monday = first;
-    while monday <= last {
-        weeks.push(monday);
-        match monday.checked_add(jiff::Span::new().weeks(1)) {
-            Ok(next) => monday = next,
+    let mut week = first;
+    while week <= last {
+        weeks.push(week);
+        match week.checked_add(jiff::Span::new().weeks(1)) {
+            Ok(next) => week = next,
             Err(_) => break,
         }
     }
     let header = rect()
         .width(Size::fill())
         .horizontal()
-        .children(weeks.iter().map(|monday| {
-            let this_week = myos_core::volume::DaySpan::iso_week(*monday).contains(view.today);
+        .children(weeks.iter().map(|week_first| {
+            let this_week =
+                myos_core::volume::DaySpan::week_of(*week_first, start).contains(view.today);
             rect()
                 .width(Size::percent(100.0 / weeks.len().max(1) as f32))
                 .center()
                 .child(
-                    ui::Text::new(if monday.day() <= 7 {
-                        crate::format::day_month(*monday)
+                    ui::Text::new(if week_first.day() <= 7 {
+                        crate::format::day_month(*week_first)
                     } else {
-                        crate::format::integer(i64::from(monday.day()))
+                        crate::format::integer(i64::from(week_first.day()))
                     })
                     .role(ui::TextRole::Caption)
                     .tone(if this_week {
@@ -830,12 +831,12 @@ fn gantt(view: &PlanOverview) -> Element {
                 .height(Size::fill())
                 .padding((16., 0., 0., 0.))
                 .horizontal()
-                .children(weeks.iter().map(|monday| {
+                .children(weeks.iter().map(|week_first| {
                     let phase = view
                         .phases
                         .iter()
                         .filter(|row| {
-                            row.phase.starts_on <= *monday && *monday <= row.phase.ends_on
+                            row.phase.starts_on <= *week_first && *week_first <= row.phase.ends_on
                         })
                         .max_by_key(|row| row.phase.starts_on);
                     let share = phase
@@ -1076,7 +1077,13 @@ fn desk(view: &PlanOverview) -> Vec<Element> {
             .into_element(),
         );
     }
-    children.push(gantt(view));
+    children.push(gantt(
+        view,
+        crate::context::use_shell()
+            .core()
+            .week_start()
+            .unwrap_or(jiff::civil::Weekday::Monday),
+    ));
     children.push(
         rect()
             .width(Size::fill())
@@ -1250,7 +1257,8 @@ impl Component for PhaseSheet {
                 Editing::End => phase.ends_on,
             };
             let picker =
-                ui::DatePicker::new(crate::format::cldr(selected), crate::format::cldr(today)?);
+                ui::DatePicker::new(crate::format::cldr(selected), crate::format::cldr(today)?)
+                    .first_day(crate::format::calendar_first_day());
             Some(picker.on_select(move |picked: istmo_i18n::Date| {
                 let Some(day) = crate::format::civil(picked) else {
                     return;
@@ -1509,8 +1517,11 @@ mod tests {
             order.as_slice(),
             [Entry::Phase(_), Entry::Event(_)]
         ));
-        let (first, last) = timeline_span(&view);
+        let (first, last) = timeline_span(&view, jiff::civil::Weekday::Monday);
         assert_eq!(first.weekday(), jiff::civil::Weekday::Monday);
         assert_eq!(last.weekday(), jiff::civil::Weekday::Sunday);
+        let (first, last) = timeline_span(&view, jiff::civil::Weekday::Sunday);
+        assert_eq!(first.weekday(), jiff::civil::Weekday::Sunday);
+        assert_eq!(last.weekday(), jiff::civil::Weekday::Saturday);
     }
 }

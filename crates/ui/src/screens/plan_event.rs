@@ -209,8 +209,9 @@ impl Component for EventScreen {
                 Picking::Last => event.last_day(),
             };
             let first_day = crate::format::cldr(today)?;
-            let picker = ui::DatePicker::new(crate::format::cldr(selected), first_day).on_select(
-                move |picked: istmo_i18n::Date| {
+            let picker = ui::DatePicker::new(crate::format::cldr(selected), first_day)
+                .first_day(crate::format::calendar_first_day())
+                .on_select(move |picked: istmo_i18n::Date| {
                     let Some(day) = crate::format::civil(picked) else {
                         return;
                     };
@@ -224,8 +225,7 @@ impl Component for EventScreen {
                         Picking::Last => draft.ends_on = Some(day),
                     }
                     picking.set(None);
-                },
-            );
+                });
             Some(if id.is_none() {
                 picker.min(first_day).into_element()
             } else {

@@ -348,6 +348,10 @@ pub struct Preferences {
     /// Whether sets getting harder at the same loads propose an earlier
     /// deload (the analysis rule `EffortRising`); on by default.
     pub effort_deload: bool,
+    /// The day weeks start on; `None` follows the region's (CLDR). Weekly
+    /// volume, ranges, suggestions, summaries, calendars and week strips
+    /// all use it (`docs/science/week-start.md`).
+    pub week_start: Option<jiff::civil::Weekday>,
 }
 
 /// What the user trains and how often (onboarding, settings). Synced with
@@ -400,6 +404,7 @@ impl Default for Preferences {
             gym_mode: false,
             habits: None,
             effort_deload: true,
+            week_start: None,
         }
     }
 }

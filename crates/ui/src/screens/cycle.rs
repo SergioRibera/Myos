@@ -618,6 +618,7 @@ impl Component for CycleScreen {
             .spacing(ui::Space::MD)
             .maybe_child(crate::format::cldr(today).map(|limit| {
                 ui::CycleCalendar::new(None, limit)
+                    .first_day(crate::format::calendar_first_day())
                     .days(marks)
                     .logged(logged)
                     .max(limit)
@@ -1013,6 +1014,7 @@ impl Component for PeriodSheet {
         };
         let picker = crate::format::cldr(today).map(|limit| {
             ui::DatePicker::new(crate::format::cldr(selected), limit)
+                .first_day(crate::format::calendar_first_day())
                 .max(limit)
                 .on_select(move |picked: istmo_i18n::Date| {
                     let Some(day) = crate::format::civil(picked) else {

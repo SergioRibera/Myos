@@ -657,13 +657,18 @@ impl Component for ClientsPage {
                         .is_some_and(|at| offset.to_datetime(at).date() == today)
                 })
                 .count();
-            let week_start = myos_core::volume::DaySpan::iso_week(today).first();
+            // Each client's own week (their summary says where it starts);
+            // the professional's when a summary does not say.
+            let own_week = shell.core().week_of(today).first();
             let trained = live
                 .iter()
                 .filter(|card| {
-                    card.entry
-                        .summary
-                        .as_ref()
+                    let summary = card.entry.summary.as_ref();
+                    let week_start = summary
+                        .and_then(|summary| summary.week_first_day)
+                        .and_then(api_day)
+                        .unwrap_or(own_week);
+                    summary
                         .and_then(|summary| summary.last_session_day)
                         .and_then(api_day)
                         .is_some_and(|day| day >= week_start)
@@ -1332,7 +1337,18 @@ impl Component for ClientPage {
                 });
                 match (&data.grid, &data.sessions) {
                     (Some(grid), _) if grid.routine.is_some() => right.push(plan_grid(grid, today)),
-                    (_, Some(sessions)) => right.push(session_grid(sessions, today)),
+                    (_, Some(sessions)) => right.push(session_grid(
+                        sessions,
+                        today,
+                        data.summary
+                            .as_ref()
+                            .and_then(|summary| summary.week_first_day)
+                            .and_then(api_day)
+                            .map_or_else(
+                                || shell.core().week_of(today).first().weekday(),
+                                jiff::civil::Date::weekday,
+                            ),
+                    )),
                     (_, None) => {}
                 }
                 right.push(
@@ -1545,7 +1561,8 @@ fn week_card(week: &[myos_app::training::MuscleLoad]) -> Element {
 fn plan_grid(grid: &myos_app::pro::PlanGrid, today: jiff::civil::Date) -> Element {
     use myos_app::pro::DayMark;
     let palette = ui::use_theme().palette;
-    let monday = myos_core::volume::DaySpan::iso_week(today).first();
+    // The columns run the client's week.
+    let monday = myos_core::volume::DaySpan::week_of(today, grid.week_start).first();
     let weeks = grid.weeks.len();
     let rows = grid.weeks.iter().enumerate().map(|(at, week)| {
         let back = weeks - 1 - at;
@@ -1672,10 +1689,15 @@ fn plan_grid(grid: &myos_app::pro::PlanGrid, today: jiff::civil::Date) -> Elemen
     card.into_element()
 }
 
-/// The last four weeks, a cell per day: trained ("Hecho") or not.
-fn session_grid(sessions: &[myos_app::training::SessionCard], today: jiff::civil::Date) -> Element {
+/// The last four weeks (from `start`, the client's first day), a cell per
+/// day: trained ("Hecho") or not.
+fn session_grid(
+    sessions: &[myos_app::training::SessionCard],
+    today: jiff::civil::Date,
+    start: jiff::civil::Weekday,
+) -> Element {
     let palette = ui::use_theme().palette;
-    let monday = myos_core::volume::DaySpan::iso_week(today).first();
+    let monday = myos_core::volume::DaySpan::week_of(today, start).first();
     let mut weeks = Vec::new();
     for back in (0..4_i64).rev() {
         let start = monday

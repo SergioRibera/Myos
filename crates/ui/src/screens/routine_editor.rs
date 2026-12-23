@@ -501,11 +501,12 @@ impl Component for EditorContent {
     }
 }
 
-/// The weekdays the shown day is planned for: a chip each, Monday first.
-/// Pressing one toggles it on the day shown when pressed.
-fn weekday_picker(day: &RoutineDay, mut nav: State<Nav>) -> Element {
-    let chips: Vec<Element> = (0..7_i8)
-        .filter_map(|offset| jiff::civil::Weekday::from_monday_zero_offset(offset).ok())
+/// The weekdays the shown day is planned for: a chip each, in the order the
+/// user's week runs (`start` first). Pressing one toggles it on the day
+/// shown when pressed.
+fn weekday_picker(day: &RoutineDay, mut nav: State<Nav>, start: jiff::civil::Weekday) -> Element {
+    let chips: Vec<Element> = crate::format::week_days(start)
+        .into_iter()
         .map(|weekday| {
             let on = day.weekdays.contains(weekday);
             ui::Chip::new(crate::format::short_weekday(weekday))
@@ -604,7 +605,14 @@ fn day_section(
                 )
                 .into_element(),
         ];
-    out.push(weekday_picker(day, nav));
+    out.push(weekday_picker(
+        day,
+        nav,
+        crate::context::use_shell()
+            .core()
+            .week_start()
+            .unwrap_or(jiff::civil::Weekday::Monday),
+    ));
     if problems.contains(&RoutineProblem::EmptyDay(id)) {
         out.push(problem_banner(common::t("routine-day-empty")));
     }

@@ -270,6 +270,12 @@ impl Component for LanguageSection {
                 .and_then(|view| view.preferences.locale.clone())
         });
         let chosen = chosen.read().clone();
+        let week_start = use_data(|core| {
+            core.settings()
+                .view()
+                .data()
+                .and_then(|view| view.preferences.week_start)
+        });
         let languages = crate::catalog().languages();
         let mut rows = vec![{
             let shell = shell.clone();
@@ -292,8 +298,38 @@ impl Component for LanguageSection {
         }
         let mut children = group("settings-language-choose", rows);
         children.push(note(common::t("settings-language-note")));
+        children.extend(week_start_rows(&shell, *week_start.read()));
         framed(self.0, Section::Language, children)
     }
+}
+
+/// "Primer día de la semana": the region's (named), or Monday, Sunday or
+/// Saturday (the first days in use around the world), synced.
+fn week_start_rows(shell: &crate::context::Shell, chosen: Option<Weekday>) -> Vec<Element> {
+    let region = crate::format::region_week_start();
+    let name = |day: Weekday| crate::format::capitalized(&crate::format::weekday_long(day));
+    let mut rows = vec![{
+        let shell = shell.clone();
+        ui::ListRow::new(common::t("settings-week-start-region"))
+            .subtitle(name(region))
+            .trailing(ui::Trailing::Check(chosen.is_none()))
+            .on_press(move || {
+                change_preferences(&shell, |preferences| preferences.week_start = None);
+            })
+    }];
+    for day in [Weekday::Monday, Weekday::Sunday, Weekday::Saturday] {
+        let shell = shell.clone();
+        rows.push(
+            ui::ListRow::new(name(day))
+                .trailing(ui::Trailing::Check(chosen == Some(day)))
+                .on_press(move || {
+                    change_preferences(&shell, |preferences| preferences.week_start = Some(day));
+                }),
+        );
+    }
+    let mut children = group("settings-week-start", rows);
+    children.push(note(common::t("settings-week-start-note")));
+    children
 }
 
 /// Keep the language choice and switch the interface to it.
@@ -482,16 +518,6 @@ pub fn kind_name(kind: ReminderKind) -> String {
     })
 }
 
-const WEEK: [Weekday; 7] = [
-    Weekday::Monday,
-    Weekday::Tuesday,
-    Weekday::Wednesday,
-    Weekday::Thursday,
-    Weekday::Friday,
-    Weekday::Saturday,
-    Weekday::Sunday,
-];
-
 /// The short name of a weekday (`lun`).
 fn weekday_short(day: Weekday) -> String {
     let date = jiff::civil::date(2026, 11, 16)
@@ -514,7 +540,7 @@ pub fn schedule_text(schedule: &Schedule) -> String {
         ),
         Schedule::Weekly { days, at } => t!(
             "settings-schedule-weekly",
-            days = WEEK
+            days = crate::format::user_week_days()
                 .iter()
                 .filter(|day| days.contains(day))
                 .map(|day| weekday_short(*day))
@@ -686,10 +712,24 @@ impl Component for NotificationsSection {
                 .map(|view| view.preferences.clone())
         });
         let current = preferences.read().clone().unwrap_or_default();
-        let notice = |kind: NotificationKind, title: &str, detail: &str| {
+        // On the first and last days of the user's week.
+        let [suggestions_at, summary_at] = myos_app::reminders::weekly_notices(
+            shell
+                .core()
+                .week_start()
+                .unwrap_or(jiff::civil::Weekday::Monday),
+        );
+        let when = |(day, hour): (Weekday, i8)| {
+            t!(
+                "settings-weekly-when",
+                day = crate::format::capitalized(&crate::format::weekday_long(day)),
+                time = crate::format::time_of_day(u16::try_from(hour).unwrap_or(0) * 60)
+            )
+        };
+        let notice = |kind: NotificationKind, title: &str, detail: String| {
             let notice_shell = shell.clone();
             ui::ListRow::new(common::t(title))
-                .subtitle(common::t(detail))
+                .subtitle(detail)
                 .trailing(ui::Trailing::Switch(current.notifications.contains(kind)))
                 .on_press(move || {
                     change_preferences(&notice_shell, |preferences| {
@@ -708,12 +748,12 @@ impl Component for NotificationsSection {
                 notice(
                     NotificationKind::Suggestions,
                     "settings-weekly-suggestions",
-                    "settings-weekly-suggestions-when",
+                    when(suggestions_at),
                 ),
                 notice(
                     NotificationKind::WeeklySummary,
                     "settings-weekly-summary",
-                    "settings-weekly-summary-when",
+                    when(summary_at),
                 ),
             ],
         ));
@@ -945,8 +985,7 @@ impl Component for ReminderSheet {
                         .horizontal()
                         .content(Content::wrap_spacing(ui::Space::SM))
                         .spacing(ui::Space::SM)
-                        .children(WEEK.iter().map(|day| {
-                            let day = *day;
+                        .children(crate::format::user_week_days().into_iter().map(|day| {
                             let on = current.days.contains(&day);
                             ui::Chip::new(weekday_short(day))
                                 .kind(if on {

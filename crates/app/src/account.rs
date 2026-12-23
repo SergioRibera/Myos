@@ -215,7 +215,7 @@ pub(crate) fn compute_summary(
     store: &mut myos_store::Store,
     today: jiff::civil::Date,
 ) -> Result<PublishSummary, myos_store::Error> {
-    let week = DaySpan::iso_week(today);
+    let week = store.week_of(today)?;
     let catalog = store.catalog()?;
     store.refresh_derived(&catalog, catalog.version)?;
     let first = today
@@ -250,7 +250,7 @@ pub(crate) fn compute_summary(
         }
     }
     alerts.truncate(myos_api::summary::ALERTS_MAX);
-    // Eight ISO weeks, oldest first: the best routine's adherence (the
+    // Eight of the user's weeks, oldest first: the best routine's adherence (the
     // panel shows four and compares them with the four before).
     let weeks = i64::try_from(myos_api::summary::WEEKS_MAX).unwrap_or(8);
     let mut adherence_weeks = Vec::with_capacity(myos_api::summary::WEEKS_MAX);
@@ -258,7 +258,7 @@ pub(crate) fn compute_summary(
         let day = today
             .checked_sub(jiff::Span::new().weeks(back))
             .unwrap_or(today);
-        let span = DaySpan::iso_week(day);
+        let span = store.week_of(day)?;
         let mut best: Option<u32> = None;
         for routine in store.routines()? {
             let version = store.routine(routine.id)?.version;
@@ -297,6 +297,7 @@ pub(crate) fn compute_summary(
         .unwrap_or_default();
     Ok(PublishSummary {
         last_session_day: last.and_then(day_number),
+        week_first_day: day_number(week.first()),
         week_adherence_bp: adherence,
         alerts,
         goal,

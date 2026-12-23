@@ -899,6 +899,7 @@ impl Component for DayPicker {
         let shown = self.0;
         let picker = crate::format::cldr(today).map(|cldr_today| {
             ui::DatePicker::new(crate::format::cldr(shown), cldr_today)
+                .first_day(crate::format::calendar_first_day())
                 .max(cldr_today)
                 .on_select(move |date: istmo_i18n::Date| {
                     let Some(day) = crate::format::civil(date) else {

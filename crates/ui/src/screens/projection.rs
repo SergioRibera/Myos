@@ -591,6 +591,7 @@ impl Component for WeightGoalSheet {
             .flatten()
             .map(|cldr_today| {
                 ui::DatePicker::new(by().and_then(crate::format::cldr), cldr_today)
+                    .first_day(crate::format::calendar_first_day())
                     .min(cldr_today)
                     .on_select(move |date: istmo_i18n::Date| {
                         by.set(crate::format::civil(date));

@@ -142,6 +142,7 @@ pub(crate) const TABLES: &[TableSpec] = &[
             "unit_length",
             "unit_swim",
             "effort_deload",
+            "week_start",
         ],
         members: None,
         per_field: true,

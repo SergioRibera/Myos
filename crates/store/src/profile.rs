@@ -225,7 +225,7 @@ impl Store {
             Option<i64>,
             bool,
             Habits,
-            Option<bool>,
+            (Option<bool>, Option<i8>),
         );
         let read: Option<Columns> = self
             .conn()
@@ -233,7 +233,7 @@ impl Store {
                 "SELECT theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
                         unit_length, unit_swim,
                         locale, notifications, gym_mode, train_modalities, train_days,
-                        effort_deload
+                        effort_deload, week_start
                  FROM preferences WHERE id = ?1 AND deleted_at IS NULL",
                 [ids::PREFERENCES.as_bytes().as_slice()],
                 |row| {
@@ -247,14 +247,21 @@ impl Store {
                         row.get(9)?,
                         row.get(10)?,
                         (row.get(11)?, row.get(12)?),
-                        row.get(13)?,
+                        (row.get(13)?, row.get(14)?),
                     ))
                 },
             )
             .optional()?;
         Ok(read.map_or_else(
             Preferences::default,
-            |(codes, locale, notifications, gym_mode, (modalities, days), effort_deload)| {
+            |(
+                codes,
+                locale,
+                notifications,
+                gym_mode,
+                (modalities, days),
+                (effort_deload, week_start),
+            )| {
                 let distance_unit: DistanceUnit = decode_code(codes[2]).unwrap_or_default();
                 Preferences {
                     theme: decode_code(codes[0]).unwrap_or_default(),
@@ -277,9 +284,31 @@ impl Store {
                     gym_mode,
                     habits: decode_habits(modalities, days),
                     effort_deload: effort_deload.unwrap_or(true),
+                    week_start: week_start
+                        .and_then(|iso| jiff::civil::Weekday::from_monday_one_offset(iso).ok()),
                 }
             },
         ))
+    }
+
+    /// The region's first day of the week (the system's formats), used
+    /// while the user has chosen none.
+    pub const fn set_region_week_start(&mut self, start: jiff::civil::Weekday) {
+        self.region_week_start = start;
+    }
+
+    /// The day the user's weeks start on: the one chosen, else the
+    /// region's.
+    pub fn week_start(&self) -> Result<jiff::civil::Weekday, Error> {
+        Ok(self
+            .preferences()?
+            .week_start
+            .unwrap_or(self.region_week_start))
+    }
+
+    /// The user's week containing `day`.
+    pub fn week_of(&self, day: jiff::civil::Date) -> Result<myos_core::volume::DaySpan, Error> {
+        Ok(myos_core::volume::DaySpan::week_of(day, self.week_start()?))
     }
 
     /// Replace the preferences.
@@ -301,9 +330,10 @@ impl Store {
                 "INSERT INTO preferences
                    (id, theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
                     locale, hlc, node, local_seq, notifications, gym_mode,
-                    train_modalities, train_days, unit_length, unit_swim, effort_deload)
+                    train_modalities, train_days, unit_length, unit_swim, effort_deload,
+                    week_start)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                         ?16, ?17, ?18)
+                         ?16, ?17, ?18, ?19)
                  ON CONFLICT (id) DO UPDATE SET
                    theme = excluded.theme, unit_mass = excluded.unit_mass,
                    unit_distance = excluded.unit_distance, unit_energy = excluded.unit_energy,
@@ -313,7 +343,7 @@ impl Store {
                    gym_mode = excluded.gym_mode, train_modalities = excluded.train_modalities,
                    train_days = excluded.train_days, unit_length = excluded.unit_length,
                    unit_swim = excluded.unit_swim, effort_deload = excluded.effort_deload,
-                   deleted_at = NULL",
+                   week_start = excluded.week_start, deleted_at = NULL",
                 params![
                     id.as_bytes().as_slice(),
                     preferences.theme.code(),
@@ -335,6 +365,9 @@ impl Store {
                     preferences.length_unit.code(),
                     preferences.swim_unit.code(),
                     preferences.effort_deload,
+                    preferences
+                        .week_start
+                        .map(jiff::civil::Weekday::to_monday_one_offset),
                 ],
             )?;
             sync::enqueue(tx, Entity::Preferences, id, op, stamp)

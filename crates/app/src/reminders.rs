@@ -27,11 +27,21 @@ const HORIZON_DAYS: i64 = 14;
 const PREFIX: &str = "reminder:";
 /// Prefix of the weekly notifications' ids.
 const WEEKLY: &str = "weekly:";
-/// When the week's suggestions are announced: Monday morning, the first
-/// morning after the analysed week ended (A3's "Lunes a la mañana").
-const SUGGESTIONS_AT: (jiff::civil::Weekday, i8) = (jiff::civil::Weekday::Monday, 8);
-/// When the week's summary is announced (A3's "Domingo 20:00").
-const SUMMARY_AT: (jiff::civil::Weekday, i8) = (jiff::civil::Weekday::Sunday, 20);
+/// Hour the week's suggestions are announced, on the first day of the
+/// user's week: the first morning after the analysed week ended (A3's
+/// "Lunes a la mañana" for weeks from Monday).
+pub const SUGGESTIONS_HOUR: i8 = 8;
+/// Hour the week's summary is announced, on the last day of the user's
+/// week (A3's "Domingo 20:00" for weeks from Monday).
+pub const SUMMARY_HOUR: i8 = 20;
+
+/// When the weekly notices go out for weeks starting on `start`: the
+/// suggestions the first morning of the week, the summary the last
+/// evening.
+#[must_use]
+pub fn weekly_notices(start: jiff::civil::Weekday) -> [(jiff::civil::Weekday, i8); 2] {
+    [(start, SUGGESTIONS_HOUR), (start.previous(), SUMMARY_HOUR)]
+}
 /// How long after a session started gym mode keeps everything but the rest
 /// timer quiet (a session ends earlier as a rule; ending it schedules what
 /// is left again at once).
@@ -171,7 +181,7 @@ impl<B: Backend> Reminders<B> {
         let live_since = now
             .checked_sub(jiff::SignedDuration::from_hours(12))
             .unwrap_or(now);
-        let (reminders, period, preferences, live) =
+        let (reminders, period, preferences, live, week_start) =
             self.core.db.read("read reminders", |store| {
                 let period = if store.cycle_unavailable()?.is_none() {
                     match store.cycle_outlook(today)? {
@@ -186,6 +196,7 @@ impl<B: Backend> Reminders<B> {
                     period,
                     store.preferences()?,
                     store.live_session(live_since)?,
+                    store.week_start()?,
                 ))
             })?;
         // Gym mode: quiet until this instant.
@@ -210,16 +221,17 @@ impl<B: Backend> Reminders<B> {
                 }
             }
         }
+        let [suggestions_at, summary_at] = weekly_notices(week_start);
         for (kind, topic, (weekday, hour)) in [
             (
                 NotificationKind::Suggestions,
                 Topic::WeeklySuggestions,
-                SUGGESTIONS_AT,
+                suggestions_at,
             ),
             (
                 NotificationKind::WeeklySummary,
                 Topic::WeeklySummary,
-                SUMMARY_AT,
+                summary_at,
             ),
         ] {
             if !allowed(kind) {

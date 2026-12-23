@@ -53,6 +53,7 @@ pub mod wellbeing;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use myos_api::auth::DeviceInfo;
+use myos_core::volume::DaySpan;
 use myos_store::Store;
 
 pub use auth::{AccountView, AuthState, Session, SignInStep};
@@ -153,6 +154,12 @@ impl<B: Backend> Core<B> {
             store.refresh_derived(&catalog, catalog.version)?;
             Ok(catalog)
         })
+    }
+
+    /// The day the user's weeks start on.
+    pub(crate) fn week_start(&self) -> Result<jiff::civil::Weekday, AppError> {
+        self.db
+            .read("read the week's first day", myos_store::Store::week_start)
     }
 
     pub(crate) fn language(&self) -> String {
@@ -417,6 +424,31 @@ impl<B: Backend> App<B> {
         self.core.db.touched();
         // Notification texts come in the interface language.
         push::refresh(&self.core);
+    }
+
+    /// The region's first day of the week (istmo-i18n's formats, from the
+    /// system): weeks start on it while the user has chosen none in the
+    /// preferences.
+    pub fn set_region_week_start(&self, start: jiff::civil::Weekday) {
+        self.core.db.set_region_week_start(start);
+    }
+
+    /// The day the user's weeks start on (the preference, else the
+    /// region's).
+    pub fn week_start(&self) -> Result<jiff::civil::Weekday, AppError> {
+        self.core.week_start()
+    }
+
+    /// The user's week containing `day` (weeks from Monday while the
+    /// database cannot be read: the screens report that).
+    #[must_use]
+    pub fn week_of(&self, day: jiff::civil::Date) -> DaySpan {
+        DaySpan::week_of(
+            day,
+            self.core
+                .week_start()
+                .unwrap_or(jiff::civil::Weekday::Monday),
+        )
     }
 
     /// The app moved to the foreground: sync now and keep syncing.

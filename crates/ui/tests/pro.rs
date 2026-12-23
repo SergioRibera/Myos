@@ -95,6 +95,7 @@ fn entry(client: u128, name: &str, ended: bool, summary: Option<ClientSummary>) 
 
 fn sofia_summary() -> ClientSummary {
     ClientSummary {
+        week_first_day: None,
         client_id: uuid::Uuid::from_u128(SOFIA),
         last_session_day: Some(20_774),
         week_adherence_bp: Some(8_500),

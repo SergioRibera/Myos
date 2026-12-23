@@ -809,6 +809,22 @@ fn with_mirror<B: Backend, T>(
     }
     let result = match mirrors.get_mut(&client) {
         Some(mirror) => {
+            // The client's weeks start where their summary says; without one
+            // the professional's own week stands in.
+            let start = entry
+                .summary
+                .as_ref()
+                .and_then(|summary| summary.week_first_day)
+                .and_then(|day| {
+                    jiff::civil::date(1970, 1, 1)
+                        .checked_add(jiff::Span::new().days(i64::from(day)))
+                        .ok()
+                })
+                .map(jiff::civil::Date::weekday);
+            match start.map_or_else(|| core.week_start(), Ok) {
+                Ok(start) => mirror.store.set_region_week_start(start),
+                Err(error) => log::warn!("client week start unknown: {error}"),
+            }
             pull(core, client, &mut mirror.store).and_then(|()| read(&mut mirror.store, &entry))
         }
         None => Err(AppError::Invalid {

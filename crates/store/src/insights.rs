@@ -231,7 +231,7 @@ fn weeks_back(span: DaySpan, weeks: i64) -> Result<DaySpan, Error> {
         .first()
         .checked_sub((weeks * 7).days())
         .map_err(|_| Error::OutOfRange("week"))?;
-    Ok(DaySpan::iso_week(first))
+    Ok(DaySpan::week_of(first, span.first().weekday()))
 }
 
 /// UTC day of `at`.
@@ -394,7 +394,7 @@ impl Store {
         today: Date,
         catalog: &(impl ExerciseLookup + ?Sized),
     ) -> Result<Analysis, Error> {
-        let span = DaySpan::iso_week(day);
+        let span = self.week_of(day)?;
         let week = self
             .cached_week(span.first())?
             .unwrap_or_else(|| empty_report(span));
@@ -699,7 +699,7 @@ impl Store {
         now: Timestamp,
         today: Date,
     ) -> Result<Vec<OpenSuggestion>, Error> {
-        let current = day_number(DaySpan::iso_week(today).first())?;
+        let current = day_number(self.week_of(today)?.first())?;
         let since = now
             .checked_sub(SignedDuration::from_hours((OPEN_DAYS + 21) * 24))
             .unwrap_or(Timestamp::UNIX_EPOCH);
@@ -738,7 +738,8 @@ impl Store {
             // Cycle-derived capacity never reaches stored rows: it applies
             // here, on the device, over what the check-ins did.
             if Rule::from_code(suggestion.rule).is_some_and(Rule::counts_capacity) {
-                let span = DaySpan::iso_week(context.week);
+                // The week as it was evaluated (its start day then).
+                let span = DaySpan::week_of(context.week, context.week.weekday());
                 let days = match capacity.entry(span.first()) {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::btree_map::Entry::Vacant(entry) => {
@@ -969,7 +970,7 @@ impl Store {
         tz_offset_min: i16,
     ) -> Result<Vec<u8>, Error> {
         let day = local_day(at, tz_offset_min)?;
-        let span = DaySpan::iso_week(day);
+        let span = self.week_of(day)?;
         let mut record = Tlv::default();
         record.put_int(CONTEXT_WEEK, day_number(span.first())?);
         if let Some(period) = self.goal_on(day)? {

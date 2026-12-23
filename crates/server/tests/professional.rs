@@ -345,6 +345,8 @@ fn summaries_show_only_granted_parts_and_expired_grants_stop() {
     };
     client
         .publish_summary(&PublishSummary {
+            // The first day of the client's current week.
+            week_first_day: Some(20_396),
             goal: None,
             adherence_weeks: Vec::new(),
             map: Vec::new(),
@@ -395,6 +397,7 @@ fn summaries_show_only_granted_parts_and_expired_grants_stop() {
         .unwrap();
     let summary = coach.pro_client_summary(client_id).unwrap();
     assert_eq!(summary.last_session_day, Some(20_400));
+    assert_eq!(summary.week_first_day, Some(20_396), "the client's week");
     let kinds: Vec<AlertKind> = summary.alerts.iter().map(|alert| alert.kind).collect();
     assert_eq!(kinds, [AlertKind::NoTraining, AlertKind::WeightOffTrack]);
     assert_eq!(coach.pro_alerts().unwrap().len(), 1);
@@ -984,6 +987,7 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
     // The richer summary reaches the coach under the training grant.
     client
         .publish_summary(&PublishSummary {
+            week_first_day: None,
             last_session_day: Some(20_400),
             week_adherence_bp: Some(8_100),
             alerts: vec![

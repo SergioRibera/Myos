@@ -97,7 +97,8 @@ impl Component for SnoozeSheet {
         let picker = (picking()).then(|| {
             let tomorrow = today.tomorrow().unwrap_or(today);
             crate::format::cldr(today).map(|limit| {
-                let mut picker = ui::DatePicker::new(crate::format::cldr(tomorrow), limit);
+                let mut picker = ui::DatePicker::new(crate::format::cldr(tomorrow), limit)
+                    .first_day(crate::format::calendar_first_day());
                 if let Some(min) = crate::format::cldr(tomorrow) {
                     picker = picker.min(min);
                 }

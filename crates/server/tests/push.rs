@@ -245,6 +245,7 @@ fn routine(title: &str, deliver_at_ms: Option<i64>) -> CreateDelivery {
 
 fn summary(alerts: Vec<AlertKind>) -> PublishSummary {
     PublishSummary {
+        week_first_day: None,
         goal: None,
         adherence_weeks: Vec::new(),
         map: Vec::new(),

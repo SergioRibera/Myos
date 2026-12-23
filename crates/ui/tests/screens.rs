@@ -1862,7 +1862,7 @@ fn import_states() {
 }
 
 /// Row pitches drawn now: from the sidebar's "Today" to "Map", and from
-/// DB7's index "Language" to "Units".
+/// DB7's index "Language and region" to "Units".
 fn desk_row_heights(test: &TestingRunner) -> (f32, f32) {
     let top = |label: &str| {
         test.query(&freya_testing::find::text(label))
@@ -1873,7 +1873,10 @@ fn desk_row_heights(test: &TestingRunner) -> (f32, f32) {
                 |node| node.layout().area.min_y(),
             )
     };
-    (top("Map") - top("Today"), top("Units") - top("Language"))
+    (
+        top("Map") - top("Today"),
+        top("Units") - top("Language and region"),
+    )
 }
 
 #[test]
@@ -1968,4 +1971,43 @@ fn search_and_shortcuts_sheets() {
         "search-failed",
         &with_sheet(Tab::Today, Sheet::Search),
     );
+}
+
+#[test]
+fn settings_week_start_moves_the_weekly_notices() {
+    let trained = start("settings-week-start", Seed::Trained, Theme::Dark);
+    let settings = trained.core.settings();
+    let mut preferences = settings
+        .view()
+        .data()
+        .expect("preferences")
+        .preferences
+        .clone();
+    preferences.week_start = Some(jiff::civil::Weekday::Sunday);
+    settings.set_preferences(&preferences).expect("saved");
+    draw(
+        &trained,
+        "settings-language-week-sunday",
+        &settings_at(Some(Section::Language)),
+    );
+    let mut test = support::window(
+        &trained,
+        settings_at(Some(Section::Notifications)),
+        support::phone(1.),
+        (390., 1400.),
+    );
+    test.poll_n(std::time::Duration::from_millis(16), 8);
+    test.sync_and_update();
+    let texts = test.find_many(|node, _| node.text());
+    assert!(
+        texts.iter().any(|text| text.starts_with("Sunday at 8:00")),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.starts_with("Saturday at 8:00")),
+        "{texts:?}"
+    );
+    check(&mut test, "settings-notifications-week-sunday");
 }

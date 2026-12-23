@@ -728,7 +728,7 @@ fn weekly_notices_and_gym_mode_are_switched_in_a3() {
             .contains(NotificationKind::WeeklySummary)
     );
     assert!(!preferences().gym_mode);
-    expect(&test, "Monday at 8:00", "the suggestions' time");
+    expect(&test, "Monday at 8:00\u{202f}AM", "the suggestions' time");
     press(&mut test, "Weekly summary");
     assert!(
         !preferences()

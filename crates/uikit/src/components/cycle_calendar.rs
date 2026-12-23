@@ -51,9 +51,18 @@ pub struct CycleCalendar {
     days: Vec<(Date, CycleDayKind)>,
     logged: Vec<Date>,
     on_select: Option<EventHandler<Date>>,
+    /// The column the weeks start in; `None`: the formats' first day.
+    first_day: Option<istmo_i18n::Weekday>,
 }
 
 impl CycleCalendar {
+    /// Start the weeks on `day` (the user's choice over the region's).
+    #[must_use]
+    pub const fn first_day(mut self, day: istmo_i18n::Weekday) -> Self {
+        self.first_day = Some(day);
+        self
+    }
+
     /// The month of `selected` (or `today`).
     #[must_use]
     pub const fn new(selected: Option<Date>, today: Date) -> Self {
@@ -64,6 +73,7 @@ impl CycleCalendar {
             days: Vec::new(),
             logged: Vec::new(),
             on_select: None,
+            first_day: None,
         }
     }
 
@@ -110,7 +120,9 @@ impl Component for CycleCalendar {
         let mut shown = use_state(|| (anchor.year(), anchor.month()));
         let (year, month) = *shown.read();
         let formatter = I18n::global().formatter();
-        let first = formatter.first_day_of_week();
+        let first = self
+            .first_day
+            .unwrap_or_else(|| formatter.first_day_of_week());
         let title = format!(
             "{} {year}",
             formatter

@@ -438,9 +438,17 @@ impl<B: Backend> Settings<B> {
 
     /// Save the preferences; the app language follows `locale` when set.
     pub fn set_preferences(&self, preferences: &Preferences) -> Result<(), AppError> {
+        let week_start = self.core.week_start()?;
         self.core.db.write("save preferences", |store| {
             store.set_preferences(preferences)
         })?;
+        // The weekly notices move with the week's first day.
+        if self.core.week_start()? != week_start
+            && let Err(error) =
+                crate::reminders::Reminders::new(Arc::clone(&self.core)).reschedule()
+        {
+            log::warn!("weekly notices not moved: {error}");
+        }
         // The notification switches decide what the server pushes.
         crate::push::refresh(&self.core);
         Ok(())

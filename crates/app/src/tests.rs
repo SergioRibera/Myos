@@ -2751,3 +2751,85 @@ fn push_says_why_it_cannot_register() {
     assert_eq!(harness.app.push().state().get(), PushState::Registered);
     assert_eq!(harness.server.lock().unwrap().push_targets.len(), 1);
 }
+
+#[test]
+fn weekly_notices_and_the_summary_follow_the_weeks_first_day() {
+    use crate::platform::Topic;
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let reminders = harness.app.reminders();
+    reminders.reschedule().unwrap();
+    let weekly = |topic| {
+        harness
+            .notifier
+            .scheduled
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| n.topic == topic)
+            .map(|n| n.at)
+            .collect::<Vec<_>>()
+    };
+    let offset = harness.app.offset_min();
+    let local = |day: jiff::civil::Date, hour: i8| {
+        jiff::tz::Offset::from_seconds(i32::from(offset) * 60)
+            .unwrap()
+            .to_timestamp(day.at(hour, 0, 0, 0))
+            .unwrap()
+    };
+    // Wednesday 2027-03-03, weeks from Monday (the region's here).
+    assert_eq!(
+        harness.app.week_of(harness.app.today()).first(),
+        jiff::civil::date(2027, 3, 1)
+    );
+    assert_eq!(
+        harness.app.account().summary().unwrap().week_first_day,
+        Some(day_number(jiff::civil::date(2027, 3, 1)))
+    );
+    // Weeks from Sunday: the suggestions on Sundays at 8:00, the summary on
+    // Saturdays at 20:00, moved as soon as the preference changes.
+    let settings = harness.app.settings();
+    let mut preferences = settings.view().data().unwrap().preferences.clone();
+    preferences.week_start = Some(jiff::civil::Weekday::Sunday);
+    settings.set_preferences(&preferences).unwrap();
+    assert_eq!(
+        weekly(Topic::WeeklySuggestions),
+        [
+            local(jiff::civil::date(2027, 3, 7), 8),
+            local(jiff::civil::date(2027, 3, 14), 8)
+        ]
+    );
+    assert_eq!(
+        weekly(Topic::WeeklySummary),
+        [
+            local(jiff::civil::date(2027, 3, 6), 20),
+            local(jiff::civil::date(2027, 3, 13), 20)
+        ]
+    );
+    assert_eq!(
+        harness.app.week_of(harness.app.today()).first(),
+        jiff::civil::date(2027, 2, 28)
+    );
+    assert_eq!(
+        harness.app.account().summary().unwrap().week_first_day,
+        Some(day_number(jiff::civil::date(2027, 2, 28)))
+    );
+    // Following a region whose weeks start on Saturday.
+    preferences.week_start = None;
+    settings.set_preferences(&preferences).unwrap();
+    harness
+        .app
+        .set_region_week_start(jiff::civil::Weekday::Saturday);
+    assert_eq!(
+        harness.app.week_start().unwrap(),
+        jiff::civil::Weekday::Saturday
+    );
+    assert_eq!(
+        harness.app.week_of(harness.app.today()).first(),
+        jiff::civil::date(2027, 2, 27)
+    );
+}
+
+fn day_number(day: jiff::civil::Date) -> i32 {
+    (day - jiff::civil::date(1970, 1, 1)).get_days()
+}

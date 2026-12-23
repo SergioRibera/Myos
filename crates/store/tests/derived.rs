@@ -471,3 +471,100 @@ fn average_heart_rate_follows_the_profile() {
     );
     assert!(!store.refresh_derived(&exercises, 1).unwrap().full);
 }
+
+#[test]
+fn weeks_follow_the_chosen_first_day_and_changing_it_rebuilds_them() {
+    use jiff::civil::Weekday;
+    use myos_core::profile::Preferences;
+    let mut store = store();
+    let bench = catalog_bench();
+    let exercises = catalog(std::slice::from_ref(&bench));
+    // Saturday 14, Sunday 15 and Monday 16 November 2026.
+    train(&mut store, date(2026, 11, 14), bench.id, 60.0, 10);
+    train(&mut store, date(2026, 11, 15), bench.id, 60.0, 10);
+    train(&mut store, date(2026, 11, 16), bench.id, 60.0, 10);
+    let wednesday = date(2026, 11, 18);
+
+    // The region's start (Monday here): the week of the 18th holds Monday.
+    assert_eq!(store.week_start().unwrap(), Weekday::Monday);
+    assert!(store.refresh_derived(&exercises, 1).unwrap().full);
+    let monday = store.cached_week(wednesday).unwrap().unwrap();
+    assert_eq!(monday.counted_sets, 1);
+    assert_eq!(
+        store.week_of(wednesday).unwrap().first(),
+        date(2026, 11, 16)
+    );
+    assert_eq!(
+        store
+            .cached_week(date(2026, 11, 15))
+            .unwrap()
+            .unwrap()
+            .counted_sets,
+        2,
+        "Saturday and Sunday close the week before"
+    );
+
+    // The user starts weeks on Sunday: the same history, shifted weeks.
+    store
+        .set_preferences(&Preferences {
+            week_start: Some(Weekday::Sunday),
+            ..Preferences::default()
+        })
+        .unwrap();
+    assert_eq!(
+        store.preferences().unwrap().week_start,
+        Some(Weekday::Sunday)
+    );
+    let stats = store.refresh_derived(&exercises, 1).unwrap();
+    assert!(stats.full, "another first day rebuilds every week");
+    let sunday = store.cached_week(wednesday).unwrap().unwrap();
+    assert_eq!(sunday.counted_sets, 2, "Sunday and Monday");
+    assert_eq!(
+        store.week_of(wednesday).unwrap().first(),
+        date(2026, 11, 15)
+    );
+    assert_eq!(
+        store
+            .cached_week(date(2026, 11, 14))
+            .unwrap()
+            .unwrap()
+            .counted_sets,
+        1,
+        "Saturday closes the week before"
+    );
+    // Totals do not change: the sets are grouped differently.
+    let total = |store: &Store, days: [Date; 2]| -> u32 {
+        days.iter()
+            .map(|day| {
+                store
+                    .cached_week(*day)
+                    .unwrap()
+                    .map_or(0, |week| week.counted_sets)
+            })
+            .sum()
+    };
+    assert_eq!(total(&store, [date(2026, 11, 14), wednesday]), 3);
+    // Nothing else changed: nothing to do.
+    assert_eq!(
+        store.refresh_derived(&exercises, 1).unwrap(),
+        myos_store::RefreshStats::default()
+    );
+
+    // Following the region again, with a region that starts on Saturday.
+    store.set_preferences(&Preferences::default()).unwrap();
+    store.set_region_week_start(Weekday::Saturday);
+    assert!(store.refresh_derived(&exercises, 1).unwrap().full);
+    assert_eq!(
+        store.cached_week(wednesday).unwrap().unwrap().counted_sets,
+        3,
+        "Saturday to Friday"
+    );
+    assert_eq!(
+        store
+            .analyze_week(wednesday, wednesday, &exercises)
+            .unwrap()
+            .week
+            .first(),
+        date(2026, 11, 14)
+    );
+}

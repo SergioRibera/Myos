@@ -377,6 +377,7 @@ impl Store {
     ) -> Result<RefreshStats, Error> {
         let model = LoadModel::default();
         let heart = self.profile()?.heart_rate();
+        let week_start = self.week_start()?;
         let conn = self.conn();
         let current: i64 =
             conn.query_row("SELECT local_seq FROM sync_state WHERE k = 1", [], |row| {
@@ -388,7 +389,10 @@ impl Store {
             || meta(conn, "model")? != Some(i64::from(model.code()))
             || meta(conn, "catalog")? != Some(i64::from(catalog_version))
             || meta(conn, "formula")? != Some(i64::from(FORMULA.code()))
-            || meta(conn, "heart")? != Some(heart_fingerprint(heart));
+            || meta(conn, "heart")? != Some(heart_fingerprint(heart))
+            // Weeks are keyed by their first day: another start day rebuilds
+            // every week.
+            || meta(conn, "week_start")? != Some(i64::from(week_start.to_monday_one_offset()));
         for (key, version) in versions {
             full |= meta(conn, key)? != Some(version);
         }
@@ -424,6 +428,7 @@ impl Store {
             ("catalog", i64::from(catalog_version)),
             ("formula", i64::from(FORMULA.code())),
             ("heart", heart_fingerprint(heart)),
+            ("week_start", i64::from(week_start.to_monday_one_offset())),
         ];
         meta.extend(versions);
         let records = self.compute_records(&layered)?;
@@ -545,7 +550,7 @@ impl Store {
             |row| row.get(0),
         )?;
         let last = last.unwrap_or(earliest).max(earliest);
-        let mut week = DaySpan::iso_week(day_from_number(earliest)?);
+        let mut week = self.week_of(day_from_number(earliest)?)?;
         let mut running = self.references_before(day_number(week.first())?, days, estimates)?;
         let mut weeks = Vec::new();
         loop {
@@ -571,7 +576,8 @@ impl Store {
             if day_number(next)? > last {
                 return Ok(weeks);
             }
-            week = DaySpan::iso_week(next);
+            // `next` starts the following week.
+            week = DaySpan::week_of(next, next.weekday());
         }
     }
 
@@ -674,7 +680,7 @@ impl Store {
         day: Date,
         catalog: &(impl ExerciseLookup + ?Sized),
     ) -> Result<Vec<(ExerciseId, VolumeReport)>, Error> {
-        let sessions = self.sessions_in(DaySpan::iso_week(day))?.sessions;
+        let sessions = self.sessions_in(self.week_of(day)?)?.sessions;
         let mut order: Vec<ExerciseId> = Vec::new();
         for set in sessions.iter().flat_map(|session| &session.sets) {
             if !order.contains(&set.exercise) {
@@ -691,7 +697,7 @@ impl Store {
             .collect()
     }
 
-    /// Volume one session added to its ISO week, measured as the cached
+    /// Volume one session added to its week, measured as the cached
     /// week measures it.
     pub fn session_volume(
         &self,
@@ -699,13 +705,13 @@ impl Store {
         day: Date,
         catalog: &(impl ExerciseLookup + ?Sized),
     ) -> Result<VolumeReport, Error> {
-        let sessions = self.sessions_in(DaySpan::iso_week(day))?.sessions;
+        let sessions = self.sessions_in(self.week_of(day)?)?.sessions;
         self.week_part(day, catalog, &sessions, |candidate, _| {
             candidate.id == session
         })
     }
 
-    /// Volume of the sets of `sessions` (one ISO week) that `keep` keeps.
+    /// Volume of the sets of `sessions` (one of the user's weeks) that `keep` keeps.
     fn week_part(
         &self,
         day: Date,
@@ -713,7 +719,7 @@ impl Store {
         sessions: &[Session],
         keep: impl Fn(&Session, &SetRecord) -> bool,
     ) -> Result<VolumeReport, Error> {
-        let span = DaySpan::iso_week(day);
+        let span = self.week_of(day)?;
         let layered = Layered {
             catalog,
             custom: self
@@ -748,11 +754,11 @@ impl Store {
         ))
     }
 
-    /// Cached volume of the ISO week containing `day`; `None` when nothing
+    /// Cached volume of the user's week containing `day`; `None` when nothing
     /// was computed for it (no training logged up to then, or not refreshed).
     pub fn cached_week(&self, day: Date) -> Result<Option<VolumeReport>, Error> {
         let model = LoadModel::default();
-        let span = DaySpan::iso_week(day);
+        let span = self.week_of(day)?;
         let week_day = day_number(span.first())?;
         let summary = self
             .conn()

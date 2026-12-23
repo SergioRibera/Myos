@@ -49,7 +49,7 @@ pub struct NamedExercise {
 /// [`MuscleGroup`] (`myos_core::muscle`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GroupWeek {
-    /// The ISO week.
+    /// The user's week.
     pub week: DaySpan,
     /// Push muscles.
     pub push: f64,
@@ -110,7 +110,7 @@ pub struct SessionCard {
 /// The home screen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HomeView {
-    /// The ISO week shown.
+    /// The week shown (the user's).
     pub week: DaySpan,
     /// The week has ended (deficits are final).
     pub week_complete: bool,
@@ -404,7 +404,7 @@ impl<B: Backend> Training<B> {
         self.core.db.read("read home", |store| {
             let analysis = store.analyze_week(today, today, &catalog)?;
             let report = store.cached_week(today)?;
-            let week = DaySpan::iso_week(today);
+            let week = store.week_of(today)?;
             let recent_first = today
                 .checked_sub(jiff::Span::new().days(RECENT_DAYS))
                 .unwrap_or(today);
@@ -1078,7 +1078,7 @@ impl<B: Backend> Training<B> {
                 let volume = store
                     .cached_week(day)?
                     .map_or(0.0, |week| week.volume.get(muscle).total().get());
-                weeks.push((DaySpan::iso_week(day), volume));
+                weeks.push((store.week_of(day)?, volume));
             }
             let parts = store.week_by_exercise(today, &catalog)?;
             let ids: Vec<ExerciseId> = parts.iter().map(|(id, _)| *id).collect();
@@ -1105,7 +1105,7 @@ impl<B: Backend> Training<B> {
     }
 
     /// Set equivalents of each push / pull / legs group in each of the
-    /// last `weeks` ISO weeks, oldest first (D1's "Series por semana").
+    /// last `weeks` weeks (the user's), oldest first (D1's "Series por semana").
     #[must_use]
     pub fn group_weeks(&self, weeks: u8) -> Screen<Vec<GroupWeek>> {
         if let Err(error) = self.refresh_derived() {
@@ -1134,7 +1134,7 @@ impl<B: Backend> Training<B> {
                     }
                 }
                 out.push(GroupWeek {
-                    week: DaySpan::iso_week(day),
+                    week: store.week_of(day)?,
                     push: sets[0],
                     pull: sets[1],
                     legs: sets[2],
@@ -1304,7 +1304,7 @@ const LIBRARY_SEARCH_LIMIT: u32 = 200;
 /// The body map over a period.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MapView {
-    /// The days covered (whole ISO weeks, this one last).
+    /// The days covered (whole weeks of the user's, this one last).
     pub span: DaySpan,
     /// Weeks averaged.
     pub weeks: u8,
@@ -1318,7 +1318,7 @@ pub struct MapView {
 }
 
 impl<B: Backend> Training<B> {
-    /// The body map of the last `weeks` ISO weeks (1 = this week): mean
+    /// The body map of the last `weeks` weeks (1 = this week): mean
     /// weekly volume per muscle against the weekly ranges in force.
     #[must_use]
     pub fn map(&self, weeks: u8) -> Screen<MapView> {
@@ -1338,7 +1338,7 @@ impl<B: Backend> Training<B> {
                 let day = today
                     .checked_sub(jiff::Span::new().weeks(back))
                     .map_err(|_| myos_store::Error::OutOfRange("week"))?;
-                first = DaySpan::iso_week(day).first();
+                first = store.week_of(day)?.first();
                 if let Some(week) = store.cached_week(day)? {
                     counted += week.counted_sets;
                     for muscle in Muscle::ALL {
@@ -1375,14 +1375,14 @@ impl<B: Backend> Training<B> {
                 volume,
                 estimated: estimate,
                 ..VolumeReport::compute(
-                    DaySpan::iso_week(today),
+                    store.week_of(today)?,
                     myos_core::load::LoadModel::default(),
                     std::iter::empty(),
                     &catalog,
                     &myos_core::volume::NoReferences,
                 )
             };
-            let span = DaySpan::new(first, DaySpan::iso_week(today).last())
+            let span = DaySpan::new(first, store.week_of(today)?.last())
                 .ok_or(myos_store::Error::OutOfRange("span"))?;
             Ok(MapView {
                 span,

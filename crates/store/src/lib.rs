@@ -178,6 +178,9 @@ pub struct Store {
     conn: Connection,
     /// File of the main database; `None` in memory.
     path: Option<PathBuf>,
+    /// The region's first day of the week, for a user who chose none
+    /// ([`Store::week_start`]).
+    region_week_start: jiff::civil::Weekday,
 }
 
 impl Store {
@@ -253,7 +256,11 @@ impl Store {
             derived,
             derived_key.as_ref().map_or(key, KeySource::Raw),
         )?;
-        Ok(Self { conn, path: None })
+        Ok(Self {
+            conn,
+            path: None,
+            region_week_start: jiff::civil::Weekday::Monday,
+        })
     }
 
     fn init_sync_state(conn: &Connection) -> Result<(), Error> {

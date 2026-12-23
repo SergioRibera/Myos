@@ -346,7 +346,7 @@ impl Suggestion {
 /// being suggested twice, and what the dataset needs to read it later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FindingContext {
-    /// Monday of the evaluated week.
+    /// First day of the evaluated week (the user's week then).
     pub week: Date,
     /// What the finding is about.
     pub subject: Subject,

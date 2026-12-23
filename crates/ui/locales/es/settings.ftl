@@ -9,7 +9,7 @@ settings-group-data = Conexiones y datos
 settings-group-about = Acerca de
 settings-account = Cuenta
 settings-appearance = Apariencia
-settings-language = Idioma
+settings-language = Idioma y región
 settings-units = Unidades
 settings-notifications = Notificaciones
 settings-goal = Objetivo y nivel
@@ -109,6 +109,9 @@ settings-language-system-detail = El idioma de tu dispositivo, si Myos lo habla
 settings-language-en = English
 settings-language-es = Español
 settings-language-note = Los nombres de ejercicios y alimentos siguen al idioma cuando el catálogo los tiene en él.
+settings-week-start = Primer día de la semana
+settings-week-start-region = El de tu región
+settings-week-start-note = El mapa, los rangos, las sugerencias, los resúmenes y los calendarios usan esta semana. Tu historial no cambia: solo se agrupa distinto.
 
 ## A2 Unidades
 
@@ -527,9 +530,8 @@ settings-push-store-play = Google Play
 settings-push-store-fdroid = F-Droid
 settings-weekly = Avisos de la semana
 settings-weekly-suggestions = Sugerencias de la semana
-settings-weekly-suggestions-when = Lunes a las 8:00
+settings-weekly-when = { $day } a las { $time }
 settings-weekly-summary = Resumen semanal
-settings-weekly-summary-when = Domingo a las 20:00
 settings-gym-mode = Modo gimnasio
 settings-gym-mode-detail = Durante una sesión solo suena el descanso.
 strava-name = Strava

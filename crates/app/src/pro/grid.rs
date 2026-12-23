@@ -1,5 +1,5 @@
 //! D3's "Plan vs. realizado": the client's followed routine's weekday plan
-//! against the sets logged for it, four ISO weeks by weekday.
+//! against the sets logged for it, four of the client's weeks by weekday.
 //!
 //! The routine followed is the one the client trained last. A day the
 //! routine plans is done when its working sets reach the planned ones,
@@ -38,8 +38,10 @@ pub struct PlanGrid {
     pub routine: Option<String>,
     /// The routine plans weekdays (otherwise only trained days show).
     pub plans_weekdays: bool,
-    /// Weeks, oldest first; each Monday to Sunday.
+    /// Weeks, oldest first; each from [`PlanGrid::week_start`] on.
     pub weeks: Vec<[DayMark; 7]>,
+    /// The day the client's weeks start on (the columns' first day).
+    pub week_start: jiff::civil::Weekday,
     /// Sets done over sets planned on the planned days that passed, basis
     /// points; `None` before any planned day passed.
     pub done_bp: Option<u32>,
@@ -136,9 +138,9 @@ pub fn followed_routine(
     }
 }
 
-/// The grid of the four ISO weeks ending with `today`'s.
+/// The grid of the four weeks (the client's) ending with `today`'s.
 pub fn plan_grid(store: &Store, today: Date) -> Result<PlanGrid, myos_store::Error> {
-    let week = DaySpan::iso_week(today);
+    let week = store.week_of(today)?;
     let first = week
         .first()
         .checked_sub(jiff::Span::new().weeks(GRID_WEEKS - 1))
@@ -149,6 +151,7 @@ pub fn plan_grid(store: &Store, today: Date) -> Result<PlanGrid, myos_store::Err
             routine: None,
             plans_weekdays: false,
             weeks: Vec::new(),
+            week_start: week.first().weekday(),
             done_bp: None,
         });
     };
@@ -168,6 +171,7 @@ pub fn plan_grid(store: &Store, today: Date) -> Result<PlanGrid, myos_store::Err
         done_bp: done_bp(&days, today),
         routine: Some(routine.name),
         weeks,
+        week_start: week.first().weekday(),
     })
 }
 

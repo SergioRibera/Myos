@@ -663,15 +663,17 @@ impl Component for History {
         let mut nav = use_nav();
         let today = crate::context::today();
         let history = use_data(move |core| core.training().history(history_span(today)));
+        // Grouped by the user's weeks.
+        let shell = crate::context::use_shell();
         let mut children = vec![nav_bar(common::t("history-title")).into_element()];
         match &*history.read() {
             Read::Ready(sessions) => {
                 let mut week: Option<Date> = None;
                 for card in sessions {
-                    let first = DaySpan::iso_week(card.day).first();
+                    let span = shell.core().week_of(card.day);
+                    let first = span.first();
                     if week != Some(first) {
                         week = Some(first);
-                        let span = DaySpan::iso_week(card.day);
                         children.push(
                             ui::SectionHeader::new(crate::format::day_span(
                                 span.first(),

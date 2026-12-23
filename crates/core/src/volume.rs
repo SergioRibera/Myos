@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use jiff::ToSpan;
-use jiff::civil::Date;
+use jiff::civil::{Date, Weekday};
 
 use crate::cardio::{HeartRateMax, HeartRateReference};
 use crate::exercise::{ExerciseId, ExerciseLookup};
@@ -34,7 +34,19 @@ impl DaySpan {
     /// [`Date::MIN`] / [`Date::MAX`].
     #[must_use]
     pub fn iso_week(day: Date) -> Self {
-        let back = i64::from(day.weekday().to_monday_zero_offset());
+        Self::week_of(day, Weekday::Monday)
+    }
+
+    /// The seven days starting on a `start` that contain `day` (the user's
+    /// week: Sunday to Saturday, Saturday to Friday, ...).
+    ///
+    /// # Panics
+    ///
+    /// Never for dates the app produces: only within six days of
+    /// [`Date::MIN`] / [`Date::MAX`].
+    #[must_use]
+    pub fn week_of(day: Date, start: Weekday) -> Self {
+        let back = i64::from(day.weekday().since(start));
         let first = day
             .checked_sub(back.days())
             .expect("invariant: training days are far from Date::MIN");
@@ -48,6 +60,17 @@ impl DaySpan {
     #[must_use]
     pub const fn first(self) -> Date {
         self.first
+    }
+
+    /// The same span `weeks` weeks earlier (later when negative); `None`
+    /// past the calendar's ends.
+    #[must_use]
+    pub fn shifted_weeks(self, weeks: i64) -> Option<Self> {
+        let days = weeks.checked_mul(7)?;
+        Some(Self {
+            first: self.first.checked_sub(days.days()).ok()?,
+            last: self.last.checked_sub(days.days()).ok()?,
+        })
     }
 
     /// Last day (inclusive).
@@ -311,5 +334,40 @@ impl VolumeReport {
 
     fn skip(&mut self, reason: SkipReason) {
         *self.skipped.entry(reason).or_default() += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::{Weekday, date};
+
+    use super::DaySpan;
+
+    #[test]
+    fn weeks_start_on_the_chosen_day() {
+        // Wednesday 18 November 2026.
+        let day = date(2026, 11, 18);
+        let monday = DaySpan::week_of(day, Weekday::Monday);
+        assert_eq!(
+            (monday.first(), monday.last()),
+            (date(2026, 11, 16), date(2026, 11, 22))
+        );
+        assert_eq!(monday, DaySpan::iso_week(day));
+        let sunday = DaySpan::week_of(day, Weekday::Sunday);
+        assert_eq!(
+            (sunday.first(), sunday.last()),
+            (date(2026, 11, 15), date(2026, 11, 21))
+        );
+        let saturday = DaySpan::week_of(day, Weekday::Saturday);
+        assert_eq!(saturday.first(), date(2026, 11, 14));
+        // The start day itself begins its week.
+        assert_eq!(
+            DaySpan::week_of(date(2026, 11, 15), Weekday::Sunday).first(),
+            date(2026, 11, 15)
+        );
+        assert_eq!(
+            sunday.shifted_weeks(1).map(DaySpan::first),
+            Some(date(2026, 11, 8))
+        );
     }
 }

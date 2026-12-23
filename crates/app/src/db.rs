@@ -20,6 +20,7 @@ pub struct Database {
     opener: Arc<dyn StoreOpener>,
     changes: Observable<u64>,
     after_write: OnceLock<Hook>,
+    region_week_start: Mutex<jiff::civil::Weekday>,
 }
 
 impl std::fmt::Debug for Database {
@@ -41,7 +42,29 @@ impl Database {
             opener,
             changes: Observable::new(0),
             after_write: OnceLock::new(),
+            region_week_start: Mutex::new(jiff::civil::Weekday::Monday),
         }
+    }
+
+    /// The region's first day of the week (the system's formats): weeks
+    /// start on it while the user has chosen none. Every connection
+    /// follows it, and screens re-read.
+    pub fn set_region_week_start(&self, start: jiff::civil::Weekday) {
+        *self
+            .region_week_start
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = start;
+        if let Some(store) = self.lock().as_mut() {
+            store.set_region_week_start(start);
+        }
+        self.touched();
+    }
+
+    fn region_week_start(&self) -> jiff::civil::Weekday {
+        *self
+            .region_week_start
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether the database is open.
@@ -125,19 +148,23 @@ impl Database {
 
     /// A second connection for background work.
     pub(crate) fn open_secondary(&self) -> Result<Store, AppError> {
-        self.opener
+        let mut store = self
+            .opener
             .open_secondary()
-            .map_err(|source| AppError::store("open sync connection", source))
+            .map_err(|source| AppError::store("open sync connection", source))?;
+        store.set_region_week_start(self.region_week_start());
+        Ok(store)
     }
 
     /// Erase every local row and start a fresh database.
     pub(crate) fn reset(&self) -> Result<(), AppError> {
         let mut guard = self.lock();
         let store = guard.take().ok_or(AppError::DatabaseUnavailable)?;
-        let fresh = self
+        let mut fresh = self
             .opener
             .reset(store)
             .map_err(|source| AppError::store("erase local data", source))?;
+        fresh.set_region_week_start(self.region_week_start());
         *guard = Some(fresh);
         drop(guard);
         self.touched();

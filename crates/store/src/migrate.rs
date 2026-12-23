@@ -19,6 +19,7 @@ pub(crate) const USER: &[&str] = &[
     include_str!("../migrations/user/0011_plan_owner_name.sql"),
     include_str!("../migrations/user/0012_length_swim_units.sql"),
     include_str!("../migrations/user/0013_effort_deload.sql"),
+    include_str!("../migrations/user/0014_week_start.sql"),
 ];
 
 /// Bring `conn` to the latest of `migrations`.

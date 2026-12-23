@@ -207,7 +207,7 @@ pub fn short_weekday(weekday: jiff::civil::Weekday) -> String {
         .to_owned()
 }
 
-const fn cldr_weekday(weekday: jiff::civil::Weekday) -> istmo_i18n::Weekday {
+pub(crate) const fn cldr_weekday(weekday: jiff::civil::Weekday) -> istmo_i18n::Weekday {
     match weekday {
         jiff::civil::Weekday::Monday => istmo_i18n::Weekday::Monday,
         jiff::civil::Weekday::Tuesday => istmo_i18n::Weekday::Tuesday,
@@ -448,4 +448,58 @@ pub fn file_size(bytes: u64) -> String {
     } else {
         format!("{} MB", decimal((bytes / 100_000.).round() / 10.))
     }
+}
+
+/// The seven weekdays from `start` on, the order the user's week runs.
+#[must_use]
+pub fn week_days(start: jiff::civil::Weekday) -> [jiff::civil::Weekday; 7] {
+    let mut day = start;
+    std::array::from_fn(|_| {
+        let current = day;
+        day = day.next();
+        current
+    })
+}
+
+/// The day the user's weeks start on, for the kit's calendars (read in
+/// the calling component).
+#[must_use]
+pub fn calendar_first_day() -> istmo_i18n::Weekday {
+    cldr_weekday(
+        crate::context::use_shell()
+            .core()
+            .week_start()
+            .unwrap_or(jiff::civil::Weekday::Monday),
+    )
+}
+
+/// The seven weekdays in the order the user's week runs (read in the
+/// calling component).
+#[must_use]
+pub fn user_week_days() -> [jiff::civil::Weekday; 7] {
+    week_days(
+        crate::context::use_shell()
+            .core()
+            .week_start()
+            .unwrap_or(jiff::civil::Weekday::Monday),
+    )
+}
+
+/// `text` with its first letter in upper case (a weekday opening a line:
+/// `lunes` → `Lunes`).
+#[must_use]
+pub fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// The first day of the week of the region's formats (CLDR, or the
+/// system's own setting).
+#[must_use]
+pub fn region_week_start() -> jiff::civil::Weekday {
+    let day = formatter().first_day_of_week();
+    jiff::civil::Weekday::from_monday_one_offset(i8::try_from(day.iso()).unwrap_or(1))
+        .unwrap_or(jiff::civil::Weekday::Monday)
 }

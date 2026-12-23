@@ -379,6 +379,7 @@ fn reports_need_a_grant_of_every_section() {
 
 fn summary(alerts: Vec<Alert>, weeks: usize) -> PublishSummary {
     PublishSummary {
+        week_first_day: None,
         last_session_day: Some(20_400),
         week_adherence_bp: Some(8_000),
         alerts,

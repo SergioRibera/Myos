@@ -1819,6 +1819,19 @@ Where `crates/store` refines or departs from the sections above.
   `notifications` bits; `Suggestions` (2) now also gates the Monday
   notice. Both are on by default (bits never set read as every kind) and
   sync with the preferences; nothing new is stored.
+- **The week's first day.** `preferences.week_start` (migration
+  `0014_week_start.sql`, ISO 1 Monday … 7 Sunday, NULL = the region's;
+  payload tag 24) is synced. `Store::week_start` resolves it over the
+  region's first day the app sets (`Store::set_region_week_start`, from
+  istmo-i18n's formats through the shell); every week the store computes
+  (`week_of`: cached volume, analysis, suggestions' week, answers'
+  context, routine adherence) starts there. `derived_meta.week_start` is
+  part of the derived cache key: another first day rebuilds every week.
+  Stored suggestions keep their `week_day`; dedupe compares days, so a
+  shifted week never repeats a finding. Summaries carry
+  `week_first_day` (server `0010_week_start.sql`, `client_summary`); a
+  professional's copy of a client starts weeks on the client's day. Why
+  the ranges do not change: `docs/science/week-start.md`.
 - **Remote push (app `myos_app::push`, server `0009_push.sql`).**
   `NotificationKind::ClientAlerts` = 7 joins the synced switches (new
   alerts on a client's card, professionals); with `Professionals` = 4 they

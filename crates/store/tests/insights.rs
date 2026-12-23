@@ -83,7 +83,7 @@ fn gym() -> Gym {
     }
 }
 
-/// Monday of the evaluated week.
+/// First day of the evaluated week.
 const WEEK: Date = date(2026, 11, 16);
 
 fn day(weeks_back: i64, offset: i64) -> Date {
@@ -635,4 +635,42 @@ fn an_earlier_deload_for_rising_effort_waits_only_while_it_is_on() {
     assert!(!effort(&store), "turned off: it no longer waits");
     store.set_preferences(&Preferences::default()).unwrap();
     assert!(effort(&store));
+}
+
+#[test]
+fn a_new_first_day_does_not_suggest_the_same_finding_twice() {
+    let (mut store, gym) = trained();
+    let monday = analysis(&store, &gym);
+    assert!(chest_created(&mut store, &monday, at(0)));
+    let open = store
+        .open_suggestions(at(0), date(2026, 11, 24))
+        .unwrap()
+        .len();
+    // Weeks from Sunday: the evaluated week moves back a day and keeps the
+    // same sets, so its findings are the same ones.
+    store
+        .set_preferences(&myos_core::profile::Preferences {
+            week_start: Some(jiff::civil::Weekday::Sunday),
+            ..myos_core::profile::Preferences::default()
+        })
+        .unwrap();
+    store.refresh_derived(&gym.catalog, 1).unwrap();
+    let sunday = analysis(&store, &gym);
+    assert_eq!(sunday.week.first(), date(2026, 11, 15));
+    assert!(has(
+        &sunday,
+        Rule::VolumeBelowMin,
+        Subject::Muscle(Muscle::Chest)
+    ));
+    assert!(
+        !chest_created(&mut store, &sunday, at(1)),
+        "covered by the first"
+    );
+    assert_eq!(
+        store
+            .open_suggestions(at(1), date(2026, 11, 24))
+            .unwrap()
+            .len(),
+        open
+    );
 }

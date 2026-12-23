@@ -100,6 +100,12 @@ App<B: Backend>
   `myos://open/...` link: `open_links` routes `PushDestination`s to the
   screens apart from shared links (A8, a report, a client's card in the
   professional panel, A10).
+- **The week's first day** (`src/app.rs`): the region's comes from
+  istmo-i18n's formats (`Formatter::first_day_of_week`) and goes to
+  `App::set_region_week_start` at start and on every format change; the
+  user's choice (`Preferences::week_start`) wins over it
+  (`App::week_start`, `App::week_of`). Changing it moves the weekly notices
+  at once (`settings().set_preferences`).
 - **System** (istmo built-ins): time zone → `SystemClock` offset, device
   name → `DeviceInfo::name`, theme → `App::theme_preference`, lifecycle →
   `set_foreground`, network state → `set_online`. Desktop publishes them

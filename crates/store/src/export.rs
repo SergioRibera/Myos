@@ -155,7 +155,7 @@ impl Store {
     /// Close and delete the database files (logout, account deletion). The
     /// caller also drops the key from the credential store.
     pub fn wipe(self) -> Result<(), Error> {
-        let Self { conn, path } = self;
+        let Self { conn, path, .. } = self;
         conn.close().map_err(|(_, err)| Error::Sqlite(err))?;
         path.map_or(Ok(()), |path| remove_files(&database_files(&path)))
     }

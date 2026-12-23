@@ -342,9 +342,11 @@ fn count(value: usize) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
+/// The week `weeks` before `span` (a whole week of the user's), on the
+/// same start day.
 fn week_back(span: DaySpan, weeks: i64) -> Option<DaySpan> {
     let first = span.first().checked_sub((weeks * 7).days()).ok()?;
-    Some(DaySpan::iso_week(first))
+    Some(DaySpan::week_of(first, span.first().weekday()))
 }
 
 /// Notification policy: the rule allows it, the basis is evidence or
@@ -462,6 +464,11 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
                 .flatten()
                 .copied(),
         )
+    }
+
+    /// The day the user's weeks start on: the evaluated week's first.
+    fn week_start(&self) -> jiff::civil::Weekday {
+        self.input.week.span.first().weekday()
     }
 
     fn window_span(&self) -> Option<DaySpan> {
@@ -949,7 +956,7 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
             if set.side == Side::Both {
                 continue;
             }
-            let week = DaySpan::iso_week(session.day).first();
+            let week = DaySpan::week_of(session.day, self.week_start()).first();
             for target in &exercise.targets {
                 let amount = base.get() * target.share().get();
                 if amount <= 0.0 {
@@ -1218,7 +1225,7 @@ impl<'a, L: ExerciseLookup + ?Sized> Context<'a, L> {
             weeks_per_lift
                 .entry(exercise.id)
                 .or_default()
-                .insert(DaySpan::iso_week(session.day).first());
+                .insert(DaySpan::week_of(session.day, self.week_start()).first());
         }
         for (exercise, sessions) in sessions_per_lift {
             let regular = weeks_per_lift

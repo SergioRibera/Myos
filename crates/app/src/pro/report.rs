@@ -84,13 +84,14 @@ fn level(volume: f64, range: Option<(f64, f64, f64)>, status: RangeStatus) -> u8
     }
 }
 
-/// The ISO weeks touching `period`, each by a day in it.
-fn weeks_of(period: DaySpan) -> Vec<Date> {
+/// The weeks (the client's, starting on `start`) touching `period`, each
+/// by a day in it.
+fn weeks_of(period: DaySpan, start: jiff::civil::Weekday) -> Vec<Date> {
     let mut weeks = Vec::new();
     let mut day = period.first();
     while day <= period.last() {
         weeks.push(day);
-        match DaySpan::iso_week(day).last().tomorrow() {
+        match DaySpan::week_of(day, start).last().tomorrow() {
             Ok(next) => day = next,
             Err(_) => break,
         }
@@ -102,7 +103,7 @@ fn map(store: &Store, period: DaySpan, today: Date) -> Result<ReportSection, myo
     let catalog = store.catalog()?;
     let mut sums: BTreeMap<Muscle, f64> = BTreeMap::new();
     let mut last: Vec<MuscleLoad> = Vec::new();
-    let weeks = weeks_of(period);
+    let weeks = weeks_of(period, store.week_start()?);
     for day in &weeks {
         let analysis = store.analyze_week(*day, today, &catalog)?;
         let report = store.cached_week(*day)?;
@@ -306,8 +307,12 @@ mod tests {
             jiff::civil::date(2026, 11, 30),
         )
         .expect("span");
-        let weeks = weeks_of(period);
+        let weeks = weeks_of(period, jiff::civil::Weekday::Monday);
         assert_eq!(weeks.len(), 6, "Sunday the 1st to Monday the 30th");
         assert_eq!(weeks[1], jiff::civil::date(2026, 11, 2));
+        // Weeks from Sunday: the 1st starts one, the 29th the last.
+        let weeks = weeks_of(period, jiff::civil::Weekday::Sunday);
+        assert_eq!(weeks.len(), 5);
+        assert_eq!(weeks[1], jiff::civil::date(2026, 11, 8));
     }
 }

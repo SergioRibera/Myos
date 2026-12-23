@@ -404,6 +404,7 @@ impl Component for AssignPane {
         {
             children.push(
                 ui::DatePicker::new(start_day.and_then(crate::format::cldr), first)
+                    .first_day(crate::format::calendar_first_day())
                     .min(first)
                     .on_select(move |picked: istmo_i18n::Date| {
                         if let Some(day) = crate::format::civil(picked) {

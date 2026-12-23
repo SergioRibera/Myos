@@ -111,7 +111,8 @@ pub struct PublishSummary {
     /// `myos_core::profile::Goal` code in force (training grant).
     #[serde(default)]
     pub goal: Option<u16>,
-    /// Routine adherence of the last [`WEEKS_MAX`] ISO weeks, oldest first
+    /// Routine adherence of the last [`WEEKS_MAX`] weeks (the client's,
+    /// see [`PublishSummary::week_first_day`]), oldest first
     /// (the current one last), basis points; `None` for a week without a
     /// followed routine. Four or more weeks before allow comparing a
     /// period with the one before it.
@@ -123,6 +124,11 @@ pub struct PublishSummary {
     /// Kinds trained (`myos_core::exercise::Modality` codes).
     #[serde(default)]
     pub kinds: Vec<u16>,
+    /// First day of the client's current week (days since 1970-01-01):
+    /// weeks start on the day the client chose, and every weekly figure
+    /// here is one of the client's weeks.
+    #[serde(default)]
+    pub week_first_day: Option<i32>,
 }
 
 impl PublishSummary {
@@ -138,6 +144,9 @@ impl PublishSummary {
                     .last_session_day
                     .is_none_or(|day| (0..=73_000).contains(&day))
                 && self.week_adherence_bp.is_none_or(|bp| bp <= 10_000)
+                && self
+                    .week_first_day
+                    .is_none_or(|day| (0..=73_000).contains(&day))
                 && self.adherence_weeks.len() <= WEEKS_MAX
                 && self
                     .adherence_weeks
@@ -177,6 +186,10 @@ pub struct ClientSummary {
     /// Kinds trained (training grant).
     #[serde(default)]
     pub kinds: Vec<u16>,
+    /// First day of the client's current week (training grant): the weeks
+    /// above are the client's.
+    #[serde(default)]
+    pub week_first_day: Option<i32>,
 }
 
 #[cfg(test)]
@@ -195,6 +208,7 @@ mod tests {
             since_ms: None,
         };
         let summary = |alerts, bp| PublishSummary {
+            week_first_day: None,
             goal: None,
             adherence_weeks: Vec::new(),
             map: Vec::new(),

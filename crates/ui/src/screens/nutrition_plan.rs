@@ -364,7 +364,14 @@ impl Component for NutritionPlanScreen {
         match &read {
             Read::Ready(view) if view.schedule.is_some() => {
                 let schedule = view.schedule.unwrap_or_default();
-                let pills: Vec<WeekPill> = WEEKDAYS
+                // In the order the user's week runs.
+                let week = crate::format::week_days(
+                    crate::context::use_shell()
+                        .core()
+                        .week_start()
+                        .unwrap_or(jiff::civil::Weekday::Monday),
+                );
+                let pills: Vec<WeekPill> = week
                     .iter()
                     .map(|weekday| WeekPill {
                         weekday: *weekday,
@@ -373,7 +380,7 @@ impl Component for NutritionPlanScreen {
                             .and_then(|kind| view.days.iter().position(|day| day.kind == kind)),
                     })
                     .collect();
-                let today = WEEKDAYS
+                let today = week
                     .iter()
                     .position(|weekday| *weekday == view.today_day.weekday())
                     .unwrap_or(0);
@@ -441,17 +448,6 @@ impl Component for NutritionPlanScreen {
     }
 }
 
-/// The weekday of each schedule slot, Monday first.
-const WEEKDAYS: [jiff::civil::Weekday; 7] = [
-    jiff::civil::Weekday::Monday,
-    jiff::civil::Weekday::Tuesday,
-    jiff::civil::Weekday::Wednesday,
-    jiff::civil::Weekday::Thursday,
-    jiff::civil::Weekday::Friday,
-    jiff::civil::Weekday::Saturday,
-    jiff::civil::Weekday::Sunday,
-];
-
 /// The editor's "Por día de la semana": off, the day type follows whether
 /// a session was logged; on, each weekday is a day type or free.
 pub(crate) fn week_form(current: &PlanForm, mut form: State<PlanForm>) -> Element {
@@ -473,7 +469,15 @@ pub(crate) fn week_form(current: &PlanForm, mut form: State<PlanForm>) -> Elemen
         let mut options: Vec<Option<DayKind>> =
             current.days.iter().map(|day| Some(day.kind)).collect();
         options.push(None);
-        for (index, (weekday, slot)) in WEEKDAYS.iter().zip(schedule.0).enumerate() {
+        let start = crate::context::use_shell()
+            .core()
+            .week_start()
+            .unwrap_or(jiff::civil::Weekday::Monday);
+        // Rows in the order the user's week runs; the schedule keeps its
+        // slots Monday first.
+        for weekday in &crate::format::week_days(start) {
+            let index = usize::try_from(weekday.to_monday_zero_offset()).unwrap_or(0);
+            let slot = schedule.0.get(index).copied().flatten();
             let chips = options.iter().map(|option| {
                 let choice = *option;
                 let name = match choice {

@@ -398,7 +398,7 @@ impl Component for Today {
         let units = use_data(|core| core.settings().units().unwrap_or_default());
         let week = use_data(|core| {
             let today = core.today();
-            core.training().history(DaySpan::iso_week(today))
+            core.training().history(core.week_of(today))
         });
         let today = crate::context::today();
         let wide = ui::use_width_class() == ui::WidthClass::Expanded;

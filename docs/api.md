@@ -114,7 +114,7 @@ signs in again. Refreshing a token of a deleted account answers `410`.
 | `GET /v1/account/export` | bearer | — | `AccountExport`: identities, sessions, profile, memberships, links and grants, consent history, read audit, deliveries, synced row count, push targets (provider, topics, language, times; never the endpoint or its keys) |
 | `POST /v1/account/deletion` | bearer | — | `DeletionScheduled`: due in 30 days; every link and grant ends now, writes freeze |
 | `DELETE /v1/account/deletion` | bearer | — | `204`; ended links stay ended |
-| `PUT /v1/summary` | bearer | `PublishSummary` | `204`: the device's last session day, week adherence and alerts, for professionals |
+| `PUT /v1/summary` | bearer | `PublishSummary` | `204`: the device's last session day, week adherence and alerts, and the first day of the client's current week (`week_first_day`: weekly figures are the client's own weeks), for professionals |
 
 After the grace period a job purges the account: synced rows category by
 category, receipts, summary, deliveries, shares, invitations, profile and
