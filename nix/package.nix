@@ -80,6 +80,10 @@ let
         ++ dlopenLibs
       )
       ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
+    env.SKIA_BINARIES_URL = import ./skia.nix {
+      inherit pkgs;
+      target = pkgs.stdenv.hostPlatform.rust.rustcTarget;
+    };
     # Only the binary ships; the cdylib and staticlib are the mobile entry.
     cargoBuildFlags = [
       "--bin"

@@ -85,7 +85,13 @@ pkgs.stdenv.mkDerivation {
     "CARGO_TARGET_${targetEnv}_LINKER" = "${llvm.lld}/bin/lld-link";
     # Static CRT: the exe needs no VC++ redistributable.
     "CARGO_TARGET_${targetEnv}_RUSTFLAGS" = lib.concatStringsSep " " (
-      [ "-Ctarget-feature=+crt-static" ]
+      [
+        "-Ctarget-feature=+crt-static"
+        # The prebuilt Skia library keeps unwind entries into sections lld
+        # discards, which lld-link refuses outside its MinGW mode; link.exe
+        # lets them be.
+        "-Clink-arg=/lldmingw"
+      ]
       ++ map (d: "-Lnative=${d}") libDirs
       # What the static libcrypto calls into.
       ++ map (l: "-ldylib=${l}") [
@@ -100,6 +106,7 @@ pkgs.stdenv.mkDerivation {
     "CXX_${target}" = "${clangCl}/bin/clang-cl";
     "AR_${target}" = "${llvm.llvm}/bin/llvm-lib";
     "RC_${target}" = "${llvm.llvm}/bin/llvm-rc";
+    SKIA_BINARIES_URL = import ./skia.nix { inherit pkgs target; };
     # SQLCipher links `crypto` from here (`bundled-sqlcipher` on Windows).
     "${targetEnv}_OPENSSL_LIB_DIR" = "${openssl}/lib";
     "${targetEnv}_OPENSSL_INCLUDE_DIR" = "${openssl}/include";
