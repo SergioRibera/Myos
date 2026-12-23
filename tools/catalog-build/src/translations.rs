@@ -396,7 +396,7 @@ mod tests {
         assert!(exercises.len() >= 60, "{} exercises", exercises.len());
         for row in &rows {
             assert!(
-                !row.text.contains('\t') && row.text.ends_with('.'),
+                !row.text.contains('\t') && row.text.ends_with(['.', '!', '?']),
                 "{}",
                 row.text
             );

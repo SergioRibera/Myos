@@ -200,9 +200,22 @@ const FREE_EXERCISE_DB_SOURCE: i64 = 1;
 const MAX_STEPS: usize = 255;
 
 /// Source steps edited before use, by source id: (text to find, its
-/// replacement). The only one points at a picture the catalog does not
-/// ship.
-const STEP_FIXES: &[(&str, &str, &str)] = &[("Side_Wrist_Pull", ", as pictured.", ".")];
+/// replacement). One points at a picture the catalog does not ship; the
+/// band hip adduction's source steps describe an abduction (the leg away
+/// from the anchor), against its name and its muscle (adductors).
+const STEP_FIXES: &[(&str, &str, &str)] = &[
+    ("Side_Wrist_Pull", ", as pictured.", "."),
+    (
+        "Band_Hip_Adductions",
+        "Stand with your left side to the post",
+        "Stand with your right side to the post",
+    ),
+    (
+        "Band_Hip_Adductions",
+        "raise your right legs out to the side as far as you can.",
+        "pull your right leg in and across in front of your left leg as far as you can.",
+    ),
+];
 
 /// A step that only says to repeat for the prescribed repetitions: it
 /// carries no technique, the app shows sets and reps on its own.
@@ -811,6 +824,22 @@ mod tests {
             secondary_muscles: Vec::new(),
             instructions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_band_hip_adduction_steps_describe_an_adduction() {
+        let mut exercise = source("Band_Hip_Adductions", "strength");
+        exercise.instructions = vec![
+            "Stand with your left side to the post, and put your right foot through the band, getting it around the ankle.".to_owned(),
+            "Keeping the knee straight, raise your right legs out to the side as far as you can.".to_owned(),
+        ];
+        assert_eq!(
+            source_steps(&exercise),
+            [
+                "Stand with your right side to the post, and put your right foot through the band, getting it around the ankle.",
+                "Keeping the knee straight, pull your right leg in and across in front of your left leg as far as you can.",
+            ]
+        );
     }
 
     #[test]
