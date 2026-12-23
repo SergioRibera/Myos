@@ -141,7 +141,10 @@ impl IstmoSignIn {
     fn offered(config: &Config, apple_native: bool) -> Vec<SignInMethod> {
         let mobile = cfg!(any(target_os = "android", target_os = "ios"));
         let mut methods = Vec::new();
-        if apple_native {
+        // On a Mac, Sign in with Apple waits for the services id like the
+        // other non-iOS platforms: the account's Apple setup is deployed
+        // together with it.
+        if apple_native && (cfg!(target_os = "ios") || config.apple_services_id.is_some()) {
             methods.push(SignInMethod::Apple);
         }
         if mobile && config.google_server_client_id.is_some() {
@@ -433,7 +436,11 @@ mod tests {
         config.google_browser_client_id = None;
         config.apple_services_id = None;
         assert_eq!(IstmoSignIn::offered(&config, false), Vec::new());
-        assert_eq!(IstmoSignIn::offered(&config, true), [SignInMethod::Apple]);
+        if cfg!(target_os = "ios") {
+            assert_eq!(IstmoSignIn::offered(&config, true), [SignInMethod::Apple]);
+        } else {
+            assert_eq!(IstmoSignIn::offered(&config, true), Vec::new());
+        }
         config.google_server_client_id = Some("server".into());
         config.google_browser_client_id = Some("browser".into());
         config.apple_services_id = Some("services".into());

@@ -12,7 +12,7 @@
 //! | `MYOS_SERVER_URL` | The sync server when it is not at the public base (`http://127.0.0.1:8080` for a local one). |
 //! | `MYOS_GOOGLE_SERVER_CLIENT_ID` | Google **Web** OAuth client id: the audience native Google sign-in (Android, iOS) asks for. One of the server's `MYOS_GOOGLE_CLIENT_IDS`. Without it native Google sign-in is not offered. |
 //! | `MYOS_GOOGLE_BROWSER_CLIENT_ID` | Google OAuth client for the desktop browser flow (loopback redirect); the server's `MYOS_GOOGLE_WEB_CLIENT_ID`. Without it the desktop offers no Google sign-in. |
-//! | `MYOS_APPLE_SERVICES_ID` | Sign in with Apple services id for the browser flow (Android); the server's `MYOS_APPLE_SERVICES_ID`. Its return URL is `<public base>/auth/apple/callback`. Without it the browser flow is not offered. Native Sign in with Apple (iOS, macOS) needs no setting. |
+//! | `MYOS_APPLE_SERVICES_ID` | Sign in with Apple services id for the browser flow (Android); the server's `MYOS_APPLE_SERVICES_ID`. Its return URL is `<public base>/auth/apple/callback`. Without it the browser flow is not offered, and a Mac does not offer native Sign in with Apple either; iOS offers it without a setting. |
 
 use myos_app::links::{BaseUrlError, PublicLinks};
 
