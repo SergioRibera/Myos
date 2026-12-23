@@ -157,6 +157,7 @@ pub struct ScrollArea {
     layout: LayoutData,
     spacing: f32,
     controller: Option<ScrollController>,
+    scrollbar: bool,
 }
 
 impl Default for ScrollArea {
@@ -166,6 +167,7 @@ impl Default for ScrollArea {
             layout: LayoutData::default(),
             spacing: 0.,
             controller: None,
+            scrollbar: true,
         }
         .expanded()
     }
@@ -190,6 +192,15 @@ impl ScrollArea {
     #[must_use]
     pub const fn spacing(mut self, spacing: f32) -> Self {
         self.spacing = spacing;
+        self
+    }
+
+    /// Show the scroll indicator while the content overflows (the
+    /// default). Off where the owner already knows the content fits, so a
+    /// fraction of a pixel left from rounding never draws one.
+    #[must_use]
+    pub const fn scrollbar(mut self, scrollbar: bool) -> Self {
+        self.scrollbar = scrollbar;
         self
     }
 }
@@ -246,6 +257,7 @@ impl Component for ScrollArea {
         ScrollView::new_controlled(controller)
             .layout(self.layout.clone())
             .spacing(self.spacing)
+            .show_scrollbar(self.scrollbar)
             .on_sized(move |e: Event<SizedEventData>| {
                 viewport.set_if_modified((e.area.min_y(), e.area.max_y()));
             })

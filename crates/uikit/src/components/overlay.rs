@@ -149,6 +149,9 @@ impl Component for FloatingPanel {
             body_room
         };
         let panel_height = fixed + body_view;
+        // Whole pixels: the measured body and the room differ by rounding
+        // when everything fits.
+        let overflows = measured && *body_height.read() > body_room + 1.;
         let left = room.left + (room.width - width).max(0.) / 2.;
         let top = room.top + (room.height - panel_height).max(0.) / 2.;
         let on_escape = self.on_dismiss.clone();
@@ -183,6 +186,7 @@ impl Component for FloatingPanel {
                 ScrollArea::new()
                     .width(Size::fill())
                     .height(Size::px(body_view))
+                    .scrollbar(overflows)
                     .child(
                         rect()
                             .width(Size::fill())
@@ -626,6 +630,7 @@ impl Component for BottomSheet {
         let body_view = (current - fixed).max(0.);
         let body = ScrollArea::new()
             .scroll_controller(controller)
+            .scrollbar(*content_height.read() > body_view + 1.)
             .width(Size::fill())
             .height(Size::px(body_view))
             .child(
