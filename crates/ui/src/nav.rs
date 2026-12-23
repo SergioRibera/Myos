@@ -446,6 +446,56 @@ impl EditorDraft {
             .find(|day| day.place(item).is_some())
     }
 
+    /// One line of text [`EditorDraft::decode`] reads back: the routine (or
+    /// `new`), the day shown, whether problems show, then the name and the
+    /// content being edited and as saved, in hex (the stored routine
+    /// encoding). `None` when the content cannot be encoded.
+    fn encode(&self) -> Option<String> {
+        let content = myos_store::transfer::routine_to_bytes(&self.content).ok()?;
+        let saved = myos_store::transfer::routine_to_bytes(&self.saved_content).ok()?;
+        Some(
+            [
+                self.routine
+                    .map_or_else(|| "new".to_owned(), |id| id.uuid().to_string()),
+                self.day.to_string(),
+                u8::from(self.show_problems).to_string(),
+                hex(self.name.as_bytes()),
+                hex(self.saved_name.as_bytes()),
+                hex(&content),
+                hex(&saved),
+            ]
+            .join("|"),
+        )
+    }
+
+    /// The draft [`EditorDraft::encode`] wrote; `None` when unreadable.
+    fn decode(line: &str) -> Option<Self> {
+        let mut parts = line.split('|');
+        let routine = match parts.next()? {
+            "new" => None,
+            id => Some(RoutineId::from(id.parse::<uuid::Uuid>().ok()?)),
+        };
+        let day = parts.next()?.parse().ok()?;
+        let show_problems = parts.next()? == "1";
+        let name = String::from_utf8(unhex(parts.next()?)?).ok()?;
+        let saved_name = String::from_utf8(unhex(parts.next()?)?).ok()?;
+        let content = myos_store::transfer::routine_from_bytes(&unhex(parts.next()?)?).ok()?;
+        let saved_content =
+            myos_store::transfer::routine_from_bytes(&unhex(parts.next()?)?).ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            routine,
+            name,
+            content,
+            day,
+            show_problems,
+            saved_name,
+            saved_content,
+        })
+    }
+
     /// Record that it was saved as `routine`.
     pub fn saved(&mut self, routine: RoutineId) {
         self.routine = Some(routine);
@@ -585,6 +635,36 @@ impl MealDraft {
     pub fn meal_items(&self) -> Vec<MealItem> {
         self.items.iter().map(DraftItem::item).collect()
     }
+
+    /// Whether both would log the same meal: the same foods and amounts (a
+    /// detailed log) or plate and protein (a quick one), at the same time
+    /// and slot. The search text and the mode shown do not count.
+    #[must_use]
+    pub fn same_meal(&self, other: &Self) -> bool {
+        self.minute == other.minute
+            && self.slot == other.slot
+            && self.items == other.items
+            && (self.mode == MealMode::Detailed
+                || (self.size == other.size && self.protein == other.protein))
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        let _infallible = write!(text, "{byte:02x}");
+        text
+    })
+}
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok())
+        .collect()
 }
 
 /// The usual slot of a meal eaten at `minute` (the draft's default; the
@@ -616,6 +696,10 @@ pub struct Nav {
     switch_to: Option<SwitchTo>,
     /// The meal being logged.
     meal: Option<MealDraft>,
+    /// The meal as it was when the editor opened, to tell unsaved changes.
+    meal_opened: Option<MealDraft>,
+    /// Back was asked while the meal had unsaved changes.
+    confirm_meal_discard: bool,
 }
 
 impl Nav {
@@ -656,6 +740,10 @@ impl Nav {
         if self.tab == tab {
             if self.guards_editor() {
                 self.confirm_discard = true;
+                return;
+            }
+            if self.guards_meal() {
+                self.confirm_meal_discard = true;
                 return;
             }
             if self
@@ -741,14 +829,48 @@ impl Nav {
     /// Log or edit a meal: show the editor over the current screen (DB4
     /// keeps it beside the day with [`Nav::adopt_meal`]).
     pub fn log_meal(&mut self, draft: MealDraft) {
+        self.meal_opened = Some(draft.clone());
         self.meal = Some(draft);
+        self.confirm_meal_discard = false;
         self.push(Route::Meal);
     }
 
     /// Put `draft` in place without moving (the desktop day shows it
     /// beside the meals).
     pub fn adopt_meal(&mut self, draft: MealDraft) {
+        self.meal_opened = Some(draft.clone());
         self.meal = Some(draft);
+    }
+
+    /// Whether the meal being logged differs from how it opened: foods,
+    /// amounts, the plate and protein of a quick log, the time or the slot.
+    #[must_use]
+    pub fn meal_dirty(&self) -> bool {
+        match (&self.meal, &self.meal_opened) {
+            (Some(now), Some(opened)) => !now.same_meal(opened),
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
+    /// Back was asked with unsaved meal changes: the editor asks whether to
+    /// discard them.
+    #[must_use]
+    pub const fn confirm_meal_discard(&self) -> bool {
+        self.confirm_meal_discard
+    }
+
+    /// Keep logging the meal (the discard question was answered no).
+    pub const fn keep_meal(&mut self) {
+        self.confirm_meal_discard = false;
+    }
+
+    fn guards_meal(&self) -> bool {
+        self.meal_dirty()
+            && self
+                .stack()
+                .iter()
+                .any(|route| matches!(route, Route::Meal))
     }
 
     /// The meal being logged.
@@ -765,6 +887,8 @@ impl Nav {
     /// The meal was saved or dropped: leave the editor.
     pub fn close_meal(&mut self) {
         self.meal = None;
+        self.meal_opened = None;
+        self.confirm_meal_discard = false;
         self.sheet = None;
         self.remove(|route| matches!(route, Route::Meal));
     }
@@ -880,6 +1004,14 @@ impl Nav {
             self.keep_editing();
             return true;
         }
+        if self.confirm_meal_discard {
+            self.keep_meal();
+            return true;
+        }
+        if matches!(self.top(), Some(Route::Meal)) && self.guards_meal() {
+            self.confirm_meal_discard = true;
+            return true;
+        }
         let editing = matches!(self.top(), Some(Route::RoutineEditor(_)));
         if editing && self.guards_editor() {
             self.confirm_discard = true;
@@ -891,6 +1023,7 @@ impl Nav {
         }
         if popped == Some(Route::Meal) {
             self.meal = None;
+            self.meal_opened = None;
         }
         popped.is_some()
     }
@@ -938,8 +1071,10 @@ impl Nav {
         self.push(Route::Link(kind, token));
     }
 
-    /// Text that [`Nav::decode`] reads back: the tab and each stack. Sheets
-    /// and links are not kept.
+    /// Text that [`Nav::decode`] reads back: the tab, each stack, the live
+    /// session's planned exercises and the routine being edited (unsaved
+    /// changes included, so a killed app comes back to them). Sheets, links
+    /// and the meal being logged are not kept.
     #[must_use]
     pub fn encode(&self) -> String {
         let mut text = self.tab.key().to_owned();
@@ -958,6 +1093,10 @@ impl Nav {
             text.push('|');
             text.push_str(&exercise.uuid().to_string());
         }
+        if let Some(line) = self.editor.as_ref().and_then(EditorDraft::encode) {
+            text.push_str("\neditor|");
+            text.push_str(&line);
+        }
         text
     }
 
@@ -972,6 +1111,10 @@ impl Nav {
             nav.tab = tab;
         }
         for line in lines {
+            if let Some(editor) = line.strip_prefix("editor|") {
+                nav.editor = EditorDraft::decode(editor);
+                continue;
+            }
             if let Some(planned) = line.strip_prefix("plan") {
                 nav.planned = planned
                     .split('|')
@@ -1179,6 +1322,73 @@ mod tests {
         nav.discard_editor();
         assert_eq!(nav.top(), Some(&Route::Routines));
         assert_eq!(nav.editor(), None);
+    }
+
+    #[test]
+    fn the_routine_being_edited_survives_a_restart_with_its_changes() {
+        use myos_core::routine::{RoutineDay, RoutineItem};
+        let mut nav = Nav::default();
+        nav.open_routines();
+        let routine = RoutineId::from(uuid::Uuid::from_u128(5));
+        let mut saved = RoutineContent::default();
+        saved.days.push(RoutineDay::new("Empuje"));
+        nav.edit(EditorDraft::new(
+            Some(routine),
+            "PPL".to_owned(),
+            saved.clone(),
+        ));
+        if let Some(draft) = nav.editor_mut() {
+            draft.name = "PPL | nueva".to_owned();
+            let mut day = RoutineDay::new("Tirón");
+            day.weekdays =
+                myos_core::routine::Weekdays::default().with(jiff::civil::Weekday::Wednesday);
+            day.push([RoutineItem::new(
+                ExerciseId::from(uuid::Uuid::from_u128(3)),
+                4,
+            )]);
+            draft.content.days.push(day);
+            draft.day = 1;
+        }
+        let restored = Nav::decode(&nav.encode());
+        assert_eq!(restored, nav, "the draft and the stack come back");
+        let draft = restored.editor().expect("draft kept");
+        assert!(draft.dirty(), "still unsaved");
+        assert_eq!(draft.saved_content, saved);
+        assert_eq!(restored.top(), Some(&Route::RoutineEditor(Some(routine))));
+        // A damaged line is dropped, the rest of the navigation stays.
+        let damaged = nav.encode().replace("editor|", "editor|zz");
+        let partial = Nav::decode(&damaged);
+        assert_eq!(partial.editor(), None);
+        assert_eq!(partial.top(), nav.top());
+    }
+
+    #[test]
+    fn a_meal_with_unsaved_foods_asks_before_back_leaves_it() {
+        let mut nav = Nav::default();
+        let day = jiff::civil::date(2026, 11, 18);
+        nav.log_meal(MealDraft::new(day, 12 * 60, MealMode::Detailed));
+        assert!(!nav.meal_dirty());
+        assert!(nav.back(), "nothing added: back leaves");
+        assert_eq!(nav.meal(), None);
+
+        nav.log_meal(MealDraft::new(day, 12 * 60, MealMode::Detailed));
+        if let Some(draft) = nav.meal_mut() {
+            draft.minute = 13 * 60;
+        }
+        assert!(nav.meal_dirty());
+        assert!(nav.back());
+        assert!(nav.confirm_meal_discard(), "asks instead of leaving");
+        assert_eq!(nav.top(), Some(&Route::Meal));
+        assert!(nav.back(), "back again keeps logging");
+        assert!(!nav.confirm_meal_discard());
+        assert!(nav.meal().is_some());
+        nav.select(Tab::Today);
+        assert!(
+            nav.confirm_meal_discard(),
+            "the tab's root would lose it too"
+        );
+        nav.close_meal();
+        assert_eq!((nav.top(), nav.meal()), (None, None));
     }
 
     #[test]

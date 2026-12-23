@@ -1006,6 +1006,20 @@ impl Component for MealEditor {
             })
             .trailing(trailing)
             .into_element();
+        // Back with foods or amounts not saved asks first.
+        let discard = nav.read().confirm_meal_discard().then(|| {
+            ui::Dialog::new(
+                common::t("diet-discard-title"),
+                common::t("diet-discard-body"),
+                common::t("diet-discard"),
+            )
+            .kind(ui::DialogKind::Destructive)
+            .icon(IconName::Alert)
+            .on_confirm(move || nav.write().close_meal())
+            .cancel(common::t("diet-keep-logging"), move || {
+                nav.write().keep_meal();
+            })
+        });
         rect()
             .expanded()
             .child(page(vec![
@@ -1015,6 +1029,7 @@ impl Component for MealEditor {
                 body,
             ]))
             .maybe_child(dialog)
+            .maybe_child(discard)
             .into_element()
     }
 }

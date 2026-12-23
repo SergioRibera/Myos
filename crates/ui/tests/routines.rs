@@ -543,3 +543,36 @@ fn weekdays_set_in_the_editor_plan_the_day_and_lead_hoy() {
     settle(&mut hoy);
     assert!(shows(&hoy, "Day B · Tirón") && shows(&hoy, "Start Day B · Tirón"));
 }
+
+#[test]
+fn the_editor_comes_back_with_its_unsaved_changes_after_a_restart() {
+    let harness = start("routine-restore", Seed::Routines, Theme::Dark);
+    let routine = own_routine(&harness);
+    let stored = harness
+        .core
+        .training()
+        .routine(routine)
+        .data()
+        .cloned()
+        .expect("routine")
+        .routine;
+    let mut nav = routines_nav();
+    nav.edit(myos_ui::nav::EditorDraft::new(
+        Some(routine),
+        stored.name.clone(),
+        stored.content,
+    ));
+    if let Some(draft) = nav.editor_mut() {
+        draft.name = "PPL de invierno".to_owned();
+        draft.content.days.truncate(2);
+    }
+    // What the shell stores and hands back when the app starts again.
+    let restored = Nav::decode(&nav.encode());
+    let mut test = support::window(&harness, restored, support::phone(1.), (390., 844.));
+    assert!(shows(&test, "Edit routine"), "the editor is open");
+    assert!(shows(&test, "PPL de invierno"), "with the name typed");
+    assert!(!shows(&test, "C · Piernas"), "and the day removed");
+    test.press_key(Key::Named(NamedKey::Escape));
+    settle(&mut test);
+    assert!(shows(&test, "Discard your changes?"), "still unsaved");
+}

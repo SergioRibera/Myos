@@ -294,3 +294,7 @@ routine-link-subtitle-scan = Escanea el código QR o pega el enlace que te envia
 routine-link-scan-denied = Myos no puede usar la cámara. Permítelo en los ajustes del sistema, o pega el enlace.
 routine-link-scan-unavailable = Este dispositivo no tiene escáner de QR. Pega el enlace.
 routine-link-scan-failed = Ese código no es un enlace de Myos, o el escáner falló. Inténtalo de nuevo o pega el enlace.
+diet-discard-title = ¿Descartar esta comida?
+diet-discard-body = Los alimentos y cantidades que agregaste todavía no se guardaron. Descártalos o sigue registrando.
+diet-discard = Descartar
+diet-keep-logging = Seguir registrando

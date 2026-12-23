@@ -326,3 +326,29 @@ fn a_scanned_qr_code_opens_the_routine_link() {
     expect(&test, "Shared routine", "the shared routine's screen");
     assert!(!shows(&test, "Open a routine link"), "the sheet closed");
 }
+
+#[test]
+fn back_asks_before_a_meal_with_unsaved_foods_is_lost() {
+    use freya::prelude::{Key, NamedKey};
+    let harness = start("diet-discard", Seed::FirstDay, Theme::Dark);
+    harness.attach_food_facts();
+    harness
+        .recorder
+        .queue_scan(ScanOutcome::Code(support::PRODUCT_BARCODE.into()));
+    let mut test = phone(&harness, meal_with_sheet(Sheet::Barcode));
+    press(&mut test, "Scan barcode");
+    test.wait_until(Duration::from_secs(2), |test| shows(test, "Found"));
+    press(&mut test, "Add to the meal");
+    expect(&test, "Yogur griego natural", "in the meal");
+    test.press_key(Key::Named(NamedKey::Escape));
+    settle(&mut test);
+    expect(&test, "Discard this meal?", "back asks first");
+    snap(&mut test, "flow-meal-discard");
+    press(&mut test, "Keep logging");
+    expect(&test, "Yogur griego natural", "still logging");
+    test.press_key(Key::Named(NamedKey::Escape));
+    settle(&mut test);
+    press(&mut test, "Discard");
+    assert!(!shows(&test, "Yogur griego natural"), "left the meal");
+    assert!(logged(&harness).is_empty(), "nothing was saved");
+}

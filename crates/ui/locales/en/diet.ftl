@@ -294,3 +294,7 @@ routine-link-subtitle-scan = Scan the QR code or paste the link someone sent you
 routine-link-scan-denied = Myos can't use the camera. Allow it in the system settings, or paste the link.
 routine-link-scan-unavailable = This device has no QR scanner. Paste the link instead.
 routine-link-scan-failed = That code isn't a Myos link, or the scanner failed. Try again or paste the link.
+diet-discard-title = Discard this meal?
+diet-discard-body = The foods and amounts you added are not saved yet. Discard them or keep logging.
+diet-discard = Discard
+diet-keep-logging = Keep logging
