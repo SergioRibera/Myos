@@ -747,3 +747,92 @@ fn suggestions_in_spanish() {
         "Hoy links to every suggestion"
     );
 }
+
+/// Bounds, in px, of the pixels of the `top..bottom` rows of `png` that
+/// differ from the color at `(1, top)` by more than a third of the channel
+/// range.
+fn ink_columns(png: freya::engine::prelude::SkData, top: f32, bottom: f32) -> Option<(f32, f32)> {
+    use freya::engine::prelude::{AlphaType, ColorType, ImageInfo, SkImage, raster_n32_premul};
+    let image = SkImage::from_encoded(png).expect("the runner encodes a valid PNG");
+    let (width, height) = (image.width(), image.height());
+    let mut surface = raster_n32_premul((width, height)).expect("a raster surface");
+    surface.canvas().draw_image(&image, (0, 0), None);
+    let info = ImageInfo::new(
+        (width, height),
+        ColorType::RGBA8888,
+        AlphaType::Unpremul,
+        None,
+    );
+    let width = usize::try_from(width).expect("positive width");
+    let height = usize::try_from(height).expect("positive height");
+    let mut data = vec![0_u8; width * height * 4];
+    assert!(
+        surface.read_pixels(&info, &mut data, width * 4, (0, 0)),
+        "pixels are readable"
+    );
+    let row = |y: f32| {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "frame rows are small and positive"
+        )]
+        let y = y.max(0.).round() as usize;
+        y.min(height)
+    };
+    let (top, bottom) = (row(top), row(bottom));
+    let pixel = |x: usize, y: usize| &data[(y * width + x) * 4..(y * width + x) * 4 + 3];
+    let background = pixel(1, top).to_vec();
+    let mut bounds: Option<(usize, usize)> = None;
+    for y in top..bottom {
+        for x in 0..width {
+            let differs = pixel(x, y)
+                .iter()
+                .zip(&background)
+                .any(|(a, b)| a.abs_diff(*b) > 85);
+            if differs {
+                bounds = Some(bounds.map_or((x, x), |(a, b)| (a.min(x), b.max(x))));
+            }
+        }
+    }
+    #[expect(clippy::cast_precision_loss, reason = "frame columns are small")]
+    bounds.map(|(a, b)| (a as f32, (b + 1) as f32))
+}
+
+/// The welcome screen centers its title, body and notes on a phone as wide
+/// as a 1080 px screen at 2.75: their ink sits in the middle of the screen.
+#[test]
+fn welcome_texts_are_centered_on_a_phone() {
+    support::interface_language("es");
+    let harness = start_in(
+        "welcome-centered-es",
+        Seed::Fresh,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let width = 1080. / 2.75;
+    let mut environment = support::phone(1.);
+    environment.reduced_motion = true;
+    let mut test = support::window(&harness, Nav::default(), environment, (width, 1100.));
+    let png = test.render();
+    for text in [
+        "Mira qué músculos estás trabajando.",
+        "Registra fuerza, cardio, calistenia y natación. Myos te muestra el impacto en cada \
+         músculo y qué te falta.",
+        "Funciona sin cuenta y sin conexión.",
+        "Myos da estimaciones, no consejo médico.",
+    ] {
+        let area = test
+            .query(&freya_testing::find::text(text))
+            .get()
+            .layout()
+            .area;
+        let (left, right) = ink_columns(png.clone(), area.min_y(), area.max_y())
+            .unwrap_or_else(|| panic!("{text} draws ink"));
+        let offset = f32::midpoint(left, right) - width / 2.;
+        assert!(
+            offset.abs() <= 3.,
+            "{text} is {offset} px off the middle of the screen (+ is right)"
+        );
+    }
+}
