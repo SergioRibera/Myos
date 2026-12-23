@@ -60,10 +60,14 @@ pub fn select(shell: &Shell, mut nav: State<Nav>, routine: Option<RoutineId>) {
     }
 }
 
-/// Whether the editor takes the page's width (DP2 with a routine open):
-/// its targets fit as a table at the medium width too.
+/// The width of the pane the editor is drawn in (DB2's middle pane, DP2's
+/// page): its targets read as a table where it has the room for one.
 #[derive(Clone, Copy)]
-struct WholePage(State<bool>);
+struct EditorPane(State<f32>);
+
+/// Narrowest editor pane the targets read as a table in: the exercise's
+/// name keeps about 160 px beside the four target columns.
+const TABLE_PANE: f32 = 520.;
 
 /// Where the routines view sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,10 +134,13 @@ impl Component for RoutinesDesk {
         // DP2: a routine open takes the page (the header goes back to the
         // library), with the assignment beside it where it fits.
         let whole_page = matches!(mode, DeskMode::Panel { .. }) && has_draft;
-        let mut room = use_provide_context(|| WholePage(State::create(false))).0;
-        if *room.peek() != whole_page {
-            room.set(whole_page);
-        }
+        let mut pane = use_provide_context(|| EditorPane(State::create(0.))).0;
+        let detail = rect()
+            .width(Size::fill())
+            .height(Size::fill())
+            .on_sized(move |e: Event<SizedEventData>| pane.set_if_modified(e.area.width()))
+            .child(panel(detail))
+            .into_element();
         if whole_page {
             let wide = ui::use_width_class() == ui::WidthClass::Expanded;
             return rect()
@@ -149,7 +156,7 @@ impl Component for RoutinesDesk {
                             rect()
                                 .width(Size::flex(1.))
                                 .height(Size::fill())
-                                .child(panel(detail)),
+                                .child(detail),
                         )
                         .maybe_child(wide.then(|| {
                             rect()
@@ -165,18 +172,15 @@ impl Component for RoutinesDesk {
             .padding(ui::Space::LG)
             .child(
                 ui::SafeArea::new(ui::Edges::TOP).child(
-                    ui::SplitView::new(
-                        panel(RoutineList { wide: true }.into_element()),
-                        panel(detail),
-                    )
-                    .list_width(280.)
-                    .focus(if has_draft {
-                        ui::PaneFocus::Detail
-                    } else {
-                        ui::PaneFocus::List
-                    })
-                    .aside(aside())
-                    .aside_width(328.),
+                    ui::SplitView::new(panel(RoutineList { wide: true }.into_element()), detail)
+                        .list_width(280.)
+                        .focus(if has_draft {
+                            ui::PaneFocus::Detail
+                        } else {
+                            ui::PaneFocus::List
+                        })
+                        .aside(aside())
+                        .aside_width(328.),
                 ),
             )
             .into_element()
@@ -666,12 +670,11 @@ fn day_section(
     }
     let palette = ui::use_theme().palette;
     let dragging = *drag.read();
-    // DB2: beside the list and the exercises pane the targets read as a
-    // table, one column each; DP2's editor taking the page has the room
-    // from the medium width on.
+    // In a desktop pane wide enough (DB2 on a wide window, DP2's editor
+    // taking the page) the targets read as a table, one column each;
+    // narrower, one line under each name.
     let table = embedded
-        && (ui::use_width_class() == ui::WidthClass::Expanded
-            || try_consume_context::<WholePage>().is_some_and(|room| *room.0.read()));
+        && try_consume_context::<EditorPane>().is_some_and(|pane| *pane.0.read() >= TABLE_PANE);
     if table && !day.blocks.is_empty() {
         out.push(table_header());
     }
