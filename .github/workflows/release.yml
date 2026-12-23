@@ -181,7 +181,7 @@ jobs:
         with:
           packages: 'platforms;android-34 build-tools;34.0.0 ndk;26.3.11579264'
       - uses: gradle/actions/setup-gradle@v6
-        with: { gradle-version: '8.7' }
+        with: { gradle-version: '8.14.3' }
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: 'aarch64-linux-android,x86_64-linux-android' }
       - uses: Swatinem/rust-cache@v2
