@@ -546,3 +546,52 @@ fn the_answer_week_is_the_users_week() {
         Err(Error::OutOfRange(_))
     ));
 }
+
+#[test]
+fn answered_suggestions_list_answers_and_running_snoozes() {
+    let (mut store, gym) = trained();
+    let analysis = analysis(&store, &gym);
+    store.record_findings(&analysis, at(0)).unwrap();
+    let id = chest_suggestion(&store, at(0)).unwrap();
+    let since = at(0).checked_sub(SignedDuration::from_hours(24)).unwrap();
+    assert_eq!(store.answered_suggestions(at(1), since).unwrap(), []);
+    let until = at(0).checked_add(SignedDuration::from_hours(48)).unwrap();
+    store
+        .answer_suggestion(
+            id,
+            Answer {
+                response: Response::Snoozed,
+                reason: None,
+                at: at(0),
+                snooze_until: Some(until),
+            },
+            0,
+        )
+        .unwrap();
+    // A running snooze is answered; once it ends, the suggestion is open
+    // again and leaves the answered list.
+    let answered = store.answered_suggestions(at(1), since).unwrap();
+    assert_eq!(answered.len(), 1);
+    assert_eq!(answered[0].id, id);
+    assert!(answered[0].explanation.is_some());
+    let later = until.checked_add(SignedDuration::from_hours(1)).unwrap();
+    assert_eq!(store.answered_suggestions(later, since).unwrap(), []);
+    store
+        .answer_suggestion(
+            id,
+            Answer {
+                response: Response::NotApplicable,
+                reason: Some(ResponseReason::Injury),
+                at: later,
+                snooze_until: None,
+            },
+            0,
+        )
+        .unwrap();
+    let answered = store.answered_suggestions(later, since).unwrap();
+    assert_eq!(answered.len(), 1);
+    let answer = answered[0].answer.unwrap();
+    assert_eq!(answer.response, Response::NotApplicable);
+    assert_eq!(answer.reason, Some(ResponseReason::Injury));
+    assert!(chest_suggestion(&store, later).is_none());
+}

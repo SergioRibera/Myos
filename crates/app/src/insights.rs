@@ -39,6 +39,22 @@ pub struct SuggestionCard {
     pub exercises: Vec<NamedExercise>,
 }
 
+/// A suggestion the user answered (the history under the open ones).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnsweredCard {
+    /// Id.
+    pub id: SuggestionId,
+    /// The stored suggestion.
+    pub suggestion: Suggestion,
+    /// The latest answer (a snooze still running included).
+    pub answer: Answer,
+    /// Why; `None` when a newer app wrote it.
+    pub explanation: Option<Explanation>,
+}
+
+/// Days of answered suggestions kept in the history.
+pub const ANSWERED_DAYS: i64 = 56;
+
 /// What evaluating the week produced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Evaluated {
@@ -151,6 +167,33 @@ impl<B: Backend> Insights<B> {
             Ok(cards)
         });
         Screen::from_result_or_empty(result, |cards: &Vec<SuggestionCard>| {
+            cards.is_empty().then_some(Empty::NothingYet)
+        })
+    }
+
+    /// Suggestions answered in the last [`ANSWERED_DAYS`] days, newest
+    /// first; [`Empty::NothingYet`] when there are none.
+    #[must_use]
+    pub fn answered(&self) -> Screen<Vec<AnsweredCard>> {
+        let now = self.core.clock().now();
+        let since = now
+            .checked_sub(jiff::SignedDuration::from_hours(ANSWERED_DAYS * 24))
+            .unwrap_or(Timestamp::UNIX_EPOCH);
+        let result = self.core.db.read("read answered suggestions", |store| {
+            Ok(store
+                .answered_suggestions(now, since)?
+                .into_iter()
+                .filter_map(|item| {
+                    Some(AnsweredCard {
+                        id: item.id,
+                        suggestion: item.suggestion,
+                        answer: item.answer?,
+                        explanation: item.explanation,
+                    })
+                })
+                .collect())
+        });
+        Screen::from_result_or_empty(result, |cards: &Vec<AnsweredCard>| {
             cards.is_empty().then_some(Empty::NothingYet)
         })
     }

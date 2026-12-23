@@ -74,6 +74,46 @@ impl<B: Backend> Wellbeing<B> {
         }))
     }
 
+    /// Check-ins of the last `days` days before today (today excluded),
+    /// newest first, each with its availability; [`Empty::NothingYet`]
+    /// when there are none.
+    #[must_use]
+    pub fn check_in_history(&self, days: u16) -> Screen<Vec<CheckInView>> {
+        let today = self.core.clock().today();
+        let result = self.core.db.read("read check-ins", |store| {
+            let (Some(last), Some(first)) = (
+                today.yesterday().ok(),
+                today
+                    .checked_sub(jiff::Span::new().days(i64::from(days)))
+                    .ok(),
+            ) else {
+                return Ok(Vec::new());
+            };
+            let Some(span) = DaySpan::new(first, last) else {
+                return Ok(Vec::new());
+            };
+            let availability = store.availability(span)?;
+            let mut views: Vec<CheckInView> = store
+                .check_ins(span)?
+                .rows
+                .into_iter()
+                .map(|check_in| CheckInView {
+                    day: check_in.day,
+                    availability: availability
+                        .iter()
+                        .find(|day| day.day == check_in.day)
+                        .cloned(),
+                    check_in: Some(check_in),
+                })
+                .collect();
+            views.sort_by_key(|view| std::cmp::Reverse(view.day));
+            Ok(views)
+        });
+        Screen::from_result_or_empty(result, |views: &Vec<CheckInView>| {
+            views.is_empty().then_some(Empty::NothingYet)
+        })
+    }
+
     /// Save the check-in of its day.
     pub fn save_check_in(&self, check_in: &DailyCheckIn) -> Result<(), AppError> {
         self.core

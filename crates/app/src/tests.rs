@@ -1922,3 +1922,49 @@ mod diet {
         assert!(summary.weight_change_kg.is_some_and(|change| change < 0.0));
     }
 }
+
+#[test]
+fn check_in_history_lists_earlier_days_newest_first() {
+    use jiff::ToSpan;
+    use myos_core::wellbeing::{Capacity, DailyCheckIn, Score};
+
+    let parts = Parts::new();
+    let harness = parts.start();
+    let wellbeing = harness.app.wellbeing();
+    assert_eq!(
+        wellbeing.check_in_history(30),
+        Screen::Empty(Empty::NothingYet)
+    );
+    let today = harness.app.core.clock().today();
+    for (days_ago, energy) in [(0_i64, 4_u8), (1, 1), (3, 3), (40, 5)] {
+        let mut check_in = DailyCheckIn::new(today.checked_sub(days_ago.days()).unwrap());
+        check_in.energy = Score::new(energy);
+        wellbeing.save_check_in(&check_in).unwrap();
+    }
+    let Screen::Ready(history) = wellbeing.check_in_history(30) else {
+        panic!("history")
+    };
+    let days: Vec<_> = history.iter().map(|view| view.day).collect();
+    assert_eq!(
+        days,
+        [
+            today.checked_sub(1.days()).unwrap(),
+            today.checked_sub(3.days()).unwrap()
+        ],
+        "today and days past the window are left out"
+    );
+    assert_eq!(
+        history[0].availability.as_ref().map(|day| day.capacity),
+        Some(Capacity::Low)
+    );
+}
+
+#[test]
+fn answered_suggestions_are_empty_before_any_answer() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    assert_eq!(
+        harness.app.insights().answered(),
+        Screen::Empty(Empty::NothingYet)
+    );
+}

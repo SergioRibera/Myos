@@ -777,6 +777,49 @@ impl Store {
         Ok(open)
     }
 
+    /// Suggestions the user answered, created at or after `since`, newest
+    /// first: the latest of each rule and subject whose latest answer is
+    /// not a snooze that ended by `now` (those are open again). A snooze
+    /// still running is listed with its date.
+    pub fn answered_suggestions(
+        &self,
+        now: Timestamp,
+        since: Timestamp,
+    ) -> Result<Vec<OpenSuggestion>, Error> {
+        let read = self.suggestions_since(since)?;
+        let mut seen = BTreeSet::new();
+        let mut answered = Vec::new();
+        for (id, suggestion, answer) in read.rows {
+            let Some(context) = suggestion.context else {
+                continue;
+            };
+            if !seen.insert((suggestion.rule, subject_key(context.subject))) {
+                continue;
+            }
+            let Some(answer) = answer else {
+                continue;
+            };
+            if answer.response == Response::Snoozed
+                && answer.snooze_until.is_none_or(|until| now >= until)
+            {
+                continue;
+            }
+            let stored = decode_inputs(&suggestion.inputs)?;
+            let explanation = stored.template.and_then(|template| {
+                Explanation::from_parts(template, context.subject, &stored.inputs)
+            });
+            answered.push(OpenSuggestion {
+                id,
+                suggestion,
+                answer: Some(answer),
+                explanation,
+                basis: stored.basis,
+                inputs: stored.inputs,
+            });
+        }
+        Ok(answered)
+    }
+
     /// Exercises to try for `finding` of `analysis`, from `catalog` (pass
     /// [`Catalog::active`](crate::catalog::Catalog::active)) and the user's live exercises: the short side,
     /// sparing muscles above their upper bound that week, filtered by the
