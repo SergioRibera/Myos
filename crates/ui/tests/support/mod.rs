@@ -1009,7 +1009,9 @@ pub fn client_rows(dir: &std::path::Path, client: uuid::Uuid) -> Vec<myos_store:
     store
         .attach_reference(Reference::Catalog, &catalog)
         .expect("catalog");
-    store.attach_account(client, &[7; 32]).expect("account");
+    store
+        .attach_account(client, &[7; 32], myos_store::AccountOrigin::Existing)
+        .expect("account");
     let content = own_routine();
     let routine = store
         .create_routine("Empuje / Tirón / Piernas", &content)

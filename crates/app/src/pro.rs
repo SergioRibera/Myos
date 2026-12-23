@@ -1002,7 +1002,9 @@ fn new_mirror<B: Backend>(core: &Core<B>, client: Uuid) -> Result<Store, AppErro
     let mut store = Store::open_in_memory(&key).map_err(failed)?;
     // The account key only rewrites ids minted on this copy, and it mints
     // none.
-    store.attach_account(client, &[0; 32]).map_err(failed)?;
+    store
+        .attach_account(client, &[0; 32], myos_store::AccountOrigin::Existing)
+        .map_err(failed)?;
     core.platform
         .stores
         .attach_references(&mut store)

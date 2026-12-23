@@ -224,7 +224,7 @@ impl<B: Backend> Core<B> {
             return Err(AppError::SignedOut);
         };
         match self.db.write("attach account", |store| {
-            store.attach_account(attach.user, &attach.key)
+            store.attach_account(attach.user, &attach.key, attach.origin)
         }) {
             Ok(()) => {}
             Err(AppError::Store {

@@ -222,12 +222,24 @@ fn rewrite_natural_ids(
     Ok(())
 }
 
-/// The profile and preferences written before the first account is
+/// Whether the account being attached was created by the sign-in that
+/// attaches it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountOrigin {
+    /// Created by this sign-in: the device's settings are the account's
+    /// first and keep their clocks.
+    Created,
+    /// It existed before: the device's settings yield to the account's.
+    Existing,
+}
+
+/// The profile and preferences written before an existing account is
 /// attached (onboarding on a new device, defaults) yield to the account's:
 /// their field clocks go to zero, so every field the account already holds
 /// wins the per-field merge on the server and here, and only fields the
-/// account never had keep this device's values. A new account takes them
-/// all (nothing competes).
+/// account never had keep this device's values. A new account keeps them
+/// as they are: they are its real values and must beat the defaults of the
+/// devices that sign in later.
 fn yield_settings_to_account(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
     for (entity, id) in [
         (Entity::Profile, ids::PROFILE),
@@ -437,8 +449,14 @@ impl Store {
 
     /// Attach the account: natural-key ids minted under the device key are
     /// rewritten with `account_key` (so every device of the account mints
-    /// the same ids), then sync is allowed.
-    pub fn attach_account(&mut self, user_id: Uuid, account_key: &[u8; 32]) -> Result<(), Error> {
+    /// the same ids), settings yield to an [`AccountOrigin::Existing`]
+    /// account's, then sync is allowed.
+    pub fn attach_account(
+        &mut self,
+        user_id: Uuid,
+        account_key: &[u8; 32],
+        origin: AccountOrigin,
+    ) -> Result<(), Error> {
         let current: Option<[u8; 16]> =
             self.conn()
                 .query_row("SELECT user_id FROM sync_state WHERE k = 1", [], |row| {
@@ -455,7 +473,10 @@ impl Store {
             .conn_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         rewrite_all_natural_ids(&tx, account_key)?;
-        yield_settings_to_account(&tx)?;
+        match origin {
+            AccountOrigin::Created => {}
+            AccountOrigin::Existing => yield_settings_to_account(&tx)?,
+        }
         tx.execute(
             "UPDATE sync_state SET user_id = ?1, user_key = ?2, id_epoch = id_epoch + 1
              WHERE k = 1",
@@ -1517,7 +1538,9 @@ mod tests {
 
     fn device() -> Store {
         let mut store = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
-        store.attach_account(Uuid::now_v7(), &[42; 32]).unwrap();
+        store
+            .attach_account(Uuid::now_v7(), &[42; 32], AccountOrigin::Existing)
+            .unwrap();
         store
     }
 

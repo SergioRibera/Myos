@@ -73,7 +73,9 @@ const ACCOUNT_KEY: [u8; 32] = [9; 32];
 
 fn device(user: Uuid) -> Store {
     let mut store = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
-    store.attach_account(user, &ACCOUNT_KEY).unwrap();
+    store
+        .attach_account(user, &ACCOUNT_KEY, myos_store::AccountOrigin::Existing)
+        .unwrap();
     store
 }
 

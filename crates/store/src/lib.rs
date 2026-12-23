@@ -57,8 +57,8 @@ pub use nutrition::{RecipeId, StoredPlan};
 pub use plan::Read;
 pub use profile::MeasurementsRead;
 pub use replication::{
-    PAYLOAD_VERSION, PROTO, PullPage, PushBatch, PushOp, PushOutcome, PushResponse, PushResult,
-    RemoteRow, STREAM_OWN, ServerMarks, SyncReport, Transport, reject,
+    AccountOrigin, PAYLOAD_VERSION, PROTO, PullPage, PushBatch, PushOp, PushOutcome, PushResponse,
+    PushResult, RemoteRow, STREAM_OWN, ServerMarks, SyncReport, Transport, reject,
 };
 pub use routines::{RoutineActivity, RoutineSummary, ShareToken, StarterRoutine, StoredRoutine};
 pub use sync::{Entity, Op, OutboxEntry};

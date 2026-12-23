@@ -140,7 +140,8 @@ App<B: Backend>
   and ends in `AccountDeleted`.
 - Bootstrap: after sign-in the database is attached to the account
   (`Store::attach_account` rewrites natural-key ids under the account key
-  once). A database holding another account's data stops at
+  once; the device's profile and preferences yield to an existing
+  account's and stay as they are for an account this sign-in created). A database holding another account's data stops at
   `AccountMismatch`; `erase_and_continue` erases it and attaches.
 - Signing in (provider or mailed code) stops the sync thread before the
   session's tokens change; a failed attempt with the previous account still

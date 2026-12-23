@@ -241,7 +241,9 @@ const ACCOUNT_KEY: [u8; 32] = [42; 32];
 
 fn device(account: Uuid) -> Store {
     let mut store = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
-    store.attach_account(account, &ACCOUNT_KEY).unwrap();
+    store
+        .attach_account(account, &ACCOUNT_KEY, myos_store::AccountOrigin::Existing)
+        .unwrap();
     store
 }
 
@@ -691,7 +693,9 @@ fn attaching_an_account_rewrites_natural_keys_once() {
     store.set_goal(goal).unwrap();
     let before = store.pending_outbox(10).unwrap()[0].row_id;
     let account = Uuid::now_v7();
-    store.attach_account(account, &ACCOUNT_KEY).unwrap();
+    store
+        .attach_account(account, &ACCOUNT_KEY, myos_store::AccountOrigin::Existing)
+        .unwrap();
     let after = store.pending_outbox(10).unwrap()[0].row_id;
     assert_ne!(
         before, after,
@@ -699,10 +703,16 @@ fn attaching_an_account_rewrites_natural_keys_once() {
     );
     assert_eq!(store.goal_on(date(2026, 2, 1)).unwrap(), Some(goal));
     // Same account again: nothing changes. Another account: refused.
-    store.attach_account(account, &ACCOUNT_KEY).unwrap();
+    store
+        .attach_account(account, &ACCOUNT_KEY, myos_store::AccountOrigin::Existing)
+        .unwrap();
     assert_eq!(store.pending_outbox(10).unwrap()[0].row_id, after);
     assert!(matches!(
-        store.attach_account(Uuid::now_v7(), &[1; 32]),
+        store.attach_account(
+            Uuid::now_v7(),
+            &[1; 32],
+            myos_store::AccountOrigin::Existing
+        ),
         Err(Error::AccountMismatch)
     ));
     // A second device of the same account mints the same id.
@@ -851,7 +861,9 @@ fn range_overrides_rewrite_their_ids_and_reach_other_devices() {
     store.set_range_override(&entry).unwrap();
     let before = store.pending_outbox(10).unwrap()[0].row_id;
     let account = Uuid::now_v7();
-    store.attach_account(account, &ACCOUNT_KEY).unwrap();
+    store
+        .attach_account(account, &ACCOUNT_KEY, myos_store::AccountOrigin::Existing)
+        .unwrap();
     let after = store.pending_outbox(10).unwrap()[0].row_id;
     assert_ne!(before, after);
     assert_eq!(store.range_overrides().unwrap(), [entry]);
@@ -1127,7 +1139,9 @@ fn the_starter_routine_is_made_once_per_user_on_every_device() {
     );
     assert_eq!(store.routines().unwrap().len(), 1);
     let account = Uuid::now_v7();
-    store.attach_account(account, &ACCOUNT_KEY).unwrap();
+    store
+        .attach_account(account, &ACCOUNT_KEY, myos_store::AccountOrigin::Existing)
+        .unwrap();
     let StarterRoutine::Live(moved) = store.starter_routine().unwrap() else {
         panic!("the starter routine survives the attach");
     };
@@ -1253,7 +1267,9 @@ fn a_new_device_signing_in_takes_the_accounts_settings_over_its_defaults() {
     std::thread::sleep(std::time::Duration::from_millis(5));
     let mut phone = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
     phone.set_preferences(&Preferences::default()).unwrap();
-    phone.attach_account(account, &ACCOUNT_KEY).unwrap();
+    phone
+        .attach_account(account, &ACCOUNT_KEY, myos_store::AccountOrigin::Existing)
+        .unwrap();
     for _ in 0..2 {
         phone.sync_once(&mut link).unwrap();
         tablet.sync_once(&mut link).unwrap();
@@ -1273,6 +1289,50 @@ fn a_new_device_signing_in_takes_the_accounts_settings_over_its_defaults() {
         tablet.sync_once(&mut link).unwrap();
     }
     assert_eq!(tablet.preferences().unwrap().theme, Theme::Light);
+}
+
+#[test]
+fn settings_chosen_before_creating_the_account_beat_a_later_devices_defaults() {
+    use myos_core::profile::MassUnit;
+    let account = Uuid::now_v7();
+    let mut link = Link(Rc::new(RefCell::new(Server::default())));
+    // Onboarding on the first phone, then the sign-in creates the account.
+    let mut first = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
+    // Values on either side of the defaults: whichever way a tie between
+    // clocks would break, one of them would lose to a default.
+    let chosen = Preferences {
+        theme: Theme::Dark,
+        mass_unit: MassUnit::Pound,
+        gym_mode: true,
+        effort_deload: false,
+        ..Preferences::default()
+    };
+    first.set_preferences(&chosen).unwrap();
+    first
+        .attach_account(account, &ACCOUNT_KEY, myos_store::AccountOrigin::Created)
+        .unwrap();
+    first.sync_once(&mut link).unwrap();
+
+    // A second device onboards with defaults and signs in to it.
+    for theme in [Theme::Light, Theme::System] {
+        let mut later = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
+        later
+            .set_preferences(&Preferences {
+                theme,
+                ..Preferences::default()
+            })
+            .unwrap();
+        later
+            .attach_account(account, &ACCOUNT_KEY, myos_store::AccountOrigin::Existing)
+            .unwrap();
+        for _ in 0..2 {
+            later.sync_once(&mut link).unwrap();
+            first.sync_once(&mut link).unwrap();
+        }
+        for store in [&first, &later] {
+            assert_eq!(store.preferences().unwrap(), chosen);
+        }
+    }
 }
 
 #[test]

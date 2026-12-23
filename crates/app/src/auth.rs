@@ -145,12 +145,16 @@ fn parse_key(text: &str) -> Option<Zeroizing<[u8; 32]>> {
 pub(crate) struct Attach {
     pub(crate) user: Uuid,
     pub(crate) key: Zeroizing<[u8; 32]>,
+    pub(crate) origin: myos_store::AccountOrigin,
 }
 
 #[derive(Default)]
 struct Tokens {
     stored: Option<Stored>,
     access: Option<(Zeroizing<String>, i64)>,
+    /// The sign-in of this run created the account (its first attach
+    /// keeps the device's settings as the account's).
+    created: bool,
 }
 
 type DeletedHook = Box<dyn Fn() + Send + Sync>;
@@ -242,6 +246,7 @@ impl<B: Backend> Session<B> {
             tokens: Mutex::new(Tokens {
                 stored,
                 access: None,
+                created: false,
             }),
             secrets,
             provider,
@@ -273,9 +278,16 @@ impl<B: Backend> Session<B> {
 
     /// The account to attach to the database (user and key).
     pub(crate) fn attach(&self) -> Option<Attach> {
-        lock(&self.tokens).stored.as_ref().map(|stored| Attach {
+        let tokens = lock(&self.tokens);
+        let origin = if tokens.created {
+            myos_store::AccountOrigin::Created
+        } else {
+            myos_store::AccountOrigin::Existing
+        };
+        tokens.stored.as_ref().map(|stored| Attach {
             user: stored.user,
             key: stored.key.clone(),
+            origin,
         })
     }
 
@@ -473,6 +485,7 @@ impl<B: Backend> Session<B> {
         *lock(&self.tokens) = Tokens {
             stored: Some(stored),
             access: Some((access, expires)),
+            created: signed.created,
         };
         Ok(AccountView {
             user_id: signed.account.user_id,

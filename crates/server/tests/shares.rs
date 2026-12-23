@@ -85,7 +85,9 @@ fn shares_resolve_from_synced_rows_and_respect_every_limit() {
         return;
     };
     let mut phone = Store::open_in_memory(&DatabaseKey::generate().unwrap()).unwrap();
-    phone.attach_account(owner, &[3; 32]).unwrap();
+    phone
+        .attach_account(owner, &[3; 32], myos_store::AccountOrigin::Existing)
+        .unwrap();
     let mut link = HttpTransport::new(&server.base, "owner").unwrap();
     let routine = phone.create_routine("Fuerza", &content()).unwrap();
     let (share, token) = phone
