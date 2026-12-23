@@ -56,6 +56,7 @@ diet-empty-body = Elige cómo quieres registrar. Puedes cambiarlo cuando quieras
 diet-mode-quick = Rápido
 diet-mode-quick-detail = kcal y proteína aprox. · 10 s
 diet-mode-detailed = Detallado
+diet-mode-photo = Foto · pronto
 diet-mode-detailed-detail = alimentos, porciones y macros
 diet-projection-row = Hacia dónde va tu peso
 diet-done = Listo

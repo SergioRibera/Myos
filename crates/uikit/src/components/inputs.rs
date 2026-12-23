@@ -626,6 +626,8 @@ pub struct SegmentedControl {
     selected: usize,
     style: SegmentedStyle,
     on_select: Option<EventHandler<usize>>,
+    /// Options shown but not offered yet ("Foto · pronto").
+    disabled: Vec<usize>,
     layout: LayoutData,
 }
 
@@ -638,6 +640,7 @@ impl SegmentedControl {
             selected,
             style: SegmentedStyle::Soft,
             on_select: None,
+            disabled: Vec::new(),
             layout: LayoutData::default(),
         }
         .width(Size::fill())
@@ -654,6 +657,14 @@ impl SegmentedControl {
     #[must_use]
     pub fn on_select(mut self, on_select: impl Into<EventHandler<usize>>) -> Self {
         self.on_select = Some(on_select.into());
+        self
+    }
+
+    /// Show the option at `index` without offering it: dimmed, never
+    /// pressed or focused, read as unavailable.
+    #[must_use]
+    pub fn disabled(mut self, index: usize) -> Self {
+        self.disabled.push(index);
         self
     }
 }
@@ -675,6 +686,7 @@ impl Component for SegmentedControl {
             Segment {
                 label: text.clone(),
                 selected: index == self.selected,
+                enabled: !self.disabled.contains(&index),
                 stacked: stacked.then_some(Space::XS.mul_add(-2., height)),
                 style: self.style,
                 on_press: self
@@ -711,6 +723,7 @@ impl Component for SegmentedControl {
 struct Segment {
     label: Cow<'static, str>,
     selected: bool,
+    enabled: bool,
     /// Height of the segment when the options stack one a row.
     stacked: Option<f32>,
     style: SegmentedStyle,
@@ -755,7 +768,7 @@ impl Component for Segment {
         press.wire(
             body,
             AccessibilityRole::RadioButton,
-            true,
+            self.enabled,
             self.on_press.as_ref(),
         )
     }

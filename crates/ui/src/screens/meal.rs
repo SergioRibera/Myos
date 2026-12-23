@@ -915,9 +915,12 @@ impl Component for MealEditor {
             vec![
                 common::t("diet-mode-quick").into(),
                 common::t("diet-mode-detailed").into(),
+                common::t("diet-mode-photo").into(),
             ],
             usize::from(draft.mode == MealMode::Detailed),
         )
+        // Logging from a photo is shown as coming, never offered.
+        .disabled(2)
         .on_select({
             let shell = shell.clone();
             move |index: usize| {

@@ -140,6 +140,10 @@ fn a_detailed_meal_is_logged_by_searching_with_its_portion() {
     settle(&mut test);
     press(&mut test, "Huevo entero");
     expect(&test, "1 u.", "one egg, its portion");
+    // Logging from a photo shows as coming and does nothing when pressed.
+    expect(&test, "Photo · soon", "the third way, not offered yet");
+    press(&mut test, "Photo · soon");
+    expect(&test, "1 u.", "still the detailed meal");
     // + on the portion's stepper.
     let value = test
         .query(&find::text("1 u."))

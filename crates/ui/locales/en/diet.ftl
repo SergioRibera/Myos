@@ -56,6 +56,7 @@ diet-empty-body = Choose how you want to log. You can change it any time.
 diet-mode-quick = Quick
 diet-mode-quick-detail = Approx. kcal and protein · 10 s
 diet-mode-detailed = Detailed
+diet-mode-photo = Photo · soon
 diet-mode-detailed-detail = Foods, portions and macros
 diet-projection-row = Where your weight is heading
 diet-done = Done
