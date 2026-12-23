@@ -434,6 +434,35 @@ impl ReauthIdToken {
     }
 }
 
+/// `POST /v1/auth/reauth/code`: the same with a browser flow's
+/// authorization code (where no native provider exists: Apple on Android
+/// and desktop).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReauthCode {
+    /// Who issued the code.
+    pub provider: Provider,
+    /// The authorization code.
+    pub code: Secret,
+    /// The PKCE verifier of the flow.
+    pub code_verifier: Secret,
+    /// The redirect URI the flow used.
+    pub redirect_uri: String,
+    /// A fresh server nonce, put in the authorization URL.
+    pub nonce: Secret,
+}
+
+impl ReauthCode {
+    /// Check the limits.
+    pub fn validate(&self) -> Result<(), ErrorCode> {
+        check(
+            token_ok(&self.code)
+                && token_ok(&self.code_verifier)
+                && token_ok(&self.nonce)
+                && (1..=2048).contains(&self.redirect_uri.len()),
+        )
+    }
+}
+
 /// `POST /v1/auth/reauth/email`: the same with a code mailed to an address
 /// linked to the account (after `email/start`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

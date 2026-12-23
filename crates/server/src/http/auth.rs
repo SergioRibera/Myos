@@ -7,8 +7,8 @@ use axum::routing::{delete, get, post};
 use myos_api::ErrorCode;
 use myos_api::auth::{
     CodeSignIn, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail,
-    LinkIdToken, NonceResponse, ReauthEmail, ReauthIdToken, Reauthenticated, RefreshRequest,
-    SessionInfo, SignedIn, TokenPair,
+    LinkIdToken, NonceResponse, ReauthCode, ReauthEmail, ReauthIdToken, Reauthenticated,
+    RefreshRequest, SessionInfo, SignedIn, TokenPair,
 };
 use uuid::Uuid;
 
@@ -39,6 +39,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/v1/auth/identities/email", post(link_email))
         .route("/v1/auth/identities/{id}", delete(unlink))
         .route("/v1/auth/reauth/oidc", post(reauth_oidc))
+        .route("/v1/auth/reauth/code", post(reauth_code))
         .route("/v1/auth/reauth/email", post(reauth_email))
 }
 
@@ -201,6 +202,21 @@ async fn reauth_oidc(
         state
             .identity
             .reauth_id_token(principal.user, session, &request)
+            .await?,
+    )
+}
+
+async fn reauth_code(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Body(request): Body<ReauthCode>,
+) -> ApiResult<Reauthenticated> {
+    request.validate()?;
+    let session = principal.session.ok_or(ApiError(ErrorCode::Forbidden))?;
+    json(
+        state
+            .identity
+            .reauth_code(principal.user, session, &request)
             .await?,
     )
 }

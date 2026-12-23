@@ -580,3 +580,8 @@ settings-panel-mode-detail = Esta ventana muestra a tus clientes en lugar de tu 
 settings-reports = Reportes
 settings-report-from = Reporte de { $name }
 settings-report-new = Nuevo
+
+# Confirmar quién es el dueño de la sesión (la hoja de reautenticación).
+reauth-resend = Enviar otro código
+reauth-change-address = Usar otra dirección
+reauth-no-method = Ninguna de las formas de entrar de esta cuenta ({ $ways }) funciona en este dispositivo. Confírmalo en un dispositivo donde uses alguna.

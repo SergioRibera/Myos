@@ -547,11 +547,26 @@ impl KeyValue for Memory {
     }
 }
 
+thread_local! {
+    /// This test's device offers no provider (sign-in methods are read
+    /// while rendering, on the test's thread).
+    static NO_PROVIDERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// From now on this test's device offers no sign-in provider.
+#[allow(dead_code, reason = "shared by several test binaries")]
+pub fn without_providers() {
+    NO_PROVIDERS.with(|cell| cell.set(true));
+}
+
 #[derive(Debug)]
 struct NoSignIn;
 
 impl SignInProvider for NoSignIn {
     fn methods(&self) -> Vec<SignInMethod> {
+        if NO_PROVIDERS.with(std::cell::Cell::get) {
+            return Vec::new();
+        }
         vec![SignInMethod::Apple, SignInMethod::Google]
     }
     fn credential(&self, _request: &CredentialRequest) -> Result<Credential, SignInError> {

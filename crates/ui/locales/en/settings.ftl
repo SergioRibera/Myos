@@ -580,3 +580,8 @@ settings-panel-mode-detail = This window shows your clients instead of your own 
 settings-reports = Reports
 settings-report-from = Report from { $name }
 settings-report-new = New
+
+# Confirming who owns the session (the reauth sheet).
+reauth-resend = Send another code
+reauth-change-address = Use another address
+reauth-no-method = None of this account's ways to sign in ({ $ways }) works on this device. Confirm on a device where you use one of them.

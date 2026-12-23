@@ -112,8 +112,10 @@ client ids, `exp`, `iat`, `sub`, and a nonce the server issued, single use).
 - **Step-up.** Linking an identity, removing one and asking for the
   account's deletion need the session to have proved its owner within the
   last 10 minutes: its own sign-in, or a re-check (`/v1/auth/reauth/oidc`
-  with a fresh ID token, or `/v1/auth/reauth/email` with a mailed code, of
-  an identity of this account; anything else answers `forbidden`).
+  with a fresh ID token, `/v1/auth/reauth/code` with a browser flow's
+  authorization code (exchanged once, as for sign-in: Apple on Android and
+  desktop), or `/v1/auth/reauth/email` with a mailed code, of an identity
+  of this account; anything else answers `forbidden`).
   Otherwise they answer `reauth_required` (403). A stolen access token
   alone cannot add the thief's identity or delete the account. Every such
   change also sends an account security push to the account's devices
@@ -136,6 +138,7 @@ client ids, `exp`, `iat`, `sub`, and a nonce the server issued, single use).
 | `POST /v1/auth/identities/email` | bearer, step-up | `LinkEmail` (after `email/start`) | `[IdentityInfo]` |
 | `DELETE /v1/auth/identities/{id}` | bearer, step-up | — | `204` (never the last one) |
 | `POST /v1/auth/reauth/oidc` | bearer (a session) | `ReauthIdToken` | `Reauthenticated` (`valid_for_s`) |
+| `POST /v1/auth/reauth/code` | bearer (a session) | `ReauthCode` (fresh nonce in the authorization URL) | `Reauthenticated` |
 | `POST /v1/auth/reauth/email` | bearer (a session) | `ReauthEmail` (after `email/start`) | `Reauthenticated` |
 
 `SignedIn` = `TokenPair` + `AccountInfo` + `created`. A sign-in with an

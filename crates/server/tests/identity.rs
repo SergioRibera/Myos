@@ -10,7 +10,7 @@ mod common;
 use common::{Server, code, device, id_token, now_s, sign_token, status};
 use myos_api::auth::{
     CodeSignIn, EmailCode, EmailStart, EmailVerify, IdTokenSignIn, IdentityKind, LinkEmail,
-    LinkIdToken, Provider, ReauthEmail, ReauthIdToken,
+    LinkIdToken, Provider, ReauthCode, ReauthEmail, ReauthIdToken,
 };
 use myos_api::{ErrorCode, Secret};
 use myos_server::auth::DevTokens;
@@ -183,6 +183,61 @@ fn browser_codes_are_exchanged_once() {
     assert!(client.sign_in_code(&request).unwrap().created);
     // The code is gone; a wrong verifier never matched.
     assert_eq!(code(client.sign_in_code(&request)), ErrorCode::InvalidToken);
+}
+
+#[test]
+fn an_apple_account_confirms_with_a_browser_code() {
+    let Some(server) = Server::start(DevTokens::default()) else {
+        return;
+    };
+    let mut client = server.client();
+    let nonce = client.nonce().unwrap().nonce;
+    server.exchange.register(
+        "sign-in-code",
+        "verifier",
+        id_token(Provider::Apple, "apple-only", nonce.expose()),
+    );
+    let signed = client
+        .sign_in_code(&CodeSignIn {
+            provider: Provider::Apple,
+            code: Secret("sign-in-code".into()),
+            code_verifier: Secret("verifier".into()),
+            redirect_uri: "https://myos.example/callback".into(),
+            nonce,
+            device: device(),
+        })
+        .unwrap();
+    client.set_access_token(&signed.tokens.access_token);
+    server.cluster.psql_on(
+        "myos",
+        &format!(
+            "UPDATE auth_session SET verified_at = now() - interval '1 hour' WHERE id = '{}'",
+            signed.tokens.session_id
+        ),
+    );
+    assert_eq!(status(client.schedule_deletion()), 403);
+    let reauth = |code: &str, subject: &str| {
+        let nonce = client.nonce().unwrap().nonce;
+        server.exchange.register(
+            code,
+            "verifier",
+            id_token(Provider::Apple, subject, nonce.expose()),
+        );
+        client.reauth_code(&ReauthCode {
+            provider: Provider::Apple,
+            code: Secret(code.into()),
+            code_verifier: Secret("verifier".into()),
+            redirect_uri: "https://myos.example/callback".into(),
+            nonce,
+        })
+    };
+    // Another Apple account's code does not confirm this one.
+    assert_eq!(
+        code(reauth("stranger-code", "apple-stranger")),
+        ErrorCode::Forbidden
+    );
+    reauth("owner-code", "apple-only").unwrap();
+    client.schedule_deletion().unwrap();
 }
 
 /// Ask a code for `email`: the attempt and the code mailed.

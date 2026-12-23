@@ -170,8 +170,9 @@ App<B: Backend>
   screen, which offers a new one.
 - Step-up: linking or removing a way to sign in and asking for deletion
   answer `ErrorId::ReauthRequired` when the server wants a fresh
-  confirmation; `Account::reauthenticate_provider` (native Google / Apple
-  ID token with a fresh nonce) or `start_reauth_email` +
+  confirmation; `Account::reauthenticate_provider` (a native Google / Apple
+  ID token with a fresh nonce, or a browser method's authorization code the
+  server exchanges: Apple on Android and desktop) or `start_reauth_email` +
   `reauthenticate_email` confirm it for ten minutes, and the UI runs the
   change again. An identity of another account is
   `ErrorId::NotThisAccount`.

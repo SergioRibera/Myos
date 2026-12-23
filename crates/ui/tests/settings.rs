@@ -48,6 +48,8 @@ struct Server {
     needs_reauth: bool,
     /// Mailed codes are locked after too many tries.
     codes_locked: bool,
+    /// The account's ways to sign in (Google and an address when unset).
+    identities: Option<Vec<IdentityKind>>,
 }
 
 /// How the server answers.
@@ -160,20 +162,23 @@ fn answer(state: &mut Server, method: &str, path: &str, body: &[u8]) -> (u16, St
             at_ms: 1_794_990_000_000,
         }])),
         ("GET", "/v1/deliveries" | "/v1/orgs") => (200, "[]".into()),
-        ("GET", "/v1/auth/identities") => json(serde_json::to_string(&[
-            IdentityInfo {
-                id: uuid::Uuid::from_u128(0x30),
-                kind: IdentityKind::Google,
-                created_at_ms: 1_790_000_000_000,
-                last_used_at_ms: 1_794_990_000_000,
-            },
-            IdentityInfo {
-                id: uuid::Uuid::from_u128(0x31),
-                kind: IdentityKind::Email,
-                created_at_ms: 1_791_000_000_000,
-                last_used_at_ms: 1_791_000_000_000,
-            },
-        ])),
+        ("GET", "/v1/auth/identities") => {
+            let kinds = state
+                .identities
+                .clone()
+                .unwrap_or_else(|| vec![IdentityKind::Google, IdentityKind::Email]);
+            let list: Vec<IdentityInfo> = kinds
+                .into_iter()
+                .zip(0x30_u128..)
+                .map(|(kind, id)| IdentityInfo {
+                    id: uuid::Uuid::from_u128(id),
+                    kind,
+                    created_at_ms: 1_790_000_000_000,
+                    last_used_at_ms: 1_794_990_000_000,
+                })
+                .collect();
+            json(serde_json::to_string(&list))
+        }
         ("GET", "/v1/auth/sessions") => json(serde_json::to_string(&[
             SessionInfo {
                 id: uuid::Uuid::from_u128(7),
@@ -1034,4 +1039,76 @@ fn asking_for_deletion_confirms_the_owner_first_and_then_goes_ahead() {
     );
     expect(&test, "Deletion scheduled", "the change went ahead");
     assert!(!shows(&test, "Confirm it's you"));
+}
+
+fn calls_to(server: &Shared, method: &str, path: &str) -> usize {
+    server
+        .lock()
+        .expect("lock")
+        .calls
+        .iter()
+        .filter(|(seen_method, seen_path)| seen_method == method && seen_path == path)
+        .count()
+}
+
+#[test]
+fn a_mailed_confirmation_can_be_sent_again_or_to_another_address() {
+    let (harness, server) = signed_in("settings-reauth-resend");
+    server.lock().expect("lock").needs_reauth = true;
+    let mut test = phone(&harness, settings(Some(Section::DeleteAccount)));
+    type_into(&mut test, "Type DELETE to confirm", "delete");
+    press(&mut test, "Delete account and data");
+    type_into(&mut test, "One of your addresses", "ana@exampel.com");
+    press(&mut test, "Send me a code");
+    let sent = calls_to(&server, "POST", "/v1/auth/email/start");
+    press(&mut test, "Send another code");
+    assert_eq!(
+        calls_to(&server, "POST", "/v1/auth/email/start"),
+        sent + 1,
+        "a code that never arrived goes again"
+    );
+    // A typo in the address: back to it, and the code goes to the new one.
+    press(&mut test, "Use another address");
+    expect(&test, "Send me a code", "the address can be changed");
+    type_into(&mut test, "One of your addresses", "ana@example.com");
+    press(&mut test, "Send me a code");
+    expect(&test, "Send another code", "a new code is on its way");
+}
+
+#[test]
+fn only_the_accounts_ways_to_sign_in_are_offered_to_confirm() {
+    let (harness, server) = signed_in("settings-reauth-apple");
+    {
+        let mut state = server.lock().expect("lock");
+        state.needs_reauth = true;
+        state.identities = Some(vec![IdentityKind::Apple]);
+    }
+    let mut test = phone(&harness, settings(Some(Section::DeleteAccount)));
+    type_into(&mut test, "Type DELETE to confirm", "delete");
+    press(&mut test, "Delete account and data");
+    expect(&test, "Continue with Apple", "the account's provider");
+    assert!(!shows(&test, "Continue with Google"), "not the account's");
+    assert!(
+        !shows(&test, "One of your addresses"),
+        "the account has no address"
+    );
+}
+
+#[test]
+fn an_account_with_no_way_to_confirm_here_is_told_so() {
+    support::without_providers();
+    let (harness, server) = signed_in("settings-reauth-none");
+    {
+        let mut state = server.lock().expect("lock");
+        state.needs_reauth = true;
+        state.identities = Some(vec![IdentityKind::Apple]);
+    }
+    let mut test = phone(&harness, settings(Some(Section::DeleteAccount)));
+    type_into(&mut test, "Type DELETE to confirm", "delete");
+    press(&mut test, "Delete account and data");
+    expect(
+        &test,
+        "None of this account's ways to sign in (Apple) works on this device. Confirm on a device where you use one of them.",
+        "what to do instead",
+    );
 }

@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const LICENSES: &str = include_str!("../../assets/licenses.tsv");
 
 /// The name of a way to sign in.
-fn identity_name(kind: IdentityKind) -> String {
+pub(crate) fn identity_name(kind: IdentityKind) -> String {
     common::t(match kind {
         IdentityKind::Google => "settings-identity-google",
         IdentityKind::Apple => "settings-identity-apple",
@@ -1156,8 +1156,9 @@ impl Component for CsvExport {
 }
 
 /// A9 "Copia cifrada": everything on this device behind a passphrase.
+/// Also offered in place where a device's data is about to be erased.
 #[derive(Clone, PartialEq)]
-struct EncryptedExport;
+pub(crate) struct EncryptedExport;
 
 impl Component for EncryptedExport {
     fn render(&self) -> impl IntoElement {

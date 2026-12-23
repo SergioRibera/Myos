@@ -116,10 +116,17 @@ impl SignInProvider for FakeProvider {
             return Err(error);
         }
         let subject = self.subject.lock().unwrap().clone();
-        Ok(Credential::IdToken(Secret(format!(
-            "{subject}|{}",
-            request.nonce.expose()
-        ))))
+        let token = Secret(format!("{subject}|{}", request.nonce.expose()));
+        Ok(match request.method {
+            SignInMethod::AppleBrowser | SignInMethod::GoogleBrowser => {
+                Credential::AuthorizationCode {
+                    code: token,
+                    verifier: Secret("verifier".into()),
+                    redirect_uri: "https://myos.example/auth/callback".into(),
+                }
+            }
+            SignInMethod::Apple | SignInMethod::Google => Credential::IdToken(token),
+        })
     }
     fn authorize(
         &self,
@@ -694,6 +701,20 @@ impl Backend for FakeBackend {
             .next()
             .unwrap_or_default();
         if subject != state.user.to_string() {
+            return Err(server_error(403, Some(ErrorCode::Forbidden)));
+        }
+        state.reauth = Reauth::Given;
+        Ok(myos_api::auth::Reauthenticated { valid_for_s: 600 })
+    }
+    fn reauth_code(
+        &mut self,
+        request: &myos_api::auth::ReauthCode,
+    ) -> Result<myos_api::auth::Reauthenticated, ApiError> {
+        let mut state = self.authorized("reauth")?;
+        // The code carries the subject and the nonce it was asked with.
+        let code = request.code.expose();
+        let subject = code.split('|').next().unwrap_or_default();
+        if !code.ends_with(request.nonce.expose()) || subject != state.user.to_string() {
             return Err(server_error(403, Some(ErrorCode::Forbidden)));
         }
         state.reauth = Reauth::Given;

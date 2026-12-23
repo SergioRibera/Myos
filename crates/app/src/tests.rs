@@ -3097,3 +3097,18 @@ fn asking_for_deletion_after_a_while_needs_the_owner_to_confirm() {
         .unwrap();
     assert_eq!(account.schedule_deletion().unwrap().due_at_ms, 42);
 }
+
+#[test]
+fn an_owner_without_a_native_provider_confirms_in_the_browser() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    harness.server.lock().unwrap().reauth = crate::fakes::Reauth::Needed;
+    let user = harness.app.core.session.user().unwrap();
+    *harness.provider.subject.lock().unwrap() = user.to_string();
+    let account = harness.app.account();
+    // Apple outside Apple's systems is a browser flow: its code confirms.
+    account
+        .reauthenticate_provider(SignInMethod::AppleBrowser)
+        .unwrap();
+    assert_eq!(account.schedule_deletion().unwrap().due_at_ms, 42);
+}

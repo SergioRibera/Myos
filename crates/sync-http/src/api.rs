@@ -25,8 +25,8 @@ use std::time::Duration;
 use myos_api::account::{AccountExport, AccountInfo, DeletionScheduled};
 use myos_api::auth::{
     CodeSignIn, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail,
-    LinkIdToken, NonceResponse, ReauthEmail, ReauthIdToken, Reauthenticated, RefreshRequest,
-    SessionInfo, SignedIn, TokenPair,
+    LinkIdToken, NonceResponse, ReauthCode, ReauthEmail, ReauthIdToken, Reauthenticated,
+    RefreshRequest, SessionInfo, SignedIn, TokenPair,
 };
 use myos_api::deliveries::{CreateDelivery, DeliveryInfo};
 use myos_api::links::{
@@ -370,6 +370,12 @@ impl ApiClient {
     /// linking or removing identities, or asking for deletion).
     pub fn reauth_id_token(&self, request: &ReauthIdToken) -> Result<Reauthenticated, ApiError> {
         self.json(&Method::Post, "/v1/auth/reauth/oidc", Some(request), true)
+    }
+
+    /// The same with a browser flow's authorization code (where no native
+    /// provider exists).
+    pub fn reauth_code(&self, request: &ReauthCode) -> Result<Reauthenticated, ApiError> {
+        self.json(&Method::Post, "/v1/auth/reauth/code", Some(request), true)
     }
 
     /// The same with a mailed code (after [`ApiClient::email_start_attempt`]).

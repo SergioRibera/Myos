@@ -7,8 +7,8 @@ use std::sync::Arc;
 use myos_api::ErrorCode;
 use myos_api::auth::{
     CodeSignIn, EmailCode, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, IdentityKind,
-    LinkEmail, LinkIdToken, NonceResponse, Provider, ReauthEmail, ReauthIdToken, Reauthenticated,
-    SignedIn, TokenPair,
+    LinkEmail, LinkIdToken, NonceResponse, Provider, ReauthCode, ReauthEmail, ReauthIdToken,
+    Reauthenticated, SignedIn, TokenPair,
 };
 use uuid::Uuid;
 
@@ -357,6 +357,35 @@ impl Identity {
                 request.id_token.expose(),
                 request.nonce.expose(),
             )
+            .await?;
+        self.db
+            .reverify(user, session, request.provider.into(), &subject)
+            .await?;
+        Ok(Reauthenticated {
+            valid_for_s: myos_api::auth::REAUTH_TTL_S,
+        })
+    }
+
+    /// The same with a browser flow's authorization code (exchanged once
+    /// for the ID token).
+    pub async fn reauth_code(
+        &self,
+        user: Uuid,
+        session: Uuid,
+        request: &ReauthCode,
+    ) -> Result<Reauthenticated, DbError> {
+        let id_token = self
+            .exchange
+            .exchange(
+                request.provider,
+                request.code.expose(),
+                request.code_verifier.expose(),
+                &request.redirect_uri,
+            )
+            .await
+            .map_err(refusal)?;
+        let subject = self
+            .subject(request.provider, &id_token, request.nonce.expose())
             .await?;
         self.db
             .reverify(user, session, request.provider.into(), &subject)

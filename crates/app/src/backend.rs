@@ -9,8 +9,8 @@ use myos_api::Secret;
 use myos_api::account::{AccountExport, AccountInfo, DeletionScheduled};
 use myos_api::auth::{
     CodeSignIn, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail,
-    LinkIdToken, NonceResponse, ReauthEmail, ReauthIdToken, Reauthenticated, SessionInfo, SignedIn,
-    TokenPair,
+    LinkIdToken, NonceResponse, ReauthCode, ReauthEmail, ReauthIdToken, Reauthenticated,
+    SessionInfo, SignedIn, TokenPair,
 };
 use myos_api::deliveries::{CreateDelivery, DeliveryInfo};
 use myos_api::links::{
@@ -146,6 +146,8 @@ backend! {
     fn unlink_identity(identity: Uuid) -> ();
     /// Prove again who owns the session with a provider's ID token.
     fn reauth_id_token(request: &ReauthIdToken) -> Reauthenticated;
+    /// Prove again who owns the session with a browser flow's code.
+    fn reauth_code(request: &ReauthCode) -> Reauthenticated;
     /// Prove again who owns the session with a mailed code.
     fn reauth_email(request: &ReauthEmail) -> Reauthenticated;
     /// The account and its key.

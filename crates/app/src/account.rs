@@ -8,8 +8,8 @@ use std::sync::Arc;
 use myos_api::Secret;
 use myos_api::account::{AccountExport, DeletionScheduled};
 use myos_api::auth::{
-    EmailStart, IdentityInfo, LinkEmail, LinkIdToken, ReauthEmail, ReauthIdToken, Reauthenticated,
-    SessionInfo,
+    EmailStart, IdentityInfo, LinkEmail, LinkIdToken, ReauthCode, ReauthEmail, ReauthIdToken,
+    Reauthenticated, SessionInfo,
 };
 use myos_api::summary::{Alert, AlertKind, MapCell, PublishSummary};
 use myos_core::volume::DaySpan;
@@ -139,9 +139,10 @@ impl<B: Backend> Account<B> {
             .call("link address", |api| api.link_email(&request))
     }
 
-    /// Confirm who owns the session with a provider (native methods: the
-    /// server takes an ID token). Opens adding or removing ways to sign in
-    /// and asking for deletion for a few minutes.
+    /// Confirm who owns the session with a provider: a native method's ID
+    /// token, or a browser method's code the server exchanges (Apple on
+    /// Android and desktop). Opens adding or removing ways to sign in and
+    /// asking for deletion for a few minutes.
     pub fn reauthenticate_provider(&self, method: SignInMethod) -> Result<(), AppError> {
         let session = &self.core.session;
         let nonce = session.call_public("sign-in nonce", Backend::nonce)?.nonce;
@@ -156,17 +157,33 @@ impl<B: Backend> Account<B> {
             .sign_in
             .credential(&request)
             .map_err(AppError::Provider)?;
-        let Credential::IdToken(id_token) = credential else {
-            return Err(AppError::Invalid {
-                field: "sign_in_method",
-            });
-        };
-        let request = ReauthIdToken {
-            provider: method.provider(),
-            id_token,
-            nonce,
-        };
-        not_this_account(session.call("confirm identity", |api| api.reauth_id_token(&request)))
+        let provider = method.provider();
+        match credential {
+            Credential::IdToken(id_token) => {
+                let request = ReauthIdToken {
+                    provider,
+                    id_token,
+                    nonce,
+                };
+                not_this_account(
+                    session.call("confirm identity", |api| api.reauth_id_token(&request)),
+                )
+            }
+            Credential::AuthorizationCode {
+                code,
+                verifier,
+                redirect_uri,
+            } => {
+                let request = ReauthCode {
+                    provider,
+                    code,
+                    code_verifier: verifier,
+                    redirect_uri,
+                    nonce,
+                };
+                not_this_account(session.call("confirm identity", |api| api.reauth_code(&request)))
+            }
+        }
     }
 
     /// Mail a code to `email` (a way to sign in of this account) to confirm
