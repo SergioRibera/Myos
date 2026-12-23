@@ -141,6 +141,8 @@ impl SignInProvider for FakeProvider {
 pub(crate) struct FakeNotifier {
     pub(crate) scheduled: Mutex<Vec<Notification>>,
     pub(crate) denied: Mutex<bool>,
+    /// No notification backend (cancelling fails).
+    pub(crate) missing: Mutex<bool>,
 }
 
 impl Notifier for FakeNotifier {
@@ -159,6 +161,11 @@ impl Notifier for FakeNotifier {
         Ok(())
     }
     fn cancel_prefixed(&self, prefix: &str) -> Result<(), PlatformError> {
+        if *self.missing.lock().unwrap() {
+            return Err(PlatformError::Unavailable {
+                service: "notifications",
+            });
+        }
         self.scheduled
             .lock()
             .unwrap()

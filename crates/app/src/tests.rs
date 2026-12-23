@@ -2950,6 +2950,25 @@ fn erasing_on_sign_out_waits_for_unsynced_changes_and_takes_notifications_along(
 }
 
 #[test]
+fn erasing_goes_ahead_without_a_notification_backend() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let today = harness.app.core.clock().today();
+    harness.app.body().record(&weigh_in(70_000, today)).unwrap();
+    *harness.notifier.missing.lock().unwrap() = true;
+    let action = Observable::new(Action::Idle);
+    harness
+        .app
+        .sign_out(false, crate::LocalData::Erase, &action);
+    assert_eq!(action.get(), Action::Done);
+    assert!(harness.app.body().weight().data().is_none(), "erased");
+    assert!(matches!(
+        harness.app.auth_state().get(),
+        AuthState::SignedOut
+    ));
+}
+
+#[test]
 fn the_code_screen_remembers_the_address_and_can_be_left() {
     let parts = Parts::new();
     let harness = parts.start();

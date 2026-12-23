@@ -155,8 +155,9 @@ App<B: Backend>
   `ErrorId::UnsyncedChanges`, `pending` / `failed` counts, nothing signed
   out or erased) or `Erase` (confirmed loss). `App::local_changes` counts
   them for the UI. Erasing also cancels every scheduled notification
-  (`reminder:`, `weekly:`) and drops the professional panel's client
-  copies; signing out or switching accounts drops those copies too.
+  (`reminder:`, `weekly:`, before and again after the reset; a platform
+  without a notification backend only logs it, the erase goes ahead) and
+  drops the professional panel's client copies; signing out or switching accounts drops those copies too.
 - `AuthState::CodeSent { email }` keeps the address the code went to;
   `cancel_email_sign_in` leaves the code screen. Mailed codes go through
   `email_start_attempt`: the session keeps each address's attempt secret

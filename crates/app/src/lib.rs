@@ -355,11 +355,12 @@ impl<B: Backend> Core<B> {
 
     /// Erase local data and the account's device settings; scheduled
     /// notifications (they name the erased data: cycle, reminders) and the
-    /// copies of clients' data go with it.
+    /// copies of clients' data go with it. A notifier that cannot cancel
+    /// (no backend on this platform) never stops the erase.
     pub(crate) fn erase_local(&self) -> Result<(), AppError> {
         self.stop_sync();
         self.mirrors.clear();
-        reminders::cancel_all(self.platform.notifier.as_ref())?;
+        self.cancel_notifications();
         for key in ACCOUNT_SETTINGS {
             self.platform.settings.remove(key)?;
         }
@@ -367,7 +368,18 @@ impl<B: Backend> Core<B> {
             self.platform.secrets.as_ref(),
             self.platform.settings.as_ref(),
         );
-        self.db.reset()
+        let reset = self.db.reset();
+        // Anything scheduled while the data was going (a screen reacting
+        // to the erase) goes too.
+        self.cancel_notifications();
+        reset
+    }
+
+    /// Cancel every scheduled notification, logging a failure.
+    fn cancel_notifications(&self) {
+        if let Err(error) = reminders::cancel_all(self.platform.notifier.as_ref()) {
+            log::warn!("scheduled notifications not cancelled: {error}");
+        }
     }
 }
 
