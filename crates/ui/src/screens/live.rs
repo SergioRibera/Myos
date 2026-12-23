@@ -388,7 +388,7 @@ impl Component for LiveBody {
                 }
             });
         });
-        let _second = tick();
+        let second = tick();
         let now = shell.core().now();
         let elapsed = now.duration_since(live.started_at).unsigned_abs().as_secs();
         let title = match &plan {
@@ -526,6 +526,7 @@ impl Component for LiveBody {
         children.push(
             RestTimer {
                 until: rest_until(),
+                second,
             }
             .into_element(),
         );
@@ -605,6 +606,9 @@ fn start_rest(shell: &Shell, rest: RestContext, seconds: Duration) {
 #[derive(Clone, PartialEq)]
 struct RestTimer {
     until: Option<Timestamp>,
+    /// The session's clock tick: a new second draws the time left again
+    /// (the props would otherwise stay equal and the timer stand still).
+    second: u64,
 }
 
 impl Component for RestTimer {

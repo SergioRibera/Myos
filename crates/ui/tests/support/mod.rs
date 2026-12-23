@@ -693,12 +693,24 @@ impl Notifier for Quiet {
     }
 }
 
+/// How far the clock of the apps in this test binary moved past
+/// [`NOW_MS`] ([`advance_clock`]).
+static CLOCK_SHIFT_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Move the clock of every app in this test binary forward by `by`: a test
+/// that does is its own binary.
+pub fn advance_clock(by: std::time::Duration) {
+    let by = i64::try_from(by.as_millis()).expect("a short advance");
+    CLOCK_SHIFT_MS.fetch_add(by, std::sync::atomic::Ordering::SeqCst);
+}
+
 #[derive(Debug)]
 struct Fixed;
 
 impl Clock for Fixed {
     fn now(&self) -> Timestamp {
-        Timestamp::from_millisecond(NOW_MS).expect("valid instant")
+        let shift = CLOCK_SHIFT_MS.load(std::sync::atomic::Ordering::SeqCst);
+        Timestamp::from_millisecond(NOW_MS + shift).expect("valid instant")
     }
     fn offset_min(&self) -> i16 {
         0
