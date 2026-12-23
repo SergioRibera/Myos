@@ -298,30 +298,46 @@ impl Component for Library {
         let count = picked.read().len();
         let footer = (picking && count > 0).then(|| {
             let add_shell = shell.clone();
+            let class = ui::use_width_class();
+            // As wide as the page's column above it.
+            let max = if class == ui::WidthClass::Compact {
+                f32::MAX
+            } else {
+                super::common::PAGE_WIDTH
+            };
             rect()
                 .width(Size::fill())
-                .padding((ui::Space::MD, ui::use_width_class().gutter()))
+                .cross_align(Alignment::Center)
                 .child(
-                    ui::Button::primary(t!("library-add", count = count as i64))
-                        .size(ui::ButtonSize::Large)
-                        .expanded()
-                        .on_press(move || {
-                            let chosen = picked.read().clone();
-                            let mut nav = nav.write();
-                            if purpose == LibraryPurpose::PickForRoutine {
-                                if let Some(day) =
-                                    nav.editor_mut().and_then(crate::nav::EditorDraft::day_mut)
-                                {
-                                    day.push(chosen.into_iter().map(super::routines::new_item));
-                                }
-                            } else {
-                                for exercise in chosen {
-                                    nav.plan(exercise);
-                                }
-                            }
-                            nav.back();
-                            add_shell.haptic(Haptic::Success);
-                        }),
+                    rect()
+                        .width(Size::fill())
+                        .max_width(Size::px(max))
+                        .padding((ui::Space::MD, class.gutter()))
+                        .child(
+                            ui::Button::primary(t!("library-add", count = count as i64))
+                                .size(ui::ButtonSize::Large)
+                                .expanded()
+                                .on_press(move || {
+                                    let chosen = picked.read().clone();
+                                    let mut nav = nav.write();
+                                    if purpose == LibraryPurpose::PickForRoutine {
+                                        if let Some(day) = nav
+                                            .editor_mut()
+                                            .and_then(crate::nav::EditorDraft::day_mut)
+                                        {
+                                            day.push(
+                                                chosen.into_iter().map(super::routines::new_item),
+                                            );
+                                        }
+                                    } else {
+                                        for exercise in chosen {
+                                            nav.plan(exercise);
+                                        }
+                                    }
+                                    nav.back();
+                                    add_shell.haptic(Haptic::Success);
+                                }),
+                        ),
                 )
                 .into_element()
         });
