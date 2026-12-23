@@ -114,7 +114,10 @@ impl Component for SyncBanner {
                     .text(self.message.clone())
                     .text_role(TextRole::Tag)
                     .color(ink)
-                    .max_lines(1)
+                    // Two lines fit the pill's height: a narrow place (the
+                    // sidebar's footer) wraps the message instead of
+                    // cutting it.
+                    .max_lines(2)
                     .text_overflow(TextOverflow::Ellipsis),
             )
             .maybe_child(progress.map(|_| {
