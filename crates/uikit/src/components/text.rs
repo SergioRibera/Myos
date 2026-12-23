@@ -97,6 +97,12 @@ impl Text {
     }
 
     /// Horizontal alignment.
+    ///
+    /// Any alignment but [`TextAlign::Left`] lines the text up inside the
+    /// label's width, so a label without an explicit width fills the
+    /// available width: an auto width (the longest line) would place the
+    /// lines against a wider box than the one laid out. In a row, give the
+    /// label a flex or fixed width.
     #[must_use]
     pub const fn align(mut self, align: TextAlign) -> Self {
         self.align = align;
@@ -115,8 +121,12 @@ impl ContainerExt for Text {}
 impl Component for Text {
     fn render(&self) -> impl IntoElement {
         let theme = use_theme();
+        let mut layout = self.layout.clone();
+        if aligns_in_width(self.align) && layout.layout.width == Size::Inner {
+            layout.layout.width = Size::fill();
+        }
         label()
-            .layout(self.layout.clone())
+            .layout(layout)
             .text(self.content.clone())
             .text_role(self.role)
             .line_height(self.role.style().line_height)
@@ -126,5 +136,24 @@ impl Component for Text {
             .maybe(self.max_lines.is_some(), |l| {
                 l.text_overflow(TextOverflow::Ellipsis)
             })
+    }
+}
+
+/// Whether `align` places lines relative to the label's width.
+///
+/// Freya lays a label's paragraph out at the available width but sizes an
+/// auto-width label to its longest line, and paints the paragraph at the
+/// label's origin: a centered, end-aligned or justified line is then
+/// offset by the difference, which pushes it right (or past the box) once
+/// the label is itself centered. Such labels need a definite width.
+#[must_use]
+const fn aligns_in_width(align: TextAlign) -> bool {
+    match align {
+        TextAlign::Left => false,
+        TextAlign::Right
+        | TextAlign::Center
+        | TextAlign::Justify
+        | TextAlign::Start
+        | TextAlign::End => true,
     }
 }

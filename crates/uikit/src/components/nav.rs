@@ -71,26 +71,33 @@ impl Component for TabItem {
         // sizes it to its label, which may take a second line, so the label
         // is never cut.
         let body = if large {
+            // The touch-target minimum sits on an outer box: a centered
+            // label is painted centered in its parent's width, so the box
+            // around it must hug it.
             rect()
-                .padding((Space::XS, Space::XS))
                 .min_width(Size::px(Dimen::TOUCH))
                 .min_height(Size::px(64.))
+                .center()
+                .child(
+                    rect()
+                        .padding((Space::XS, Space::XS))
+                        .cross_align(Alignment::Center)
+                        .spacing(Space::XS)
+                        .child(Icon::new(self.icon).color(icon))
+                        .child(text.max_lines(2)),
+                )
         } else {
             rect()
                 .width(Size::fill())
                 .max_width(Size::px(72.))
                 .height(Size::px(64.))
+                .center()
+                .spacing(Space::XS)
+                .child(Icon::new(self.icon).color(icon))
+                .child(text.width(Size::fill()).max_lines(1))
         }
-        .center()
-        .spacing(Space::XS)
         .corner_radius(Space::LG)
         .border(press.focus_border(palette.accent, true))
-        .child(Icon::new(self.icon).color(icon))
-        .child(if large {
-            text.max_lines(2)
-        } else {
-            text.width(Size::fill()).max_lines(1)
-        })
         .a11y_builder({
             let active = self.active;
             move |node| node.set_selected(active)

@@ -17,7 +17,13 @@ use myos_uikit::{FONT_FAMILY, fonts};
 
 /// Runner for `app` at `size` logical px, with the kit's fonts loaded.
 pub fn runner(app: fn() -> Element, size: (f32, f32)) -> TestingRunner {
-    let (mut test, ()) = TestingRunner::new(app, size.into(), |_| (), 1.);
+    runner_scaled(app, size, 1.)
+}
+
+/// Runner for `app` on a `size` physical px surface at `scale` physical px
+/// per logical px, with the kit's fonts loaded.
+pub fn runner_scaled(app: fn() -> Element, size: (f32, f32), scale: f32) -> TestingRunner {
+    let (mut test, ()) = TestingRunner::new(app, size.into(), |_| (), f64::from(scale));
     // One call per face: the map is keyed by family name.
     for face in fonts::FACES {
         test.set_fonts(HashMap::from([(FONT_FAMILY, face)]));
@@ -154,7 +160,7 @@ fn px(value: f32) -> usize {
 }
 
 #[expect(clippy::cast_precision_loss, reason = "frame coordinates are small")]
-const fn lossy(value: usize) -> f32 {
+pub const fn lossy(value: usize) -> f32 {
     value as f32
 }
 

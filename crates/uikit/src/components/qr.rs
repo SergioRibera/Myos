@@ -141,7 +141,10 @@ impl Component for QrCode {
                     ),
             )
             .maybe_child(self.caption.clone().map(|caption| {
+                // As wide as the code: a centered label narrower than its
+                // box is painted off center.
                 label()
+                    .width(Size::px(size))
                     .text(caption)
                     .text_role(TextRole::Detail)
                     .text_align(TextAlign::Center)
