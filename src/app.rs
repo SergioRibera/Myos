@@ -62,20 +62,36 @@ fn catalog_language() -> String {
     I18n::global().language().primary().to_owned()
 }
 
-/// Show catalog names in the interface language as it changes.
+/// The first day of the week of the formats in force: the region's, or
+/// the user's choice the screens put over it.
+fn region_week_start() -> jiff::civil::Weekday {
+    let day = I18n::global().formatter().first_day_of_week();
+    jiff::civil::Weekday::from_monday_one_offset(i8::try_from(day.iso()).unwrap_or(1))
+        .unwrap_or(jiff::civil::Weekday::Monday)
+}
+
+/// Show catalog names in the interface language as it changes, and start
+/// weeks on the region's first day while the user has chosen none.
 fn follow_catalog_language(core: &myos_app::App<HttpBackend>) {
     let core = core.clone();
     let changes = I18n::global().changes();
+    core.set_region_week_start(region_week_start());
     let spawned = std::thread::Builder::new()
         .name("myos-language".into())
         .spawn(move || {
             let mut current = catalog_language();
+            let mut week_start = region_week_start();
             loop {
                 let _generation = changes.recv();
                 let language = catalog_language();
                 if language != current {
                     core.set_language(&language);
                     current = language;
+                }
+                let start = region_week_start();
+                if start != week_start {
+                    core.set_region_week_start(start);
+                    week_start = start;
                 }
             }
         });
