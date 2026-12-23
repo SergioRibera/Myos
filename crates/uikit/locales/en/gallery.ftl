@@ -253,3 +253,7 @@ gallery-qr = Routine QR code
 gallery-qr-caption = Scan it with the camera or with Myos.
 gallery-confirm-word = DELETE
 gallery-confirm-typo = delet
+gallery-mode-quick = Quick
+gallery-mode-detailed = Detailed
+gallery-mode-photo = Photo · soon
+gallery-no-share = doesn't share training

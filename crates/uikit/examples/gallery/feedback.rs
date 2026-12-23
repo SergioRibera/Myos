@@ -71,6 +71,18 @@ pub fn lists() -> Element {
                 .on_press(|| {}),
         )
         .child(
+            ui::ListRow::new("Sofía Acosta")
+                .leading(ui::Leading::Check(true))
+                .on_press(|| {}),
+        )
+        .child(
+            ui::ListRow::new("Diego Martín")
+                .subtitle_signal(t("gallery-no-share"), ui::Signal::Excess)
+                .leading(ui::Leading::Check(false))
+                .enabled(false)
+                .on_press(|| {}),
+        )
+        .child(
             ui::ListRow::new("Ana López")
                 .subtitle(t("gallery-pro-role"))
                 .leading(ui::Leading::Avatar("Ana López".into()))

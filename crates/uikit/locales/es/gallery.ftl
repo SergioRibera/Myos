@@ -253,3 +253,7 @@ gallery-qr = Código QR de la rutina
 gallery-qr-caption = Que lo escaneen con la cámara o con Myos.
 gallery-confirm-word = BORRAR
 gallery-confirm-typo = borar
+gallery-mode-quick = Rápido
+gallery-mode-detailed = Detallado
+gallery-mode-photo = Foto · pronto
+gallery-no-share = no comparte entreno

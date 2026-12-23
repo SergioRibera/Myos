@@ -112,6 +112,19 @@ pub fn controls() -> Element {
                 .style(ui::SegmentedStyle::Strong)
                 .on_select(|_| {}),
         )
+        .child(caption("SegmentedControl · an option not offered yet"))
+        .child(
+            ui::SegmentedControl::new(
+                vec![
+                    t("gallery-mode-quick"),
+                    t("gallery-mode-detailed"),
+                    t("gallery-mode-photo"),
+                ],
+                1,
+            )
+            .disabled(2)
+            .on_select(|_| {}),
+        )
         .child(caption("NumberPicker · days a week"))
         .child(ui::NumberPicker::new(1..=7, Some(4), t("gallery-days")).on_select(|_| {}))
         .child(caption("ScaleSelector · how it felt · RIR"))
