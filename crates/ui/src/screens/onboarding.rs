@@ -935,17 +935,16 @@ impl Component for EquipmentStep {
                 })
                 .into_element(),
         );
-        let mut rows = Vec::new();
-        for line in chips.chunks(2) {
-            rows.push(
-                rect()
-                    .width(Size::fill())
-                    .horizontal()
-                    .spacing(ui::Space::SM)
-                    .children(line.to_vec())
-                    .into_element(),
-            );
-        }
+        // One group that wraps: as many chips per line as the column fits.
+        let mut rows = vec![
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::wrap_spacing(ui::Space::SM))
+                .spacing(ui::Space::SM)
+                .children(chips)
+                .into_element(),
+        ];
         rows.push(
             ui::Banner::new(
                 ui::Signal::Neutral,
