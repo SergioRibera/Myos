@@ -15,6 +15,7 @@ fn content(load_kg: f64) -> RoutineContent {
         days: vec![RoutineDay {
             id: myos_core::id::Id::generate(),
             name: "Push".into(),
+            weekdays: myos_core::routine::Weekdays::default(),
             blocks: vec![RoutineBlock {
                 items: vec![RoutineItem {
                     id: Id::generate(),

@@ -224,6 +224,8 @@ pub struct DayPlan {
     pub name: String,
     /// Its items in order.
     pub items: Vec<DayItem>,
+    /// Weekdays the routine plans (any of its days).
+    pub planned: myos_core::routine::Weekdays,
 }
 
 /// One exercise of a [`DayPlan`].
@@ -297,8 +299,8 @@ impl CalibrationWeek {
 }
 
 /// What Hoy leads with, in this order: a calibration phase, a week of
-/// reduced volume, the day of a professional's routine, else the ordinary
-/// screen.
+/// reduced volume, the day of a professional's routine, the day of the
+/// routine the user follows, else the ordinary screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TodayFocus {
     /// P3: the calibration phase and today's tests.
@@ -307,6 +309,9 @@ pub enum TodayFocus {
     Reduced(ReducedWeek),
     /// P6: the next day of the routine a professional sent.
     Professional(DayPlan),
+    /// The next day of the user's own routine being followed (P6's card
+    /// without the professional).
+    Own(DayPlan),
     /// M1: nothing special.
     Normal,
 }
@@ -955,6 +960,7 @@ impl<B: Backend> Planning<B> {
                 index,
                 name: day.name.clone(),
                 items,
+                planned: stored.content.planned_weekdays(),
             }))
         })
     }
@@ -1003,12 +1009,13 @@ impl<B: Backend> Planning<B> {
             }));
         }
         if let (Some(view), Some((routine, index))) = (&routines, next_day)
-            && view
-                .card(routine)
-                .is_some_and(|card| card.origin == RoutineOrigin::Professional)
+            && let Some(card) = view.card(routine)
             && let Some(day) = self.day_plan(view, routine, index, None)?
         {
-            return Ok(TodayFocus::Professional(day));
+            return Ok(match card.origin {
+                RoutineOrigin::Professional => TodayFocus::Professional(day),
+                RoutineOrigin::Own | RoutineOrigin::Saved { .. } => TodayFocus::Own(day),
+            });
         }
         Ok(TodayFocus::Normal)
     }

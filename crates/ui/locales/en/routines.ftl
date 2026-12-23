@@ -191,3 +191,5 @@ share-revoke-body = It stops working for anyone who hasn't opened it. Routines a
 live-target = Target: { $targets }
 summary-routine-day = { $day }
 summary-routine-sets = { $done } of { $planned } sets
+routine-weekdays-none = No fixed weekdays: the days follow in order.
+routine-weekdays-some = Marked on your week; on another day the next one in order comes up.

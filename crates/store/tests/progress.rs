@@ -63,6 +63,7 @@ fn routine_sessions_count_toward_adherence() {
         days: vec![RoutineDay {
             id: myos_core::id::Id::generate(),
             name: "A".to_owned(),
+            weekdays: myos_core::routine::Weekdays::default(),
             blocks: vec![RoutineBlock {
                 kind: BlockKind::Single,
                 rest: None,

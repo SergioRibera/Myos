@@ -427,6 +427,17 @@ pub fn professional(day: &DayPlan) -> Vec<Element> {
         .owner_name
         .clone()
         .unwrap_or_else(|| common::t("routine-origin-pro"));
+    day_card(day, Some(owner))
+}
+
+/// The day of the routine the user follows: P6's card without the
+/// professional.
+#[must_use]
+pub fn own(day: &DayPlan) -> Vec<Element> {
+    day_card(day, None)
+}
+
+fn day_card(day: &DayPlan, owner: Option<String>) -> Vec<Element> {
     vec![
         ui::Card::new()
             .width(Size::fill())
@@ -453,11 +464,11 @@ pub fn professional(day: &DayPlan) -> Vec<Element> {
                                 .max_lines(2),
                         ),
                     )
-                    .child(
+                    .maybe_child(owner.map(|owner| {
                         ui::Chip::new(owner)
                             .icon(IconName::Users)
-                            .kind(ui::ChipKind::Neutral),
-                    ),
+                            .kind(ui::ChipKind::Neutral)
+                    })),
             )
             .children(day_rows(day, true))
             .into_element(),
@@ -500,5 +511,18 @@ impl Component for ProfessionalFocus {
             .width(Size::fill())
             .spacing(ui::Space::LG)
             .children(professional(&self.0))
+    }
+}
+
+/// The day of the user's own routine as a component.
+#[derive(Clone, PartialEq)]
+pub struct OwnFocus(pub DayPlan);
+
+impl Component for OwnFocus {
+    fn render(&self) -> impl IntoElement {
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::LG)
+            .children(own(&self.0))
     }
 }

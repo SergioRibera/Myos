@@ -125,6 +125,7 @@ week-goal-summary = { $done } of { $wanted } sets toward the week's minimums
 week-see-map = See full map
 week-day-trained = { $day }, trained
 week-day-empty = { $day }, nothing logged
+week-day-planned = { $day }, a day of your routine
 first-map-title = Your map is empty
 first-map-body = Log your first session and see which muscles light up.
 first-map-import = Import history

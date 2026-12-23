@@ -1234,6 +1234,15 @@ Where `crates/store` refines or departs from the sections above.
   out of supersets, `move_block` for drags, `group_with_next`, `ungroup`)
   and `planned_volume(lookup)` (set equivalents per muscle the day's
   working sets give, stabilizers excluded: the editor's estimated impact).
+- **Routine content: planned weekdays.** Day records gain tag 4
+  (`RoutineDay::weekdays`, `core::routine::Weekdays`: Monday bit 0 to
+  Sunday bit 6, written only when some day is set, a bit past Sunday is
+  refused). Content without it reads as no fixed weekdays (days follow in
+  order). The editor (R2) sets them; `RoutineContent::planned_weekdays`
+  and `day_on(weekday)` read them; the routine list's active routine takes
+  today's planned day first. Opaque to the server (`strip_loads` keeps the
+  tag), so no server change and no migration; `tests/sync.rs` carries a
+  scheduled routine to another device.
 - **Routines a professional sent.** `receive_delivered_routine(name,
   professional, delivery, content)` stores an accepted routine delivery as
   a copy with `owner_user_id` = the professional (a synced column of

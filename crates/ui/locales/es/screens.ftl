@@ -125,6 +125,7 @@ week-goal-summary = { $done } de { $wanted } series hacia los mínimos de la sem
 week-see-map = Ver mapa completo
 week-day-trained = { $day }, entrenaste
 week-day-empty = { $day }, sin registro
+week-day-planned = { $day }, día de tu rutina
 first-map-title = Tu mapa está vacío
 first-map-body = Registra tu primera sesión y verás qué músculos se encienden.
 first-map-import = Importar historial

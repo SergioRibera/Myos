@@ -17,7 +17,7 @@ use myos_core::nutrition::{
     DayKind, DayPlan, DayTargets, PlanContent, PlannedFood, PlannedMeal, SwapGroup,
 };
 use myos_core::routine::{
-    BlockKind, EffortTarget, RoutineBlock, RoutineContent, RoutineDay, RoutineItem,
+    BlockKind, EffortTarget, RoutineBlock, RoutineContent, RoutineDay, RoutineItem, Weekdays,
 };
 use myos_core::session::{Rir, Rpe};
 use myos_core::units::Mass;
@@ -212,6 +212,9 @@ pub(crate) fn encode_routine(content: &RoutineContent) -> Result<Vec<u8>, Error>
         record.put_text(1, &day.name);
         put_list(&mut record, 2, blocks)?;
         record.put_bytes(3, day.id.uuid().as_bytes());
+        if !day.weekdays.is_empty() {
+            record.put_uint(4, u64::from(day.weekdays.bits()));
+        }
         days.push(record);
     }
     let mut record = Tlv::default();
@@ -230,7 +233,7 @@ pub(crate) fn decode_routine(bytes: &[u8]) -> Result<RoutineContent, TlvError> {
     known_tags(&record, &[1])?;
     let mut content = RoutineContent::default();
     for (index, day) in list(&record, 1)?.into_iter().enumerate() {
-        known_tags(&day, &[1, 2, 3])?;
+        known_tags(&day, &[1, 2, 3, 4])?;
         let mut blocks = Vec::new();
         for block in list(&day, 2)? {
             known_tags(&block, &[1, 2, 3])?;
@@ -244,6 +247,10 @@ pub(crate) fn decode_routine(bytes: &[u8]) -> Result<RoutineContent, TlvError> {
                 items,
             });
         }
+        let weekdays = match narrow::<u8>(&day, 4)? {
+            None => Weekdays::default(),
+            Some(bits) => Weekdays::from_bits(bits).ok_or(TlvError::Malformed { tag: 4 })?,
+        };
         let id = match day.bytes(3) {
             Some(_) => uuid_at(&day, 3)?,
             None => legacy_day_id(index),
@@ -251,6 +258,7 @@ pub(crate) fn decode_routine(bytes: &[u8]) -> Result<RoutineContent, TlvError> {
         content.days.push(RoutineDay {
             id: Id::from(id),
             name: day.text(1)?.unwrap_or_default().to_owned(),
+            weekdays,
             blocks,
         });
     }
@@ -281,6 +289,9 @@ mod tests {
                 RoutineDay {
                     id: Id::generate(),
                     name: "Empuje".into(),
+                    weekdays: [jiff::civil::Weekday::Monday, jiff::civil::Weekday::Thursday]
+                        .into_iter()
+                        .collect(),
                     blocks: vec![
                         RoutineBlock {
                             kind: BlockKind::Single,
@@ -300,6 +311,7 @@ mod tests {
                 RoutineDay {
                     id: Id::generate(),
                     name: "Piernas".into(),
+                    weekdays: myos_core::routine::Weekdays::default(),
                     blocks: Vec::new(),
                 },
             ],
@@ -318,6 +330,19 @@ mod tests {
         assert_eq!(first, again);
         assert_ne!(first.days[0].id, first.days[1].id);
         assert_eq!(first.days[0].id.uuid(), legacy_day_id(0));
+        Ok(())
+    }
+
+    #[test]
+    fn weekdays_past_sunday_are_refused() -> Result<(), Error> {
+        let mut day = Tlv::default();
+        day.put_text(1, "A").put_uint(4, 0x80);
+        let mut root = Tlv::default();
+        put_list(&mut root, 1, [day])?;
+        assert_eq!(
+            decode_routine(&root.encode()),
+            Err(TlvError::Malformed { tag: 4 })
+        );
         Ok(())
     }
 

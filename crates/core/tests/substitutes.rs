@@ -94,6 +94,7 @@ fn routine_adherence_counts_sets_per_item_and_days() {
     let day = |items: Vec<RoutineItem>| RoutineDay {
         id: myos_core::id::Id::generate(),
         name: "D".to_owned(),
+        weekdays: myos_core::routine::Weekdays::default(),
         blocks: vec![RoutineBlock {
             kind: BlockKind::Single,
             rest: None,

@@ -46,6 +46,7 @@ fn content() -> RoutineContent {
             RoutineDay {
                 id: myos_core::id::Id::generate(),
                 name: "Pierna".into(),
+                weekdays: myos_core::routine::Weekdays::default(),
                 blocks: vec![RoutineBlock {
                     kind: BlockKind::Single,
                     rest: None,
@@ -55,6 +56,7 @@ fn content() -> RoutineContent {
             RoutineDay {
                 id: myos_core::id::Id::generate(),
                 name: "Empuje".into(),
+                weekdays: myos_core::routine::Weekdays::default(),
                 blocks: vec![RoutineBlock {
                     kind: BlockKind::Single,
                     rest: None,

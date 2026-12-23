@@ -224,7 +224,10 @@ fn hoy_follows_the_plan_and_the_check_in_is_saved() {
     let mut calm = support::phone(1.);
     calm.reduced_motion = true;
     let mut test = support::window(&harness, Nav::default(), calm, (390., 844.));
-    assert!(shows(&test, "Start B · Tirón"), "the own routine leads");
+    assert!(
+        shows(&test, "Start Day B · Tirón") && shows(&test, "Day B · Tirón"),
+        "the own routine's day leads"
+    );
     let plan = harness.core.plan();
     let deload = plan
         .add_phase(days(-2, 4, PhaseKind::Deload))
@@ -262,7 +265,10 @@ fn hoy_follows_the_plan_and_the_check_in_is_saved() {
     assert!(shows(&test, "DELOAD WEEK"), "back to the deload week");
     plan.delete_phase(deload).expect("deleted");
     settle(&mut test);
-    assert!(shows(&test, "Start B · Tirón"), "the ordinary week again");
+    assert!(
+        shows(&test, "Start Day B · Tirón"),
+        "the own routine's day again"
+    );
 
     let professional = start("plan-flow-pro", Seed::Professional, Theme::Dark);
     let mut test = support::window(

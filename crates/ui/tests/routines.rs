@@ -503,3 +503,43 @@ fn a_professionals_routine_is_added_from_the_list() {
     }));
     let _ = Tab::Me;
 }
+
+#[test]
+fn weekdays_set_in_the_editor_plan_the_day_and_lead_hoy() {
+    let harness = start("routine-weekdays", Seed::Routines, Theme::Dark);
+    let mut test = support::window(&harness, routines_nav(), support::phone(1.), (390., 844.));
+    press_nth(&mut test, "Empuje / Tirón / Piernas", 1);
+    press(&mut test, "Edit");
+    // Day A (Empuje, shown first) is planned on Monday: add Thursday, drop
+    // Monday.
+    press(&mut test, "Thu");
+    press(&mut test, "Mon");
+    assert!(shows(
+        &test,
+        "Marked on your week; on another day the next one in order comes up."
+    ));
+    press(&mut test, "Save");
+    let training = harness.core.training();
+    let list = training.routine_list().data().cloned().expect("list");
+    let own = list
+        .cards
+        .iter()
+        .find(|card| card.origin == RoutineOrigin::Own)
+        .expect("own routine");
+    let thursday: myos_core::routine::Weekdays =
+        myos_core::routine::Weekdays::default().with(jiff::civil::Weekday::Thursday);
+    assert_eq!(own.days[0].weekdays, thursday, "saved with the routine");
+
+    // Hoy (a Wednesday) leads with Tirón, planned for today, and the week
+    // plans Thursday and Friday ahead.
+    let focus = harness.core.plan().today_focus().data().cloned();
+    let Some(myos_app::plan::TodayFocus::Own(day)) = focus else {
+        panic!("the own routine leads Hoy: {focus:?}");
+    };
+    assert_eq!(day.name, "Tirón");
+    assert!(day.planned.contains(jiff::civil::Weekday::Thursday));
+    assert!(!day.planned.contains(jiff::civil::Weekday::Monday));
+    let mut hoy = support::window(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    settle(&mut hoy);
+    assert!(shows(&hoy, "Day B · Tirón") && shows(&hoy, "Start Day B · Tirón"));
+}

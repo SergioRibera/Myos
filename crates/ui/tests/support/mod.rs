@@ -717,7 +717,7 @@ pub enum Seed {
 }
 
 /// The own routine of [`Seed::Routines`]: Empuje, Tirón (row and RDL as a
-/// superset), Piernas.
+/// superset), Piernas, planned Monday, Wednesday and Friday.
 #[must_use]
 pub fn own_routine() -> myos_core::routine::RoutineContent {
     use myos_core::routine::{EffortTarget, RoutineContent, RoutineDay, RoutineItem};
@@ -752,6 +752,10 @@ pub fn own_routine() -> myos_core::routine::RoutineContent {
     }
     let mut legs = day(3, "Piernas");
     legs.push([item(SQUAT, 4, (5, 6), 150)]);
+    // Monday, Wednesday (today) and Friday.
+    push.weekdays = myos_core::routine::Weekdays::default().with(jiff::civil::Weekday::Monday);
+    pull.weekdays = myos_core::routine::Weekdays::default().with(jiff::civil::Weekday::Wednesday);
+    legs.weekdays = myos_core::routine::Weekdays::default().with(jiff::civil::Weekday::Friday);
     RoutineContent {
         days: vec![push, pull, legs],
     }

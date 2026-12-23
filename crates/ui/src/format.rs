@@ -187,7 +187,13 @@ pub fn day_long(day: Date) -> String {
 /// The abbreviated name of a day's weekday (`lun`).
 #[must_use]
 pub fn weekday_short(day: Date) -> String {
-    let weekday = match day.weekday() {
+    short_weekday(day.weekday())
+}
+
+/// Abbreviated name of `weekday` ("lun", "Mon").
+#[must_use]
+pub fn short_weekday(weekday: jiff::civil::Weekday) -> String {
+    let weekday = match weekday {
         jiff::civil::Weekday::Monday => istmo_i18n::Weekday::Monday,
         jiff::civil::Weekday::Tuesday => istmo_i18n::Weekday::Tuesday,
         jiff::civil::Weekday::Wednesday => istmo_i18n::Weekday::Wednesday,

@@ -191,3 +191,5 @@ share-revoke-body = Deja de funcionar para quien todavía no lo abrió. Las ruti
 live-target = Objetivo: { $targets }
 summary-routine-day = { $day }
 summary-routine-sets = { $done } de { $planned } series
+routine-weekdays-none = Sin días fijos: los días siguen en orden.
+routine-weekdays-some = Se marcan en tu semana; otro día sigue el próximo en orden.

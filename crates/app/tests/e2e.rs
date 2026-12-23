@@ -415,6 +415,7 @@ fn base_routine() -> RoutineContent {
         days: vec![RoutineDay {
             id: myos_core::id::Id::generate(),
             name: "A".into(),
+            weekdays: myos_core::routine::Weekdays::default(),
             blocks: vec![RoutineBlock {
                 items: vec![RoutineItem {
                     id: Id::generate(),

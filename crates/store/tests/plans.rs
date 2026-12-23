@@ -130,6 +130,7 @@ fn routine_content(sets: u16) -> RoutineContent {
         days: vec![RoutineDay {
             id: myos_core::id::Id::generate(),
             name: "Empuje".into(),
+            weekdays: myos_core::routine::Weekdays::default(),
             blocks: vec![RoutineBlock {
                 kind: BlockKind::Superset,
                 rest: Some(Duration::from_secs(90)),

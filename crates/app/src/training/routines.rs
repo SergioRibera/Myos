@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use jiff::civil::Date;
 use myos_core::exercise::{Exercise, ExerciseId, ExerciseLookup as _};
 use myos_core::muscle::{Muscle, MuscleRole};
-use myos_core::routine::{FollowMode, RoutineContent, RoutineDayId, RoutineId, RoutineVersionId};
+use myos_core::routine::{
+    FollowMode, RoutineContent, RoutineDayId, RoutineId, RoutineVersionId, Weekdays,
+};
 use myos_store::{RoutineActivity, RoutineSummary};
 
 use super::Training;
@@ -55,6 +57,8 @@ pub struct DayHead {
     pub id: RoutineDayId,
     /// Its name (may be empty: lists show its letter).
     pub name: String,
+    /// Weekdays it is planned for (empty: followed in order).
+    pub weekdays: Weekdays,
 }
 
 /// A routine in the list.
@@ -106,6 +110,18 @@ pub struct RoutinesView {
 }
 
 impl RoutinesView {
+    /// Weekdays the routine being followed plans, if one is.
+    #[must_use]
+    pub fn active_weekdays(&self) -> Weekdays {
+        self.active
+            .and_then(|active| self.card(active.routine))
+            .map_or_else(Weekdays::default, |card| {
+                card.days
+                    .iter()
+                    .fold(Weekdays::default(), |all, day| all.union(day.weekdays))
+            })
+    }
+
     /// The card of `routine`.
     #[must_use]
     pub fn card(&self, routine: RoutineId) -> Option<&RoutineCard> {
@@ -169,10 +185,21 @@ fn active(
         .max_by_key(|entry| entry.last_started_at)?;
     let content = contents.get(&latest.routine)?;
     let days = content.days.len().max(1);
-    let next_day = latest
+    let in_order = latest
         .last_routine_day
         .and_then(|day| content.day_index(day))
         .map_or(0, |index| (index + 1) % days);
+    // A day planned for today's weekday comes next, unless it was the one
+    // trained today; other days follow the order.
+    let planned_today = content
+        .days
+        .iter()
+        .position(|day| day.weekdays.contains(today.weekday()))
+        .filter(|index| {
+            !(latest.last_day == today
+                && latest.last_routine_day == content.days.get(*index).map(|day| day.id))
+        });
+    let next_day = planned_today.unwrap_or(in_order);
     let weeks = (today - latest.first_day).get_days().max(0) / 7;
     Some(ActiveRoutine {
         routine: latest.routine,
@@ -221,6 +248,7 @@ impl<B: Backend> Training<B> {
                         .map(|day| DayHead {
                             id: day.id,
                             name: day.name.clone(),
+                            weekdays: day.weekdays,
                         })
                         .collect(),
                     exercises: u32::try_from(routine.content.items().count()).unwrap_or(u32::MAX),
@@ -313,5 +341,71 @@ mod tests {
             None,
             "too long ago"
         );
+    }
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use jiff::civil::{Weekday, date};
+    use myos_core::id::Id;
+    use myos_core::routine::RoutineDay;
+
+    use super::*;
+
+    #[test]
+    fn a_day_planned_for_today_comes_next_unless_trained_today() {
+        let mut a = RoutineDay::new("A");
+        a.weekdays = myos_core::routine::Weekdays::default().with(Weekday::Monday);
+        let mut b = RoutineDay::new("B");
+        b.weekdays = myos_core::routine::Weekdays::default().with(Weekday::Wednesday);
+        let content = RoutineContent {
+            days: vec![a, b.clone()],
+        };
+        let routine: RoutineId = Id::generate();
+        let card = RoutineCard {
+            id: routine,
+            name: "AB".into(),
+            origin: RoutineOrigin::Own,
+            owner_name: None,
+            version: Id::generate(),
+            days: Vec::new(),
+            exercises: 0,
+            muscles: Vec::new(),
+            sessions: 1,
+            last_day: None,
+        };
+        // Last trained B on Wednesday 9 Dec; Wednesday 16 Dec plans B again.
+        let mut entry = RoutineActivity {
+            routine,
+            first_day: date(2026, 12, 9),
+            last_day: date(2026, 12, 9),
+            last_started_at: jiff::Timestamp::UNIX_EPOCH,
+            last_version: Id::generate(),
+            last_routine_day: Some(b.id),
+            sessions: 1,
+        };
+        let contents = HashMap::from([(routine, content)]);
+        let next = |entry: &RoutineActivity, today| {
+            active(
+                std::slice::from_ref(entry),
+                std::slice::from_ref(&card),
+                &contents,
+                today,
+            )
+            .map(|active| active.next_day)
+        };
+        assert_eq!(
+            next(&entry, date(2026, 12, 16)),
+            Some(1),
+            "Wednesday plans B"
+        );
+        assert_eq!(
+            next(&entry, date(2026, 12, 15)),
+            Some(0),
+            "Tuesday: in order"
+        );
+        // B already trained today: the order goes on.
+        entry.last_day = date(2026, 12, 16);
+        assert_eq!(next(&entry, date(2026, 12, 16)), Some(0));
     }
 }

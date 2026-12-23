@@ -942,6 +942,7 @@ impl StarterPlan {
                 .map(|day| RoutineDay {
                     id: Id::generate(),
                     name: day_name(day),
+                    weekdays: crate::routine::Weekdays::default(),
                     blocks: day
                         .items
                         .iter()

@@ -160,6 +160,83 @@ pub struct RoutineDay {
     pub name: String,
     /// Blocks, in order.
     pub blocks: Vec<RoutineBlock>,
+    /// Weekdays it is planned for; empty when the routine is followed in
+    /// order, whatever the day.
+    pub weekdays: Weekdays,
+}
+
+/// Weekdays of the week, as a set (Monday bit 0 to Sunday bit 6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Weekdays(u8);
+
+impl Weekdays {
+    /// Every weekday.
+    pub const ALL: Self = Self(0x7f);
+
+    /// The set of `bits`; `None` when a bit past Sunday is set.
+    #[must_use]
+    pub const fn from_bits(bits: u8) -> Option<Self> {
+        if bits & !Self::ALL.0 == 0 {
+            Some(Self(bits))
+        } else {
+            None
+        }
+    }
+
+    /// The bits, Monday at bit 0.
+    #[must_use]
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// Whether no weekday is in it.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    const fn bit(day: jiff::civil::Weekday) -> u8 {
+        // 0 (Monday) ..= 6 (Sunday): the shift stays inside the byte.
+        1 << day.to_monday_zero_offset().unsigned_abs()
+    }
+
+    /// Whether `day` is in it.
+    #[must_use]
+    pub const fn contains(self, day: jiff::civil::Weekday) -> bool {
+        self.0 & Self::bit(day) != 0
+    }
+
+    /// The set with `day` added.
+    #[must_use]
+    pub const fn with(self, day: jiff::civil::Weekday) -> Self {
+        Self(self.0 | Self::bit(day))
+    }
+
+    /// The set with `day` in or out.
+    #[must_use]
+    pub const fn toggled(self, day: jiff::civil::Weekday) -> Self {
+        Self(self.0 ^ Self::bit(day))
+    }
+
+    /// Both sets together.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// The weekdays in it, Monday first.
+    pub fn iter(self) -> impl Iterator<Item = jiff::civil::Weekday> {
+        (0..7_i8).filter_map(move |offset| {
+            let day = jiff::civil::Weekday::from_monday_zero_offset(offset).ok()?;
+            self.contains(day).then_some(day)
+        })
+    }
+}
+
+impl FromIterator<jiff::civil::Weekday> for Weekdays {
+    fn from_iter<I: IntoIterator<Item = jiff::civil::Weekday>>(days: I) -> Self {
+        days.into_iter().fold(Self::default(), Self::with)
+    }
 }
 
 /// The content of one routine version.
@@ -170,6 +247,20 @@ pub struct RoutineContent {
 }
 
 impl RoutineContent {
+    /// Weekdays any of its days is planned for.
+    #[must_use]
+    pub fn planned_weekdays(&self) -> Weekdays {
+        self.days
+            .iter()
+            .fold(Weekdays::default(), |all, day| all.union(day.weekdays))
+    }
+
+    /// The first day planned for `weekday`, if any.
+    #[must_use]
+    pub fn day_on(&self, weekday: jiff::civil::Weekday) -> Option<&RoutineDay> {
+        self.days.iter().find(|day| day.weekdays.contains(weekday))
+    }
+
     /// Every item, in order.
     pub fn items(&self) -> impl Iterator<Item = &RoutineItem> + '_ {
         self.days
@@ -320,6 +411,7 @@ impl RoutineDay {
             id: Id::generate(),
             name: name.into(),
             blocks: Vec::new(),
+            weekdays: Weekdays::default(),
         }
     }
 
@@ -708,5 +800,26 @@ mod tests {
                 RoutineProblem::NoteTooLong(bad.id)
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod weekday_tests {
+    use jiff::civil::Weekday;
+
+    use super::Weekdays;
+
+    #[test]
+    fn weekdays_keep_monday_at_bit_zero() {
+        let days: Weekdays = [Weekday::Sunday, Weekday::Monday].into_iter().collect();
+        assert_eq!(days.bits(), 0b100_0001);
+        assert_eq!(
+            days.iter().collect::<Vec<_>>(),
+            [Weekday::Monday, Weekday::Sunday]
+        );
+        assert!(days.toggled(Weekday::Monday).contains(Weekday::Sunday));
+        assert!(!days.toggled(Weekday::Monday).contains(Weekday::Monday));
+        assert_eq!(Weekdays::from_bits(0x80), None);
+        assert_eq!(Weekdays::from_bits(0x7f), Some(Weekdays::ALL));
     }
 }

@@ -474,6 +474,49 @@ impl Component for EditorContent {
     }
 }
 
+/// The weekdays the shown day is planned for: a chip each, Monday first.
+/// Pressing one toggles it on the day shown when pressed.
+fn weekday_picker(day: &RoutineDay, mut nav: State<Nav>) -> Element {
+    let chips: Vec<Element> = (0..7_i8)
+        .filter_map(|offset| jiff::civil::Weekday::from_monday_zero_offset(offset).ok())
+        .map(|weekday| {
+            let on = day.weekdays.contains(weekday);
+            ui::Chip::new(crate::format::short_weekday(weekday))
+                .kind(if on {
+                    ui::ChipKind::Selected
+                } else {
+                    ui::ChipKind::Neutral
+                })
+                .on_press(move || {
+                    if let Some(day) = nav.write().editor_mut().and_then(EditorDraft::day_mut) {
+                        day.weekdays = day.weekdays.toggled(weekday);
+                    }
+                })
+                .into_element()
+        })
+        .collect();
+    rect()
+        .width(Size::fill())
+        .spacing(ui::Space::SM)
+        .child(
+            ScrollView::new()
+                .direction(Direction::Horizontal)
+                .width(Size::fill())
+                .height(Size::auto())
+                .child(rect().horizontal().spacing(ui::Space::XS).children(chips)),
+        )
+        .child(
+            ui::Text::new(common::t(if day.weekdays.is_empty() {
+                "routine-weekdays-none"
+            } else {
+                "routine-weekdays-some"
+            }))
+            .role(ui::TextRole::Caption)
+            .tone(ui::Tone::Muted),
+        )
+        .into_element()
+}
+
 /// Where block `from` lands after a drag of `delta` px.
 fn drop_index(day: &RoutineDay, from: usize, delta: f64) -> usize {
     let heights: Vec<f64> = day
@@ -534,6 +577,7 @@ fn day_section(
                 )
                 .into_element(),
         ];
+    out.push(weekday_picker(day, nav));
     if problems.contains(&RoutineProblem::EmptyDay(id)) {
         out.push(problem_banner(common::t("routine-day-empty")));
     }

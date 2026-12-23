@@ -1068,6 +1068,13 @@ fn the_starter_routine_is_made_once_per_user_on_every_device() {
         days: vec![RoutineDay {
             id: myos_core::id::Id::generate(),
             name: "Full body A".into(),
+            // Planned weekdays travel with the content.
+            weekdays: [
+                jiff::civil::Weekday::Monday,
+                jiff::civil::Weekday::Wednesday,
+            ]
+            .into_iter()
+            .collect(),
             blocks: vec![RoutineBlock {
                 items: vec![RoutineItem {
                     id: Id::generate(),
@@ -1119,6 +1126,7 @@ fn the_starter_routine_is_made_once_per_user_on_every_device() {
     store.sync_once(&mut link).unwrap();
     assert_eq!(store.routines().unwrap().len(), 1);
     assert_eq!(other.routines().unwrap().len(), 1);
+    assert_eq!(other.routine(moved).unwrap().content, content);
 
     // Deleted by the user: never made again.
     store.delete_routine(moved).unwrap();

@@ -17,7 +17,8 @@ use crate::context::{use_data, use_nav, use_shell};
 use crate::messages::MessageId as _;
 use crate::nav::{Route, Sheet, Tab};
 use crate::platform::Haptic;
-use myos_app::plan::TodayFocus;
+use myos_app::plan::{ReducedWeek, TodayFocus};
+use myos_core::routine::Weekdays;
 
 /// Text scale above which side-by-side card content stacks.
 pub const LARGE_TEXT: f32 = 1.3;
@@ -72,7 +73,14 @@ pub fn goal_progress(muscles: &[MuscleLoad]) -> Option<(f64, f64)> {
     (wanted > 0.0).then_some((done, wanted))
 }
 
-fn week_strip(week: DaySpan, today: Date, sessions: &[SessionCard]) -> ui::WeekStrip {
+/// The week: trained days full, days the followed routine plans from today
+/// on dashed (`planned`), the rest a dot.
+pub fn week_strip(
+    week: DaySpan,
+    today: Date,
+    sessions: &[SessionCard],
+    planned: Weekdays,
+) -> ui::WeekStrip {
     let mut days = Vec::new();
     let mut today_index = 0;
     let mut day = week.first();
@@ -81,17 +89,23 @@ fn week_strip(week: DaySpan, today: Date, sessions: &[SessionCard]) -> ui::WeekS
         if day == today {
             today_index = index;
         }
+        let ahead = !trained && day >= today && planned.contains(day.weekday());
+        let overline = crate::format::day_overline(day);
         days.push(ui::WeekDay {
             label: crate::format::weekday_initial(day).into(),
             state: if trained {
                 ui::DayState::Done
+            } else if ahead {
+                ui::DayState::Planned
             } else {
                 ui::DayState::Empty
             },
             description: if trained {
-                t!("week-day-trained", day = crate::format::day_overline(day))
+                t!("week-day-trained", day = overline)
+            } else if ahead {
+                t!("week-day-planned", day = overline)
             } else {
-                t!("week-day-empty", day = crate::format::day_overline(day))
+                t!("week-day-empty", day = overline)
             }
             .into(),
         });
@@ -429,7 +443,9 @@ impl Component for Today {
                 };
                 // A professional's routine is the one to follow: no
                 // starter routine next to it.
-                let starter_card = if first_day && !matches!(focus, TodayFocus::Professional(_)) {
+                let starter_card = if first_day
+                    && !matches!(focus, TodayFocus::Professional(_) | TodayFocus::Own(_))
+                {
                     super::starter::starter_card(&starter.read())
                 } else {
                     None
@@ -489,7 +505,7 @@ impl Component for Today {
                         .day
                         .as_ref()
                         .map(|day| FocusStart::Day(day.version, day.day, None)),
-                    TodayFocus::Professional(day) => Some(FocusStart::Day(
+                    TodayFocus::Professional(day) | TodayFocus::Own(day) => Some(FocusStart::Day(
                         day.version,
                         day.day,
                         Some(today_focus::day_heading(day)),
@@ -550,7 +566,19 @@ impl Component for Today {
                             .on_press(move || nav.write().open(Sheet::Register)),
                     )
                     .into_element();
-                let strip = week_strip(home.week, today, &sessions);
+                // Weekdays the followed routine plans: dashed on the strip.
+                let planned = match &focus {
+                    TodayFocus::Professional(day)
+                    | TodayFocus::Own(day)
+                    | TodayFocus::Reduced(ReducedWeek { day: Some(day), .. }) => day.planned,
+                    TodayFocus::Calibration(_) | TodayFocus::Reduced(_) | TodayFocus::Normal => {
+                        match &*routines.read() {
+                            Read::Ready(view) => view.active_weekdays(),
+                            Read::Empty(_) | Read::Failed(_) => Weekdays::default(),
+                        }
+                    }
+                };
+                let strip = week_strip(home.week, today, &sessions, planned);
                 let skip_shell = skip;
                 let skip_calibration = matches!(focus, TodayFocus::Calibration(_)).then(|| {
                     rect()
@@ -573,13 +601,16 @@ impl Component for Today {
                     TodayFocus::Professional(day) => {
                         Some(today_focus::ProfessionalFocus(day.clone()).into_element())
                     }
+                    TodayFocus::Own(day) => Some(today_focus::OwnFocus(day.clone()).into_element()),
                     TodayFocus::Normal => None,
                 };
                 // The plan's focus takes the map's place; a professional's
                 // day keeps today's suggestion under it.
                 let suggestion = match &focus {
                     TodayFocus::Calibration(_) | TodayFocus::Reduced(_) => None,
-                    TodayFocus::Professional(_) | TodayFocus::Normal => suggestion,
+                    TodayFocus::Professional(_) | TodayFocus::Own(_) | TodayFocus::Normal => {
+                        suggestion
+                    }
                 };
                 let map_card = focus_element.unwrap_or(map_card);
                 // The day's check-in (P5 carries its own in the focus).
