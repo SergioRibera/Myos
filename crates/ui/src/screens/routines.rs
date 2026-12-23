@@ -369,7 +369,9 @@ impl Component for RoutineList {
                                 .into_element(),
                         );
                     }
-                    if cards.is_empty() && !wide {
+                    // The professionals' group stays in the wide list (what
+                    // they send waits under it): empty, it says so.
+                    if cards.is_empty() && (!wide || current == Group::Assigned) {
                         children.push(
                             ui::Text::new(common::t(current.empty()))
                                 .role(ui::TextRole::Detail)
