@@ -834,7 +834,7 @@ impl Component for DetailedSection {
                         move || match save_shell.core().diet().save_meal(&name, &items) {
                             Ok(_) => {
                                 save_shell.haptic(Haptic::Success);
-                                common::toast(common::t("diet-saved-frequent"));
+                                common::done(common::t("diet-saved-frequent"));
                             }
                             Err(err) => {
                                 log::warn!("cannot save the meal as frequent: {err}");

@@ -213,8 +213,24 @@ pub fn failed(error: &UserError, retry: Option<ui::Action>) -> Element {
 /// Show `text` in the nearest toast host (a failure the user should know
 /// about without leaving the screen).
 pub fn toast(text: impl Into<String>) {
+    show_toast(text.into(), IconName::Alert);
+}
+
+/// Something the user did went through: `text` with a check in the
+/// nearest toast host.
+pub fn done(text: impl Into<String>) {
+    show_toast(text.into(), IconName::Check);
+}
+
+/// Something to know that is neither a success nor a failure ("already
+/// running"): `text` with the information icon.
+pub fn note(text: impl Into<String>) {
+    show_toast(text.into(), IconName::Info);
+}
+
+fn show_toast(text: String, icon: IconName) {
     if let Some(toaster) = ui::use_toaster() {
-        toaster.show(ui::Toast::new(text.into()).icon(IconName::Alert));
+        toaster.show(ui::Toast::new(text).icon(icon));
     }
 }
 

@@ -159,7 +159,7 @@ impl Component for ShareScreen {
                                             move || {
                                                 copy_shell.platform().copy_text(&url);
                                                 copy_shell.haptic(Haptic::Success);
-                                                common::toast(common::t("share-copied"));
+                                                common::done(common::t("share-copied"));
                                             }
                                         }),
                                 ),

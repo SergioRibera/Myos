@@ -416,7 +416,7 @@ fn done(
                 match undo.core().imports().revert(batch) {
                     Ok(_) => {
                         undo.haptic(Haptic::Success);
-                        common::toast(common::t("import-undone"));
+                        common::done(common::t("import-undone"));
                         nav.write().close_import();
                     }
                     Err(error) => {

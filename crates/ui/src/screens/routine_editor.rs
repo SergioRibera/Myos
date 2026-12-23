@@ -284,7 +284,7 @@ fn save(shell: &Shell, mut nav: State<Nav>, embedded: bool) {
     {
         Ok(id) => {
             shell.haptic(Haptic::Success);
-            common::toast(common::t("routine-saved"));
+            common::done(common::t("routine-saved"));
             let mut nav = nav.write();
             if let Some(draft) = nav.editor_mut() {
                 draft.saved(id);

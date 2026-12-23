@@ -535,7 +535,7 @@ impl Component for AddToRoutineSheet {
                             match shell.core().training().add_to_routine(routine, index, item) {
                                 Ok(_) => {
                                     shell.haptic(crate::platform::Haptic::Success);
-                                    common::toast(istmo_i18n::t!(
+                                    common::done(istmo_i18n::t!(
                                         "exercise-added-to-routine",
                                         day = added.clone(),
                                         routine = routine_name.clone()

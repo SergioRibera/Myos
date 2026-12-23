@@ -1151,7 +1151,7 @@ impl Component for InvitePanel {
                                     .on_press(move || {
                                         copy_code.platform().copy_text(&code);
                                         copy_code.haptic(Haptic::Success);
-                                        common::toast(common::t("pro-invite-code-copied"));
+                                        common::done(common::t("pro-invite-code-copied"));
                                     })
                                     .into_element(),
                             ))
@@ -1169,7 +1169,7 @@ impl Component for InvitePanel {
                                 .on_press(move || {
                                     copy.platform().copy_text(&url);
                                     copy.haptic(Haptic::Success);
-                                    common::toast(common::t("pro-invite-copied"));
+                                    common::done(common::t("pro-invite-copied"));
                                 }),
                         )
                         .child(
@@ -2670,7 +2670,7 @@ impl Component for OrgScreen {
                                 .size(ui::ButtonSize::Medium)
                                 .on_press(move || {
                                     copy.platform().copy_text(&url);
-                                    common::toast(common::t("pro-invite-copied"));
+                                    common::done(common::t("pro-invite-copied"));
                                 }),
                         )
                         .into_element()

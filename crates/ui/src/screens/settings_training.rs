@@ -214,9 +214,9 @@ impl Component for GoalSection {
                     .on_press(move || match calibrate.core().settings().recalibrate() {
                         Ok(true) => {
                             calibrate.haptic(Haptic::Success);
-                            common::toast(common::t("settings-recalibrate-started"));
+                            common::done(common::t("settings-recalibrate-started"));
                         }
-                        Ok(false) => common::toast(common::t("settings-recalibrate-running")),
+                        Ok(false) => common::note(common::t("settings-recalibrate-running")),
                         Err(err) => report(&err),
                     }),
             ],
@@ -328,7 +328,7 @@ impl Component for BodySection {
                         Ok(()) => {
                             error.set(None);
                             save.haptic(Haptic::Success);
-                            common::toast(common::t("settings-saved"));
+                            common::done(common::t("settings-saved"));
                         }
                         Err(err) => {
                             log::info!("profile refused: {err}");
@@ -1432,7 +1432,7 @@ impl Component for CycleSection {
                     match erase.core().wellbeing().delete_cycle_data() {
                         Ok(count) => {
                             erase.haptic(Haptic::Success);
-                            common::toast(if count == 0 {
+                            common::done(if count == 0 {
                                 common::t("settings-cycle-erased-zero")
                             } else {
                                 t!("settings-cycle-erased", count = i64::from(count))

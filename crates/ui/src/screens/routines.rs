@@ -921,7 +921,7 @@ impl Component for RoutineActions {
                         {
                             Ok(_) => {
                                 duplicate_shell.haptic(Haptic::Success);
-                                common::toast(common::t("routine-duplicated"));
+                                common::done(common::t("routine-duplicated"));
                                 nav.write().close();
                             }
                             Err(err) => {
