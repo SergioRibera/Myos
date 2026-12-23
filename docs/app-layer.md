@@ -188,7 +188,9 @@ minutes. Offline it waits for the network. `SyncPhase`: `NotSignedIn`,
 `UpdateRequired` (the server needs a newer app; writes are refused),
 `SignInRequired`. `pending_changes` counts the outbox (capped at 1000),
 `failed_changes` the entries the server refused for good or that wait for
-an app update.
+an app update, `storage_full` whether changes wait because the account's
+storage on the server is full. A round that finds the server restored from
+a backup sends every row again (`docs/db/schema.md` §10).
 
 ## Services and view models
 
