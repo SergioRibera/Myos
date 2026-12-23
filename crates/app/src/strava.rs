@@ -169,7 +169,7 @@ impl<B: Backend> Strava<B> {
             .sign_in
             .authorize(&AuthorizeRequest {
                 provider: AuthorizeProvider::Strava,
-                endpoint: "https://www.strava.com/oauth/mobile/authorize".to_owned(),
+                endpoint: "https://www.strava.com/oauth/authorize".to_owned(),
                 client_id,
                 scope: SCOPE.to_owned(),
             })

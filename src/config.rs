@@ -24,6 +24,9 @@ pub const DEFAULT_PUBLIC_URL: &str = "https://myos.sergioribera.rs";
 
 /// Path of the Sign in with Apple return URL under the public base.
 pub const APPLE_CALLBACK_PATH: &str = "/auth/apple/callback";
+/// The Strava return path on the public host (an App Link) and on a
+/// desktop's loopback address.
+pub const STRAVA_CALLBACK_PATH: &str = "/strava/callback";
 
 /// A build setting: the run-time environment first in debug builds, then
 /// the build environment. Empty means unset.
@@ -115,6 +118,12 @@ impl Config {
     #[must_use]
     pub fn apple_callback(&self) -> (&str, &'static str) {
         (self.links.authority(), APPLE_CALLBACK_PATH)
+    }
+
+    /// Host and path of the Strava return App Link.
+    #[must_use]
+    pub fn strava_callback(&self) -> (&str, &'static str) {
+        (self.links.authority(), STRAVA_CALLBACK_PATH)
     }
 }
 

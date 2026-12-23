@@ -27,7 +27,8 @@ use istmo_web_auth::{
 };
 use myos_api::Secret;
 use myos_app::platform::{
-    Credential, CredentialRequest, SignInError, SignInMethod, SignInProvider,
+    AuthorizationGrant, AuthorizeProvider, AuthorizeRequest, Credential, CredentialRequest,
+    SignInError, SignInMethod, SignInProvider,
 };
 
 use super::block_on;
@@ -299,9 +300,83 @@ impl IstmoSignIn {
     }
 }
 
+impl IstmoSignIn {
+    /// A third party's authorization in the system browser: back through
+    /// the public host's App Link on phones (with https callbacks), a
+    /// loopback address on desktops. The flow's `state` is checked by
+    /// istmo-web-auth; Strava documents no PKCE, so none is sent.
+    fn third_party(&self, request: &AuthorizeRequest) -> Result<AuthorizationGrant, SignInError> {
+        let auth = WebAuthClient::from_runtime(&self.runtime)
+            .map_err(|err| SignInError::Failed(err.to_string()))?;
+        block_on(async {
+            let callback = if cfg!(any(target_os = "android", target_os = "ios")) {
+                let capabilities = auth.capabilities().await.map_err(WebAuthError::from)?;
+                if !capabilities.https_callbacks {
+                    return Err(WebAuthError::Unsupported("https callbacks".into()));
+                }
+                let (host, path) = match request.provider {
+                    AuthorizeProvider::Strava => self.config.strava_callback(),
+                };
+                CallbackSpec::Https(HttpsCallback {
+                    host: host.to_owned(),
+                    path: path.to_owned(),
+                })
+            } else {
+                CallbackSpec::loopback(match request.provider {
+                    AuthorizeProvider::Strava => crate::config::STRAVA_CALLBACK_PATH,
+                })
+            };
+            let flow = auth.begin(callback).await?;
+            // Strava's mobile endpoint opens the Strava app when installed.
+            let endpoint = match request.provider {
+                AuthorizeProvider::Strava
+                    if cfg!(any(target_os = "android", target_os = "ios")) =>
+                {
+                    "https://www.strava.com/oauth/mobile/authorize"
+                }
+                AuthorizeProvider::Strava => request.endpoint.as_str(),
+            };
+            let url = format!(
+                "{endpoint}?client_id={}&redirect_uri={}&response_type=code&approval_prompt=auto\
+                 &scope={}&state={}",
+                encode(&request.client_id),
+                encode(flow.redirect_uri()),
+                encode(&request.scope),
+                encode(flow.state()),
+            );
+            let callback = flow
+                .complete(
+                    url,
+                    SignInOptions {
+                        timeout: Some(BROWSER_WAIT),
+                        ..SignInOptions::default()
+                    },
+                )
+                .await?;
+            if let Some(refused) = callback.provider_error() {
+                return Err(if refused.error == "access_denied" {
+                    WebAuthError::Cancelled
+                } else {
+                    WebAuthError::Backend(refused.error)
+                });
+            }
+            Ok(AuthorizationGrant {
+                code: Secret(callback.code()?.to_owned()),
+                redirect_uri: flow.redirect_uri().to_owned(),
+                scope: callback.param("scope").unwrap_or_default().to_owned(),
+            })
+        })
+        .map_err(web_auth_error)
+    }
+}
+
 impl SignInProvider for IstmoSignIn {
     fn methods(&self) -> Vec<SignInMethod> {
         Self::offered(&self.config, self.apple_native())
+    }
+
+    fn authorize(&self, request: &AuthorizeRequest) -> Result<AuthorizationGrant, SignInError> {
+        self.third_party(request)
     }
 
     fn credential(&self, request: &CredentialRequest) -> Result<Credential, SignInError> {

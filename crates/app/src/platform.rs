@@ -112,7 +112,8 @@ pub enum SignInError {
 pub struct AuthorizeRequest {
     /// Which provider (its return link).
     pub provider: AuthorizeProvider,
-    /// The authorization endpoint.
+    /// The authorization endpoint (web); a phone may use the provider's
+    /// mobile endpoint, which hands over to its app.
     pub endpoint: String,
     /// The client id.
     pub client_id: String,
