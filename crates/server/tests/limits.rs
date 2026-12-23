@@ -73,3 +73,27 @@ fn forged_forwarded_entries_share_the_real_clients_bucket() {
     }
     assert_eq!(health(&agent, &server.base, &["2001:db8:aa:bb::ffff"]), 429);
 }
+
+#[test]
+fn anonymous_requests_past_their_slots_are_refused_not_queued() {
+    let user = uuid::Uuid::now_v7();
+    let Some(server) = Server::start_with_http(
+        DevTokens::default().with("dev", user),
+        myos_server::http::HttpConfig {
+            rates: generous(),
+            anonymous_slots: 0,
+            ..myos_server::http::HttpConfig::default()
+        },
+    ) else {
+        return;
+    };
+    let agent = agent();
+    let nonce = agent
+        .post(&format!("{}/v1/auth/nonce", server.base))
+        .send_empty()
+        .unwrap();
+    assert_eq!(nonce.status().as_u16(), 429);
+    // Signed-in traffic and health checks are not affected.
+    server.dev("dev").account().unwrap();
+    assert_eq!(health(&agent, &server.base, &[]), 200);
+}

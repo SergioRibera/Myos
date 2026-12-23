@@ -140,6 +140,7 @@ fn http_config(config: &Config) -> HttpConfig {
         rates: myos_server::limit::Rates::default(),
         site: config.site.clone(),
         public_url: config.public_url.clone(),
+        ..HttpConfig::default()
     }
 }
 

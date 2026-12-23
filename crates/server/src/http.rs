@@ -4,8 +4,10 @@
 //! else is JSON ([`myos_api`]), errors as [`myos_api::ErrorBody`]. The
 //! bearer token is checked before any body is read; requests are limited
 //! per client address and per account, each account has a few requests in
-//! flight at most, a body must arrive within [`BODY_TIMEOUT`] and a request
-//! finishes within 30 s. Logs carry the request id, method, route template,
+//! flight at most, anonymous requests past a bound are refused rather than
+//! queued, a body must arrive within [`BODY_TIMEOUT`] ([`SYNC_BODY_TIMEOUT`]
+//! for sync bodies) and a request finishes within [`REQUEST_TIMEOUT`]
+//! ([`SYNC_REQUEST_TIMEOUT`]). Logs carry the request id, method, route template,
 //! status and latency, never tokens, bodies or query strings.
 
 mod account;
@@ -67,6 +69,9 @@ pub struct HttpConfig {
     /// The public base `https://<host>`: mailed client invitations link to
     /// `<base>/i/<token>`. Without it invitations are not mailed.
     pub public_url: Option<String>,
+    /// Anonymous requests (sign-in, share previews) handled at once; more
+    /// are refused with `429` rather than queued.
+    pub anonymous_slots: usize,
 }
 
 impl Default for HttpConfig {
@@ -78,6 +83,7 @@ impl Default for HttpConfig {
             rates: Rates::default(),
             site: SiteAssociation::default(),
             public_url: None,
+            anonymous_slots: MAX_CONCURRENT,
         }
     }
 }
@@ -100,6 +106,9 @@ pub struct AppState {
     users: Arc<UserSlots>,
     limits: Arc<Limits>,
     draining: Arc<AtomicBool>,
+    /// Anonymous requests in flight; past [`HttpConfig::anonymous_slots`]
+    /// they are refused at once instead of queueing behind each other.
+    public_slots: Arc<Semaphore>,
 }
 
 impl AppState {
@@ -116,6 +125,7 @@ impl AppState {
             auth,
             identity,
             limits: Arc::new(Limits::from(config.rates)),
+            public_slots: Arc::new(Semaphore::new(config.anonymous_slots)),
             config: Arc::new(config),
             strava: None,
             push: None,
@@ -163,8 +173,15 @@ impl std::fmt::Debug for AppState {
 /// Requests one account may have in flight; more get `429`.
 const PER_USER: usize = 4;
 
-/// Longest wait for a request body to arrive.
+/// Longest wait for a JSON request body to arrive.
 pub const BODY_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest wait for a sync body (up to the message limit, several MiB) to
+/// arrive: about 1 Mbit/s on a slow mobile link.
+pub const SYNC_BODY_TIMEOUT: Duration = Duration::from_secs(60);
+/// Longest time a JSON request may take, body included.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest time a sync request may take, body included.
+pub const SYNC_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Requests handled at once.
 const MAX_CONCURRENT: usize = 64;
@@ -412,6 +429,21 @@ async fn limit_sensitive(State(state): State<AppState>, request: Request, next: 
     next.run(request).await
 }
 
+/// Anonymous routes: a free slot or `429` at once (no queue an attacker
+/// could fill to delay everyone's sign-in).
+async fn shed_public(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let Ok(slot) = Arc::clone(&state.public_slots).try_acquire_owned() else {
+        return ApiError(ErrorCode::RateLimited).into_response();
+    };
+    let response = next.run(request).await;
+    drop(slot);
+    response
+}
+
+fn timeout(limit: Duration) -> TimeoutLayer {
+    TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, limit)
+}
+
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)
@@ -488,24 +520,28 @@ async fn ready(State(state): State<AppState>) -> StatusCode {
 
 /// The router with every route.
 ///
-/// Layers run outside in: request id, trace, overall timeout, the per
-/// address limit; then, for authenticated routes, authentication with the
-/// per-account limit and slot (no body read yet), the shared concurrency
-/// limit, the body timeout and size limit.
+/// Layers run outside in: request id, trace, the per address limit; then,
+/// for authenticated routes, authentication with the per-account limit and
+/// slot (no body read yet), the shared concurrency limit, the request and
+/// body timeouts and the size limit; for anonymous routes the stricter
+/// address limit, a slot or `429`, the timeouts and the size limit.
 pub fn router(state: AppState) -> Router {
-    let authenticated = Router::new()
-        .merge(sync::routes())
-        .merge(
-            Router::new()
-                .merge(auth::routes())
-                .merge(account::routes())
-                .merge(pro::routes())
-                .merge(shares::routes())
-                .merge(strava::routes())
-                .merge(push::routes())
-                .layer(DefaultBodyLimit::max(myos_api::common::BODY_LIMIT)),
-        )
+    let sync = sync::routes()
+        .layer(RequestBodyTimeoutLayer::new(SYNC_BODY_TIMEOUT))
+        .layer(timeout(SYNC_REQUEST_TIMEOUT));
+    let json_routes = Router::new()
+        .merge(auth::routes())
+        .merge(account::routes())
+        .merge(pro::routes())
+        .merge(shares::routes())
+        .merge(strava::routes())
+        .merge(push::routes())
+        .layer(DefaultBodyLimit::max(myos_api::common::BODY_LIMIT))
         .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))
+        .layer(timeout(REQUEST_TIMEOUT));
+    let authenticated = Router::new()
+        .merge(sync)
+        .merge(json_routes)
         .layer(GlobalConcurrencyLimitLayer::new(MAX_CONCURRENT))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     let public = Router::new()
@@ -513,7 +549,8 @@ pub fn router(state: AppState) -> Router {
         .merge(shares::public_routes())
         .layer(DefaultBodyLimit::max(myos_api::common::BODY_LIMIT))
         .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))
-        .layer(GlobalConcurrencyLimitLayer::new(MAX_CONCURRENT))
+        .layer(timeout(REQUEST_TIMEOUT))
+        .layer(middleware::from_fn_with_state(state.clone(), shed_public))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             limit_sensitive,
@@ -522,19 +559,19 @@ pub fn router(state: AppState) -> Router {
     // with many events).
     let webhook = strava::public_routes()
         .layer(DefaultBodyLimit::max(16 * 1024))
-        .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT));
-    Router::new()
+        .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))
+        .layer(timeout(REQUEST_TIMEOUT));
+    let plain = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/ready", get(ready))
         .merge(site::routes())
+        .layer(timeout(REQUEST_TIMEOUT));
+    Router::new()
+        .merge(plain)
         .merge(webhook)
         .merge(public)
         .merge(authenticated)
         .layer(middleware::from_fn_with_state(state.clone(), limit_address))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            Duration::from_secs(30),
-        ))
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(|request: &Request| {

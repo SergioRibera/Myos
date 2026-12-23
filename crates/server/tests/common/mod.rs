@@ -321,6 +321,12 @@ impl Server {
         Self::start_full(tokens, rates, None, false).map(|(server, _)| server)
     }
 
+    /// Server with development `tokens` and these HTTP settings (the
+    /// public URL is always set).
+    pub(crate) fn start_with_http(tokens: DevTokens, http: HttpConfig) -> Option<Self> {
+        Self::start_inner(tokens, http, None, false).map(|(server, _)| server)
+    }
+
     /// Server with development `tokens`, `rates`, and `X-Forwarded-For`
     /// believed from `trusted` (the test client connects from loopback).
     pub(crate) fn start_behind_proxy(
@@ -328,7 +334,17 @@ impl Server {
         rates: Rates,
         trusted: myos_server::limit::TrustedProxies,
     ) -> Option<Self> {
-        Self::start_inner(tokens, rates, None, false, trusted).map(|(server, _)| server)
+        Self::start_inner(
+            tokens,
+            HttpConfig {
+                rates,
+                trusted_proxies: trusted,
+                ..HttpConfig::default()
+            },
+            None,
+            false,
+        )
+        .map(|(server, _)| server)
     }
 
     /// Server with development `tokens`, generous rates and remote push
@@ -355,19 +371,20 @@ impl Server {
     ) -> Option<(Self, Option<Arc<myos_server::strava::Strava>>)> {
         Self::start_inner(
             tokens,
-            rates,
+            HttpConfig {
+                rates,
+                ..HttpConfig::default()
+            },
             strava,
             push,
-            myos_server::limit::TrustedProxies::default(),
         )
     }
 
     fn start_inner(
         tokens: DevTokens,
-        rates: Rates,
+        http: HttpConfig,
         strava: Option<myos_server::strava::StravaConfig>,
         push: bool,
-        trusted_proxies: myos_server::limit::TrustedProxies,
     ) -> Option<(Self, Option<Arc<myos_server::strava::Strava>>)> {
         let cluster = Cluster::start()?;
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -397,10 +414,8 @@ impl Server {
             Arc::new(SessionAuth::new(db.clone()).with_dev_tokens(tokens)),
             Arc::new(identity),
             HttpConfig {
-                rates,
-                trusted_proxies,
                 public_url: Some("https://myos.example".to_owned()),
-                ..HttpConfig::default()
+                ..http
             },
         );
         let strava = strava
