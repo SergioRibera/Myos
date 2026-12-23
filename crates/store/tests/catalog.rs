@@ -486,3 +486,74 @@ fn exercise_names_follow_the_language_and_cover_custom_exercises() {
     let names = store.exercise_names(&[bench], "de").unwrap();
     assert_eq!(names.get(&bench).map(String::as_str), Some("Bench press"));
 }
+
+fn train_bench(store: &mut Store) {
+    let session = store
+        .start_session(myos_store::SessionDraft {
+            started_at: jiff::Timestamp::from_second(1_795_000_000).unwrap(),
+            day: jiff::civil::date(2026, 11, 18),
+            tz_offset_min: 0,
+            origin: myos_core::session::SessionOrigin::Manual,
+        })
+        .unwrap();
+    store
+        .log_set(
+            session,
+            &myos_core::session::SetRecord::new(Id::from(BENCH))
+                .with_lift(myos_core::units::Mass::from_kg(60.0).unwrap(), 8),
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_replacement_missing_exercises_the_history_uses_is_refused() {
+    let dir = Dir::new();
+    let current = dir.path("catalog.db");
+    let next = dir.path("catalog.next.db");
+    build_catalog(&current, 1);
+    build_catalog(&next, 2);
+    {
+        let conn = Connection::open(&next).unwrap();
+        conn.pragma_update(None, "foreign_keys", false).unwrap();
+        conn.execute(
+            "DELETE FROM exercise WHERE id = ?1",
+            [BENCH.as_bytes().as_slice()],
+        )
+        .unwrap();
+    }
+    let mut store = store();
+    store
+        .attach_reference(Reference::Catalog, &current)
+        .unwrap();
+    train_bench(&mut store);
+    assert!(store.replace_catalog(&next, &current).is_err());
+    assert!(!next.exists());
+    assert_eq!(store.catalog().unwrap().version, 1, "the current one stays");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_swap_that_cannot_rename_keeps_the_current_catalog_attached() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = Dir::new();
+    let current = dir.path("catalog.db");
+    let next = dir.path("catalog.next.db");
+    build_catalog(&current, 1);
+    build_catalog(&next, 2);
+    let mut store = store();
+    store
+        .attach_reference(Reference::Catalog, &current)
+        .unwrap();
+    // A directory that refuses the rename (root ignores the mode: skip).
+    let folder = current.parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let probe = folder.join("probe");
+    let writable = std::fs::write(&probe, b"").is_ok();
+    let result = store.replace_catalog(&next, &current);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        return;
+    }
+    assert!(result.is_err());
+    assert_eq!(store.catalog().unwrap().version, 1, "still attached");
+}

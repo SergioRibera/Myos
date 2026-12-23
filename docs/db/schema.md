@@ -1570,8 +1570,9 @@ Where `crates/store` refines or departs from the sections above.
   reads, and it is newer. A background thread fetches the signed manifest and downloads
   newer files (size + SHA-256 checked, `.part` then rename); the UI loop
   calls `App::poll` to swap them in on its own connection; a file that
-  does not attach (newer schema, damage) is dropped and the current one
-  stays. Entries of another schema are skipped. `poll` re-checks every
+  does not attach (newer schema, damage), or a catalog missing an exercise
+  the history uses (`exercise_ref`, sets' catalog ids), is dropped and the
+  current one stays; a rename that fails re-attaches the current file. Entries of another schema are skipped. `poll` re-checks every
   24 h and after a country change during a check. An empty `PUBLIC_KEY`
   turns remote updates off.
   Food facts follow `App::set_food_facts_country`.

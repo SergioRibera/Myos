@@ -425,8 +425,12 @@ impl Store {
         current: &Path,
     ) -> Result<ReferenceInfo, Error> {
         // Validate the new file first: a file this build cannot read (newer
-        // schema, damage) is deleted and the current one stays attached.
-        if let Err(err) = self.attach_reference(reference, next) {
+        // schema, damage), or a catalog missing exercises the user's data
+        // points at, is deleted and the current one stays attached.
+        let checked = self
+            .attach_reference(reference, next)
+            .and_then(|info| self.covers_references(reference).map(|()| info));
+        if let Err(err) = checked {
             let _removed = std::fs::remove_file(next);
             if current.is_file() {
                 self.attach_reference(reference, current)?;
@@ -434,8 +438,40 @@ impl Store {
             return Err(err);
         }
         self.detach_reference(reference)?;
-        std::fs::rename(next, current).map_err(Error::Io)?;
+        if let Err(err) = std::fs::rename(next, current) {
+            // The swap did not happen: keep using the current file.
+            let _removed = std::fs::remove_file(next);
+            if current.is_file() {
+                self.attach_reference(reference, current)?;
+            }
+            return Err(Error::Io(err));
+        }
         self.attach_reference(reference, current)
+    }
+
+    /// Whether the attached `reference` holds every catalog exercise the
+    /// user's data refers to (retired ones stay in a catalog, so a missing
+    /// one is a broken file).
+    fn covers_references(&self, reference: Reference) -> Result<(), Error> {
+        if reference != Reference::Catalog {
+            return Ok(());
+        }
+        let missing: i64 = self.conn().query_row(
+            // Catalog ids are UUID v5 (version nibble at hex digit 13).
+            "SELECT count(*) FROM (
+               SELECT id FROM exercise_ref WHERE src = 1
+               UNION
+               SELECT exercise_id FROM set_entry
+               WHERE deleted_at IS NULL AND substr(hex(exercise_id), 13, 1) = '5'
+             ) r
+             WHERE NOT EXISTS (SELECT 1 FROM catalog.exercise e WHERE e.id = r.id)",
+            [],
+            |row| row.get(0),
+        )?;
+        if missing > 0 {
+            return Err(Error::ReferenceUnreadable);
+        }
+        Ok(())
     }
 
     /// Shorthand for [`Store::replace_reference`] on `catalog.db`.
