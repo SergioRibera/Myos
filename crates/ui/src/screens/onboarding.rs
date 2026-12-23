@@ -996,17 +996,6 @@ impl Component for EquipmentStep {
 #[derive(Clone, PartialEq)]
 struct BodyStep(State<OnboardingStep>);
 
-/// A number typed with the user's decimal separator.
-fn parse_number(text: &str) -> Option<f64> {
-    let text = text.trim().replace(',', ".");
-    if text.is_empty() {
-        return None;
-    }
-    text.parse()
-        .ok()
-        .filter(|value: &f64| value.is_finite() && *value > 0.0)
-}
-
 impl Component for BodyStep {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
@@ -1081,7 +1070,7 @@ impl Component for BodyStep {
                     let profile = Profile {
                         birth_year,
                         sex: sex(),
-                        height: parse_number(&height.read()).map(|cm| {
+                        height: crate::format::parse_positive(&height.read()).map(|cm| {
                             Length::from_millimeters((cm * 10.0).round().clamp(0.0, 3_000.0) as u32)
                         }),
                         max_heart_rate: None,
@@ -1095,8 +1084,8 @@ impl Component for BodyStep {
                         save.haptic(Haptic::Warning);
                         return;
                     }
-                    if let Some(mass) =
-                        parse_number(&weight.read()).and_then(|value| units.parse_mass(value))
+                    if let Some(mass) = crate::format::parse_positive(&weight.read())
+                        .and_then(|value| units.parse_mass(value))
                     {
                         let measurement = BodyMeasurement {
                             kind: MeasurementKind::Weight,

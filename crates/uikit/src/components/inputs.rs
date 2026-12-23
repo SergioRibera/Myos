@@ -1051,6 +1051,8 @@ pub struct NumberStepper {
     at_max: bool,
     on_decrement: Option<Action>,
     on_increment: Option<Action>,
+    on_typed: Option<EventHandler<String>>,
+    edit_label: Cow<'static, str>,
     layout: LayoutData,
 }
 
@@ -1073,9 +1075,21 @@ impl NumberStepper {
             at_max: false,
             on_decrement: None,
             on_increment: None,
+            on_typed: None,
+            edit_label: Cow::Owned(istmo_i18n::t!("uikit-type-value")),
             layout: LayoutData::default(),
         }
         .width(Size::fill())
+    }
+
+    /// Lets the value be typed: a press on it (or Enter, or a digit,
+    /// while it has the keyboard focus) turns it into a field, and the
+    /// text arrives here on Enter or when the field is left. Escape keeps
+    /// the value. With the keyboard focus, the up and down arrows step it.
+    #[must_use]
+    pub fn on_typed(mut self, on_typed: impl Into<EventHandler<String>>) -> Self {
+        self.on_typed = Some(on_typed.into());
+        self
     }
 
     /// Disables −.
@@ -1119,26 +1133,18 @@ impl Component for NumberStepper {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
         let scale = use_environment().clamped_text_scale();
-        let value = rect()
-            .width(Size::flex(1.))
-            .cross_align(Alignment::Center)
-            .child(
-                label()
-                    .text(self.value.clone())
-                    .text_role(TextRole::BigNumber)
-                    .font_size(34. * scale)
-                    .letter_spacing(-1.)
-                    .color(palette.ink)
-                    .max_lines(1),
-            )
-            .child(
-                label()
-                    .text(self.unit.clone())
-                    .text_role(TextRole::Caption)
-                    .color(palette.ink_subtle),
-            )
-            .a11y_role(AccessibilityRole::SpinButton)
-            .a11y_alt(format!("{} {} {}", self.label, self.value, self.unit));
+        let typing = use_state(|| None::<String>);
+        let value = match (&self.on_typed, typing.read().clone()) {
+            (Some(on_typed), Some(text)) => TypedValue {
+                text,
+                typing,
+                on_typed: on_typed.clone(),
+                unit: self.unit.clone(),
+                name: format!("{} {}", self.label, self.unit),
+            }
+            .into_element(),
+            _ => self.shown_value(palette, scale, typing).into_element(),
+        };
         rect()
             .layout(self.layout.clone())
             .spacing(Space::SM)
@@ -1168,6 +1174,159 @@ impl Component for NumberStepper {
                         on_press: self.on_increment.clone(),
                     }),
             )
+    }
+}
+
+impl NumberStepper {
+    /// The value and its unit; pressable and focusable when it can be
+    /// typed.
+    fn shown_value(
+        &self,
+        palette: &Palette,
+        scale: f32,
+        mut typing: State<Option<String>>,
+    ) -> Rect {
+        let shown = rect()
+            .width(Size::flex(1.))
+            .cross_align(Alignment::Center)
+            .child(
+                label()
+                    .text(self.value.clone())
+                    .text_role(TextRole::BigNumber)
+                    .font_size(34. * scale)
+                    .letter_spacing(-1.)
+                    .color(palette.ink)
+                    .max_lines(1),
+            )
+            .child(
+                label()
+                    .text(self.unit.clone())
+                    .text_role(TextRole::Caption)
+                    .color(palette.ink_subtle),
+            )
+            .a11y_role(AccessibilityRole::SpinButton);
+        let name = format!("{} {} {}", self.label, self.value, self.unit);
+        if self.on_typed.is_none() {
+            return shown.a11y_alt(name);
+        }
+        let value = self.value.to_string();
+        let start = value.clone();
+        let (decrement, increment) = (self.on_decrement.clone(), self.on_increment.clone());
+        let (at_min, at_max) = (self.at_min, self.at_max);
+        shown
+            .a11y_focusable(true)
+            .a11y_alt(format!("{name}, {}", self.edit_label))
+            .cursor(CursorIcon::Text)
+            .on_press(move |_| typing.set(Some(start.clone())))
+            .on_key_down(move |event: Event<KeyboardEventData>| match &event.key {
+                Key::Named(NamedKey::ArrowUp) if !at_max => {
+                    if let Some(increment) = &increment {
+                        increment.call();
+                    }
+                }
+                Key::Named(NamedKey::ArrowDown) if !at_min => {
+                    if let Some(decrement) = &decrement {
+                        decrement.call();
+                    }
+                }
+                Key::Named(NamedKey::Enter) => typing.set(Some(value.clone())),
+                Key::Character(digit) if digit.chars().all(|c| c.is_ascii_digit()) => {
+                    typing.set(Some(digit.clone()));
+                }
+                _ => {}
+            })
+    }
+}
+
+/// The value of a [`NumberStepper`] being typed.
+#[derive(Clone, PartialEq)]
+struct TypedValue {
+    text: String,
+    typing: State<Option<String>>,
+    on_typed: EventHandler<String>,
+    unit: Cow<'static, str>,
+    name: String,
+}
+
+impl Component for TypedValue {
+    fn render(&self) -> impl IntoElement {
+        let palette = use_theme().palette;
+        let scale = use_environment().clamped_text_scale();
+        let a11y_id = use_a11y();
+        let focused = use_focus(a11y_id)().is_focused();
+        let text = use_state({
+            let start = self.text.clone();
+            move || start
+        });
+        let mut typing = self.typing;
+        let mut was_focused = use_state(|| false);
+        let mut cancelled = use_state(|| false);
+        // Leaving the field (a press elsewhere, Tab) keeps what was typed;
+        // Escape keeps the value.
+        use_side_effect_with_deps(&focused, {
+            let on_typed = self.on_typed.clone();
+            move |focused| {
+                if *focused {
+                    was_focused.set_if_modified(true);
+                } else if *was_focused.peek() {
+                    if !*cancelled.peek() {
+                        on_typed.call(text.peek().clone());
+                    }
+                    typing.set(None);
+                }
+            }
+        });
+        let submit = {
+            let on_typed = self.on_typed.clone();
+            move |typed: String| {
+                cancelled.set(true);
+                on_typed.call(typed);
+                typing.set(None);
+            }
+        };
+        let input = Input::new(text)
+            .a11y_id(a11y_id)
+            .flat()
+            .auto_focus(true)
+            .width(Size::fill())
+            .text_align(TextAlign::Center)
+            .background(Color::TRANSPARENT)
+            .focus_background(Color::TRANSPARENT)
+            .border_fill(Color::TRANSPARENT)
+            .focus_border_fill(Color::TRANSPARENT)
+            .color(palette.ink)
+            .font_size(34. * scale)
+            .padding(Gaps::new(0., 0., 0., 0.))
+            .on_submit(submit);
+        rect()
+            .width(Size::flex(1.))
+            .padding((0., Space::SM))
+            .cross_align(Alignment::Center)
+            .on_key_down(move |event: Event<KeyboardEventData>| {
+                if event.key == Key::Named(NamedKey::Escape) {
+                    cancelled.set(true);
+                }
+            })
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .corner_radius(Radius::FIELD)
+                    .border(
+                        Border::new()
+                            .fill(palette.accent)
+                            .width(Stroke::STRONG)
+                            .alignment(BorderAlignment::Inner),
+                    )
+                    .font_weight(TextRole::BigNumber.style().weight)
+                    .child(input),
+            )
+            .child(
+                label()
+                    .text(self.unit.clone())
+                    .text_role(TextRole::Caption)
+                    .color(palette.ink_subtle),
+            )
+            .a11y_alt(self.name.clone())
     }
 }
 

@@ -555,12 +555,18 @@ impl Component for LiveBody {
             .child(
                 ScrollView::new().child(
                     ui::SafeArea::new(ui::Edges::ALL).child(
+                        // The column stays centered on wide windows.
                         rect()
                             .width(Size::fill())
-                            .max_width(Size::px(720.))
-                            .padding((ui::Space::LG, gutter))
-                            .spacing(ui::Space::LG)
-                            .children(children),
+                            .cross_align(Alignment::Center)
+                            .child(
+                                rect()
+                                    .width(Size::fill())
+                                    .max_width(Size::px(720.))
+                                    .padding((ui::Space::LG, gutter))
+                                    .spacing(ui::Space::LG)
+                                    .children(children),
+                            ),
                     ),
                 ),
             )
@@ -988,6 +994,13 @@ impl Component for ExerciseLog {
                                 draft.write().load = step_load(units, now, true);
                                 shell.haptic(Haptic::Selection);
                             }
+                        })
+                        .on_typed(move |text: String| {
+                            if let Some(value) = crate::format::parse_positive(&text) {
+                                draft.write().load = units.parse_mass(value);
+                            } else if text.trim() == "0" {
+                                draft.write().load = None;
+                            }
                         }),
                     ),
                 )
@@ -1017,6 +1030,13 @@ impl Component for ExerciseLog {
                                 let reps = draft.read().reps;
                                 draft.write().reps = reps.saturating_add(1);
                                 shell.haptic(Haptic::Selection);
+                            }
+                        })
+                        .on_typed(move |text: String| {
+                            if let Ok(reps) = text.trim().parse::<u16>()
+                                && reps >= 1
+                            {
+                                draft.write().reps = reps;
                             }
                         }),
                     ),
@@ -1072,6 +1092,13 @@ impl Component for ExerciseLog {
                             .on_increment(move || {
                                 let seconds = draft.read().seconds;
                                 draft.write().seconds = seconds.saturating_add(60);
+                            })
+                            .on_typed(move |text: String| {
+                                if let Ok(minutes) = text.trim().parse::<u32>()
+                                    && minutes >= 1
+                                {
+                                    draft.write().seconds = minutes.saturating_mul(60);
+                                }
                             }),
                         ),
                     )
@@ -1091,6 +1118,15 @@ impl Component for ExerciseLog {
                             .on_increment(move || {
                                 let value = shown(draft.read().meters);
                                 draft.write().meters = stored(value.saturating_add(distance_step));
+                            })
+                            .on_typed(move |text: String| {
+                                let digits: String =
+                                    text.chars().filter(char::is_ascii_digit).collect();
+                                if let Ok(value) = digits.parse::<u32>()
+                                    && value >= 1
+                                {
+                                    draft.write().meters = stored(value);
+                                }
                             }),
                         ),
                     )
@@ -1138,23 +1174,36 @@ impl Component for ExerciseLog {
             })
         });
         let effort = strength.then(|| {
-            ui::ScaleSelector::new(
-                common::t(if scale == EffortScale::Rir {
-                    "live-rir"
-                } else {
-                    "live-rpe"
-                }),
-                effort_options(scale).into_iter().map(Into::into).collect(),
-            )
-            .selected(current.effort)
-            .on_select(move |index: usize| {
-                let now = draft.read().effort;
-                draft.write().effort = if now == Some(index) {
-                    None
-                } else {
-                    Some(index)
-                };
-            })
+            let name = common::t(if scale == EffortScale::Rir {
+                "live-rir"
+            } else {
+                "live-rpe"
+            });
+            // Titled like the steppers above it: the bare numbers do not
+            // say what they rate.
+            rect()
+                .width(Size::fill())
+                .spacing(ui::Space::SM)
+                .child(
+                    ui::Text::new(name.to_uppercase())
+                        .role(ui::TextRole::Label)
+                        .tone(ui::Tone::Subtle),
+                )
+                .child(
+                    ui::ScaleSelector::new(
+                        name,
+                        effort_options(scale).into_iter().map(Into::into).collect(),
+                    )
+                    .selected(current.effort)
+                    .on_select(move |index: usize| {
+                        let now = draft.read().effort;
+                        draft.write().effort = if now == Some(index) {
+                            None
+                        } else {
+                            Some(index)
+                        };
+                    }),
+                )
         });
         let superset_chip = (self.total > 1).then(|| {
             ui::Chip::new(common::t("live-superset"))

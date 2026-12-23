@@ -225,17 +225,6 @@ impl Component for GoalSection {
     }
 }
 
-/// A number typed with the user's decimal separator.
-fn parse_number(text: &str) -> Option<f64> {
-    let text = text.trim().replace(',', ".");
-    if text.is_empty() {
-        return None;
-    }
-    text.parse()
-        .ok()
-        .filter(|value: &f64| value.is_finite() && *value > 0.0)
-}
-
 /// Tu cuerpo: year of birth, sex (the cycle settings follow it) and
 /// height, the ranges and the energy estimates use them.
 #[derive(Clone, PartialEq)]
@@ -317,8 +306,8 @@ impl Component for BodySection {
                     let typed = height.read().trim().to_owned();
                     let height_mm = if typed.is_empty() {
                         None
-                    } else if let Some(mm) =
-                        parse_number(&typed).and_then(|value| units.parse_body_length(value))
+                    } else if let Some(mm) = crate::format::parse_positive(&typed)
+                        .and_then(|value| units.parse_body_length(value))
                     {
                         Some(mm)
                     } else {

@@ -14,6 +14,7 @@ uikit-theme-dark = Oscuro
 uikit-clear-search = Borrar búsqueda
 uikit-key-control = Ctrl
 uikit-decrease = Restar
+uikit-type-value = Escribir un valor
 uikit-increase = Sumar
 uikit-previous-month = Mes anterior
 uikit-next-month = Mes siguiente

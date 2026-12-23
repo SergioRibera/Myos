@@ -50,6 +50,19 @@ pub fn decimal(value: f64) -> String {
     formatter().number(value, Fraction::up_to(1))
 }
 
+/// A positive number typed with the user's decimal separator (`80,5`,
+/// `80.5`); `None` when empty, not a number, zero or negative.
+#[must_use]
+pub fn parse_positive(text: &str) -> Option<f64> {
+    let text = text.trim().replace(',', ".");
+    if text.is_empty() {
+        return None;
+    }
+    text.parse()
+        .ok()
+        .filter(|value: &f64| value.is_finite() && *value > 0.0)
+}
+
 /// A whole number with the user's separators.
 #[must_use]
 pub fn integer(value: i64) -> String {
