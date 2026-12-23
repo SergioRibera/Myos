@@ -3760,6 +3760,7 @@ dependencies = [
  "myos-vault",
  "pollster",
  "thiserror 2.0.21",
+ "tracing-subscriber",
  "uuid",
  "winit",
  "zeroize",
