@@ -2024,3 +2024,21 @@ fn a_period_moves_and_a_day_log_is_read_and_deleted() {
     wellbeing.delete_cycle_day(today).unwrap();
     assert_eq!(wellbeing.cycle_day(today).unwrap(), None);
 }
+
+#[test]
+fn snoozing_to_a_day_starts_at_its_midnight() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let today = harness.app.core.clock().today();
+    // Today's midnight is already past.
+    let result = harness.app.insights().answer(
+        Id::generate(),
+        crate::insights::Reply::SnoozeUntilDay(today),
+    );
+    assert!(matches!(
+        result,
+        Err(AppError::Invalid {
+            field: "snooze_until"
+        })
+    ));
+}

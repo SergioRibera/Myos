@@ -50,6 +50,10 @@ pub struct AnsweredCard {
     pub answer: Answer,
     /// Why; `None` when a newer app wrote it.
     pub explanation: Option<Explanation>,
+    /// Evidence behind the rule.
+    pub basis: Option<Basis>,
+    /// Every number that produced it.
+    pub inputs: Vec<Input>,
 }
 
 /// Days of answered suggestions kept in the history.
@@ -78,6 +82,8 @@ pub enum Reply {
         /// When it comes back.
         until: Timestamp,
     },
+    /// Ask again from the start of `day` on the user's clock.
+    SnoozeUntilDay(jiff::civil::Date),
 }
 
 /// Suggestion use cases.
@@ -189,6 +195,8 @@ impl<B: Backend> Insights<B> {
                         suggestion: item.suggestion,
                         answer: item.answer?,
                         explanation: item.explanation,
+                        basis: item.basis,
+                        inputs: item.inputs,
                     })
                 })
                 .collect())
@@ -203,6 +211,23 @@ impl<B: Backend> Insights<B> {
         let clock = self.core.clock();
         let at = clock.now();
         let offset = clock.offset_min();
+        let reply = match reply {
+            Reply::SnoozeUntilDay(day) => {
+                let offset =
+                    jiff::tz::Offset::from_seconds(i32::from(offset) * 60).map_err(|_| {
+                        AppError::Invalid {
+                            field: "snooze_until",
+                        }
+                    })?;
+                let until = offset
+                    .to_timestamp(day.to_datetime(jiff::civil::Time::midnight()))
+                    .map_err(|_| AppError::Invalid {
+                        field: "snooze_until",
+                    })?;
+                Reply::Snooze { until }
+            }
+            other => other,
+        };
         let (response, reason, snooze_until) = match reply {
             Reply::Accept => (Response::Accepted, None, None),
             Reply::Ignore(reason) => (Response::Ignored, reason, None),
@@ -214,6 +239,11 @@ impl<B: Backend> Insights<B> {
                     });
                 }
                 (Response::Snoozed, None, Some(until))
+            }
+            Reply::SnoozeUntilDay(_) => {
+                return Err(AppError::Invalid {
+                    field: "snooze_until",
+                });
             }
         };
         let answer = Answer {
