@@ -95,10 +95,16 @@ istmo::runtime!(
 ))]
 #[istmo::mobile_app]
 fn mobile_main() {
+    // One logcat tag for the whole app (`adb logcat -s myos`), each line
+    // naming the module it comes from.
     #[cfg(target_os = "android")]
     android_logger::init_once(
-        android_logger::Config::default().with_max_level(log::LevelFilter::Info),
+        android_logger::Config::default()
+            .with_tag("myos")
+            .with_max_level(log::LevelFilter::Info)
+            .format(|out, record| write!(out, "{}: {}", record.target(), record.args())),
     );
+    log_panics();
 
     let runtime = match istmo::Runtime::global() {
         Ok(runtime) => runtime,
@@ -109,4 +115,26 @@ fn mobile_main() {
     };
 
     app::App::new(runtime).run_mobile();
+}
+
+/// Send panics to the log: on a phone standard error goes nowhere, so a
+/// panic would otherwise leave no trace of what failed.
+#[cfg(any(
+    target_os = "android",
+    target_os = "ios",
+    target_os = "tvos",
+    target_os = "watchos",
+    target_os = "visionos",
+))]
+fn log_panics() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        log::error!(
+            "panic on thread {}: {info}\n{backtrace}",
+            thread.name().unwrap_or("unnamed"),
+        );
+        previous(info);
+    }));
 }
