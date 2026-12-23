@@ -440,7 +440,7 @@ fn last_session(card: &SessionCard) -> Element {
         .width(Size::fill())
         .child(ui::Text::new(common::t("today-last-session")).role(ui::TextRole::CardTitle))
         .child(
-            ui::ListRow::new(crate::format::relative_day(
+            ui::ListRow::new(crate::format::relative_day_title(
                 card.day,
                 crate::context::today(),
             ))

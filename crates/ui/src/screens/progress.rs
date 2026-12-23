@@ -80,7 +80,7 @@ pub(super) fn session_row(card: &SessionCard, today: Date) -> Element {
             format!("{subtitle} \u{00b7} {feeling}")
         };
     }
-    ui::ListRow::new(crate::format::relative_day(card.day, today))
+    ui::ListRow::new(crate::format::relative_day_title(card.day, today))
         .subtitle(subtitle)
         .value(t!("sets-count", count = i64::from(card.sets)))
         .leading(ui::Leading::Tile(IconName::Dumbbell, ui::Signal::Neutral))
@@ -736,7 +736,8 @@ impl Component for SessionDetail {
         let mut confirm_delete = use_state(|| false);
         let today = crate::context::today();
         let session = self.0;
-        let mut children = vec![nav_bar(crate::format::relative_day(self.1, today)).into_element()];
+        let mut children =
+            vec![nav_bar(crate::format::relative_day_title(self.1, today)).into_element()];
         match &*view.read() {
             Read::Ready(view) => {
                 children.push(
