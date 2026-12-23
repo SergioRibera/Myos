@@ -287,6 +287,7 @@ pub fn build_catalog_as(path: &Path, file: CatalogFile) {
     }
     conn.execute_batch("INSERT INTO exercise_search (exercise_search) VALUES ('rebuild')")
         .expect("search index");
+    build_foods(&conn);
     match file {
         CatalogFile::Current => {
             conn.execute(
@@ -317,6 +318,187 @@ pub fn build_catalog_as(path: &Path, file: CatalogFile) {
                  UPDATE catalog_meta SET value = '3' WHERE key = 'schema_version';",
             )
             .expect("schema 3"),
+    }
+}
+
+/// Foods of the test catalog: id, English and Spanish names, kcal,
+/// protein, carbohydrate and fat per 100 g, and one portion (English and
+/// Spanish label, grams).
+pub struct FoodFixture {
+    pub id: u128,
+    pub en: &'static str,
+    pub es: &'static str,
+    pub per_100: (u64, u64, u64, u64),
+    pub portion: Option<(&'static str, &'static str, u32)>,
+}
+
+pub const EGG: u128 = 0x7001;
+pub const EGG_WHITES: u128 = 0x7002;
+pub const TOAST: u128 = 0x7003;
+pub const OATS: u128 = 0x7004;
+pub const YOGURT: u128 = 0x7005;
+pub const BANANA: u128 = 0x7006;
+pub const CHICKEN: u128 = 0x7007;
+pub const RICE: u128 = 0x7008;
+pub const SALMON: u128 = 0x7009;
+pub const POTATO: u128 = 0x700A;
+
+pub const FOODS: [FoodFixture; 10] = [
+    FoodFixture {
+        id: EGG,
+        en: "Whole egg",
+        es: "Huevo entero",
+        per_100: (143, 12_600, 700, 9_500),
+        portion: Some(("1 egg", "unidad", 50_000)),
+    },
+    FoodFixture {
+        id: EGG_WHITES,
+        en: "Egg whites",
+        es: "Claras de huevo",
+        per_100: (52, 10_900, 700, 200),
+        portion: None,
+    },
+    FoodFixture {
+        id: TOAST,
+        en: "Whole wheat toast",
+        es: "Tostada integral",
+        per_100: (267, 13_000, 41_000, 3_500),
+        portion: Some(("1 slice", "rebanada", 30_000)),
+    },
+    FoodFixture {
+        id: OATS,
+        en: "Oats",
+        es: "Avena",
+        per_100: (379, 13_200, 67_700, 6_500),
+        portion: Some(("1 cup", "taza", 80_000)),
+    },
+    FoodFixture {
+        id: YOGURT,
+        en: "Greek yogurt",
+        es: "Yogur griego",
+        per_100: (97, 9_000, 3_900, 5_000),
+        portion: None,
+    },
+    FoodFixture {
+        id: BANANA,
+        en: "Banana",
+        es: "Banana",
+        per_100: (89, 1_100, 22_800, 300),
+        portion: Some(("1 banana", "unidad", 120_000)),
+    },
+    FoodFixture {
+        id: CHICKEN,
+        en: "Chicken breast",
+        es: "Pechuga de pollo",
+        per_100: (165, 31_000, 0, 3_600),
+        portion: None,
+    },
+    FoodFixture {
+        id: RICE,
+        en: "White rice, cooked",
+        es: "Arroz blanco cocido",
+        per_100: (130, 2_700, 28_200, 300),
+        portion: Some(("1 cup", "taza", 160_000)),
+    },
+    FoodFixture {
+        id: SALMON,
+        en: "Salmon",
+        es: "Salmón",
+        per_100: (208, 20_400, 0, 13_400),
+        portion: None,
+    },
+    FoodFixture {
+        id: POTATO,
+        en: "Potato, boiled",
+        es: "Papa hervida",
+        per_100: (87, 1_900, 20_100, 100),
+        portion: Some(("1 potato", "unidad", 150_000)),
+    },
+];
+
+fn build_foods(conn: &rusqlite::Connection) {
+    for food in FOODS {
+        let id = uuid::Uuid::from_u128(food.id);
+        let key = id.as_bytes().as_slice();
+        conn.execute("INSERT INTO food (id) VALUES (?1)", [key])
+            .expect("food");
+        for (lang, name) in [("en", food.en), ("es", food.es)] {
+            conn.execute(
+                "INSERT INTO food_name (food_id, lang, name) VALUES (?1, ?2, ?3)",
+                rusqlite::params![key, lang, name],
+            )
+            .expect("food name");
+        }
+        let (kcal, protein, carbs, fat) = food.per_100;
+        for (nutrient, amount) in [(1_i64, kcal * 4_184), (2, protein), (3, carbs), (4, fat)] {
+            conn.execute(
+                "INSERT INTO food_nutrient (food_id, nutrient, amount_100g) VALUES (?1, ?2, ?3)",
+                rusqlite::params![key, nutrient, amount.cast_signed()],
+            )
+            .expect("food nutrient");
+        }
+        if let Some((en, es, grams_mg)) = food.portion {
+            for (lang, label) in [("en", en), ("es", es)] {
+                conn.execute(
+                    "INSERT INTO food_portion (food_id, position, lang, label, grams_mg)
+                     VALUES (?1, 0, ?2, ?3, ?4)",
+                    rusqlite::params![key, lang, label, grams_mg],
+                )
+                .expect("food portion");
+            }
+        }
+    }
+    conn.execute_batch("INSERT INTO food_search (food_search) VALUES ('rebuild')")
+        .expect("food search index");
+}
+
+/// A catalog food of the test catalog.
+#[must_use]
+pub fn food(n: u128) -> myos_core::diet::FoodRef {
+    myos_core::diet::FoodRef::Catalog(myos_core::id::Id::from(uuid::Uuid::from_u128(n)))
+}
+
+/// The barcode of the test products file's yogurt.
+pub const PRODUCT_BARCODE: &str = "7790001000017";
+
+/// Write a products file (`off-ar.db`) with one yogurt to `path`.
+pub fn build_food_facts(path: &Path) {
+    use myos_store::catalog::{FOOD_FACTS_SCHEMA, FOOD_FACTS_SCHEMA_VERSION};
+    let conn = rusqlite::Connection::open(path).expect("products file");
+    conn.execute_batch(FOOD_FACTS_SCHEMA)
+        .expect("products schema");
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES ('schema_version', ?1), ('version', '1'),
+           ('country', 'ar'), ('license', 'ODbL 1.0'), ('attribution', 'Open Food Facts')",
+        [FOOD_FACTS_SCHEMA_VERSION.to_string()],
+    )
+    .expect("products meta");
+    let mut nutrients = myos_store::tlv::Tlv::default();
+    nutrients
+        .put_uint(1, 97 * 4_184)
+        .put_uint(2, 9_000)
+        .put_uint(3, 3_900)
+        .put_uint(4, 5_000);
+    conn.execute(
+        "INSERT INTO product (barcode, name, brand, quantity, nutrients)
+         VALUES (?1, 'Yogur griego natural', 'La Serenísima', '190 g', ?2)",
+        rusqlite::params![PRODUCT_BARCODE, nutrients.encode()],
+    )
+    .expect("product");
+    conn.execute_batch("INSERT INTO product_search (product_search) VALUES ('rebuild')")
+        .expect("product search");
+}
+
+impl Harness {
+    /// Attach the test products file (barcode lookups find the yogurt).
+    pub fn attach_food_facts(&self) {
+        let path = self.dir.join("off-ar.db");
+        build_food_facts(&path);
+        self.core
+            .catalog()
+            .update(|store| store.attach_reference(Reference::FoodFacts, &path))
+            .expect("store")
+            .expect("products attached");
     }
 }
 
@@ -449,6 +631,13 @@ pub enum Seed {
     Professional,
     /// [`Seed::Professional`] without the professional's name.
     ProfessionalUnnamed,
+    /// [`Seed::FirstDay`] with a recomposition goal, the nutrition plan
+    /// Ana López sent (training and rest days), today's breakfast as
+    /// planned and lunch changed, earlier meals, six weeks of weigh-ins
+    /// going down, body fat and waist.
+    Diet,
+    /// [`Seed::Diet`] without the plan: the user's own meals only.
+    DietOwn,
 }
 
 /// The own routine of [`Seed::Routines`]: Empuje, Tirón (row and RDL as a
@@ -583,6 +772,275 @@ fn seed_routines(store: &mut Store, live: bool) {
     }
 }
 
+fn at_minute(day: Date, minute: i64) -> Timestamp {
+    jiff::tz::Offset::UTC
+        .to_timestamp(day.at(
+            i8::try_from(minute / 60).expect("hour"),
+            i8::try_from(minute % 60).expect("minute"),
+            0,
+            0,
+        ))
+        .expect("instant")
+}
+
+fn catalog_item(n: u128, grams: u32, portion: Option<&str>) -> myos_core::diet::MealItem {
+    let fixture = FOODS.iter().find(|food| food.id == n).expect("test food");
+    let (kcal, protein, carbs, fat) = fixture.per_100;
+    myos_core::diet::MealItem {
+        food: food(n),
+        grams_mg: grams * 1_000,
+        name: fixture.es.to_owned(),
+        brand: None,
+        portion: portion.map(str::to_owned),
+        density: myos_core::diet::Nutrients::default()
+            .with(myos_core::diet::Nutrient::Energy, kcal * 4_184)
+            .with(myos_core::diet::Nutrient::Protein, protein)
+            .with(myos_core::diet::Nutrient::Carbohydrate, carbs)
+            .with(myos_core::diet::Nutrient::Fat, fat),
+    }
+}
+
+/// The planned meal ids of [`Seed::Diet`]'s training day: breakfast, lunch,
+/// snack, dinner, pre-workout.
+pub const PLANNED: [u128; 5] = [0x8001, 0x8002, 0x8003, 0x8004, 0x8005];
+
+fn seed_diet(store: &mut Store, with_plan: bool) {
+    use myos_core::diet::{Meal, MealContent, MealSlot, PortionSize, ProteinLevel};
+    use myos_core::nutrition::{
+        DayKind, DayPlan, DayTargets, PlanContent, PlanHeader, PlannedFood, PlannedMeal, SwapGroup,
+    };
+    store
+        .set_goal(GoalPeriod {
+            from: date(2026, 11, 1),
+            goal: Goal::Recomposition,
+            level: Level::Intermediate,
+        })
+        .expect("goal");
+    let planned =
+        |n: u128, offset: u128, name: &str, slot, minute: u16, foods: &[(u128, u32)]| PlannedMeal {
+            id: myos_core::id::Id::from(uuid::Uuid::from_u128(n + offset)),
+            slot: Some(slot),
+            name: name.to_owned(),
+            time: Some(minute),
+            foods: foods
+                .iter()
+                .map(|(food_id, grams)| PlannedFood {
+                    food: food(*food_id),
+                    grams_mg: grams * 1_000,
+                    name: FOODS
+                        .iter()
+                        .find(|fixture| fixture.id == *food_id)
+                        .expect("food")
+                        .es
+                        .to_owned(),
+                })
+                .collect(),
+        };
+    let meals = |offset: u128| {
+        vec![
+            planned(
+                PLANNED[0],
+                offset,
+                "Desayuno",
+                MealSlot::Breakfast,
+                8 * 60 + 10,
+                &[(OATS, 60), (YOGURT, 200), (BANANA, 120)],
+            ),
+            planned(
+                PLANNED[1],
+                offset,
+                "Almuerzo",
+                MealSlot::Lunch,
+                13 * 60 + 30,
+                &[(RICE, 150), (CHICKEN, 180)],
+            ),
+            planned(
+                PLANNED[2],
+                offset,
+                "Merienda",
+                MealSlot::Snack,
+                17 * 60,
+                &[(TOAST, 60), (EGG, 100)],
+            ),
+            planned(
+                PLANNED[3],
+                offset,
+                "Cena",
+                MealSlot::Dinner,
+                21 * 60,
+                &[(SALMON, 160), (POTATO, 200)],
+            ),
+            planned(
+                PLANNED[4],
+                offset,
+                "Pre-entreno",
+                MealSlot::PreWorkout,
+                18 * 60,
+                &[(BANANA, 100)],
+            ),
+        ]
+    };
+    let content = PlanContent {
+        days: vec![
+            DayPlan {
+                kind: DayKind::Training,
+                targets: DayTargets {
+                    energy_kcal: Some(2_400),
+                    protein_g: Some(160),
+                    carbohydrate_g: Some(260),
+                    fat_g: Some(75),
+                },
+                meals: meals(0),
+            },
+            DayPlan {
+                kind: DayKind::Rest,
+                targets: DayTargets {
+                    energy_kcal: Some(2_200),
+                    protein_g: Some(160),
+                    carbohydrate_g: Some(220),
+                    fat_g: Some(70),
+                },
+                meals: meals(0x100).into_iter().take(4).collect(),
+            },
+        ],
+        swaps: vec![SwapGroup {
+            name: "Cereales".to_owned(),
+            foods: vec![food(OATS), food(RICE), food(POTATO)],
+        }],
+    };
+    if with_plan {
+        store
+            .create_nutrition_plan(
+                &PlanHeader {
+                    name: "Recomposición".to_owned(),
+                    starts_on: Some(date(2026, 11, 1)),
+                    ends_on: None,
+                    default_mode: None,
+                },
+                Some((uuid::Uuid::from_u128(0x6000), Some("Ana López"))),
+                &content,
+            )
+            .expect("plan");
+    }
+    let plan_meal =
+        |n: u128| with_plan.then(|| myos_core::id::Id::from(uuid::Uuid::from_u128(n + 0x100)));
+    let today = today();
+    // Today (a rest day): breakfast as planned, lunch changed.
+    let log = |store: &mut Store, meal: Meal| {
+        store.log_meal(&meal, 0).expect("meal");
+    };
+    log(
+        store,
+        Meal {
+            eaten_at: at_minute(today, 8 * 60 + 10),
+            day: today,
+            slot: Some(MealSlot::Breakfast),
+            plan_meal: plan_meal(PLANNED[0]),
+            content: MealContent::Detailed(vec![
+                catalog_item(OATS, 60, None),
+                catalog_item(YOGURT, 200, None),
+                catalog_item(BANANA, 120, Some("unidad")),
+            ]),
+            note: None,
+        },
+    );
+    log(
+        store,
+        Meal {
+            eaten_at: at_minute(today, 13 * 60 + 30),
+            day: today,
+            slot: Some(MealSlot::Lunch),
+            plan_meal: plan_meal(PLANNED[1]),
+            content: MealContent::Detailed(vec![
+                catalog_item(CHICKEN, 180, None),
+                catalog_item(TOAST, 90, Some("rebanada")),
+            ]),
+            note: None,
+        },
+    );
+    // Earlier days: snacks of toast and eggs (frequent, recent), a quick
+    // dinner.
+    for back in 1..=4_i64 {
+        let day = today
+            .checked_sub(jiff::Span::new().days(back))
+            .expect("day");
+        log(
+            store,
+            Meal {
+                eaten_at: at_minute(day, 17 * 60),
+                day,
+                slot: Some(MealSlot::Snack),
+                plan_meal: None,
+                content: MealContent::Detailed(vec![
+                    catalog_item(TOAST, 60, Some("rebanada")),
+                    catalog_item(EGG, 100, Some("unidad")),
+                ]),
+                note: None,
+            },
+        );
+        log(
+            store,
+            Meal {
+                eaten_at: at_minute(day, 21 * 60),
+                day,
+                slot: Some(MealSlot::Dinner),
+                plan_meal: None,
+                content: MealContent::Quick {
+                    size: PortionSize::Medium,
+                    protein: ProteinLevel::High,
+                },
+                note: None,
+            },
+        );
+    }
+    // Six weeks of weigh-ins every other day, from 81 kg down 0.35 kg a
+    // week, with water noise.
+    for back in (0..=42_i64).rev().step_by(2) {
+        let day = today
+            .checked_sub(jiff::Span::new().days(back))
+            .expect("day");
+        let noise = [0, 150, -100, 80, -150, 50][usize::try_from(back % 6).expect("index")];
+        let grams = 81_000 - (42 - back) * 50 + noise;
+        let measurement = myos_core::body::BodyMeasurement {
+            kind: myos_core::body::MeasurementKind::Weight,
+            side: None,
+            method: myos_core::body::MeasurementMethod::Scale,
+            value: grams,
+            measured_at: at_minute(day, 7 * 60),
+            day,
+            source: myos_core::body::MeasurementSource::Manual,
+            note: None,
+        };
+        store.record_measurement(&measurement, 0).expect("weight");
+    }
+    for (kind, value) in [
+        (myos_core::body::MeasurementKind::BodyFat, 1_780),
+        (myos_core::body::MeasurementKind::Waist, 820),
+    ] {
+        let measurement = myos_core::body::BodyMeasurement {
+            kind,
+            side: None,
+            method: myos_core::body::MeasurementMethod::Tape,
+            value,
+            measured_at: at_minute(today, 7 * 60 + 5),
+            day: today,
+            source: myos_core::body::MeasurementSource::Manual,
+            note: None,
+        };
+        store
+            .record_measurement(&measurement, 0)
+            .expect("measurement");
+    }
+    store
+        .set_body_goal(&myos_core::body::BodyGoal {
+            from: date(2026, 11, 1),
+            kind: myos_core::body::MeasurementKind::Weight,
+            target: 76_000,
+            by: Some(date(2027, 3, 1)),
+        })
+        .expect("weight goal");
+}
+
 /// A started app and where its files are.
 pub struct Harness {
     pub dir: PathBuf,
@@ -675,6 +1133,10 @@ fn seed(store: &mut Store, seed: Seed, theme: Theme) {
                 &content,
             )
             .expect("delivered");
+    }
+    if matches!(seed, Seed::Diet | Seed::DietOwn) {
+        seed_diet(store, seed == Seed::Diet);
+        return;
     }
     if matches!(
         seed,

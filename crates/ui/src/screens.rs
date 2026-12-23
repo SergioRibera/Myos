@@ -2,17 +2,22 @@
 
 pub mod calibration;
 pub mod common;
+pub mod diet;
+mod diet_desk;
 pub mod exercise;
 pub mod library;
 pub mod link;
 pub mod live;
 pub mod map;
 pub mod me;
+pub mod meal;
 pub mod muscle;
+pub mod nutrition_plan;
 pub mod onboarding;
 pub mod plan;
 pub mod plan_event;
 pub mod progress;
+pub mod projection;
 pub mod register;
 pub mod routine_editor;
 pub mod routine_share;
@@ -65,6 +70,17 @@ pub fn route(route: &Route) -> Element {
             .key(id.map_or_else(String::new, |id| id.uuid().to_string()))
             .child(plan_event::EventScreen(*id))
             .into_element(),
+        // Keyed: another day reads its own day.
+        Route::Diet(day) => rect()
+            .width(Size::fill())
+            .height(Size::fill())
+            .key(day.map_or_else(String::new, |day| day.to_string()))
+            .child(diet::DietScreen(*day))
+            .into_element(),
+        Route::Meal => meal::MealEditor { inline: false }.into_element(),
+        Route::NutritionPlan => nutrition_plan::NutritionPlanScreen.into_element(),
+        Route::NutritionPlanEditor => nutrition_plan::PlanEditor.into_element(),
+        Route::Projection => projection::ProjectionScreen.into_element(),
         Route::Calibration(id) => rect()
             .width(Size::fill())
             .height(Size::fill())
@@ -93,5 +109,10 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::Phase(id) => plan::PhaseSheet(*id).into_element(),
         Sheet::TaperWhy => plan::TaperWhy.into_element(),
         Sheet::CheckIn => today_focus::CheckInSheet.into_element(),
+        Sheet::DietDay(day) => diet::DayPicker(*day).into_element(),
+        Sheet::Barcode => meal::BarcodeSheet.into_element(),
+        Sheet::CustomFood(barcode) => meal::CustomFoodSheet(barcode.clone()).into_element(),
+        Sheet::MealTime => meal::MealTimeSheet.into_element(),
+        Sheet::WeightGoal => projection::WeightGoalSheet.into_element(),
     }
 }

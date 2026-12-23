@@ -125,6 +125,16 @@ fn follow_app_state(runtime: &Arc<Runtime>, core: &myos_app::App<HttpBackend>) {
     }
 }
 
+/// The system's region as an ISO 3166-1 alpha-2 code in lowercase; `None`
+/// when unknown or a UN M.49 area.
+fn region(system: Option<&SystemInfoClient>) -> Option<String> {
+    system
+        .and_then(|system| system.current_locale().ok().flatten())
+        .and_then(|locale| locale.region)
+        .filter(|region| region.len() == 2 && region.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        .map(|region| region.to_ascii_lowercase())
+}
+
 /// Minutes from UTC of the system's time zone; 0 when unknown.
 fn offset_min(system: Option<&SystemInfoClient>) -> i16 {
     system
@@ -339,6 +349,10 @@ impl App {
             recheck: false,
             next_check: None,
         };
+        // Barcodes are looked up in the products of the system's region.
+        if let Some(country) = region(system.as_ref()) {
+            app.set_food_facts_country(&country);
+        }
         app.check_for_updates();
         app
     }

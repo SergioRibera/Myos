@@ -2840,6 +2840,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "istmo-barcode-scanner"
+version = "0.1.1-alpha.14"
+source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
+dependencies = [
+ "istmo-build",
+ "istmo-core",
+ "istmo-macros",
+]
+
+[[package]]
 name = "istmo-build"
 version = "0.1.1-alpha.14"
 source = "git+https://github.com/SergioRibera/istmo?rev=e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae#e3e1c05b66de62783b29a6fe17639e2cc7fbf1ae"
@@ -3624,6 +3634,7 @@ dependencies = [
  "istmo",
  "istmo-apple-sign-in",
  "istmo-back",
+ "istmo-barcode-scanner",
  "istmo-build",
  "istmo-clipboard",
  "istmo-data-store",

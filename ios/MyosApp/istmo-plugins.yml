@@ -26,6 +26,12 @@ targets:
         createIntermediateGroups: true
         excludes:
           - "*.fragment"
+      - path: "../.istmo/plugins/ISTMO_BARCODE_SCANNER"
+        name: ISTMO_BARCODE_SCANNER
+        type: group
+        createIntermediateGroups: true
+        excludes:
+          - "*.fragment"
       - path: "../.istmo/plugins/ISTMO_CLIPBOARD"
         name: ISTMO_CLIPBOARD
         type: group

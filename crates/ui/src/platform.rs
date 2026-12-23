@@ -1,10 +1,11 @@
 //! What the screens ask of the device beyond the use cases.
 //!
 //! The shell implements it over istmo (haptics, system back, the rest-timer
-//! notification, the saved navigation, the share sheet, the clipboard); a
-//! recorder stands in for it in tests.
+//! notification, the saved navigation, the share sheet, the clipboard, the
+//! camera scanner); a recorder stands in for it in tests.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 /// Tactile feedback, sparingly: confirmations and boundaries.
@@ -32,6 +33,30 @@ pub struct RestAlarm {
     pub body: String,
 }
 
+/// What a camera scan looks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScanKind {
+    /// A product barcode (EAN / UPC) to look up a food.
+    Product,
+    /// A QR code (a shared routine's link).
+    Qr,
+}
+
+/// How a camera scan ended.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ScanOutcome {
+    /// The code read, as text.
+    Code(String),
+    /// The user closed the scanner.
+    Cancelled,
+    /// The device has no camera scanner.
+    Unavailable,
+    /// The user refused camera access.
+    PermissionDenied,
+    /// The scanner failed (the platform's message went to the log).
+    Failed,
+}
+
 /// Device services the screens use.
 pub trait UiPlatform {
     /// Play `feedback` (no-op where the device has no haptics).
@@ -54,6 +79,12 @@ pub trait UiPlatform {
     fn share_link(&self, subject: &str, url: &str);
     /// Put `text` on the clipboard.
     fn copy_text(&self, text: &str);
+    /// Whether this device has a camera scanner (phones); desktops offer
+    /// typing the code instead.
+    fn can_scan(&self) -> bool;
+    /// Open the camera scanner for `kind` with `prompt` over it; the
+    /// outcome arrives on the receiver.
+    fn scan(&self, kind: ScanKind, prompt: &str) -> flume::Receiver<ScanOutcome>;
 }
 
 /// What a [`Recorder`] saw.
@@ -73,6 +104,8 @@ pub enum Recorded {
     SharedLink(String, String),
     /// [`UiPlatform::copy_text`].
     Copied(String),
+    /// [`UiPlatform::scan`]: what it looked for and the prompt.
+    Scanned(ScanKind, String),
 }
 
 /// A platform that records every call: previews, tests, the desktop until
@@ -81,6 +114,8 @@ pub enum Recorded {
 pub struct Recorder {
     calls: Rc<RefCell<Vec<Recorded>>>,
     navigation: Rc<RefCell<Option<String>>>,
+    no_scanner: Rc<Cell<bool>>,
+    scans: Rc<RefCell<VecDeque<ScanOutcome>>>,
 }
 
 impl Recorder {
@@ -92,6 +127,17 @@ impl Recorder {
 
     fn push(&self, call: Recorded) {
         self.calls.borrow_mut().push(call);
+    }
+
+    /// Act as a device without a camera scanner (a desktop).
+    pub fn without_scanner(&self) {
+        self.no_scanner.set(true);
+    }
+
+    /// The next scan ends with `outcome` (scans with nothing queued are
+    /// cancelled).
+    pub fn queue_scan(&self, outcome: ScanOutcome) {
+        self.scans.borrow_mut().push_back(outcome);
     }
 }
 
@@ -130,5 +176,26 @@ impl UiPlatform for Recorder {
 
     fn copy_text(&self, text: &str) {
         self.push(Recorded::Copied(text.to_owned()));
+    }
+
+    fn can_scan(&self) -> bool {
+        !self.no_scanner.get()
+    }
+
+    fn scan(&self, kind: ScanKind, prompt: &str) -> flume::Receiver<ScanOutcome> {
+        self.push(Recorded::Scanned(kind, prompt.to_owned()));
+        let outcome = if self.can_scan() {
+            self.scans
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or(ScanOutcome::Cancelled)
+        } else {
+            ScanOutcome::Unavailable
+        };
+        let (tell, told) = flume::bounded(1);
+        if tell.send(outcome).is_err() {
+            log::debug!("the scan outcome had no reader");
+        }
+        told
     }
 }

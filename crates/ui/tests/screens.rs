@@ -937,3 +937,234 @@ fn calibration_test_states() {
         &at(Tab::Today, &[Route::Library(LibraryPurpose::Calibrate)]),
     );
 }
+
+fn diet_at(routes: &[Route]) -> Nav {
+    let mut nav = Nav::default();
+    nav.open_diet();
+    for route in routes {
+        nav.push(route.clone());
+    }
+    nav
+}
+
+fn draft_with(
+    harness: &Harness,
+    mode: myos_ui::nav::MealMode,
+    foods: &[u128],
+) -> myos_ui::nav::MealDraft {
+    let mut draft = myos_ui::nav::MealDraft::new(today(), 17 * 60, mode);
+    for food in foods {
+        let choice = harness
+            .core
+            .diet()
+            .choice(&support::food(*food))
+            .expect("read")
+            .expect("catalog food");
+        draft.add(choice);
+    }
+    draft
+}
+
+fn with_meal(draft: myos_ui::nav::MealDraft) -> Nav {
+    let mut nav = diet_at(&[]);
+    nav.log_meal(draft);
+    nav
+}
+
+#[test]
+fn diet_day_states() {
+    let diet = start("diet", Seed::Diet, Theme::Dark);
+    draw(&diet, "diet-day", &diet_at(&[]));
+    let yesterday = today().yesterday().expect("day");
+    draw(
+        &diet,
+        "diet-yesterday",
+        &diet_at(&[Route::Diet(Some(yesterday))]),
+    );
+    let mut picker = diet_at(&[]);
+    picker.open(Sheet::DietDay(today()));
+    draw_settled(&diet, "diet-day-picker", &picker);
+    let own = start("diet-own", Seed::DietOwn, Theme::Dark);
+    draw(&own, "diet-day-without-plan", &diet_at(&[]));
+    let first = start("diet-empty", Seed::FirstDay, Theme::Dark);
+    draw(&first, "diet-day-empty", &diet_at(&[]));
+    let broken = start("diet-broken", Seed::Broken, Theme::Dark);
+    draw(&broken, "diet-day-failed", &diet_at(&[]));
+}
+
+#[test]
+fn meal_editor_states() {
+    use myos_ui::nav::MealMode;
+    let diet = start("meal", Seed::Diet, Theme::Dark);
+    let mut detailed = draft_with(&diet, MealMode::Detailed, &[support::EGG, support::TOAST]);
+    detailed.slot = Some(myos_core::diet::MealSlot::Snack);
+    detailed.selected = Some(0);
+    detailed.items[0].grams_mg = 100_000;
+    draw(&diet, "meal-detailed", &with_meal(detailed));
+    let fresh = draft_with(&diet, MealMode::Detailed, &[]);
+    draw(&diet, "meal-detailed-recent", &with_meal(fresh.clone()));
+    let mut problems = fresh;
+    problems.show_problems = true;
+    draw(&diet, "meal-detailed-nothing-added", &with_meal(problems));
+    let mut quick = draft_with(&diet, MealMode::Quick, &[]);
+    quick.protein = Some(myos_core::diet::ProteinLevel::High);
+    draw(&diet, "meal-quick", &with_meal(quick));
+    let first = start("meal-first", Seed::FirstDay, Theme::Dark);
+    let mut unknown = draft_with(&first, MealMode::Quick, &[]);
+    unknown.show_problems = true;
+    draw(&first, "meal-quick-no-estimate", &with_meal(unknown));
+    // Editing the breakfast logged today.
+    let Some(myos_app::Screen::Ready(view)) = Some(diet.core.diet().day_view(today())) else {
+        panic!("a day");
+    };
+    let id = view
+        .rows
+        .iter()
+        .find_map(|row| match row {
+            myos_app::diet::MealRow::Logged(meal) => Some(meal.id),
+            myos_app::diet::MealRow::Planned(_) => None,
+        })
+        .expect("breakfast");
+    let mut edit = draft_with(&diet, MealMode::Detailed, &[support::OATS]);
+    edit.meal = Some(id);
+    edit.title = Some("Desayuno".into());
+    draw(&diet, "meal-edit", &with_meal(edit.clone()));
+    let mut time = with_meal(edit.clone());
+    time.open(Sheet::MealTime);
+    draw_settled(&diet, "meal-time-sheet", &time);
+    let mut barcode = with_meal(edit.clone());
+    barcode.open(Sheet::Barcode);
+    draw_settled(&diet, "barcode-sheet", &barcode);
+    let mut custom = with_meal(edit);
+    custom.open(Sheet::CustomFood(Some("7790001000024".into())));
+    draw_settled(&diet, "custom-food-sheet", &custom);
+}
+
+#[test]
+fn nutrition_plan_states() {
+    let diet = start("plan-nutrition", Seed::Diet, Theme::Dark);
+    draw(
+        &diet,
+        "nutrition-plan-professional",
+        &diet_at(&[Route::NutritionPlan]),
+    );
+    let own = start("plan-nutrition-own", Seed::DietOwn, Theme::Dark);
+    draw(
+        &own,
+        "nutrition-plan-empty",
+        &diet_at(&[Route::NutritionPlan]),
+    );
+    draw(
+        &own,
+        "nutrition-plan-editor-new",
+        &diet_at(&[Route::NutritionPlan, Route::NutritionPlanEditor]),
+    );
+    own.core
+        .diet()
+        .create_plan(
+            &myos_core::nutrition::PlanHeader {
+                name: "Mi plan".into(),
+                starts_on: None,
+                ends_on: None,
+                default_mode: None,
+            },
+            &myos_core::nutrition::PlanContent {
+                days: vec![myos_core::nutrition::DayPlan {
+                    kind: myos_core::nutrition::DayKind::Any,
+                    targets: myos_core::nutrition::DayTargets {
+                        energy_kcal: Some(2_300),
+                        protein_g: Some(150),
+                        carbohydrate_g: None,
+                        fat_g: None,
+                    },
+                    meals: vec![myos_core::nutrition::PlannedMeal {
+                        id: myos_core::id::Id::generate(),
+                        slot: Some(myos_core::diet::MealSlot::Breakfast),
+                        name: "Desayuno".into(),
+                        time: Some(8 * 60),
+                        foods: vec![myos_core::nutrition::PlannedFood {
+                            food: support::food(support::OATS),
+                            grams_mg: 60_000,
+                            name: "Avena".into(),
+                        }],
+                    }],
+                }],
+                swaps: Vec::new(),
+            },
+        )
+        .expect("own plan");
+    draw(
+        &own,
+        "nutrition-plan-own",
+        &diet_at(&[Route::NutritionPlan]),
+    );
+    draw(
+        &own,
+        "nutrition-plan-editor",
+        &diet_at(&[Route::NutritionPlan, Route::NutritionPlanEditor]),
+    );
+    let broken = start("plan-nutrition-broken", Seed::Broken, Theme::Dark);
+    draw(
+        &broken,
+        "nutrition-plan-failed",
+        &diet_at(&[Route::NutritionPlan]),
+    );
+}
+
+#[test]
+fn projection_states() {
+    let diet = start("projection", Seed::Diet, Theme::Dark);
+    draw(&diet, "projection-ready", &diet_at(&[Route::Projection]));
+    let mut goal = diet_at(&[Route::Projection]);
+    goal.open(Sheet::WeightGoal);
+    draw_settled(&diet, "weight-goal-sheet", &goal);
+    let trained = start("projection-few", Seed::Trained, Theme::Dark);
+    draw(
+        &trained,
+        "projection-not-enough",
+        &diet_at(&[Route::Projection]),
+    );
+    let first = start("projection-none", Seed::FirstDay, Theme::Dark);
+    draw(&first, "projection-no-data", &diet_at(&[Route::Projection]));
+    let stale = start("projection-stale", Seed::FirstDay, Theme::Dark);
+    for back in [40_i64, 37, 34, 31, 28, 25, 22, 19, 16] {
+        let day = today()
+            .checked_sub(jiff::Span::new().days(back))
+            .expect("day");
+        stale
+            .core
+            .body()
+            .record(&myos_core::body::BodyMeasurement {
+                kind: myos_core::body::MeasurementKind::Weight,
+                side: None,
+                method: myos_core::body::MeasurementMethod::Scale,
+                value: 80_000 - back * 20,
+                measured_at: jiff::tz::Offset::UTC
+                    .to_timestamp(day.at(7, 0, 0, 0))
+                    .expect("instant"),
+                day,
+                source: myos_core::body::MeasurementSource::Manual,
+                note: None,
+            })
+            .expect("weigh-in");
+    }
+    draw(&stale, "projection-stale", &diet_at(&[Route::Projection]));
+    let broken = start("projection-broken", Seed::Broken, Theme::Dark);
+    draw(&broken, "projection-failed", &diet_at(&[Route::Projection]));
+}
+
+#[test]
+fn me_with_body_and_diet() {
+    let diet = start("me-diet", Seed::Diet, Theme::Dark);
+    draw(&diet, "me-body-and-diet", &at(Tab::Me, &[]));
+    draw_settled(
+        &diet,
+        "weigh-in-sheet",
+        &with_sheet(Tab::Me, Sheet::WeighIn),
+    );
+    draw_settled(
+        &diet,
+        "register-sheet-diet",
+        &with_sheet(Tab::Today, Sheet::Register),
+    );
+}

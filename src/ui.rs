@@ -17,7 +17,7 @@ use istmo::Runtime;
 use istmo::plugins::{ColorScheme, SafeArea, ThemePreference, ThemePreferenceClient};
 use myos_app::links::Route;
 use myos_app::platform::KeyValue;
-use myos_ui::platform::{Haptic, RestAlarm, UiPlatform};
+use myos_ui::platform::{Haptic, RestAlarm, ScanKind, ScanOutcome, UiPlatform};
 use myos_ui::{Feeds, ShellInit};
 use myos_uikit::{Appearance, Environment, Insets, Pointer};
 
@@ -48,8 +48,16 @@ enum Command {
     Rest(RestAlarm),
     CancelRest,
     SaveNavigation(String),
-    Share { subject: String, url: String },
+    Share {
+        subject: String,
+        url: String,
+    },
     Copy(String),
+    Scan {
+        kind: ScanKind,
+        prompt: String,
+        reply: flume::Sender<ScanOutcome>,
+    },
 }
 
 /// The screens' device services over istmo.
@@ -101,6 +109,15 @@ fn run(
             }
             Err(err) => log::warn!("no clipboard: {err}"),
         },
+        Command::Scan {
+            kind,
+            prompt,
+            reply,
+        } => {
+            if reply.send(scan(runtime, kind, prompt)).is_err() {
+                log::debug!("the screen that asked for a scan is gone");
+            }
+        }
         Command::BackEnabled(enabled) => {
             if let Ok(client) = istmo_back::BackNavigationClient::from_runtime(runtime)
                 && let Err(err) = block_on(client.set_enabled(enabled))
@@ -129,6 +146,45 @@ fn run(
             if let Err(err) = settings.set(NAVIGATION_KEY, &state) {
                 log::debug!("navigation not kept: {err}");
             }
+        }
+    }
+}
+
+/// Run the camera scanner (istmo-barcode-scanner) and say how it ended.
+fn scan(runtime: &Arc<Runtime>, kind: ScanKind, prompt: String) -> ScanOutcome {
+    use istmo_barcode_scanner::{BarcodeFormat, BarcodeScannerClient, ScanConfig, ScanError};
+    let formats = match kind {
+        ScanKind::Product => vec![
+            BarcodeFormat::Ean13,
+            BarcodeFormat::Ean8,
+            BarcodeFormat::UpcA,
+            BarcodeFormat::UpcE,
+        ],
+        ScanKind::Qr => vec![BarcodeFormat::Qr],
+    };
+    let client = match BarcodeScannerClient::from_runtime(runtime) {
+        Ok(client) => client,
+        Err(err) => {
+            log::warn!("no barcode scanner: {err}");
+            return ScanOutcome::Unavailable;
+        }
+    };
+    let config = ScanConfig {
+        prompt: Some(prompt),
+        formats,
+    };
+    match block_on(client.scan(config)).map_err(ScanError::from) {
+        Ok(Some(code)) if !code.text.is_empty() => ScanOutcome::Code(code.text),
+        Ok(Some(_)) => {
+            log::info!("a scanned code carried no text");
+            ScanOutcome::Failed
+        }
+        Ok(None) => ScanOutcome::Cancelled,
+        Err(ScanError::Unavailable) => ScanOutcome::Unavailable,
+        Err(ScanError::PermissionDenied) => ScanOutcome::PermissionDenied,
+        Err(err) => {
+            log::warn!("the scanner failed: {err}");
+            ScanOutcome::Failed
         }
     }
 }
@@ -199,6 +255,22 @@ impl UiPlatform for ShellPlatform {
 
     fn copy_text(&self, text: &str) {
         self.send(Command::Copy(text.to_owned()));
+    }
+
+    fn can_scan(&self) -> bool {
+        // The platform scanners are Android's and iOS's; desktops type the
+        // code (istmo's desktop scanner reports itself unavailable).
+        cfg!(any(target_os = "android", target_os = "ios"))
+    }
+
+    fn scan(&self, kind: ScanKind, prompt: &str) -> flume::Receiver<ScanOutcome> {
+        let (reply, outcome) = flume::bounded(1);
+        self.send(Command::Scan {
+            kind,
+            prompt: prompt.to_owned(),
+            reply,
+        });
+        outcome
     }
 }
 

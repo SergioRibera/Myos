@@ -11,7 +11,7 @@ use myos_uikit::{self as ui, IconName};
 
 use super::common;
 use crate::context::{Shell, use_data, use_nav, use_shell};
-use crate::nav::{LibraryPurpose, Nav, Route};
+use crate::nav::{LibraryPurpose, Nav, Route, Sheet};
 use crate::platform::Haptic;
 
 /// The register sheet.
@@ -149,6 +149,37 @@ impl Component for Register {
                             .into_element()
                     }),
                 ));
+        // Penpot M2: food and body logging under the training kinds.
+        let wide = ui::use_width_class() == ui::WidthClass::Expanded;
+        let food_shell = shell.clone();
+        sheet = sheet.child(
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::wrap_spacing(ui::Space::SM))
+                .spacing(ui::Space::SM)
+                .child(
+                    ui::Chip::new(common::t("register-food"))
+                        .icon(IconName::Apple)
+                        .kind(ui::ChipKind::Neutral)
+                        .on_press(move || {
+                            let shell = &food_shell;
+                            let draft = super::diet::new_meal(
+                                shell,
+                                today,
+                                super::diet::default_mode(shell),
+                            );
+                            nav.write().close();
+                            super::meal::open(nav, draft, wide);
+                        }),
+                )
+                .child(
+                    ui::Chip::new(common::t("register-body"))
+                        .icon(IconName::Scale)
+                        .kind(ui::ChipKind::Neutral)
+                        .on_press(move || nav.write().open(Sheet::WeighIn)),
+                ),
+        );
         if let Read::Ready(sessions) = &*recent.read()
             && !sessions.is_empty()
         {

@@ -92,6 +92,11 @@ pub fn start() -> Result<Option<Desktop>, IstmoError> {
     runtime.register_host(istmo_clipboard::ClipboardHost::new(
         istmo_clipboard::DesktopClipboard::default(),
     ));
+    // No camera scanner on desktop: scans report it, and the screens offer
+    // typing the code instead.
+    runtime.register_host(istmo_barcode_scanner::BarcodeScannerHost::new(
+        istmo_barcode_scanner::DesktopBarcodeScanner,
+    ));
     match istmo_share::DesktopShare::with_global_registry() {
         Ok(share) => runtime.register_host(istmo_share::ShareHost::new(share)),
         Err(err) => log::warn!("no desktop share sheet: {err}"),

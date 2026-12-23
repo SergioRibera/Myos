@@ -329,3 +329,59 @@ pub fn modality(modality: myos_core::exercise::Modality) -> String {
         M::Swimming => "kind-swim",
     })
 }
+
+/// Food energy given in kilocalories, number only, in the user's unit
+/// (`1.490`).
+#[must_use]
+pub fn energy_number(units: Units, kcal: u32) -> String {
+    formatter().number(units.energy(f64::from(kcal)).value.round(), Fraction::NONE)
+}
+
+/// The label of the user's energy unit (`kcal`, `kJ`).
+#[must_use]
+pub fn energy_label(units: Units) -> String {
+    let unit = match units.energy {
+        myos_core::profile::EnergyUnit::Kilocalorie => istmo_i18n::format::EnergyUnit::Kilocalorie,
+        myos_core::profile::EnergyUnit::Kilojoule => istmo_i18n::format::EnergyUnit::Kilojoule,
+    };
+    formatter().energy_label(unit)
+}
+
+/// Food energy with its unit (`520 kcal`).
+#[must_use]
+pub fn energy(units: Units, kcal: u32) -> String {
+    format!("{} {}", energy_number(units, kcal), energy_label(units))
+}
+
+/// Grams of a nutrient or a food, whole (`112 g`).
+#[must_use]
+pub fn grams(grams: u32) -> String {
+    istmo_i18n::t!("unit-grams", grams = integer(i64::from(grams)))
+}
+
+/// A time of day of `minute` minutes after midnight in the user's clock
+/// style (`17:00`, `5:00 p. m.`).
+#[must_use]
+pub fn time_of_day(minute: u16) -> String {
+    let hour = u8::try_from(minute / 60 % 24).unwrap_or(0);
+    let minute = u8::try_from(minute % 60).unwrap_or(0);
+    istmo_i18n::Time::new(hour, minute, 0)
+        .map_or_else(|_| String::new(), |time| formatter().time(time))
+}
+
+/// The label of the user's body length unit (`cm`, `in`).
+#[must_use]
+pub fn length_label(units: Units) -> String {
+    let unit = match units.length_unit() {
+        myos_app::quantity::LengthUnit::Centimeter => istmo_i18n::format::LengthUnit::Centimeter,
+        myos_app::quantity::LengthUnit::Inch => istmo_i18n::format::LengthUnit::Inch,
+    };
+    formatter().length_label(unit)
+}
+
+/// A body length stored in millimeters, number only, in the user's unit
+/// (`82`, `82,5`).
+#[must_use]
+pub fn length_number(units: Units, millimeters: i64) -> String {
+    formatter().number(units.body_length(millimeters).value, Fraction::up_to(1))
+}

@@ -27,11 +27,11 @@ foreground = "brand/app-icon/android/foreground.png"
 background = "#15171C"
 monochrome = "brand/app-icon/android/monochrome.png"
 
-# Info.plist entries on top of the ones plugins declare (e.g. a localised
-# usage description). They land between the `istmo:background` markers
-# of Info.plist.
-# [app.info_plist]
-# NSCameraUsageDescription = "Scan the QR code on your ticket."
+# Info.plist entries on top of the ones plugins declare. They land between
+# the `istmo:background` markers of Info.plist. The camera is only used by
+# the barcode scanner (istmo-barcode-scanner).
+[app.info_plist]
+NSCameraUsageDescription = "Scan food barcodes to log what you eat and the QR codes of shared routines."
 #
 # Native Google sign-in on iOS (istmo-google-sign-in) needs the iOS OAuth
 # client id and its reversed form as a URL scheme, once the Google Cloud

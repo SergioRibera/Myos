@@ -7,10 +7,13 @@
 //! process restart (Android may kill the app in the background).
 
 use jiff::civil::Date;
+use myos_app::diet::FoodChoice;
 use myos_app::links::LinkKind;
 use myos_core::code::Code as _;
+use myos_core::diet::{MealId, MealItem, MealSlot, PortionSize, ProteinLevel};
 use myos_core::exercise::{ExerciseId, Modality};
 use myos_core::muscle::Muscle;
+use myos_core::nutrition::PlannedMealId;
 use myos_core::plan::{EventId, PhaseId, SuggestionId};
 use myos_core::routine::{RoutineContent, RoutineDayId, RoutineId, RoutineItemId};
 use myos_core::session::SessionId;
@@ -101,14 +104,29 @@ pub enum Route {
     Event(Option<EventId>),
     /// P4: the calibration test of an exercise (no tab bar).
     Calibration(ExerciseId),
+    /// N1, DB4: a day of eating (`None`: today).
+    Diet(Option<Date>),
+    /// N2 / N3: the meal being logged or edited (the draft lives in
+    /// [`Nav::meal`]).
+    Meal,
+    /// N4: the nutrition plan in force.
+    NutritionPlan,
+    /// The user's own nutrition plan being written (a new one when there
+    /// is none in force, else the one in force when it is the user's).
+    NutritionPlanEditor,
+    /// N5: where body weight is heading.
+    Projection,
 }
 
 impl Route {
     /// Whether the screen takes the whole window (no tab bar, rail or
-    /// sidebar): logging and its summary.
+    /// sidebar): logging (a session, a meal) and its summary.
     #[must_use]
     pub const fn immersive(&self) -> bool {
-        matches!(self, Self::Live | Self::Summary(..) | Self::Calibration(_))
+        matches!(
+            self,
+            Self::Live | Self::Summary(..) | Self::Calibration(_) | Self::Meal
+        )
     }
 
     fn encode(&self) -> Option<String> {
@@ -130,6 +148,12 @@ impl Route {
             Self::Event(None) => "event:new".to_owned(),
             Self::Event(Some(id)) => format!("event:{}", id.uuid()),
             Self::Calibration(id) => format!("calibration:{}", id.uuid()),
+            Self::Diet(None) => "diet".to_owned(),
+            Self::Diet(Some(day)) => format!("diet:{day}"),
+            Self::NutritionPlan => "nutritionplan".to_owned(),
+            Self::NutritionPlanEditor => "nutritionplaneditor".to_owned(),
+            Self::Projection => "projection".to_owned(),
+
             Self::Routines => "routines".to_owned(),
             Self::RoutineEditor(None) => "routine:new".to_owned(),
             Self::RoutineEditor(Some(id)) => format!("routine:{}", id.uuid()),
@@ -138,8 +162,9 @@ impl Route {
             Self::Session(id, day) => format!("session:{}:{day}", id.uuid()),
             Self::Live => "live".to_owned(),
             Self::Summary(id, day) => format!("summary:{}:{day}", id.uuid()),
-            // Tokens are secrets: never written down.
-            Self::Link(..) => return None,
+            // Tokens are secrets: never written down; the meal draft is not
+            // kept either (a restart drops a meal not saved).
+            Self::Link(..) | Self::Meal => return None,
         })
     }
 
@@ -168,6 +193,11 @@ impl Route {
             "event" if rest == "new" => Self::Event(None),
             "event" => Self::Event(Some(EventId::from(rest.parse::<uuid::Uuid>().ok()?))),
             "calibration" => Self::Calibration(ExerciseId::from(rest.parse::<uuid::Uuid>().ok()?)),
+            "diet" if rest.is_empty() => Self::Diet(None),
+            "diet" => Self::Diet(Some(rest.parse().ok()?)),
+            "nutritionplan" => Self::NutritionPlan,
+            "nutritionplaneditor" => Self::NutritionPlanEditor,
+            "projection" => Self::Projection,
             "routines" => Self::Routines,
             "routine" if rest == "new" => Self::RoutineEditor(None),
             "routine" => {
@@ -223,6 +253,16 @@ pub enum Sheet {
     TaperWhy,
     /// P5: how the user arrives today (energy, soreness).
     CheckIn,
+    /// N1: pick the day to show.
+    DietDay(Date),
+    /// N2: scan or type a product barcode for the meal being logged.
+    Barcode,
+    /// N2: create a food (from a barcode nobody knows, when given).
+    CustomFood(Option<String>),
+    /// N2: when the meal was eaten.
+    MealTime,
+    /// N5: the weight goal.
+    WeightGoal,
 }
 
 /// The routine to show beside the list once unsaved changes are discarded
@@ -301,6 +341,150 @@ impl EditorDraft {
     }
 }
 
+/// How a meal is being logged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MealMode {
+    /// N3: plate size and protein, no amounts.
+    Quick,
+    /// N2: foods and amounts.
+    Detailed,
+}
+
+/// A food of the meal being logged, with its amount.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftItem {
+    /// The food.
+    pub choice: FoodChoice,
+    /// Portion the amount is counted in, when it has one.
+    pub portion: Option<String>,
+    /// Amount, milligrams.
+    pub grams_mg: u32,
+}
+
+impl DraftItem {
+    /// `choice` with its default amount.
+    #[must_use]
+    pub fn new(choice: FoodChoice) -> Self {
+        let (portion, grams_mg) = choice.default_amount();
+        let portion = portion.map(|portion| portion.label.clone());
+        Self {
+            choice,
+            portion,
+            grams_mg,
+        }
+    }
+
+    /// The meal item it becomes.
+    #[must_use]
+    pub fn item(&self) -> MealItem {
+        self.choice.item(self.grams_mg, self.portion.as_deref())
+    }
+
+    /// Grams of one portion of it, when counted in portions.
+    #[must_use]
+    pub fn portion_grams(&self) -> Option<u32> {
+        self.portion
+            .as_deref()
+            .and_then(|label| self.choice.portion(label))
+            .map(|portion| portion.grams_mg)
+    }
+}
+
+/// The meal being logged or edited (N2 / N3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MealDraft {
+    /// The meal edited; `None` for a new one.
+    pub meal: Option<MealId>,
+    /// Day it belongs to.
+    pub day: Date,
+    /// Slot.
+    pub slot: Option<MealSlot>,
+    /// Planned meal it is logged against.
+    pub plan_meal: Option<PlannedMealId>,
+    /// Its name on the screen (the planned meal's or the slot's).
+    pub title: Option<String>,
+    /// Minutes after midnight it was eaten, on the user's clock.
+    pub minute: u16,
+    /// Quick or detailed.
+    pub mode: MealMode,
+    /// Foods (detailed).
+    pub items: Vec<DraftItem>,
+    /// Item whose amount is being changed.
+    pub selected: Option<usize>,
+    /// Plate size (quick).
+    pub size: PortionSize,
+    /// Protein level (quick).
+    pub protein: Option<ProteinLevel>,
+    /// What was typed in the food search.
+    pub query: String,
+    /// Saving was tried with nothing to save.
+    pub show_problems: bool,
+}
+
+impl MealDraft {
+    /// A new meal of `day` at `minute`, in `mode`.
+    #[must_use]
+    pub const fn new(day: Date, minute: u16, mode: MealMode) -> Self {
+        Self {
+            meal: None,
+            day,
+            slot: Some(slot_at(minute)),
+            plan_meal: None,
+            title: None,
+            minute,
+            mode,
+            items: Vec::new(),
+            selected: None,
+            size: PortionSize::Medium,
+            protein: None,
+            query: String::new(),
+            show_problems: false,
+        }
+    }
+
+    /// Add `choice` (once: adding it again selects it).
+    pub fn add(&mut self, choice: FoodChoice) {
+        match self
+            .items
+            .iter()
+            .position(|item| item.choice.food == choice.food)
+        {
+            Some(at) => self.selected = Some(at),
+            None => {
+                self.items.push(DraftItem::new(choice));
+                self.selected = Some(self.items.len() - 1);
+            }
+        }
+        self.show_problems = false;
+    }
+
+    /// Drop the food at `at`.
+    pub fn remove(&mut self, at: usize) {
+        if at < self.items.len() {
+            self.items.remove(at);
+        }
+        self.selected = None;
+    }
+
+    /// The meal items.
+    #[must_use]
+    pub fn meal_items(&self) -> Vec<MealItem> {
+        self.items.iter().map(DraftItem::item).collect()
+    }
+}
+
+/// The usual slot of a meal eaten at `minute` (the draft's default; the
+/// user changes it).
+#[must_use]
+pub const fn slot_at(minute: u16) -> MealSlot {
+    match minute {
+        0..630 => MealSlot::Breakfast,
+        630..930 => MealSlot::Lunch,
+        930..1170 => MealSlot::Snack,
+        _ => MealSlot::Dinner,
+    }
+}
+
 /// Where the user is.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Nav {
@@ -316,6 +500,8 @@ pub struct Nav {
     /// Another routine was chosen beside the editor while it had unsaved
     /// changes: opened once they are discarded.
     switch_to: Option<SwitchTo>,
+    /// The meal being logged.
+    meal: Option<MealDraft>,
 }
 
 impl Nav {
@@ -398,6 +584,57 @@ impl Nav {
             stack.clear();
             stack.push(Route::Plan);
         }
+    }
+
+    /// Open the day's diet on the Yo tab (from Yo's chip and card, the
+    /// sidebar).
+    pub fn open_diet(&mut self) {
+        self.open_on_me(Route::Diet(None));
+    }
+
+    fn open_on_me(&mut self, root: Route) {
+        self.sheet = None;
+        self.tab = Tab::Me;
+        let stack = &mut self.stacks[Tab::Me.index()];
+        if stack.contains(&root) {
+            while stack.last() != Some(&root) {
+                stack.pop();
+            }
+        } else {
+            stack.clear();
+            stack.push(root);
+        }
+    }
+
+    /// Log or edit a meal: show the editor over the current screen (DB4
+    /// keeps it beside the day with [`Nav::adopt_meal`]).
+    pub fn log_meal(&mut self, draft: MealDraft) {
+        self.meal = Some(draft);
+        self.push(Route::Meal);
+    }
+
+    /// Put `draft` in place without moving (the desktop day shows it
+    /// beside the meals).
+    pub fn adopt_meal(&mut self, draft: MealDraft) {
+        self.meal = Some(draft);
+    }
+
+    /// The meal being logged.
+    #[must_use]
+    pub const fn meal(&self) -> Option<&MealDraft> {
+        self.meal.as_ref()
+    }
+
+    /// The meal being logged, to change it.
+    pub const fn meal_mut(&mut self) -> Option<&mut MealDraft> {
+        self.meal.as_mut()
+    }
+
+    /// The meal was saved or dropped: leave the editor.
+    pub fn close_meal(&mut self) {
+        self.meal = None;
+        self.sheet = None;
+        self.remove(|route| matches!(route, Route::Meal));
     }
 
     /// The routine being edited.
@@ -492,12 +729,12 @@ impl Nav {
     }
 
     /// Open `sheet` over the current screen.
-    pub const fn open(&mut self, sheet: Sheet) {
+    pub fn open(&mut self, sheet: Sheet) {
         self.sheet = Some(sheet);
     }
 
     /// Close the sheet.
-    pub const fn close(&mut self) {
+    pub fn close(&mut self) {
         self.sheet = None;
     }
 
@@ -516,11 +753,14 @@ impl Nav {
             self.confirm_discard = true;
             return true;
         }
-        let popped = self.stacks[self.tab.index()].pop().is_some();
+        let popped = self.stacks[self.tab.index()].pop();
         if editing {
             self.editor = None;
         }
-        popped
+        if popped == Some(Route::Meal) {
+            self.meal = None;
+        }
+        popped.is_some()
     }
 
     /// Exercises added to the live session without a set yet.
@@ -654,6 +894,35 @@ mod tests {
     }
 
     #[test]
+    fn the_meal_draft_lives_while_its_editor_does() {
+        let mut nav = Nav::default();
+        nav.open_diet();
+        assert_eq!((nav.tab(), nav.top()), (Tab::Me, Some(&Route::Diet(None))));
+        nav.log_meal(MealDraft::new(
+            jiff::civil::date(2026, 11, 18),
+            17 * 60,
+            MealMode::Quick,
+        ));
+        assert_eq!(nav.top(), Some(&Route::Meal));
+        assert_eq!(nav.meal().and_then(|meal| meal.slot), Some(MealSlot::Snack));
+        assert!(
+            !nav.encode().contains("meal"),
+            "an unsaved meal is not kept"
+        );
+        assert!(nav.back());
+        assert_eq!(nav.meal(), None, "back drops the draft");
+        nav.log_meal(MealDraft::new(
+            jiff::civil::date(2026, 11, 18),
+            8 * 60,
+            MealMode::Detailed,
+        ));
+        nav.close_meal();
+        assert_eq!((nav.top(), nav.meal()), (Some(&Route::Diet(None)), None));
+        assert_eq!(slot_at(13 * 60), MealSlot::Lunch);
+        assert_eq!(slot_at(21 * 60), MealSlot::Dinner);
+    }
+
+    #[test]
     fn a_swap_keeps_the_place_of_the_exercise() {
         let id = |n| ExerciseId::from(uuid::Uuid::from_u128(n));
         let mut nav = Nav::default();
@@ -721,6 +990,13 @@ mod tests {
         nav.select(Tab::Map);
         let restored = Nav::decode(&nav.encode());
         assert_eq!(restored, nav);
+        let mut diet = Nav::default();
+        diet.open_diet();
+        diet.push(Route::Diet(Some(jiff::civil::date(2026, 11, 17))));
+        diet.push(Route::NutritionPlan);
+        diet.push(Route::NutritionPlanEditor);
+        diet.push(Route::Projection);
+        assert_eq!(Nav::decode(&diet.encode()), diet);
         assert_eq!(Nav::decode("garbage\nmap|nope|missing").stack(), []);
         let partial = Nav::decode("map\nmap|nope|missing");
         assert_eq!(partial.stack(), [Route::Missing]);

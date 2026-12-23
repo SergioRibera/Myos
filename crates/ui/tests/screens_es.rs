@@ -424,3 +424,113 @@ fn plan_in_spanish() {
     assert!(shown.iter().any(|text| text == "Martina"));
     assert!(shown.iter().any(|text| text == "Empezar Día A · Empuje"));
 }
+
+#[test]
+fn diet_in_spanish() {
+    support::interface_language("es");
+    let harness = start_in(
+        "diet-es",
+        Seed::Diet,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let mut diet = Nav::default();
+    diet.open_diet();
+    let shown = draw(&harness, "diet-day", &diet);
+    for text in [
+        "Alimentación",
+        "Plan de Ana López · nutricionista",
+        "Lo comí",
+        "Merienda",
+    ] {
+        assert!(
+            shown.iter().any(|shown| shown == text),
+            "{text:?} in {shown:?}"
+        );
+    }
+    let mut quick = diet.clone();
+    let mut draft =
+        myos_ui::nav::MealDraft::new(support::today(), 17 * 60, myos_ui::nav::MealMode::Quick);
+    draft.protein = Some(myos_core::diet::ProteinLevel::High);
+    quick.log_meal(draft);
+    let shown = draw(&harness, "meal-quick", &quick);
+    for text in [
+        "¿Cuánto comiste?",
+        "Liviano",
+        "Normal",
+        "Abundante",
+        "Mucha",
+        "Listo",
+    ] {
+        assert!(
+            shown.iter().any(|shown| shown == text),
+            "{text:?} in {shown:?}"
+        );
+    }
+    let mut detailed = diet.clone();
+    let mut draft =
+        myos_ui::nav::MealDraft::new(support::today(), 17 * 60, myos_ui::nav::MealMode::Detailed);
+    for food in [support::EGG, support::TOAST] {
+        let choice = harness
+            .core
+            .diet()
+            .choice(&support::food(food))
+            .expect("read")
+            .expect("food");
+        draft.add(choice);
+    }
+    draft.selected = Some(0);
+    detailed.log_meal(draft);
+    let shown = draw(&harness, "meal-detailed", &detailed);
+    assert!(
+        shown.iter().any(|shown| shown == "Huevo entero"),
+        "{shown:?}"
+    );
+    let mut barcode = detailed.clone();
+    barcode.open(Sheet::Barcode);
+    draw(&harness, "barcode-sheet", &barcode);
+    let mut plan = diet.clone();
+    plan.push(Route::NutritionPlan);
+    let shown = draw(&harness, "nutrition-plan", &plan);
+    assert!(
+        shown.iter().any(|shown| shown == "Plan nutricional"),
+        "{shown:?}"
+    );
+    let mut projection = diet.clone();
+    projection.push(Route::Projection);
+    let shown = draw(&harness, "projection", &projection);
+    assert!(
+        shown.iter().any(|shown| shown == "SI SIGUES ASÍ"),
+        "{shown:?}"
+    );
+    let mut me = Nav::default();
+    me.select(Tab::Me);
+    let shown = draw(&harness, "me", &me);
+    assert!(
+        shown.iter().any(|shown| shown == "DIETA DE HOY"),
+        "{shown:?}"
+    );
+    let first = start_in(
+        "diet-es-first",
+        Seed::FirstDay,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let shown = draw(&first, "me-empty", &me);
+    assert!(
+        shown.iter().any(|shown| shown == "Sin comidas registradas"),
+        "{shown:?}"
+    );
+    let mut weigh = me.clone();
+    weigh.open(Sheet::WeighIn);
+    draw(&first, "weigh-in", &weigh);
+    let mut register = Nav::default();
+    register.open(Sheet::Register);
+    let shown = draw(&first, "register", &register);
+    assert!(
+        shown.iter().any(|shown| shown == "Peso y medidas"),
+        "{shown:?}"
+    );
+}

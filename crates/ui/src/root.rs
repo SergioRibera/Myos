@@ -157,9 +157,12 @@ impl Component for Main {
         // they live under Yo.
         let in_routines = tab == Tab::Me && current.stack().first() == Some(&Route::Routines);
         let in_plan = tab == Tab::Me && current.stack().first() == Some(&Route::Plan);
+        let in_diet = tab == Tab::Me && matches!(current.stack().first(), Some(Route::Diet(_)));
         let destination = |target: Tab, icon: IconName, id: &'static str| {
             ui::Destination::new(icon, crate::CATALOG.text(id))
-                .active(tab == target && !(target == Tab::Me && (in_routines || in_plan)))
+                .active(
+                    tab == target && !(target == Tab::Me && (in_routines || in_plan || in_diet)),
+                )
                 .in_tab_bar()
                 .on_press(move || nav.write().select(target))
         };
@@ -169,6 +172,9 @@ impl Component for Main {
             ui::Destination::new(IconName::Dumbbell, crate::CATALOG.text("nav-routines"))
                 .active(in_routines)
                 .on_press(move || nav.write().open_routines()),
+            ui::Destination::new(IconName::Apple, crate::CATALOG.text("nav-diet"))
+                .active(in_diet)
+                .on_press(move || nav.write().open_diet()),
             destination(Tab::Progress, IconName::Progress, "nav-progress"),
             ui::Destination::new(IconName::Calendar, crate::CATALOG.text("nav-plan"))
                 .active(in_plan)

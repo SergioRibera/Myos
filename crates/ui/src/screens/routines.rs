@@ -994,54 +994,117 @@ impl Component for LinkSheet {
         let mut nav = use_nav();
         let typed = use_state(String::new);
         let mut invalid = use_state(|| false);
-        let open = move || {
-            let text = typed.read().trim().to_owned();
-            let route = shell
-                .links()
-                .route(&text)
-                .filter(|route| route.kind == myos_app::links::LinkKind::RoutineShare);
-            match route {
-                Some(route) => {
-                    invalid.set(false);
-                    nav.write().open_link(route.kind, route.token.0);
-                }
-                None => match myos_app::sharing::parse_link(&text) {
-                    Some(token) => {
+        let mut scan_failed = use_state(|| None::<crate::platform::ScanOutcome>);
+        let mut scanning = use_state(|| false);
+        let open = {
+            let shell = shell.clone();
+            move |text: String| {
+                let text = text.trim().to_owned();
+                let route = shell
+                    .links()
+                    .route(&text)
+                    .filter(|route| route.kind == myos_app::links::LinkKind::RoutineShare);
+                match route {
+                    Some(route) => {
                         invalid.set(false);
-                        nav.write()
-                            .open_link(myos_app::links::LinkKind::RoutineShare, token.0);
+                        nav.write().open_link(route.kind, route.token.0);
                     }
-                    None => {
-                        invalid.set(true);
-                        shell.haptic(Haptic::Warning);
+                    None => match myos_app::sharing::parse_link(&text) {
+                        Some(token) => {
+                            invalid.set(false);
+                            nav.write()
+                                .open_link(myos_app::links::LinkKind::RoutineShare, token.0);
+                        }
+                        None => {
+                            invalid.set(true);
+                            shell.haptic(Haptic::Warning);
+                        }
+                    },
+                }
+            }
+        };
+        let scan = {
+            let shell = shell.clone();
+            let open = open.clone();
+            move || {
+                scanning.set(true);
+                scan_failed.set(None);
+                let outcome = shell.platform().scan(
+                    crate::platform::ScanKind::Qr,
+                    &common::t("routine-link-scan-prompt"),
+                );
+                let mut open = open.clone();
+                spawn(async move {
+                    let outcome = outcome
+                        .recv_async()
+                        .await
+                        .unwrap_or(crate::platform::ScanOutcome::Failed);
+                    scanning.set(false);
+                    match outcome {
+                        crate::platform::ScanOutcome::Code(text) => open(text),
+                        crate::platform::ScanOutcome::Cancelled => {}
+                        other => scan_failed.set(Some(other)),
                     }
-                },
+                });
+            }
+        };
+        let can_scan = shell.platform().can_scan();
+        let refused = scan_failed.read().clone().map(|outcome| {
+            let id = match outcome {
+                crate::platform::ScanOutcome::PermissionDenied => "routine-link-scan-denied",
+                crate::platform::ScanOutcome::Unavailable => "routine-link-scan-unavailable",
+                crate::platform::ScanOutcome::Code(_)
+                | crate::platform::ScanOutcome::Cancelled
+                | crate::platform::ScanOutcome::Failed => "routine-link-scan-failed",
+            };
+            ui::Banner::new(ui::Signal::Excess, IconName::Alert, common::t(id))
+        });
+        let submit = {
+            let mut open = open;
+            move || {
+                let text = typed.read().clone();
+                open(text);
             }
         };
         ui::Sheet::new()
             .title(common::t("routine-link-title"))
-            .subtitle(common::t("routine-link-subtitle"))
+            .subtitle(common::t(if can_scan {
+                "routine-link-subtitle-scan"
+            } else {
+                "routine-link-subtitle"
+            }))
             .on_dismiss(move || nav.write().close())
             .child(
                 rect()
                     .width(Size::fill())
                     .spacing(ui::Space::LG)
+                    .maybe_child(can_scan.then(|| {
+                        ui::Button::primary(common::t("routine-link-scan"))
+                            .icon(IconName::Qr)
+                            .size(ui::ButtonSize::Large)
+                            .expanded()
+                            .loading(scanning())
+                            .on_press(scan)
+                    }))
+                    .maybe_child(refused)
                     .child(
                         ui::TextField::new(typed)
                             .label(common::t("routine-link-field"))
                             .placeholder(common::t("routine-link-hint"))
                             .error(invalid().then(|| common::t("routine-link-invalid"))),
                     )
-                    .child(ui::Banner::new(
-                        ui::Signal::Neutral,
-                        IconName::Qr,
-                        common::t("routine-link-qr"),
-                    ))
+                    .maybe_child((!can_scan).then(|| {
+                        ui::Banner::new(
+                            ui::Signal::Neutral,
+                            IconName::Qr,
+                            common::t("routine-link-qr"),
+                        )
+                    }))
                     .child(
-                        ui::Button::primary(common::t("routine-link-open"))
+                        ui::Button::secondary(common::t("routine-link-open"))
                             .size(ui::ButtonSize::Large)
                             .expanded()
-                            .on_press(open),
+                            .on_press(submit),
                     ),
             )
             .into_element()
