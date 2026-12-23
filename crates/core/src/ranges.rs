@@ -291,8 +291,8 @@ impl ActivePhase {
     /// Phase in force on `day`: a plan phase covering it (the latest to
     /// start when several do), else a taper when a high-priority event is
     /// at most 14 days ahead or a medium one at most 7 (the event day
-    /// included), else ordinary training. Low-priority events are trained
-    /// through.
+    /// included), else maintenance on the days of a trip, else ordinary
+    /// training. Low-priority events and trips are never tapered for.
     #[must_use]
     pub fn on(day: Date, phases: &[Phase], events: &[Event]) -> Self {
         if let Some(phase) = phases
@@ -307,6 +307,9 @@ impl ActivePhase {
             };
         }
         let tapers = events.iter().any(|event| {
+            if !event.kind.peaks() {
+                return false;
+            }
             let window = match event.priority {
                 EventPriority::High => Self::HIGH_PRIORITY_TAPER_DAYS,
                 EventPriority::Medium => Self::MEDIUM_PRIORITY_TAPER_DAYS,
@@ -320,6 +323,15 @@ impl ActivePhase {
         if tapers {
             Self {
                 kind: PhaseKind::Taper,
+                volume: Multiplier::NEUTRAL,
+                source: PhaseSource::Event,
+            }
+        } else if events
+            .iter()
+            .any(|event| !event.kind.peaks() && event.covers(day))
+        {
+            Self {
+                kind: PhaseKind::Maintenance,
                 volume: Multiplier::NEUTRAL,
                 source: PhaseSource::Event,
             }
@@ -487,6 +499,28 @@ const fn tier_factors(muscle: Muscle, tier: Tier) -> [u32; 3] {
         Tier::C => [3_000, 5_000, 8_000],
         // Neck: no min or target; the upper of tier C.
         Tier::D => [0, 0, 8_000],
+    }
+}
+
+/// The volume a phase kind aims at, as a share of ordinary training
+/// (its target factor); `None` for maintenance, which keeps a floor per
+/// muscle instead of a share.
+#[must_use]
+pub const fn phase_volume(kind: PhaseKind) -> Option<Multiplier> {
+    match kind {
+        PhaseKind::Maintenance => None,
+        PhaseKind::Calibration
+        | PhaseKind::Accumulation
+        | PhaseKind::Intensification
+        | PhaseKind::Deload
+        | PhaseKind::Taper => {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "phase factors are at most 10 000 basis points"
+            )]
+            let target = phase_factors(kind)[1] as u16;
+            Multiplier::from_basis_points(target)
+        }
     }
 }
 

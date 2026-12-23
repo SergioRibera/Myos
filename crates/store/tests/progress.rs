@@ -146,15 +146,31 @@ fn sessions_say_which_routine_day_they_follow() {
         .receive_delivered_routine(
             "De tu entrenadora",
             uuid::Uuid::now_v7(),
+            Some("  Martina  "),
             Id::generate(),
             &content,
         )
         .unwrap();
     let listed = store.routines().unwrap();
+    assert!(listed.iter().any(|summary| summary.id == delivered
+        && summary.from_professional
+        && summary.owner_name.as_deref() == Some("Martina")));
+    let unnamed = store
+        .receive_delivered_routine(
+            "Sin nombre",
+            uuid::Uuid::now_v7(),
+            Some(" "),
+            Id::generate(),
+            &content,
+        )
+        .unwrap();
     assert!(
-        listed
+        store
+            .routines()
+            .unwrap()
             .iter()
-            .any(|summary| summary.id == delivered && summary.from_professional)
+            .any(|summary| summary.id == unnamed && summary.owner_name.is_none()),
+        "a blank name is not kept"
     );
 }
 

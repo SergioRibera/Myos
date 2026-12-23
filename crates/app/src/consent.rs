@@ -266,10 +266,24 @@ impl<B: Backend> Consent<B> {
                         what: "routine delivery",
                     }
                 })?;
+                // The professional's name as the links know it now; the
+                // routine is kept without one when they cannot be read.
+                let professional_name = self
+                    .core
+                    .session
+                    .call("read links", Backend::links)
+                    .ok()
+                    .and_then(|links| {
+                        links
+                            .into_iter()
+                            .find(|link| link.professional_id == delivery.professional_id)
+                            .and_then(|link| link.professional_name)
+                    });
                 let routine = self.core.db.write("receive routine", |store| {
                     store.receive_delivered_routine(
                         &delivery.title,
                         delivery.professional_id,
+                        professional_name.as_deref(),
                         Id::from(delivery.id),
                         &content,
                     )

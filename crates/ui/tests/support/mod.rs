@@ -507,6 +507,7 @@ fn seed_routines(store: &mut Store, live: bool) {
         .receive_delivered_routine(
             "Fuerza 4 días",
             uuid::Uuid::from_u128(0x5000),
+            Some("Martina"),
             myos_core::id::Id::from(uuid::Uuid::from_u128(0x5001)),
             &copy,
         )

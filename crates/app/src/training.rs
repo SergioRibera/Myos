@@ -170,6 +170,9 @@ pub struct PlannedItem {
     pub superset: Option<u16>,
     /// Rest after each set: the item's, else its block's.
     pub rest: Option<std::time::Duration>,
+    /// Sets the routine asks for when the session's week asks for fewer
+    /// (a deload or taper: `item.sets` holds the reduced count).
+    pub full_sets: Option<u16>,
 }
 
 impl PlannedDay {
@@ -582,9 +585,22 @@ impl<B: Backend> Training<B> {
             let planned = match (plan, plan_content) {
                 (Some((version, Some(day_id))), Some(content)) => {
                     let done = store.routine_sets_done(version, span)?;
-                    content
-                        .day_index(day_id)
-                        .and_then(|index| planned_day(&content, version, index, &names, &done))
+                    let reduced = crate::plan::reduced_volume(store, day)?;
+                    content.day_index(day_id).and_then(|index| {
+                        planned_day(&content, version, index, &names, &done).map(|mut plan| {
+                            if let Some((_, volume)) = reduced {
+                                for planned in &mut plan.items {
+                                    let sets =
+                                        myos_core::plan::reduced_sets(planned.item.sets, volume);
+                                    if sets != planned.item.sets {
+                                        planned.full_sets = Some(planned.item.sets);
+                                        planned.item.sets = sets;
+                                    }
+                                }
+                            }
+                            plan
+                        })
+                    })
                 }
                 _ => None,
             };
@@ -749,6 +765,7 @@ fn planned_day(
             done: done.get(&item.id).copied().unwrap_or(0),
             superset: group,
             rest: item.rest.or(block.rest),
+            full_sets: None,
         }));
     }
     Some(PlannedDay {

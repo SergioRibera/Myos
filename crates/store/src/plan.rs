@@ -177,6 +177,50 @@ fn decode_phase(row: &Row<'_>) -> Result<Option<(PhaseId, Phase)>, Error> {
     )))
 }
 
+/// Day columns of an event (`on_day`, `ends_on`), checking its name and
+/// that it does not end before it starts.
+fn event_columns(event: &Event) -> Result<(i64, Option<i64>), Error> {
+    if event.name.trim().is_empty() || event.name.chars().count() > MAX_NAME {
+        return Err(Error::OutOfRange("event name"));
+    }
+    if event.ends_on.is_some_and(|end| end < event.on) {
+        return Err(Error::OutOfRange("event days"));
+    }
+    let day = day_number(event.on)?;
+    let ends_on = event
+        .ends_on
+        .filter(|end| *end > event.on)
+        .map(day_number)
+        .transpose()?;
+    Ok((day, ends_on))
+}
+
+fn decode_event(row: &Row<'_>) -> Result<Option<(EventId, Event)>, Error> {
+    let ends_on = row
+        .get::<_, Option<i64>>(5)?
+        .map(day_from_number)
+        .transpose();
+    let decoded = (
+        day_from_number(row.get(1)?),
+        code::<EventKind>(row.get(2)?),
+        code::<EventPriority>(row.get(3)?),
+        ends_on,
+    );
+    let (Ok(on), Some(kind), Some(priority), Ok(ends_on)) = decoded else {
+        return Ok(None);
+    };
+    Ok(Some((
+        Id::from(Uuid::from_bytes(row.get(0)?)),
+        Event {
+            on,
+            ends_on,
+            kind,
+            priority,
+            name: row.get(4)?,
+        },
+    )))
+}
+
 impl Store {
     /// Add a plan phase.
     pub fn add_phase(&mut self, phase: Phase) -> Result<PhaseId, Error> {
@@ -233,23 +277,68 @@ impl Store {
         self.tombstone_plan_row("plan_phase", Entity::PlanPhase, phase.uuid(), "live phase")
     }
 
+    /// Change a live phase.
+    pub fn update_phase(&mut self, id: PhaseId, phase: Phase) -> Result<(), Error> {
+        let starts_on = day_number(phase.starts_on)?;
+        let ends_on = day_number(phase.ends_on)?;
+        if ends_on < starts_on {
+            return Err(Error::OutOfRange("phase dates"));
+        }
+        let uuid = id.uuid();
+        self.write(|tx, stamp| {
+            let changed = tx.execute(
+                "UPDATE plan_phase
+                 SET starts_on = ?2, ends_on = ?3, kind = ?4, volume_mult_bp = ?5,
+                     intensity_mult_bp = ?6, hlc = ?7, node = ?8, local_seq = ?9
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                params![
+                    uuid.as_bytes().as_slice(),
+                    starts_on,
+                    ends_on,
+                    phase.kind.code(),
+                    phase.volume.basis_points(),
+                    phase.intensity.basis_points(),
+                    sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            if changed == 0 {
+                return Err(Error::NotFound("live phase"));
+            }
+            sync::enqueue(tx, Entity::PlanPhase, uuid, Op::Upsert, stamp)
+        })
+    }
+
+    /// A live phase; `None` when deleted, missing or unreadable here.
+    pub fn phase(&self, id: PhaseId) -> Result<Option<Phase>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT id, starts_on, ends_on, kind, volume_mult_bp, intensity_mult_bp
+             FROM plan_phase WHERE id = ?1 AND deleted_at IS NULL",
+        )?;
+        let mut rows = statement.query([id.uuid().as_bytes().as_slice()])?;
+        match rows.next()? {
+            Some(row) => Ok(decode_phase(row)?.map(|(_, phase)| phase)),
+            None => Ok(None),
+        }
+    }
+
     /// Add an event.
     pub fn add_event(&mut self, event: &Event) -> Result<EventId, Error> {
-        if event.name.is_empty() || event.name.chars().count() > MAX_NAME {
-            return Err(Error::OutOfRange("event name"));
-        }
-        let day = day_number(event.on)?;
+        let (day, ends_on) = event_columns(event)?;
         let id = Uuid::now_v7();
         self.write(|tx, stamp| {
             tx.execute(
-                "INSERT INTO plan_event (id, on_day, kind, priority, name, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO plan_event
+                   (id, on_day, kind, priority, name, ends_on, hlc, node, local_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     id.as_bytes().as_slice(),
                     day,
                     event.kind.code(),
                     event.priority.code(),
                     event.name,
+                    ends_on,
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
@@ -260,36 +349,64 @@ impl Store {
         Ok(Id::from(id))
     }
 
-    /// Live events on a day in `span`, by day.
+    /// Change a live event.
+    pub fn update_event(&mut self, id: EventId, event: &Event) -> Result<(), Error> {
+        let (day, ends_on) = event_columns(event)?;
+        let uuid = id.uuid();
+        self.write(|tx, stamp| {
+            let changed = tx.execute(
+                "UPDATE plan_event
+                 SET on_day = ?2, kind = ?3, priority = ?4, name = ?5, ends_on = ?6,
+                     hlc = ?7, node = ?8, local_seq = ?9
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                params![
+                    uuid.as_bytes().as_slice(),
+                    day,
+                    event.kind.code(),
+                    event.priority.code(),
+                    event.name,
+                    ends_on,
+                    sync::sql_hlc(stamp.hlc)?,
+                    stamp.node,
+                    stamp.local_seq,
+                ],
+            )?;
+            if changed == 0 {
+                return Err(Error::NotFound("live event"));
+            }
+            sync::enqueue(tx, Entity::PlanEvent, uuid, Op::Upsert, stamp)
+        })
+    }
+
+    /// Live events on a day in `span` (or lasting into it), by day.
     pub fn events_in(&self, span: DaySpan) -> Result<Read<(EventId, Event)>, Error> {
         let mut statement = self.conn().prepare_cached(
-            "SELECT id, on_day, kind, priority, name FROM plan_event
-             WHERE deleted_at IS NULL AND on_day BETWEEN ?1 AND ?2
+            "SELECT id, on_day, kind, priority, name, ends_on FROM plan_event
+             WHERE deleted_at IS NULL AND on_day <= ?2 AND max(on_day, coalesce(ends_on, on_day)) >= ?1
              ORDER BY on_day, id",
         )?;
         let mut rows = statement.query([day_number(span.first())?, day_number(span.last())?])?;
         let mut read = Read::default();
         while let Some(row) = rows.next()? {
-            let decoded = (
-                day_from_number(row.get(1)?),
-                code::<EventKind>(row.get(2)?),
-                code::<EventPriority>(row.get(3)?),
-            );
-            let (Ok(on), Some(kind), Some(priority)) = decoded else {
-                read.undecodable += 1;
-                continue;
-            };
-            read.rows.push((
-                Id::from(Uuid::from_bytes(row.get(0)?)),
-                Event {
-                    on,
-                    kind,
-                    priority,
-                    name: row.get(4)?,
-                },
-            ));
+            match decode_event(row)? {
+                Some(event) => read.rows.push(event),
+                None => read.undecodable += 1,
+            }
         }
         Ok(read)
+    }
+
+    /// A live event; `None` when deleted, missing or unreadable here.
+    pub fn event(&self, id: EventId) -> Result<Option<Event>, Error> {
+        let mut statement = self.conn().prepare_cached(
+            "SELECT id, on_day, kind, priority, name, ends_on FROM plan_event
+             WHERE id = ?1 AND deleted_at IS NULL",
+        )?;
+        let mut rows = statement.query([id.uuid().as_bytes().as_slice()])?;
+        match rows.next()? {
+            Some(row) => Ok(decode_event(row)?.map(|(_, event)| event)),
+            None => Ok(None),
+        }
     }
 
     /// Tombstone an event.

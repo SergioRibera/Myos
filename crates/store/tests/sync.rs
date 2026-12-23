@@ -1107,3 +1107,40 @@ fn the_starter_routine_is_made_once_per_user_on_every_device() {
         Err(Error::NotFound(_))
     ));
 }
+
+#[test]
+fn trips_and_professional_names_reach_other_devices() {
+    use myos_core::plan::{Event, EventKind, EventPriority};
+    let (mut phone, mut tablet, mut link) = pair();
+    let trip = Event {
+        on: jiff::civil::date(2026, 12, 27),
+        ends_on: Some(jiff::civil::date(2026, 12, 31)),
+        kind: EventKind::Travel,
+        priority: EventPriority::Medium,
+        name: "Costa".into(),
+    };
+    let event = phone.add_event(&trip).unwrap();
+    let content = myos_core::routine::RoutineContent {
+        days: vec![myos_core::routine::RoutineDay::new("A")],
+    };
+    let routine = phone
+        .receive_delivered_routine(
+            "Fuerza",
+            uuid::Uuid::now_v7(),
+            Some("Martina"),
+            myos_core::id::Id::generate(),
+            &content,
+        )
+        .unwrap();
+    phone.sync_once(&mut link).unwrap();
+    tablet.sync_once(&mut link).unwrap();
+    assert_eq!(tablet.event(event).unwrap(), Some(trip));
+    let listed = tablet.routines().unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .find(|summary| summary.id == routine)
+            .and_then(|summary| summary.owner_name.clone()),
+        Some("Martina".to_owned())
+    );
+}

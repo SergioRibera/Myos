@@ -223,6 +223,7 @@ fn phases_events_and_calibration() {
 
     let event = Event {
         on: date(2026, 11, 21),
+        ends_on: None,
         kind: EventKind::Fight,
         priority: EventPriority::High,
         name: "Pelea amateur".into(),
@@ -230,8 +231,53 @@ fn phases_events_and_calibration() {
     let event_id = store.add_event(&event).unwrap();
     assert_eq!(
         store.events_in(later).unwrap().rows,
-        vec![(event_id, event)]
+        vec![(event_id, event.clone())]
     );
+    assert_eq!(store.event(event_id).unwrap(), Some(event.clone()));
+
+    // A trip over several days shows in every week it touches.
+    let trip = Event {
+        on: date(2026, 12, 27),
+        ends_on: Some(date(2027, 1, 2)),
+        kind: EventKind::Travel,
+        priority: EventPriority::Medium,
+        name: "Viaje a la costa".into(),
+    };
+    let trip_id = store.add_event(&trip).unwrap();
+    let new_year = DaySpan::iso_week(date(2027, 1, 1));
+    assert_eq!(
+        store.events_in(new_year).unwrap().rows,
+        vec![(trip_id, trip.clone())]
+    );
+    assert!(matches!(
+        store.add_event(&Event {
+            ends_on: Some(date(2026, 12, 1)),
+            ..trip.clone()
+        }),
+        Err(Error::OutOfRange(_))
+    ));
+    assert!(matches!(
+        store.add_event(&Event {
+            name: "  ".into(),
+            ..trip.clone()
+        }),
+        Err(Error::OutOfRange(_))
+    ));
+
+    // Edits keep the id.
+    let moved = Event {
+        on: date(2026, 11, 28),
+        priority: EventPriority::Medium,
+        ..event
+    };
+    store.update_event(event_id, &moved).unwrap();
+    assert_eq!(store.event(event_id).unwrap(), Some(moved.clone()));
+    store.delete_event(event_id).unwrap();
+    assert_eq!(store.event(event_id).unwrap(), None);
+    assert!(matches!(
+        store.update_event(event_id, &moved),
+        Err(Error::NotFound(_))
+    ));
 
     let exercise = Id::generate();
     let result = CalibrationResult {
@@ -288,4 +334,36 @@ fn suggestions_keep_every_answer_and_show_the_latest() {
         store.answer_suggestion(Id::generate(), ignored, 0),
         Err(Error::NotFound(_))
     ));
+}
+
+#[test]
+fn phases_change_in_place() {
+    let mut store = store();
+    let phase = Phase {
+        starts_on: date(2026, 11, 2),
+        ends_on: date(2026, 11, 15),
+        kind: PhaseKind::Calibration,
+        volume: Multiplier::NEUTRAL,
+        intensity: Multiplier::NEUTRAL,
+    };
+    let kept = store.add_phase(phase).unwrap();
+    let longer = Phase {
+        ends_on: date(2026, 11, 22),
+        kind: PhaseKind::Deload,
+        ..phase
+    };
+    store.update_phase(kept, longer).unwrap();
+    assert_eq!(store.phase(kept).unwrap(), Some(longer));
+    assert!(matches!(
+        store.update_phase(
+            kept,
+            Phase {
+                ends_on: date(2026, 10, 1),
+                ..longer
+            }
+        ),
+        Err(Error::OutOfRange(_))
+    ));
+    store.delete_phase(kept).unwrap();
+    assert_eq!(store.phase(kept).unwrap(), None);
 }

@@ -275,6 +275,7 @@ pub(crate) const TABLES: &[TableSpec] = &[
             "upstream_id",
             "follow_mode",
             "followed_version_id",
+            "owner_name",
         ],
         members: None,
         per_field: true,
@@ -324,7 +325,7 @@ pub(crate) const TABLES: &[TableSpec] = &[
     TableSpec {
         entity: Entity::PlanEvent,
         table: "plan_event",
-        columns: &["on_day", "kind", "priority", "name"],
+        columns: &["on_day", "kind", "priority", "name", "ends_on"],
         members: None,
         per_field: false,
     },

@@ -694,6 +694,7 @@ fn deload_and_taper_only_watch_their_reduced_upper() {
     taper.session(0, 0, sets);
     taper.events.push(Event {
         on: date(2026, 11, 29),
+        ends_on: None,
         kind: EventKind::Race,
         priority: EventPriority::High,
         name: "Maratón".into(),

@@ -323,6 +323,7 @@ fn maintenance_floor_follows_tier_and_age() {
 fn event(on: Date, priority: EventPriority) -> Event {
     Event {
         on,
+        ends_on: None,
         kind: EventKind::Race,
         priority,
         name: "10K".into(),

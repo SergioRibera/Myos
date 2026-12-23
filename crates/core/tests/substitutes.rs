@@ -149,6 +149,7 @@ fn proposed_plans_build_then_taper() {
     use myos_core::plan::{Event, EventKind, EventPriority, PhaseKind, propose_phases};
     let event = |priority| Event {
         on: date(2027, 3, 14),
+        ends_on: None,
         kind: EventKind::Race,
         priority,
         name: "10K".to_owned(),
@@ -186,4 +187,67 @@ fn proposed_plans_build_then_taper() {
         propose_phases(date(2027, 4, 1), &event(EventPriority::High)),
         []
     );
+}
+
+#[test]
+fn proposals_adjust_the_taper_and_keep_trips_at_maintenance() {
+    use myos_core::plan::{
+        Event, EventKind, EventPriority, Multiplier, PhaseKind, propose_phases_with, reduced_sets,
+    };
+    use myos_core::ranges::{ActivePhase, PhaseSource};
+    let fight = Event {
+        on: date(2027, 1, 20),
+        ends_on: None,
+        kind: EventKind::Fight,
+        priority: EventPriority::Medium,
+        name: "Pelea".to_owned(),
+    };
+    let three_weeks = propose_phases_with(date(2026, 11, 18), &fight, 21);
+    let taper = three_weeks.last().expect("taper");
+    assert_eq!(
+        (taper.kind, taper.starts_on, taper.ends_on),
+        (PhaseKind::Taper, date(2026, 12, 30), date(2027, 1, 20))
+    );
+    let through = propose_phases_with(date(2026, 11, 18), &fight, 0);
+    assert!(through.iter().all(|phase| phase.kind != PhaseKind::Taper));
+    // Past the cap, three weeks.
+    assert_eq!(
+        propose_phases_with(date(2026, 11, 18), &fight, 60).last(),
+        Some(taper)
+    );
+
+    let trip = Event {
+        on: date(2026, 12, 27),
+        ends_on: Some(date(2026, 12, 31)),
+        kind: EventKind::Travel,
+        priority: EventPriority::High,
+        name: "Costa".to_owned(),
+    };
+    let away = propose_phases_with(date(2026, 11, 18), &trip, 14);
+    assert_eq!(away.len(), 1);
+    assert_eq!(
+        (away[0].kind, away[0].starts_on, away[0].ends_on),
+        (
+            PhaseKind::Maintenance,
+            date(2026, 12, 27),
+            date(2026, 12, 31)
+        )
+    );
+    // A trip is never tapered for; its days are maintenance.
+    let events = [trip];
+    assert_eq!(
+        ActivePhase::on(date(2026, 12, 20), &[], &events).kind,
+        PhaseKind::Accumulation
+    );
+    let during = ActivePhase::on(date(2026, 12, 29), &[], &events);
+    assert_eq!(
+        (during.kind, during.source),
+        (PhaseKind::Maintenance, PhaseSource::Event)
+    );
+
+    let half = Multiplier::from_basis_points(5_000).expect("half");
+    assert_eq!(reduced_sets(4, half), 2);
+    assert_eq!(reduced_sets(3, half), 2);
+    assert_eq!(reduced_sets(1, half), 1);
+    assert_eq!(reduced_sets(5, Multiplier::NEUTRAL), 5);
 }

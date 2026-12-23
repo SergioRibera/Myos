@@ -246,7 +246,10 @@ later one on a tie). A day takes:
    about two weeks is the best taper length [5] [evidence for high; the 7
    days for medium are a convention]. Low-priority events are trained
    through;
-3. otherwise ordinary training (accumulation).
+3. otherwise **maintenance** on the days of a trip (an event of kind
+   Travel, which may last several days and is never tapered for)
+   [convention: minimum volume while away, see the maintenance floor];
+4. otherwise ordinary training (accumulation).
 
 | Phase | min | target | upper | Findings | Basis |
 |---|---|---|---|---|---|
@@ -256,6 +259,18 @@ later one on a tie). A day takes:
 | Deload | 0 | 0.5 | 0.6 | only "above the deload upper" | [2]: cut sets, reps, proximity to failure, no agreed %; [27]: ~6.4 days every ~5.6 weeks, frequency kept; 50 % is [convention]; a full week off reduced lower-body strength gains vs continuing [8], so a reduced week is preferred |
 | Taper | 0 | 0.5 | 0.6 | "above the taper upper" and "loads dropped" | [5]: volume −41–60 %, intensity and frequency kept |
 | Maintenance | floor | floor | 1.0 | minimum (floor) and health frequency only | [35] |
+
+**Proposals.** `propose_phases_with(start, event, taper_days)` builds
+blocks of four accumulation weeks and one deload week, two
+intensification weeks before a high-priority event, and a taper of the
+event's window (14 days high, 7 medium, none low). The user may adjust the
+taper from 0 to 21 days: two weeks is what the evidence favours [5], the
+three-week cap is [convention]. A trip gets a maintenance phase over its
+days. A proposal starts today, or the day after the plan phases already
+running past today that start before the event, so it never overlaps
+them. In a deload or taper week a routine day's sets are the item's sets
+times the phase's volume share, rounded, at least one (4 → 2, 3 → 2)
+[derived from the factors above].
 
 A plan phase's own volume multiplier (`plan_phase.volume_mult_bp`) applies
 on top of the kind's factors; neutral (100 %) by default. The 0.85 → 1.15

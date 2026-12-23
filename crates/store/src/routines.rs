@@ -47,6 +47,8 @@ pub struct RoutineSummary {
     pub follow: Option<FollowMode>,
     /// A professional sent it (a delivery the user accepted).
     pub from_professional: bool,
+    /// The professional's name when the user accepted it, if known.
+    pub owner_name: Option<String>,
 }
 
 /// How a routine has been trained: what the routine list shows as active
@@ -380,20 +382,26 @@ impl Store {
 
     /// Store a routine a professional sent: like [`Store::receive_routine`]
     /// as a copy, with `professional` as its owner, so lists can tell it
-    /// from the user's own and from shared links.
+    /// from the user's own and from shared links, and the professional's
+    /// name as it was then (`None` when unknown; blank or too long names
+    /// are dropped).
     pub fn receive_delivered_routine(
         &mut self,
         name: &str,
         professional: Uuid,
+        professional_name: Option<&str>,
         delivery: RoutineVersionId,
         content: &RoutineContent,
     ) -> Result<RoutineId, Error> {
+        let owner_name = professional_name
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.chars().count() <= MAX_NAME);
         self.receive(
             name,
             FollowMode::Copy,
             delivery,
             content,
-            Some(professional),
+            Some((professional, owner_name)),
         )
     }
 
@@ -403,7 +411,7 @@ impl Store {
         follow: FollowMode,
         followed_version: RoutineVersionId,
         content: &RoutineContent,
-        owner: Option<Uuid>,
+        owner: Option<(Uuid, Option<&str>)>,
     ) -> Result<RoutineId, Error> {
         check_name(name)?;
         check_content(content)?;
@@ -412,11 +420,13 @@ impl Store {
         let id = self.write(|tx, stamp| {
             let id = insert_routine(tx, name, follow, None, &bytes, stamp)?;
             tx.execute(
-                "UPDATE routine SET followed_version_id = ?2, owner_user_id = ?3 WHERE id = ?1",
+                "UPDATE routine SET followed_version_id = ?2, owner_user_id = ?3, owner_name = ?4
+                 WHERE id = ?1",
                 params![
                     id.as_bytes().as_slice(),
                     followed.as_bytes().as_slice(),
-                    owner.map(|owner| *owner.as_bytes()),
+                    owner.map(|(owner, _)| *owner.as_bytes()),
+                    owner.and_then(|(_, name)| name),
                 ],
             )?;
             Ok(id)
@@ -556,7 +566,7 @@ impl Store {
     pub fn routines(&self) -> Result<Vec<RoutineSummary>, Error> {
         self.conn()
             .prepare_cached(
-                "SELECT id, name, follow_mode, owner_user_id IS NOT NULL FROM routine
+                "SELECT id, name, follow_mode, owner_user_id IS NOT NULL, owner_name FROM routine
                  WHERE deleted_at IS NULL ORDER BY name COLLATE NOCASE, id",
             )?
             .query_map([], |row| {
@@ -567,6 +577,7 @@ impl Store {
                         .ok()
                         .and_then(FollowMode::from_code),
                     from_professional: row.get(3)?,
+                    owner_name: row.get(4)?,
                 })
             })?
             .collect::<Result<_, _>>()

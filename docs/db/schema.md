@@ -346,7 +346,8 @@ CREATE TABLE routine (                -- head; sync root, per-field LWW; owner i
   current_version_id BLOB NOT NULL,
   upstream_id        BLOB,             -- routine it was copied / forked from
   follow_mode        INTEGER CHECK (follow_mode BETWEEN 0 AND 255),  -- own, copy, follow
-  followed_version_id BLOB
+  followed_version_id BLOB,
+  owner_name         TEXT              -- 0010: the professional's name when accepted
   -- sync columns + field_hlc
 ) STRICT;
 
@@ -381,7 +382,8 @@ CREATE TABLE plan_phase (
 CREATE TABLE plan_event (
   id BLOB PRIMARY KEY CHECK (length(id) = 16),
   on_day INTEGER NOT NULL, kind INTEGER NOT NULL, priority INTEGER NOT NULL,
-  name TEXT NOT NULL CHECK (length(name) <= 120)
+  name TEXT NOT NULL CHECK (length(name) <= 120),
+  ends_on INTEGER                       -- 0010: last day of a several-day event (a trip)
   -- sync columns
 ) STRICT;
 
@@ -1675,3 +1677,23 @@ Where `crates/store` refines or departs from the sections above.
   preferences only when they hold no habits yet (another device may have
   answered), then deletes the setting; a failed write keeps it for the next
   start, an unreadable one is deleted.
+- **Event days, professional names (migration 0010,
+  `0010_event_days_routine_owner.sql`).** `plan_event.ends_on` (nullable,
+  payload tag 14 of entity 19) is the last day of an event that lasts
+  several days; `NULL` (or a day not after `on_day`) is a one-day event.
+  `EventKind` gained `Match` (6) and `Travel` (7). `events_in(span)` returns
+  every event overlapping the span; `add_event` / `update_event` refuse a
+  blank or long name and an end before the start (`OutOfRange`);
+  `update_phase`, `phase(id)` and `event(id)` change and read one row.
+  `routine.owner_name` (nullable, 1–120 characters, payload tag 16 of
+  entity 14, per-field merge like the rest of the head) keeps the
+  professional's name as the client's links knew it when the routine
+  delivery was accepted: `receive_delivered_routine(name, professional,
+  professional_name, delivery, content)` stores it trimmed, a blank or long
+  name as `NULL`; `RoutineSummary::owner_name` reads it. The app reads the
+  name from `links()` on accept and stores none when they cannot be read
+  (Hoy then says "De tu profesional"). The server keeps both rows as
+  opaque payloads (`sync_row`), so there is no server column to mirror;
+  `tests/sync.rs` carries both between two devices. Calibration attempts
+  (`calibration_result` with `set_id`, the attempt's load or reps and the
+  declared reserve) are described in `docs/science/calibration.md`.

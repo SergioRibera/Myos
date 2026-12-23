@@ -868,6 +868,15 @@ fn accepting_an_invitation_and_deliveries_adds_them_here() {
         (stored.name.as_str(), stored.follow),
         ("From coach", FollowMode::Copy)
     );
+    let Screen::Ready(list) = harness.app.training().routine_list() else {
+        panic!("list");
+    };
+    assert_eq!(
+        list.card(routine_id)
+            .and_then(|card| card.owner_name.as_deref()),
+        Some("Coach"),
+        "the professional's name from the link is kept with the routine"
+    );
     assert_eq!(
         consent.accept_delivery(&phases_delivery).unwrap(),
         Applied::Periodization(1)
@@ -1305,4 +1314,165 @@ fn scheduling_deletion_shows_the_date_and_summaries_publish() {
         .export_local(&dest, "a long enough passphrase")
         .unwrap();
     assert!(dest.exists());
+}
+
+#[test]
+fn events_propose_a_taper_and_the_plan_shows_it() {
+    use crate::plan::{PhaseTime, TodayFocus};
+    use myos_core::plan::{Event, EventKind, EventPriority};
+    let parts = Parts::new();
+    let harness = parts.start();
+    let plan = harness.app.plan();
+    assert_eq!(plan.overview(), Screen::Empty(Empty::NothingYet));
+    let today = harness.app.today();
+    let fight = Event {
+        on: today.checked_add(jiff::Span::new().weeks(9)).unwrap(),
+        ends_on: None,
+        kind: EventKind::Fight,
+        priority: EventPriority::High,
+        name: " Pelea amateur ".into(),
+    };
+    let proposal = plan.propose(None, &fight, 7);
+    let taper = *proposal.key_phase().unwrap();
+    assert_eq!(taper.kind, PhaseKind::Taper);
+    assert_eq!(
+        taper.starts_on,
+        fight.on.checked_sub(jiff::Span::new().days(7)).unwrap()
+    );
+    assert_eq!(proposal.phases[0].starts_on, today);
+    let past = Event {
+        on: today.yesterday().unwrap(),
+        ..fight.clone()
+    };
+    assert!(
+        plan.save_event(None, &past, &[]).is_err(),
+        "a new event in the past"
+    );
+    let id = plan.save_event(None, &fight, &proposal.phases).unwrap();
+    let Screen::Ready(view) = plan.overview() else {
+        panic!("plan");
+    };
+    assert_eq!(view.events[0].event.name, "Pelea amateur");
+    assert_eq!(view.target.as_ref().map(|row| row.id), Some(id));
+    assert_eq!(view.proposals, [], "the taper is planned");
+    assert_eq!(view.current.kind, PhaseKind::Accumulation);
+    assert_eq!((view.current.week, view.current.weeks), (1, Some(4)));
+    assert_eq!(view.phases[0].time, PhaseTime::Current);
+    assert_eq!(view.next.map(|row| row.phase.kind), Some(PhaseKind::Deload));
+
+    // A trip with nothing planned for it is proposed as maintenance.
+    let trip = Event {
+        on: today.checked_add(jiff::Span::new().weeks(20)).unwrap(),
+        ends_on: Some(today.checked_add(jiff::Span::new().weeks(21)).unwrap()),
+        kind: EventKind::Travel,
+        priority: EventPriority::Medium,
+        name: "Viaje".into(),
+    };
+    plan.save_event(None, &trip, &[]).unwrap();
+    let Screen::Ready(view) = plan.overview() else {
+        panic!("plan");
+    };
+    assert_eq!(view.proposals.len(), 1);
+    assert_eq!(
+        view.proposals[0].key_phase().map(|phase| phase.kind),
+        Some(PhaseKind::Maintenance)
+    );
+    assert_eq!(plan.accept_proposal(&view.proposals[0]).unwrap(), 1);
+
+    // A deload today: Hoy leads with the reduced week.
+    assert_eq!(plan.today_focus(), Screen::Ready(TodayFocus::Normal));
+    let current = view.current.id.unwrap();
+    plan.update_phase(
+        current,
+        Phase {
+            kind: PhaseKind::Deload,
+            ..view.phases[0].phase
+        },
+    )
+    .unwrap();
+    let Screen::Ready(TodayFocus::Reduced(week)) = plan.today_focus() else {
+        panic!("reduced week");
+    };
+    assert_eq!(
+        (week.kind, week.volume.basis_points(), week.day),
+        (PhaseKind::Deload, 5_000, None)
+    );
+
+    // A calibration phase leads, and skipping it gives the day back.
+    plan.add_phase(Phase {
+        starts_on: today,
+        ends_on: today.checked_add(jiff::Span::new().days(13)).unwrap(),
+        kind: PhaseKind::Calibration,
+        volume: Multiplier::NEUTRAL,
+        intensity: Multiplier::NEUTRAL,
+    })
+    .unwrap();
+    let Screen::Ready(TodayFocus::Calibration(week)) = plan.today_focus() else {
+        panic!("calibration");
+    };
+    assert_eq!((week.week, week.weeks, week.tests.len()), (1, 2, 0));
+    plan.skip_calibration().unwrap();
+    assert!(matches!(
+        plan.today_focus(),
+        Screen::Ready(TodayFocus::Reduced(_))
+    ));
+    assert!(plan.skip_calibration().is_err(), "nothing left to skip");
+    plan.delete_event(id).unwrap();
+}
+
+#[test]
+fn a_professional_routine_leads_hoy_and_deload_weeks_halve_its_sets() {
+    use crate::plan::TodayFocus;
+    let parts = Parts::new();
+    let harness = parts.start();
+    let content = routine(40.0);
+    let routine_id = harness
+        .app
+        .core
+        .db
+        .write("receive", |store| {
+            store.receive_delivered_routine(
+                "Fuerza 4 días",
+                Uuid::from_u128(77),
+                Some("Martina"),
+                Id::generate(),
+                &content,
+            )
+        })
+        .unwrap();
+    let plan = harness.app.plan();
+    let Screen::Ready(TodayFocus::Professional(day)) = plan.today_focus() else {
+        panic!("professional day");
+    };
+    assert_eq!(
+        (
+            day.routine,
+            day.owner_name.as_deref(),
+            day.index,
+            day.items[0].sets
+        ),
+        (routine_id, Some("Martina"), 0, 3)
+    );
+    let today = harness.app.today();
+    plan.add_phase(Phase {
+        starts_on: today,
+        ends_on: today.checked_add(jiff::Span::new().days(6)).unwrap(),
+        kind: PhaseKind::Deload,
+        volume: Multiplier::NEUTRAL,
+        intensity: Multiplier::NEUTRAL,
+    })
+    .unwrap();
+    let Screen::Ready(TodayFocus::Reduced(week)) = plan.today_focus() else {
+        panic!("reduced week");
+    };
+    let day = week.day.unwrap();
+    assert_eq!((day.items[0].sets, day.items[0].full_sets), (2, Some(3)));
+    // The started day plans the reduced sets.
+    let training = harness.app.training();
+    let session = training.start_routine_day(day.version, day.day).unwrap();
+    let Screen::Ready(view) = training.session(session, today) else {
+        panic!("session");
+    };
+    let planned = &view.plan.unwrap().items[0];
+    assert_eq!((planned.item.sets, planned.full_sets), (2, Some(3)));
 }

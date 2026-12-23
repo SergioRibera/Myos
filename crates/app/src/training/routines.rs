@@ -66,6 +66,8 @@ pub struct RoutineCard {
     pub name: String,
     /// Where it came from.
     pub origin: RoutineOrigin,
+    /// The professional's name when they sent it, if known.
+    pub owner_name: Option<String>,
     /// Its current version (what a started day follows).
     pub version: RoutineVersionId,
     /// Its days, in order.
@@ -184,12 +186,16 @@ impl<B: Backend> Training<B> {
     /// muscles, and the one being followed with the day that comes next.
     #[must_use]
     pub fn routine_list(&self) -> Screen<RoutinesView> {
-        let catalog = match self.refresh_derived() {
-            Ok(catalog) => catalog,
-            Err(error) => return Screen::Failed(error.user_error()),
-        };
+        Screen::from_result_or_empty(self.routine_list_result(), |view: &RoutinesView| {
+            view.cards.is_empty().then_some(Empty::NothingYet)
+        })
+    }
+
+    /// [`Training::routine_list`] as a result, empty lists included.
+    pub(crate) fn routine_list_result(&self) -> Result<RoutinesView, AppError> {
+        let catalog = self.refresh_derived()?;
         let today = self.core.clock().today();
-        let result = self.core.db.read("read routine list", |store| {
+        self.core.db.read("read routine list", |store| {
             let activity = store.routine_activity()?;
             let mut cards = Vec::new();
             let mut contents = HashMap::new();
@@ -206,6 +212,7 @@ impl<B: Backend> Training<B> {
                     id: summary.id,
                     name: summary.name.clone(),
                     origin: RoutineOrigin::of(&summary),
+                    owner_name: summary.owner_name.clone(),
                     version: routine.version,
                     days: routine
                         .content
@@ -225,9 +232,6 @@ impl<B: Backend> Training<B> {
             }
             let active = active(&activity, &cards, &contents, today);
             Ok(RoutinesView { cards, active })
-        });
-        Screen::from_result_or_empty(result, |view: &RoutinesView| {
-            view.cards.is_empty().then_some(Empty::NothingYet)
         })
     }
 
@@ -274,6 +278,7 @@ mod tests {
             id: routine,
             name: "AB".into(),
             origin: RoutineOrigin::Own,
+            owner_name: None,
             version: Id::generate(),
             days: Vec::new(),
             exercises: 0,

@@ -104,6 +104,11 @@ pub enum EventKind {
     Test,
     /// Anything else.
     Other,
+    /// A match (team or racket sports).
+    Match,
+    /// A trip or holidays: training is kept to a minimum while away, never
+    /// tapered for.
+    Travel,
 }
 
 crate::codes!(EventKind {
@@ -112,7 +117,29 @@ crate::codes!(EventKind {
     Competition = 3,
     Test = 4,
     Other = 5,
+    Match = 6,
+    Travel = 7,
 });
+
+impl EventKind {
+    /// Every kind, in the order forms offer them.
+    pub const ALL: [Self; 7] = [
+        Self::Fight,
+        Self::Race,
+        Self::Competition,
+        Self::Match,
+        Self::Test,
+        Self::Travel,
+        Self::Other,
+    ];
+
+    /// Whether the plan builds toward it (a taper before it); a trip is
+    /// trained through at a maintenance minimum instead.
+    #[must_use]
+    pub const fn peaks(self) -> bool {
+        !matches!(self, Self::Travel)
+    }
+}
 
 /// How much an event matters for the plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -137,14 +164,31 @@ pub type EventId = Id<Event>;
 /// A dated event the plan prepares for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
-    /// Day of the event.
+    /// Day of the event (its first day when it lasts several).
     pub on: Date,
+    /// Last day of an event that lasts several days (a trip); `None` for
+    /// one day.
+    pub ends_on: Option<Date>,
     /// Kind.
     pub kind: EventKind,
     /// Priority.
     pub priority: EventPriority,
     /// Name.
     pub name: String,
+}
+
+impl Event {
+    /// Last day of the event.
+    #[must_use]
+    pub fn last_day(&self) -> Date {
+        self.ends_on.filter(|end| *end > self.on).unwrap_or(self.on)
+    }
+
+    /// Whether `day` falls on the event.
+    #[must_use]
+    pub fn covers(&self, day: Date) -> bool {
+        self.on <= day && day <= self.last_day()
+    }
 }
 
 /// Test protocol of a calibration result.
@@ -382,15 +426,48 @@ pub const PROPOSED_ACCUMULATION_WEEKS: i64 = 4;
 /// Intensification weeks before the taper of a high-priority event.
 pub const PROPOSED_INTENSIFICATION_WEEKS: i64 = 2;
 
-/// A proposed periodization from `start` to `event`.
+/// Days of taper a proposal gives an event of `priority`: the window the
+/// ranges already apply (14 days for high priority, 7 for medium; low
+/// priority is trained through).
+#[must_use]
+pub fn proposed_taper_days(priority: EventPriority) -> i64 {
+    i64::from(match priority {
+        EventPriority::High => crate::ranges::ActivePhase::HIGH_PRIORITY_TAPER_DAYS,
+        EventPriority::Medium => crate::ranges::ActivePhase::MEDIUM_PRIORITY_TAPER_DAYS,
+        EventPriority::Low => 0,
+    })
+}
+
+/// Longest taper a proposal may be adjusted to: three weeks, a convention;
+/// the evidence favours about two (Bosquet et al. 2007,
+/// `docs/science/volume-ranges.md` [5]).
+pub const MAX_TAPER_DAYS: i64 = 21;
+
+/// Sets of a routine item in a week whose volume is scaled to `volume`
+/// (deload, taper): rounded, at least one.
+#[must_use]
+pub fn reduced_sets(sets: u16, volume: Multiplier) -> u16 {
+    let scaled = (u32::from(sets) * u32::from(volume.basis_points()) + 5_000) / 10_000;
+    u16::try_from(scaled).unwrap_or(sets).clamp(1, sets.max(1))
+}
+
+/// A proposed periodization from `start` to `event`, with the taper its
+/// priority gets ([`proposed_taper_days`]).
+#[must_use]
+pub fn propose_phases(start: Date, event: &Event) -> Vec<Phase> {
+    propose_phases_with(start, event, proposed_taper_days(event.priority))
+}
+
+/// A proposed periodization from `start` to `event` ending in a taper of
+/// `taper_days` (0 ..= [`MAX_TAPER_DAYS`]; 0 trains through).
 ///
 /// Blocks of [`PROPOSED_ACCUMULATION_WEEKS`] accumulation weeks and one deload week,
 /// intensification in the last weeks before a high-priority event, and the
-/// taper the ranges already apply (14 days for high priority, 7 for
-/// medium; low priority is trained through). The user or a professional
-/// edits it before it is saved; nothing is stored by proposing.
+/// taper. A trip ([`EventKind::Travel`]) gets a maintenance phase over its
+/// days instead. The user or a professional edits it before it is saved;
+/// nothing is stored by proposing.
 #[must_use]
-pub fn propose_phases(start: Date, event: &Event) -> Vec<Phase> {
+pub fn propose_phases_with(start: Date, event: &Event, taper_days: i64) -> Vec<Phase> {
     use jiff::ToSpan as _;
     let phase = |kind, starts_on: Date, ends_on: Date| Phase {
         starts_on,
@@ -399,14 +476,19 @@ pub fn propose_phases(start: Date, event: &Event) -> Vec<Phase> {
         volume: Multiplier::NEUTRAL,
         intensity: Multiplier::NEUTRAL,
     };
-    let taper_days: i64 = match event.priority {
-        EventPriority::High => i64::from(crate::ranges::ActivePhase::HIGH_PRIORITY_TAPER_DAYS),
-        EventPriority::Medium => i64::from(crate::ranges::ActivePhase::MEDIUM_PRIORITY_TAPER_DAYS),
-        EventPriority::Low => 0,
-    };
+    if !event.kind.peaks() {
+        let last = event.last_day();
+        if last < start {
+            return Vec::new();
+        }
+        return vec![phase(PhaseKind::Maintenance, event.on.max(start), last)];
+    }
+    let taper_days = taper_days.clamp(0, MAX_TAPER_DAYS);
     if event.on < start {
         return Vec::new();
     }
+    // The same window the ranges taper over: `taper_days` days before the
+    // event and the event day.
     let Ok(taper_start) = event.on.checked_sub(taper_days.days()) else {
         return Vec::new();
     };

@@ -14,6 +14,7 @@
 //! - [`nutrition`]: nutrition plans and daily adherence.
 //! - [`routine`]: routine templates and their versions.
 //! - [`plan`]: phases, events, calibration and suggestions.
+//! - [`calibration`]: working-load tests at a declared effort.
 //! - [`wellbeing`]: daily check-in and training availability.
 //! - [`cycle`]: menstrual cycle tracking and the next-period forecast.
 //! - [`records`]: personal records over the logged sets (versioned).
@@ -35,6 +36,7 @@
 pub mod alerts;
 pub mod analysis;
 pub mod body;
+pub mod calibration;
 pub mod cardio;
 pub mod code;
 pub mod cycle;
