@@ -14,7 +14,7 @@ use myos_core::session::{SessionId, SetId, SetRecord};
 use myos_core::volume::DaySpan;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page, page_of};
+use super::common::{self, failed, nav_bar, page_with};
 use super::live::{Draft, draft_of, record, set_line};
 use crate::context::{use_data, use_nav, use_revision, use_shell};
 use crate::nav::{Route, Sheet};
@@ -110,7 +110,7 @@ impl Component for Progress {
                 .and_then(|view| view.goal.map(|period| period.goal))
         });
         let units = use_data(|core| core.settings().units().unwrap_or_default());
-        let mut children = vec![
+        let mut top = vec![
             ui::LargeTitle::new(common::t("progress-title"))
                 .trailing(
                     ui::IconButton::new(IconName::Search, common::t("library-title")).on_press(
@@ -122,12 +122,13 @@ impl Component for Progress {
                 )
                 .into_element(),
         ];
+        let mut children = Vec::new();
         let sessions = match &*history.read() {
             Read::Ready(sessions) => sessions.clone(),
             Read::Empty(_) => Vec::new(),
             Read::Failed(error) => {
                 children.push(failed(error, None));
-                return page(children);
+                return page_with(common::PAGE_WIDTH, top, children).into_element();
             }
         };
         if sessions.is_empty() {
@@ -151,7 +152,7 @@ impl Component for Progress {
                     )
                     .into_element(),
             );
-            return page(children);
+            return page_with(common::PAGE_WIDTH, top, children).into_element();
         }
         let chips = frequent(&sessions);
         let current = chosen().or_else(|| chips.first().map(|(id, _)| *id));
@@ -181,7 +182,7 @@ impl Component for Progress {
                         })
                         .into_element()
                 }));
-            return page_of(
+            return page_with(
                 common::GRID_WIDTH,
                 vec![
                     ui::LargeTitle::new(common::t("progress-title"))
@@ -194,6 +195,8 @@ impl Component for Progress {
                                 }),
                         )
                         .into_element(),
+                ],
+                vec![
                     rect()
                         .width(Size::fill())
                         .horizontal()
@@ -230,9 +233,10 @@ impl Component for Progress {
                         )
                         .into_element(),
                 ],
-            );
+            )
+            .into_element();
         }
-        children.push(
+        top.push(
             ScrollView::new()
                 .direction(Direction::Horizontal)
                 .width(Size::fill())
@@ -272,7 +276,9 @@ impl Component for Progress {
                 .into_element(),
         );
         children.extend(sessions.iter().take(3).map(|card| session_row(card, today)));
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children)
+            .showing(current)
+            .into_element()
     }
 }
 
@@ -666,7 +672,8 @@ impl Component for History {
         let history = use_data(move |core| core.training().history(history_span(today)));
         // Grouped by the user's weeks.
         let shell = crate::context::use_shell();
-        let mut children = vec![nav_bar(common::t("history-title")).into_element()];
+        let top = vec![nav_bar(common::t("history-title")).into_element()];
+        let mut children = Vec::new();
         match &*history.read() {
             Read::Ready(sessions) => {
                 let mut week: Option<Date> = None;
@@ -706,7 +713,7 @@ impl Component for History {
             ),
             Read::Failed(error) => children.push(failed(error, None)),
         }
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children)
     }
 }
 
@@ -737,8 +744,8 @@ impl Component for SessionDetail {
         let mut confirm_delete = use_state(|| false);
         let today = crate::context::today();
         let session = self.0;
-        let mut children =
-            vec![nav_bar(crate::format::relative_day_title(self.1, today)).into_element()];
+        let top = vec![nav_bar(crate::format::relative_day_title(self.1, today)).into_element()];
+        let mut children = Vec::new();
         match &*view.read() {
             Read::Ready(view) => {
                 children.push(
@@ -812,7 +819,7 @@ impl Component for SessionDetail {
         });
         rect()
             .expanded()
-            .child(page(children))
+            .child(page_with(common::PAGE_WIDTH, top, children))
             .maybe_child(dialog)
             .maybe_child(sheet)
             .into_element()

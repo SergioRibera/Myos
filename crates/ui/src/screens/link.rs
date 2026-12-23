@@ -14,7 +14,7 @@ use myos_app::state::Remote;
 use myos_app::{Action, Observable};
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, nav_bar, page};
+use super::common::{self, nav_bar, page_with};
 use crate::context::{Core, use_nav, use_observable, use_shell};
 use crate::nav::Sheet;
 
@@ -157,7 +157,11 @@ impl Component for LinkScreen {
             .key((kind, self.1.as_str()))
             .child(body)
             .into_element();
-        page(vec![nav_bar(title).into_element(), body])
+        page_with(
+            common::PAGE_WIDTH,
+            vec![nav_bar(title).into_element()],
+            vec![body],
+        )
     }
 }
 

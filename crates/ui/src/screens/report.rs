@@ -392,7 +392,9 @@ impl Component for ReportScreen {
             }
         });
         let now = core.now().as_millisecond();
-        let mut children = vec![common::nav_bar(common::t("report-screen-title")).into_element()];
+        let top = vec![common::nav_bar(common::t("report-screen-title")).into_element()];
+        let mut children = Vec::new();
+        let mut actions = None;
         let retry_core = core;
         let retry_slot = slot;
         if let Some(status) = remote_status(&deliveries.read(), now, move || {
@@ -417,47 +419,42 @@ impl Component for ReportScreen {
                 let csv = as_csv(&report, units);
                 let subject = title(&report);
                 children.push(ReportDocument(report).into_element());
-                children.push(
-                    rect()
-                        .width(Size::fill())
-                        .horizontal()
-                        .content(Content::wrap_spacing(ui::Space::SM))
-                        .spacing(ui::Space::SM)
-                        .child(
-                            ui::Button::primary(common::t("report-share"))
-                                .size(ui::ButtonSize::Medium)
-                                .icon(IconName::Share)
-                                .on_press(move || share.platform().share_text(&subject, &text)),
-                        )
-                        .child(
-                            ui::Button::secondary(common::t("report-save-csv"))
-                                .size(ui::ButtonSize::Medium)
-                                .icon(IconName::Download)
-                                .on_press(move || {
-                                    let path = save.platform().scratch_dir().join("report.csv");
-                                    if let Err(err) = std::fs::write(&path, &csv) {
-                                        log::warn!("the report could not be prepared: {err}");
-                                        save.haptic(Haptic::Warning);
-                                        saved.set(Some(SaveOutcome::Failed));
-                                        return;
-                                    }
-                                    let outcome = save.platform().save_file(
-                                        &path,
-                                        &common::t("report-file-name"),
-                                        "text/csv",
-                                    );
-                                    spawn(async move {
-                                        let outcome = outcome
-                                            .recv_async()
-                                            .await
-                                            .unwrap_or(SaveOutcome::Failed);
-                                        saved.set(Some(outcome));
-                                    });
-                                }),
-                        )
-                        .into_element(),
-                );
-                if let Some(outcome) = saved() {
+                let buttons = rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::wrap_spacing(ui::Space::SM))
+                    .spacing(ui::Space::SM)
+                    .child(
+                        ui::Button::primary(common::t("report-share"))
+                            .size(ui::ButtonSize::Medium)
+                            .icon(IconName::Share)
+                            .on_press(move || share.platform().share_text(&subject, &text)),
+                    )
+                    .child(
+                        ui::Button::secondary(common::t("report-save-csv"))
+                            .size(ui::ButtonSize::Medium)
+                            .icon(IconName::Download)
+                            .on_press(move || {
+                                let path = save.platform().scratch_dir().join("report.csv");
+                                if let Err(err) = std::fs::write(&path, &csv) {
+                                    log::warn!("the report could not be prepared: {err}");
+                                    save.haptic(Haptic::Warning);
+                                    saved.set(Some(SaveOutcome::Failed));
+                                    return;
+                                }
+                                let outcome = save.platform().save_file(
+                                    &path,
+                                    &common::t("report-file-name"),
+                                    "text/csv",
+                                );
+                                spawn(async move {
+                                    let outcome =
+                                        outcome.recv_async().await.unwrap_or(SaveOutcome::Failed);
+                                    saved.set(Some(outcome));
+                                });
+                            }),
+                    );
+                let outcome = saved().map(|outcome| {
                     let (signal, icon, text) = match outcome {
                         SaveOutcome::Saved => {
                             (ui::Signal::Positive, IconName::Check, "report-saved")
@@ -474,8 +471,15 @@ impl Component for ReportScreen {
                             (ui::Signal::Excess, IconName::Alert, "report-save-failed")
                         }
                     };
-                    children.push(ui::Banner::new(signal, icon, common::t(text)).into_element());
-                }
+                    ui::Banner::new(signal, icon, common::t(text))
+                });
+                actions = Some(
+                    rect()
+                        .width(Size::fill())
+                        .spacing(ui::Space::MD)
+                        .maybe_child(outcome)
+                        .child(buttons),
+                );
             }
             (Some(_), None) => children.push(
                 ui::EmptyState::new(
@@ -495,7 +499,7 @@ impl Component for ReportScreen {
             ),
             (None, _) => {}
         }
-        common::page(children)
+        common::page_with(common::PAGE_WIDTH, top, children).maybe_bottom(actions)
     }
 }
 

@@ -11,7 +11,7 @@ use myos_core::exercise::ExerciseId;
 use myos_core::muscle::MuscleRole;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page, page_of};
+use super::common::{self, failed, nav_bar, page_with};
 use super::technique::{self, Layout};
 use crate::context::{use_data, use_nav, use_revision, use_shell};
 use crate::nav::{Route, Sheet};
@@ -190,7 +190,7 @@ fn desktop(
     detail: &ExerciseDetail,
     units: myos_app::quantity::Units,
     action: Element,
-) -> Vec<Element> {
+) -> (Element, Vec<Element>) {
     let mut nav = use_nav();
     let trend = super::progress::strength_trend(detail, units);
     let history = if trend.is_empty() {
@@ -234,28 +234,28 @@ fn desktop(
         .name
         .clone()
         .unwrap_or_else(|| common::t("exercise-unnamed"));
-    vec![
-        rect()
-            .width(Size::fill())
-            .horizontal()
-            .content(Content::flex())
-            .cross_align(Alignment::Center)
-            .spacing(ui::Space::LG)
-            .child(
-                rect()
-                    .width(Size::flex(1.))
-                    .spacing(ui::Space::XS)
-                    .child(nav_bar(title))
-                    .maybe_child(subtitle(detail).map(|text| {
-                        rect().padding((0., 0., 0., 56.)).child(
-                            ui::Text::new(text)
-                                .role(ui::TextRole::Detail)
-                                .tone(ui::Tone::Muted),
-                        )
-                    })),
-            )
-            .child(action)
-            .into_element(),
+    let header = rect()
+        .width(Size::fill())
+        .horizontal()
+        .content(Content::flex())
+        .cross_align(Alignment::Center)
+        .spacing(ui::Space::LG)
+        .child(
+            rect()
+                .width(Size::flex(1.))
+                .spacing(ui::Space::XS)
+                .child(nav_bar(title))
+                .maybe_child(subtitle(detail).map(|text| {
+                    rect().padding((0., 0., 0., 56.)).child(
+                        ui::Text::new(text)
+                            .role(ui::TextRole::Detail)
+                            .tone(ui::Tone::Muted),
+                    )
+                })),
+        )
+        .child(action)
+        .into_element();
+    let body = vec![
         rect()
             .width(Size::fill())
             .horizontal()
@@ -302,7 +302,8 @@ fn desktop(
                     ),
             )
             .into_element(),
-    ]
+    ];
+    (header, body)
 }
 
 impl Component for ExerciseScreen {
@@ -321,7 +322,9 @@ impl Component for ExerciseScreen {
         let mut tab = use_state(|| 0_usize);
         let wide = ui::use_width_class() == ui::WidthClass::Expanded;
         let id = self.0;
+        let mut top = Vec::new();
         let mut children = Vec::new();
+        let mut begin = None;
         match &*detail.read() {
             Read::Ready(detail) if wide => {
                 let label = if live().is_some() {
@@ -344,10 +347,11 @@ impl Component for ExerciseScreen {
                             .on_press(move || nav.write().open(Sheet::AddToRoutine(id))),
                     )
                     .into_element();
-                return page_of(common::GRID_WIDTH, desktop(detail, units(), action));
+                let (header, body) = desktop(detail, units(), action);
+                return page_with(common::GRID_WIDTH, vec![header], body).into_element();
             }
             Read::Ready(detail) => {
-                children.push(
+                top.push(
                     nav_bar(
                         detail
                             .exercise
@@ -358,7 +362,7 @@ impl Component for ExerciseScreen {
                     .into_element(),
                 );
                 children.push(hero(detail));
-                children.push(
+                top.push(
                     ui::SegmentedControl::new(
                         vec![
                             common::t("exercise-tab-how").into(),
@@ -402,7 +406,9 @@ impl Component for ExerciseScreen {
                     );
                     children.push(
                         rect()
+                            .width(Size::fill())
                             .horizontal()
+                            .content(Content::wrap_spacing(ui::Space::SM))
                             .spacing(ui::Space::SM)
                             .children(detail.substitutes.iter().map(|substitute| {
                                 let other = substitute.id;
@@ -423,17 +429,16 @@ impl Component for ExerciseScreen {
                 } else {
                     common::t("exercise-start-with")
                 };
-                children.push(
+                begin = Some(
                     ui::Button::primary(label)
                         .size(ui::ButtonSize::Large)
                         .expanded()
                         .icon(IconName::Plus)
-                        .on_press(move || super::register::begin(&start, nav, &[id], None))
-                        .into_element(),
+                        .on_press(move || super::register::begin(&start, nav, &[id], None)),
                 );
             }
             Read::Empty(_) => {
-                children.push(nav_bar(common::t("exercise-unnamed")).into_element());
+                top.push(nav_bar(common::t("exercise-unnamed")).into_element());
                 children.push(
                     ui::EmptyState::new(
                         common::t("exercise-gone-title"),
@@ -443,11 +448,13 @@ impl Component for ExerciseScreen {
                 );
             }
             Read::Failed(error) => {
-                children.push(nav_bar(common::t("exercise-unnamed")).into_element());
+                top.push(nav_bar(common::t("exercise-unnamed")).into_element());
                 children.push(failed(error, None));
             }
         }
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children)
+            .maybe_bottom(begin)
+            .into_element()
     }
 }
 

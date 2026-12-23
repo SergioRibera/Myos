@@ -13,7 +13,7 @@ use myos_app::{AuthState, SyncPhase};
 use myos_core::profile::{Sex, Theme};
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, nav_bar, page};
+use super::common::{self, nav_bar, page_with};
 use crate::context::{use_data, use_nav, use_observable, use_shell};
 use crate::messages::MessageId as _;
 use crate::nav::{Route, Section, Sheet};
@@ -388,9 +388,10 @@ impl Component for Index {
                 Section::Body | Section::Professionals | Section::About => None,
             }
         };
+        let mut top = Vec::new();
         let mut children: Vec<Element> = Vec::new();
         if !wide {
-            children.push(nav_bar(common::t("settings-title")).into_element());
+            top.push(nav_bar(common::t("settings-title")).into_element());
         }
         for (header, sections) in GROUPS {
             let rows: Vec<Section> = sections
@@ -454,7 +455,7 @@ impl Component for Index {
                 )
                 .into_element()
         } else {
-            page(children)
+            page_with(common::PAGE_WIDTH, top, children).into_element()
         }
     }
 }
@@ -597,30 +598,22 @@ pub fn framed_with(
                 Some(trailing) => bar.trailing(trailing),
                 None => bar,
             };
-            let mut all = vec![bar.into_element()];
-            all.extend(children);
-            page(all)
+            page_with(common::PAGE_WIDTH, vec![bar.into_element()], children).into_element()
         }
         Frame::Panel => {
-            ui::ScrollArea::new()
+            let header = rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::flex())
+                .cross_align(Alignment::Center)
                 .child(
                     rect()
-                        .width(Size::fill())
-                        .padding((ui::Space::XL, ui::Space::XL, ui::Space::XXL, ui::Space::XL))
-                        .spacing(ui::Space::LG)
-                        .child(
-                            rect()
-                                .width(Size::fill())
-                                .horizontal()
-                                .content(Content::flex())
-                                .cross_align(Alignment::Center)
-                                .child(rect().width(Size::flex(1.)).child(
-                                    ui::Text::new(title(section)).role(ui::TextRole::Title1),
-                                ))
-                                .maybe_child(trailing),
-                        )
-                        .children(children),
+                        .width(Size::flex(1.))
+                        .child(ui::Text::new(title(section)).role(ui::TextRole::Title1)),
                 )
+                .maybe_child(trailing);
+            page_with(common::PAGE_WIDTH, vec![header.into_element()], children)
+                .in_pane(ui::Space::XL)
                 .into_element()
         }
     }

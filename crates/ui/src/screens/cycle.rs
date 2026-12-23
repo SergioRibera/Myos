@@ -23,7 +23,7 @@ use myos_core::ranges::Confidence;
 use myos_core::wellbeing::Score;
 use myos_uikit::{self as ui, CycleDayKind, IconName};
 
-use super::common::{self, failed, nav_bar, page_of};
+use super::common::{self, failed, nav_bar, page_with};
 use crate::context::{use_data, use_nav, use_shell};
 use crate::messages::MessageId as _;
 use crate::nav::{Section, Sheet};
@@ -569,7 +569,8 @@ impl Component for CycleScreen {
         let cycle = use_data(|core| core.wellbeing().cycle());
         let class = ui::use_width_class();
         let today = crate::context::today();
-        let mut children = vec![nav_bar(common::t("cycle-title")).into_element()];
+        let top = vec![nav_bar(common::t("cycle-title")).into_element()];
+        let mut children = Vec::new();
         let view = match &*cycle.read() {
             Read::Ready(view) => view.clone(),
             Read::Empty(_) => {
@@ -590,11 +591,11 @@ impl Component for CycleScreen {
                         )
                         .into_element(),
                 );
-                return page_of(common::PAGE_WIDTH, children);
+                return page_with(common::PAGE_WIDTH, top, children);
             }
             Read::Failed(error) => {
                 children.push(failed(error, None));
-                return page_of(common::PAGE_WIDTH, children);
+                return page_with(common::PAGE_WIDTH, top, children);
             }
         };
         let first_cycle = view.periods.is_empty();
@@ -734,7 +735,7 @@ impl Component for CycleScreen {
                 context,
                 privacy,
             ]);
-            return page_of(common::PAGE_WIDTH, children);
+            return page_with(common::PAGE_WIDTH, top, children);
         }
         // Wider windows: the calendar and the periods beside the day and
         // what is estimated.
@@ -763,7 +764,7 @@ impl Component for CycleScreen {
                 .into_element(),
         );
         children.push(privacy);
-        page_of(common::GRID_WIDTH, children)
+        page_with(common::GRID_WIDTH, top, children)
     }
 }
 

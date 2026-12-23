@@ -17,7 +17,7 @@ use myos_core::ranges::Confidence;
 use myos_core::units::Mass;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page};
+use super::common::{self, failed, nav_bar, page_with};
 use crate::context::{use_data, use_nav, use_shell};
 use crate::nav::Sheet;
 use crate::platform::Haptic;
@@ -381,7 +381,7 @@ impl Component for ProjectionScreen {
                     .on_press(move || nav.write().open(Sheet::WeighIn)),
             )
             .into_element();
-        let mut children = vec![bar];
+        let mut children = Vec::new();
         let weigh = |id: &str| {
             ui::Button::primary(common::t(id))
                 .icon(IconName::Scale)
@@ -494,7 +494,7 @@ impl Component for ProjectionScreen {
                 .width(Size::fill())
                 .into_element(),
         );
-        page(children)
+        page_with(common::PAGE_WIDTH, vec![bar], children)
     }
 }
 

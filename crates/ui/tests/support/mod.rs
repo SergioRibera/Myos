@@ -8,6 +8,7 @@
     reason = "items shared by test binaries through `mod support`"
 )]
 
+pub mod cut;
 pub mod server;
 
 use std::collections::HashMap;

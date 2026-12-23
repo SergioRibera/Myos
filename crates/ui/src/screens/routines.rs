@@ -20,7 +20,7 @@ use myos_core::routine::{
 };
 use myos_uikit::{self as ui, IconName, MuscleMapState, RegionState};
 
-use super::common::{self, failed, nav_bar, page};
+use super::common::{self, failed, nav_bar, page_with};
 use crate::context::{Shell, use_data, use_nav, use_observable, use_shell};
 use crate::nav::{EditorDraft, Nav, Route, Sheet};
 use crate::platform::Haptic;
@@ -269,7 +269,7 @@ impl Component for RoutinesScreen {
     fn render(&self) -> impl IntoElement {
         let class = ui::use_width_class();
         if class == ui::WidthClass::Compact {
-            return page(vec![RoutineList { wide: false }.into_element()]);
+            return RoutineList { wide: false }.into_element();
         }
         super::routine_editor::RoutinesDesk(super::routine_editor::DeskMode::Personal)
             .into_element()
@@ -301,6 +301,7 @@ impl Component for RoutineList {
                 edit(&create_shell, nav, None);
             }
         };
+        let mut top: Vec<Element> = Vec::new();
         let mut children: Vec<Element> = Vec::new();
         let create_button = ui::Button::primary(common::t(if wide {
             "routines-new"
@@ -310,7 +311,7 @@ impl Component for RoutineList {
         .size(ui::ButtonSize::Medium)
         .on_press(create.clone());
         if wide {
-            children.push(
+            top.push(
                 rect()
                     .width(Size::fill())
                     .horizontal()
@@ -323,7 +324,7 @@ impl Component for RoutineList {
                     .into_element(),
             );
         } else {
-            children.push(
+            top.push(
                 nav_bar(common::t("routines-title"))
                     .trailing(create_button)
                     .into_element(),
@@ -341,7 +342,7 @@ impl Component for RoutineList {
                         .iter()
                         .position(|item| *item == group())
                         .unwrap_or(0);
-                    children.push(
+                    top.push(
                         ui::SegmentedControl::new(names, at)
                             .on_select(move |index: usize| {
                                 group.set(Group::ALL.get(index).copied().unwrap_or(Group::Own));
@@ -395,11 +396,12 @@ impl Component for RoutineList {
             Read::Failed(error) => children.push(failed(error, None)),
         }
         children.push(add_section(&starter.read(), wide, create, nav));
-        rect()
-            .width(Size::fill())
-            .spacing(ui::Space::LG)
-            .children(children)
-            .into_element()
+        let frame = page_with(common::PAGE_WIDTH, top, children);
+        if wide {
+            frame.in_pane(ui::Space::LG)
+        } else {
+            frame.showing(group() as usize)
+        }
     }
 }
 

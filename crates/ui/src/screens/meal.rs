@@ -12,7 +12,7 @@ use myos_core::diet::{
 };
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, nav_bar, page};
+use super::common::{self, nav_bar, page_with};
 use super::diet::{SLOTS, energy_text, protein_name, size_name, slot_name};
 use crate::context::{Shell, use_data, use_nav, use_shell};
 use crate::nav::{DraftItem, MealDraft, MealMode, Nav, Sheet};
@@ -897,7 +897,12 @@ impl Component for MealEditor {
             return if self.inline {
                 gone
             } else {
-                page(vec![nav_bar(common::t("diet-title")).into_element(), gone])
+                page_with(
+                    common::PAGE_WIDTH,
+                    vec![nav_bar(common::t("diet-title")).into_element()],
+                    vec![gone],
+                )
+                .into_element()
             };
         };
         let title = draft
@@ -1042,12 +1047,11 @@ impl Component for MealEditor {
         });
         rect()
             .expanded()
-            .child(page(vec![
-                bar,
-                when_row(&draft, nav),
-                mode.into_element(),
-                body,
-            ]))
+            .child(page_with(
+                common::PAGE_WIDTH,
+                vec![bar, when_row(&draft, nav), mode.into_element()],
+                vec![body],
+            ))
             .maybe_child(dialog)
             .maybe_child(discard)
             .into_element()

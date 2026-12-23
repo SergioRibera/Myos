@@ -416,10 +416,12 @@ impl Component for ReportsPage {
                 .into_element(),
         };
 
-        let mut children = vec![
+        let top = vec![
             ui::Text::new(common::t("pro-reports-title"))
                 .role(ui::TextRole::PageTitle)
                 .into_element(),
+        ];
+        let mut children = vec![
             ui::Text::new(common::t("pro-reports-subtitle"))
                 .role(ui::TextRole::Detail)
                 .tone(ui::Tone::Muted)
@@ -461,7 +463,7 @@ impl Component for ReportsPage {
             }
             .into_element(),
         );
-        common::page_of(common::GRID_WIDTH, children)
+        common::page_with(common::GRID_WIDTH, top, children)
     }
 }
 

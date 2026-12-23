@@ -12,7 +12,7 @@ use myos_core::plan::{
 };
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page};
+use super::common::{self, failed, nav_bar, page_with};
 use super::plan::{event_kind_name, phase_name, priority_name, volume_percent};
 use crate::context::{use_data, use_nav, use_shell};
 use crate::nav::Sheet;
@@ -126,10 +126,12 @@ impl Component for EventScreen {
         let mut tried = use_state(|| false);
         let mut confirm_delete = use_state(|| false);
         if let Some(Read::Failed(error)) = &*stored.read() {
-            return page(vec![
-                nav_bar(common::t("plan-event-title")).into_element(),
-                failed(error, None),
-            ]);
+            return page_with(
+                common::PAGE_WIDTH,
+                vec![nav_bar(common::t("plan-event-title")).into_element()],
+                vec![failed(error, None)],
+            )
+            .into_element();
         }
         let mut event = draft.read().clone();
         event.name.clone_from(&name.read());
@@ -391,7 +393,6 @@ impl Component for EventScreen {
         });
 
         let mut children = vec![
-            bar,
             ui::TextField::new(name)
                 .label(common::t("plan-event-name"))
                 .placeholder(event_kind_name(event.kind))
@@ -486,7 +487,7 @@ impl Component for EventScreen {
         rect()
             .width(Size::fill())
             .height(Size::fill())
-            .child(page(children))
+            .child(page_with(common::PAGE_WIDTH, vec![bar], children))
             .maybe_child(dialog)
             .into_element()
     }

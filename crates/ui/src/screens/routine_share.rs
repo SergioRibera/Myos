@@ -16,7 +16,7 @@ use myos_app::{Action, AuthState, Observable, SyncPhase};
 use myos_core::routine::{RoutineId, RoutineShare, RoutineShareId, ShareMode};
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page};
+use super::common::{self, failed, nav_bar, page_with};
 use crate::context::{use_data, use_nav, use_observable, use_shell};
 use crate::nav::Sheet;
 use crate::platform::Haptic;
@@ -49,7 +49,9 @@ impl Component for ShareScreen {
         let mut loads = use_state(|| false);
         let mut created = use_state(|| None::<ShareLink>);
         let mut create_error = use_state(|| None::<myos_app::UserError>);
-        let mut children = vec![nav_bar(common::t("share-title")).into_element()];
+        let top = vec![nav_bar(common::t("share-title")).into_element()];
+        let mut children = Vec::new();
+        let mut create = None;
         let read = routines.read().clone();
         let Some(card) = read.data().and_then(|view| view.card(id)).cloned() else {
             if let myos_app::Screen::Failed(error) = &read {
@@ -64,7 +66,7 @@ impl Component for ShareScreen {
                         .into_element(),
                 );
             }
-            return page(children);
+            return page_with(common::PAGE_WIDTH, top, children).into_element();
         };
         children.push(
             rect()
@@ -101,7 +103,7 @@ impl Component for ShareScreen {
                     )
                     .into_element(),
             );
-            return page(children);
+            return page_with(common::PAGE_WIDTH, top, children).into_element();
         }
         if matches!(sync.read().phase, SyncPhase::Offline) {
             children.push(
@@ -248,44 +250,47 @@ impl Component for ShareScreen {
                         .tone(ui::Tone::Muted)
                         .into_element(),
                 );
-                if let Some(error) = create_error.read().clone() {
-                    children.push(
-                        ui::Banner::new(
-                            ui::Signal::Excess,
-                            IconName::Alert,
-                            crate::messages::error_text(&error),
-                        )
-                        .into_element(),
-                    );
-                }
+                let failure = create_error.read().as_ref().map(|error| {
+                    ui::Banner::new(
+                        ui::Signal::Excess,
+                        IconName::Alert,
+                        crate::messages::error_text(error),
+                    )
+                });
                 let create_shell = shell;
-                children.push(
-                    ui::Button::primary(common::t("share-create"))
-                        .size(ui::ButtonSize::Large)
-                        .icon(IconName::Link)
-                        .expanded()
-                        .on_press(move || {
-                            let base = create_shell.links().base_for(LinkKind::RoutineShare);
-                            match create_shell.core().sharing().create(
-                                id,
-                                mode(),
-                                loads(),
-                                None,
-                                &base,
-                            ) {
-                                Ok(link) => {
-                                    create_shell.haptic(Haptic::Success);
-                                    create_error.set(None);
-                                    created.set(Some(link));
-                                }
-                                Err(err) => {
-                                    log::warn!("cannot share the routine: {err}");
-                                    create_shell.haptic(Haptic::Warning);
-                                    create_error.set(Some(err.user_error()));
-                                }
-                            }
-                        })
-                        .into_element(),
+                create = Some(
+                    rect()
+                        .width(Size::fill())
+                        .spacing(ui::Space::MD)
+                        .maybe_child(failure)
+                        .child(
+                            ui::Button::primary(common::t("share-create"))
+                                .size(ui::ButtonSize::Large)
+                                .icon(IconName::Link)
+                                .expanded()
+                                .on_press(move || {
+                                    let base =
+                                        create_shell.links().base_for(LinkKind::RoutineShare);
+                                    match create_shell.core().sharing().create(
+                                        id,
+                                        mode(),
+                                        loads(),
+                                        None,
+                                        &base,
+                                    ) {
+                                        Ok(link) => {
+                                            create_shell.haptic(Haptic::Success);
+                                            create_error.set(None);
+                                            created.set(Some(link));
+                                        }
+                                        Err(err) => {
+                                            log::warn!("cannot share the routine: {err}");
+                                            create_shell.haptic(Haptic::Warning);
+                                            create_error.set(Some(err.user_error()));
+                                        }
+                                    }
+                                }),
+                        ),
                 );
             }
         }
@@ -308,7 +313,9 @@ impl Component for ShareScreen {
             myos_app::Screen::Empty(_) => {}
             myos_app::Screen::Failed(error) => children.push(failed(error, None)),
         }
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children)
+            .maybe_bottom(create)
+            .into_element()
     }
 }
 

@@ -13,7 +13,7 @@ use myos_core::plan::{
 use myos_core::ranges::PhaseSource;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page, page_of};
+use super::common::{self, failed, nav_bar, page_with};
 use crate::context::{use_data, use_nav, use_shell};
 use crate::nav::{Route, Sheet};
 use crate::platform::Haptic;
@@ -1050,7 +1050,7 @@ fn events_card(view: &PlanOverview) -> Element {
 }
 
 /// DB6: the header, the timeline, today's facts beside the events.
-fn desk(view: &PlanOverview) -> Vec<Element> {
+fn desk(view: &PlanOverview) -> (Vec<Element>, Vec<Element>) {
     let subtitle = view.target.as_ref().map_or_else(
         || common::t("plan-subtitle-none"),
         |row| {
@@ -1061,12 +1061,13 @@ fn desk(view: &PlanOverview) -> Vec<Element> {
             )
         },
     );
-    let mut children = vec![
+    let top = vec![
         ui::LargeTitle::new(common::t("plan-title"))
             .subtitle(subtitle)
             .trailing(add_event_button(true))
             .into_element(),
     ];
+    let mut children = Vec::new();
     if view.hidden > 0 {
         children.push(
             ui::Banner::new(
@@ -1094,7 +1095,7 @@ fn desk(view: &PlanOverview) -> Vec<Element> {
             .child(rect().width(Size::flex(1.)).child(events_card(view)))
             .into_element(),
     );
-    children
+    (top, children)
 }
 
 impl Component for PlanScreen {
@@ -1110,14 +1111,19 @@ impl Component for PlanScreen {
             .into_element();
         let read = overview.read().clone();
         match &read {
-            Read::Ready(view) if wide => page_of(common::GRID_WIDTH, desk(view)),
-            Read::Ready(view) => {
-                let mut children = vec![bar];
-                children.extend(column(view));
-                page(children)
+            Read::Ready(view) if wide => {
+                let (top, children) = desk(view);
+                page_with(common::GRID_WIDTH, top, children)
             }
-            Read::Empty(_) => page(vec![bar, empty_card(), EffortDeload.into_element()]),
-            Read::Failed(error) => page(vec![bar, failed(error, None)]),
+            Read::Ready(view) => page_with(common::PAGE_WIDTH, vec![bar], column(view)),
+            Read::Empty(_) => page_with(
+                common::PAGE_WIDTH,
+                vec![bar],
+                vec![empty_card(), EffortDeload.into_element()],
+            ),
+            Read::Failed(error) => {
+                page_with(common::PAGE_WIDTH, vec![bar], vec![failed(error, None)])
+            }
         }
     }
 }

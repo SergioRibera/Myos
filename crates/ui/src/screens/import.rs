@@ -10,7 +10,7 @@ use myos_app::UserError;
 use myos_core::import::{ImportSource, RowProblem};
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, nav_bar, page};
+use super::common::{self, nav_bar, page_with};
 use crate::context::{Shell, use_nav, use_shell};
 use crate::messages::error_text;
 use crate::nav::{ImportDraft, LibraryPurpose, NamedChoice, Nav, Route, Sheet, Tab};
@@ -40,17 +40,23 @@ impl Component for ImportScreen {
         let problem = use_state(|| None::<Problem>);
         let confirm_undo = use_state(|| false);
         let draft = nav.read().import().cloned();
-        let mut children = vec![nav_bar(common::t("import-title")).into_element()];
+        let top = vec![nav_bar(common::t("import-title")).into_element()];
+        let mut children = Vec::new();
+        let mut confirm = None;
         match draft {
             None => children.extend(start(&shell, nav, opening, problem)),
             Some(draft) => match &draft.report {
-                None => children.extend(review(&shell, nav, &draft, problem)),
+                None => {
+                    let (rows, action) = review(&shell, nav, &draft, problem);
+                    children.extend(rows);
+                    confirm = Some(action);
+                }
                 Some(report) => {
                     children.extend(done(&shell, nav, &draft, report, confirm_undo));
                 }
             },
         }
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children).maybe_bottom(confirm)
     }
 }
 
@@ -163,7 +169,7 @@ fn review(
     mut nav: State<Nav>,
     draft: &ImportDraft,
     mut problem: State<Option<Problem>>,
-) -> Vec<Element> {
+) -> (Vec<Element>, Element) {
     let review = &draft.review;
     let workouts = review.preview.workouts.len();
     let mut summary = ui::Card::new()
@@ -283,48 +289,46 @@ fn review(
     }
     let importable = draft.importable_workouts();
     let commit = shell.clone();
-    out.push(
-        ui::Button::primary(if importable == 0 {
-            common::t("import-nothing")
-        } else {
-            t!("import-confirm", count = importable as i64)
-        })
-        .size(ui::ButtonSize::Large)
-        .icon(IconName::Check)
-        .expanded()
-        .enabled(importable > 0)
-        .on_press(move || {
-            // Read when pressed: the handler outlives the render.
-            let Some(draft) = nav.peek().import().cloned() else {
-                return;
-            };
-            match commit
-                .core()
-                .imports()
-                .commit(&draft.review, &draft.chosen())
-            {
-                Ok(report) => {
-                    commit.haptic(Haptic::Success);
-                    problem.set(None);
-                    if let Some(draft) = nav.write().import_mut() {
-                        draft.report = Some(report);
-                    }
-                }
-                Err(error) => {
-                    commit.haptic(Haptic::Warning);
-                    problem.set(Some(Problem::App(error.user_error())));
+    let confirm = ui::Button::primary(if importable == 0 {
+        common::t("import-nothing")
+    } else {
+        t!("import-confirm", count = importable as i64)
+    })
+    .size(ui::ButtonSize::Large)
+    .icon(IconName::Check)
+    .expanded()
+    .enabled(importable > 0)
+    .on_press(move || {
+        // Read when pressed: the handler outlives the render.
+        let Some(draft) = nav.peek().import().cloned() else {
+            return;
+        };
+        match commit
+            .core()
+            .imports()
+            .commit(&draft.review, &draft.chosen())
+        {
+            Ok(report) => {
+                commit.haptic(Haptic::Success);
+                problem.set(None);
+                if let Some(draft) = nav.write().import_mut() {
+                    draft.report = Some(report);
                 }
             }
-        })
-        .into_element(),
-    );
+            Err(error) => {
+                commit.haptic(Haptic::Warning);
+                problem.set(Some(Problem::App(error.user_error())));
+            }
+        }
+    })
+    .into_element();
     out.push(
         ui::Text::new(common::t("import-duplicates-note"))
             .role(ui::TextRole::Detail)
             .tone(ui::Tone::Muted)
             .into_element(),
     );
-    out
+    (out, confirm)
 }
 
 /// What the import wrote, and undoing it.

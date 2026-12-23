@@ -16,7 +16,7 @@ use myos_core::nutrition::{DayKind, DayTargets, MealOutcome};
 use myos_core::profile::DietMode;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page, page_of};
+use super::common::{self, failed, nav_bar, page_with};
 use crate::context::{Shell, use_data, use_nav, use_shell};
 use crate::nav::{MealDraft, MealMode, Nav, Route, Sheet};
 use crate::platform::Haptic;
@@ -867,7 +867,8 @@ impl Component for DietScreen {
                     .on_press(move || nav.write().open(Sheet::DietDay(day))),
             )
             .into_element();
-        let mut children = vec![bar, day_switcher(day, today, nav)];
+        let top = vec![bar, day_switcher(day, today, nav)];
+        let mut children = Vec::new();
         match &read {
             Read::Ready(view) => children.extend(day_column(&shell, view, units, nav, false)),
             Read::Empty(_) => children.extend(empty_day(&shell, day, nav)),
@@ -884,7 +885,9 @@ impl Component for DietScreen {
                 )
                 .into_element(),
         );
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children)
+            .showing(day)
+            .into_element()
     }
 }
 
@@ -944,6 +947,6 @@ pub(crate) fn empty_for_desk(shell: &Shell, day: Date, nav: State<Nav>) -> Vec<E
 
 /// A page of the diet screens at the desk width.
 #[must_use]
-pub fn desk_page(children: Vec<Element>) -> Element {
-    page_of(common::GRID_WIDTH, children)
+pub fn desk_page(top: Vec<Element>, children: Vec<Element>) -> Element {
+    page_with(common::GRID_WIDTH, top, children).into_element()
 }

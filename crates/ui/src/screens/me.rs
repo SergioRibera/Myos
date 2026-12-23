@@ -9,7 +9,7 @@ use myos_app::{AuthState, SyncPhase};
 use myos_core::body::{BodyMeasurement, MeasurementKind, MeasurementMethod, MeasurementSource};
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, page};
+use super::common::{self, page_with};
 use crate::context::{use_data, use_nav, use_observable, use_shell};
 use crate::messages::MessageId as _;
 use crate::nav::{Route, Sheet};
@@ -355,7 +355,7 @@ impl Component for Me {
             move || core.auth_state()
         });
         let (_, sync) = use_observable(move || core.sync_status());
-        let mut children = vec![
+        let mut top = vec![
             ui::LargeTitle::new(common::t("me-title"))
                 .trailing(
                     ui::IconButton::new(IconName::Settings, common::t("settings-title"))
@@ -364,7 +364,7 @@ impl Component for Me {
                 .into_element(),
         ];
         // Penpot M8: the chips under the title reach what Yo holds.
-        children.push(
+        top.push(
             rect()
                 .width(Size::fill())
                 .horizontal()
@@ -390,6 +390,7 @@ impl Component for Me {
                 )
                 .into_element(),
         );
+        let mut children = Vec::new();
         let trend = match &*weight.read() {
             Read::Ready(view) => view.trend.clone(),
             Read::Empty(_) | Read::Failed(_) => Vec::new(),
@@ -443,7 +444,7 @@ impl Component for Me {
         }
         children.push(ui::SectionHeader::new(common::t("me-sharing")).into_element());
         children.push(Sharing { signed_in }.into_element());
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children)
     }
 }
 

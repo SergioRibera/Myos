@@ -8,7 +8,7 @@ use myos_app::training::{MuscleDetail, RangeStatus};
 use myos_core::muscle::Muscle;
 use myos_uikit::{self as ui, IconName, RegionState};
 
-use super::common::{self, failed, nav_bar, page, region};
+use super::common::{self, failed, nav_bar, page_with, region};
 use crate::context::{use_data, use_nav, use_revision, use_shell};
 use crate::nav::{LibraryPurpose, Route};
 
@@ -255,7 +255,7 @@ impl Component for MuscleScreen {
             (ui::BodyView::Back, true) => ui::BodyView::Front,
             (view, false) => view,
         };
-        let mut children = vec![
+        let top = vec![
             nav_bar(crate::format::muscle(muscle))
                 .trailing(
                     ui::IconButton::new(IconName::Swap, common::t("map-flip"))
@@ -263,6 +263,8 @@ impl Component for MuscleScreen {
                 )
                 .into_element(),
         ];
+        let mut children = Vec::new();
+        let mut action = None;
         match &*detail.read() {
             Read::Ready(detail) => {
                 children.push(hero(muscle, detail, view));
@@ -279,15 +281,14 @@ impl Component for MuscleScreen {
                 children.push(weeks_chart(detail));
                 children.push(ui::SectionHeader::new(common::t("muscle-sources")).into_element());
                 children.push(sources(detail));
-                children.push(
+                action = Some(
                     ui::Button::primary(common::t("muscle-see-exercises"))
                         .size(ui::ButtonSize::Large)
                         .expanded()
                         .on_press(move || {
                             nav.write()
                                 .push(Route::Library(LibraryPurpose::ForMuscle(muscle)));
-                        })
-                        .into_element(),
+                        }),
                 );
             }
             Read::Empty(_) => children.push(
@@ -300,7 +301,7 @@ impl Component for MuscleScreen {
             ),
             Read::Failed(error) => children.push(failed(error, None)),
         }
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children).maybe_bottom(action)
     }
 }
 

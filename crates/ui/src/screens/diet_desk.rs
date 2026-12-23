@@ -267,6 +267,6 @@ impl Component for Desk {
                 )
                 .into_element()
         };
-        super::diet::desk_page(vec![header.into_element(), columns])
+        super::diet::desk_page(vec![header.into_element()], vec![columns])
     }
 }

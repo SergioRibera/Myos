@@ -204,7 +204,8 @@ impl Component for PlansPage {
                     }),
             )
             .into_element();
-        let mut children = vec![header];
+        let top = vec![header];
+        let mut children = Vec::new();
         if matches!(*sending.read(), Action::Done) {
             children.push(
                 ui::Banner::new(
@@ -292,7 +293,7 @@ impl Component for PlansPage {
                     )
                     .into_element(),
             );
-            return common::page_of(common::GRID_WIDTH, children);
+            return common::page_with(common::GRID_WIDTH, top, children);
         }
 
         // Targets of the first day type, and the rest day's energy.
@@ -766,6 +767,6 @@ impl Component for PlansPage {
             children.push(side);
             children.push(editor);
         }
-        common::page_of(common::GRID_WIDTH, children)
+        common::page_with(common::GRID_WIDTH, top, children)
     }
 }

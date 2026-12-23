@@ -335,14 +335,18 @@ impl Component for ProPanel {
                     let retry_core = core.clone();
                     let retry_slot = profile_slot;
                     let mut children = vec![
-                        ui::NavBar::new(common::t("pro-title")).into_element(),
                         remote_status(&profile.read(), core.now().as_millisecond(), move || {
                             retry_core.pro().load_profile(&retry_slot);
                         })
                         .unwrap_or_else(|| ui::Spinner::new().into_element()),
                     ];
                     children.extend(personal_switch(class));
-                    common::page(children)
+                    common::page_with(
+                        common::PAGE_WIDTH,
+                        vec![ui::NavBar::new(common::t("pro-title")).into_element()],
+                        children,
+                    )
+                    .into_element()
                 }
             }
         } else {
@@ -440,7 +444,6 @@ impl Component for ProSignedOut {
         let mut nav = crate::context::use_nav();
         let class = ui::use_width_class();
         let mut children = vec![
-            ui::NavBar::new(common::t("pro-title")).into_element(),
             ui::EmptyState::new(
                 common::t("pro-signed-out-title"),
                 common::t("pro-signed-out-body"),
@@ -452,7 +455,11 @@ impl Component for ProSignedOut {
             .into_element(),
         ];
         children.extend(personal_switch(class));
-        common::page(children)
+        common::page_with(
+            common::PAGE_WIDTH,
+            vec![ui::NavBar::new(common::t("pro-title")).into_element()],
+            children,
+        )
     }
 }
 
@@ -494,7 +501,6 @@ impl Component for ProfileSetup {
         });
         let save = shell;
         let mut children = vec![
-            ui::NavBar::new(common::t("pro-setup-title")).into_element(),
             ui::Text::new(common::t("pro-setup-body"))
                 .role(ui::TextRole::Body)
                 .tone(ui::Tone::Muted)
@@ -536,7 +542,11 @@ impl Component for ProfileSetup {
         children.extend(action_error(&progress.read()));
         children.push(ConsentSteps.into_element());
         children.extend(personal_switch(ui::use_width_class()));
-        common::page(children)
+        common::page_with(
+            common::PAGE_WIDTH,
+            vec![ui::NavBar::new(common::t("pro-setup-title")).into_element()],
+            children,
+        )
     }
 }
 
@@ -571,7 +581,7 @@ impl Component for ConsentSteps {
 }
 
 /// Which clients D2 lists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Filter {
     All,
     Alerts,
@@ -621,6 +631,7 @@ impl Component for ClientsPage {
         let today = core.today();
         let now = core.now().as_millisecond();
         let wide = ui::use_width_class() != ui::WidthClass::Compact;
+        let mut top = Vec::new();
         let mut children = Vec::new();
         let list: Vec<ClientCard> = clients.read().data().cloned().unwrap_or_default();
         let live: Vec<&ClientCard> = list
@@ -633,36 +644,18 @@ impl Component for ClientsPage {
             .icon(IconName::Plus)
             .on_press(move || inviting.set(true))
             .into_element();
-        children.push(
-            rect()
-                .width(Size::fill())
-                .horizontal()
-                .content(Content::flex())
-                .cross_align(Alignment::Center)
-                .spacing(ui::Space::LG)
-                .child(
-                    rect()
-                        .width(Size::flex(1.))
-                        .spacing(ui::Space::XS)
-                        .child(
-                            ui::Text::new(common::t("pro-clients-title"))
-                                .role(ui::TextRole::PageTitle),
-                        )
-                        .child(
-                            ui::Text::new(if list.is_empty() {
-                                common::t("pro-clients-none-yet")
-                            } else {
-                                t!(
-                                    "pro-clients-subtitle",
-                                    count = live.len() as i64,
-                                    attention = attention as i64
-                                )
-                            })
-                            .role(ui::TextRole::Detail)
-                            .tone(ui::Tone::Muted),
-                        ),
-                )
-                .child(invite)
+        top.push(
+            ui::LargeTitle::new(common::t("pro-clients-title"))
+                .subtitle(if list.is_empty() {
+                    common::t("pro-clients-none-yet")
+                } else {
+                    t!(
+                        "pro-clients-subtitle",
+                        count = live.len() as i64,
+                        attention = attention as i64
+                    )
+                })
+                .trailing(invite)
                 .into_element(),
         );
         let retry_core = core.clone();
@@ -684,7 +677,7 @@ impl Component for ClientsPage {
         if clients.read().data().is_some() && list.is_empty() {
             children.push(FirstClient.into_element());
             children.push(ConsentSteps.into_element());
-            return common::page_of(common::GRID_WIDTH, children);
+            return common::page_with(common::GRID_WIDTH, top, children);
         }
         if !list.is_empty() {
             // The figures over the live clients: adherence of the last four
@@ -810,7 +803,9 @@ impl Component for ClientsPage {
                     common::t("pro-figure-expiring-note"),
                 ),
             ];
-            children.push(
+            // One row on wide windows; on phones they wrap, so they scroll.
+            let place = if wide { &mut top } else { &mut children };
+            place.push(
                 rect()
                     .width(Size::fill())
                     .horizontal()
@@ -828,7 +823,7 @@ impl Component for ClientsPage {
                     .filter(|card| matches(keep, card, today))
                     .count() as i64
             };
-            children.push(
+            top.push(
                 rect()
                     .width(Size::fill())
                     .horizontal()
@@ -858,7 +853,7 @@ impl Component for ClientsPage {
                     )
                     .into_element(),
             );
-            children.push(
+            top.push(
                 ui::TextField::new(query)
                     .placeholder(common::t("pro-search"))
                     .into_element(),
@@ -892,7 +887,11 @@ impl Component for ClientsPage {
             }
         }
         let _ = &self.profile;
-        common::page_of(common::GRID_WIDTH, children)
+        common::page_with(common::GRID_WIDTH, top, children).showing((
+            filter(),
+            inviting(),
+            query.read().clone(),
+        ))
     }
 }
 
@@ -1242,7 +1241,7 @@ struct ClientPage {
 }
 
 /// D3's tabs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Tab {
     Summary,
     Training,
@@ -1284,11 +1283,12 @@ impl Component for ClientPage {
             || common::t("pro-client-unnamed"),
             |card| client_name(&card.entry),
         );
-        let mut children = vec![
+        let mut top = vec![
             common::nav_bar(name.clone())
                 .on_back(move || page.set(Page::Clients))
                 .into_element(),
         ];
+        let mut children = Vec::new();
         if let Some(card) = &card {
             let since = crate::screens::settings::day_of(card.entry.link.created_at_ms, &core);
             let mut line = Vec::new();
@@ -1302,7 +1302,7 @@ impl Component for ClientPage {
                 line.push(goal);
             }
             line.push(t!("pro-client-since", day = since));
-            children.push(
+            top.push(
                 ui::Text::new(line.join(" \u{00B7} "))
                     .role(ui::TextRole::Detail)
                     .tone(ui::Tone::Muted)
@@ -1316,7 +1316,7 @@ impl Component for ClientPage {
                     }
                     .into_element(),
                 );
-                return common::page_of(common::GRID_WIDTH, children);
+                return common::page_with(common::GRID_WIDTH, top, children);
             }
             let shared: Vec<String> = card.shared.iter().map(|c| category_name(*c)).collect();
             let assign = card.shared.contains(&GrantCategory::Training).then(|| {
@@ -1326,21 +1326,25 @@ impl Component for ClientPage {
                     .on_press(move || page.set(Page::Routines(Some(client))))
             });
             children.push(
-                rect()
-                    .width(Size::fill())
-                    .horizontal()
-                    .content(Content::wrap_spacing(ui::Space::SM))
-                    .cross_align(Alignment::Center)
-                    .spacing(ui::Space::MD)
-                    .child(ui::Tag::new(
-                        ui::Signal::Neutral,
-                        t!("pro-client-shares", list = shared.join(", ")),
-                    ))
-                    .maybe_child(assign)
-                    .into_element(),
+                // Side by side while the text is small enough for one row.
+                if ui::use_environment().clamped_text_scale() > 1.3 {
+                    rect().spacing(ui::Space::SM)
+                } else {
+                    rect()
+                        .horizontal()
+                        .content(Content::wrap_spacing(ui::Space::SM))
+                        .spacing(ui::Space::MD)
+                }
+                .width(Size::fill())
+                .child(ui::Tag::new(
+                    ui::Signal::Neutral,
+                    t!("pro-client-shares", list = shared.join(", ")),
+                ))
+                .maybe_child(assign)
+                .into_element(),
             );
         }
-        children.push(
+        top.push(
             ui::SegmentedControl::new(
                 vec![
                     common::t("pro-tab-summary").into(),
@@ -1379,7 +1383,7 @@ impl Component for ClientPage {
             children.push(status);
         }
         let Some(data) = detail.read().data().cloned() else {
-            return common::page_of(common::GRID_WIDTH, children);
+            return common::page_with(common::GRID_WIDTH, top, children);
         };
         let reload = {
             let core = core;
@@ -1557,7 +1561,7 @@ impl Component for ClientPage {
                 .into_element(),
             ),
         }
-        common::page_of(common::GRID_WIDTH, children)
+        common::page_with(common::GRID_WIDTH, top, children).showing(tab())
     }
 }
 
@@ -2230,7 +2234,7 @@ struct AlertsPage {
 }
 
 /// DP1's tabs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum AlertFilter {
     All,
     Training,
@@ -2297,7 +2301,7 @@ impl Component for AlertsPage {
             .iter()
             .filter(|(_, alert, resolved)| !*resolved && since_day(alert) == Some(today))
             .count() as i64;
-        let mut children =
+        let top =
             vec![
                 ui::Text::new(common::t("pro-alerts-page-title"))
                     .role(ui::TextRole::PageTitle)
@@ -2336,6 +2340,7 @@ impl Component for AlertsPage {
                     )
                     .into_element(),
             ];
+        let mut children = Vec::new();
         let retry_core = core;
         let retry_slot = slot.clone();
         if let Some(status) = remote_status(&clients.read(), now, move || {
@@ -2376,10 +2381,10 @@ impl Component for AlertsPage {
                 .art(ui::EmptyArt::Icon(IconName::Check))
                 .into_element(),
             );
-            return common::page_of(common::GRID_WIDTH, children);
+            return common::page_with(common::GRID_WIDTH, top, children);
         }
         if shown == 0 {
-            return common::page_of(common::GRID_WIDTH, children);
+            return common::page_with(common::GRID_WIDTH, top, children);
         }
         // On wide windows the first alert is open beside the list.
         let current = selected()
@@ -2435,7 +2440,7 @@ impl Component for AlertsPage {
         } else {
             children.push(group.into_element());
         }
-        common::page_of(common::GRID_WIDTH, children)
+        common::page_with(common::GRID_WIDTH, top, children).showing((filter(), selected()))
     }
 }
 
@@ -2482,7 +2487,6 @@ impl Component for NoOrg {
         let make = shell.clone();
         let enter = shell;
         let mut children = vec![
-            ui::NavBar::new(common::t("pro-org-title")).into_element(),
             ui::Text::new(common::t("pro-org-none-body"))
                 .role(ui::TextRole::Body)
                 .tone(ui::Tone::Muted)
@@ -2516,7 +2520,11 @@ impl Component for NoOrg {
         ];
         children.extend(action_error(&creating.read()));
         children.extend(action_error(&joining.read()));
-        common::page(children)
+        common::page_with(
+            common::PAGE_WIDTH,
+            vec![ui::NavBar::new(common::t("pro-org-title")).into_element()],
+            children,
+        )
     }
 }
 
@@ -2563,11 +2571,13 @@ impl Component for OrgScreen {
             children.push(status);
         }
         let Some(data) = view.read().data().cloned() else {
-            return common::page_of(common::GRID_WIDTH, children);
+            return common::page_with(common::GRID_WIDTH, Vec::new(), children);
         };
         let allowed = Permissions::of(data.org.role);
-        children.insert(
-            0,
+        let top = vec![
+            ui::Text::new(common::t("pro-org-title"))
+                .role(ui::TextRole::PageTitle)
+                .into_element(),
             ui::Text::new(t!(
                 "pro-org-subtitle",
                 org = data.org.name.clone(),
@@ -2577,13 +2587,7 @@ impl Component for OrgScreen {
             .role(ui::TextRole::Detail)
             .tone(ui::Tone::Muted)
             .into_element(),
-        );
-        children.insert(
-            0,
-            ui::Text::new(common::t("pro-org-title"))
-                .role(ui::TextRole::PageTitle)
-                .into_element(),
-        );
+        ];
         // Sites.
         let mut sites = ui::ListGroup::new();
         for site in &data.sites {
@@ -2727,6 +2731,6 @@ impl Component for OrgScreen {
                 .into_element(),
         );
         children.extend(action_error(&progress.read()));
-        common::page_of(common::GRID_WIDTH, children)
+        common::page_with(common::GRID_WIDTH, top, children)
     }
 }

@@ -118,7 +118,7 @@ impl Component for MetricsPage {
             let slot = slot;
             move |site: Option<Uuid>, days: u32| core.orgs().load_dashboard(org, site, days, &slot)
         };
-        let mut children = vec![
+        let top = vec![
             rect()
                 .width(Size::fill())
                 .horizontal()
@@ -187,6 +187,7 @@ impl Component for MetricsPage {
                 }))
                 .into_element(),
         ];
+        let mut children = Vec::new();
         let retry = reload;
         if let Some(status) = remote_status(&dashboard.read(), now, move || {
             retry(*site.peek(), *days.peek());
@@ -194,7 +195,7 @@ impl Component for MetricsPage {
             children.push(status);
         }
         let Some(data) = dashboard.read().data().cloned() else {
-            return common::page_of(common::GRID_WIDTH, children);
+            return common::page_with(common::GRID_WIDTH, top, children);
         };
 
         // The four figures.
@@ -569,6 +570,6 @@ impl Component for MetricsPage {
                 .tone(ui::Tone::Muted)
                 .into_element(),
         );
-        common::page_of(common::GRID_WIDTH, children)
+        common::page_with(common::GRID_WIDTH, top, children)
     }
 }

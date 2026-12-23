@@ -10,7 +10,7 @@ use myos_core::exercise::{ExerciseId, Modality};
 use myos_core::muscle::Muscle;
 use myos_uikit::{self as ui, IconName, MuscleMapState, RegionState};
 
-use super::common::{self, failed, nav_bar, page, region};
+use super::common::{self, failed, nav_bar, page_with, region};
 use crate::context::{use_nav, use_revision, use_shell};
 use crate::nav::{LibraryPurpose, Route};
 use crate::platform::Haptic;
@@ -172,16 +172,18 @@ impl Component for Library {
                     .into_element(),
             );
         }
-        let mut children = vec![
+        let top = vec![
             nav_bar(title).into_element(),
             ui::SearchField::new(query, common::t("library-search")).into_element(),
             ScrollView::new()
                 .direction(Direction::Horizontal)
+                .show_scrollbar(false)
                 .width(Size::fill())
                 .height(Size::auto())
                 .child(rect().horizontal().spacing(ui::Space::SM).children(chips))
                 .into_element(),
         ];
+        let mut children = Vec::new();
         match &*entries.read() {
             Read::Ready(entries) => {
                 let heading = match muscle() {
@@ -298,60 +300,30 @@ impl Component for Library {
         let count = picked.read().len();
         let footer = (picking && count > 0).then(|| {
             let add_shell = shell.clone();
-            let class = ui::use_width_class();
-            // As wide as the page's column above it.
-            let max = if class == ui::WidthClass::Compact {
-                f32::MAX
-            } else {
-                super::common::PAGE_WIDTH
-            };
-            rect()
-                .width(Size::fill())
-                .cross_align(Alignment::Center)
-                .child(
-                    rect()
-                        .width(Size::fill())
-                        .max_width(Size::px(max))
-                        .padding((ui::Space::MD, class.gutter()))
-                        .child(
-                            ui::Button::primary(t!("library-add", count = count as i64))
-                                .size(ui::ButtonSize::Large)
-                                .expanded()
-                                .on_press(move || {
-                                    let chosen = picked.read().clone();
-                                    let mut nav = nav.write();
-                                    if purpose == LibraryPurpose::PickForRoutine {
-                                        if let Some(day) = nav
-                                            .editor_mut()
-                                            .and_then(crate::nav::EditorDraft::day_mut)
-                                        {
-                                            day.push(
-                                                chosen.into_iter().map(super::routines::new_item),
-                                            );
-                                        }
-                                    } else {
-                                        for exercise in chosen {
-                                            nav.plan(exercise);
-                                        }
-                                    }
-                                    nav.back();
-                                    add_shell.haptic(Haptic::Success);
-                                }),
-                        ),
-                )
-                .into_element()
+            ui::Button::primary(t!("library-add", count = count as i64))
+                .size(ui::ButtonSize::Large)
+                .expanded()
+                .on_press(move || {
+                    let chosen = picked.read().clone();
+                    let mut nav = nav.write();
+                    if purpose == LibraryPurpose::PickForRoutine {
+                        if let Some(day) =
+                            nav.editor_mut().and_then(crate::nav::EditorDraft::day_mut)
+                        {
+                            day.push(chosen.into_iter().map(super::routines::new_item));
+                        }
+                    } else {
+                        for exercise in chosen {
+                            nav.plan(exercise);
+                        }
+                    }
+                    nav.back();
+                    add_shell.haptic(Haptic::Success);
+                })
         });
-        rect()
-            .expanded()
-            .content(Content::flex())
-            .child(
-                rect()
-                    .width(Size::fill())
-                    .height(Size::flex(1.))
-                    .child(page(children)),
-            )
-            .maybe_child(footer)
-            .into_element()
+        page_with(common::PAGE_WIDTH, top, children)
+            .maybe_bottom(footer)
+            .showing((query.read().clone(), muscle(), modality(), mine()))
     }
 }
 

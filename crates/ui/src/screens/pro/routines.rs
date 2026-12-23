@@ -58,17 +58,12 @@ impl Component for RoutinesPage {
             })),
         };
         let body = if !wide && assigning() {
-            ui::ScrollArea::new()
-                .child(
-                    rect()
-                        .width(Size::fill())
-                        .padding(ui::Space::LG)
-                        .child(AssignPane {
-                            assign_to: self.assign_to,
-                            on_back: Some(EventHandler::new(move |()| assigning.set(false))),
-                        }),
-                )
-                .into_element()
+            AssignPane {
+                assign_to: self.assign_to,
+                on_back: Some(EventHandler::new(move |()| assigning.set(false))),
+                tabs: None,
+            }
+            .into_element()
         } else {
             crate::screens::routine_editor::RoutinesDesk(
                 crate::screens::routine_editor::DeskMode::Panel {
@@ -77,7 +72,7 @@ impl Component for RoutinesPage {
             )
             .into_element()
         };
-        rect()
+        ui::SafeArea::new(ui::Edges::TOP)
             .expanded()
             .child(
                 rect()
@@ -108,34 +103,34 @@ impl Component for DeskAside {
         let mut tab = try_consume_context::<PaneTab>()
             .expect("invariant: DP2's page provides the pane's tab")
             .0;
-        rect()
-            .width(Size::fill())
-            .spacing(ui::Space::LG)
-            .child(
-                ui::SegmentedControl::new(
-                    vec![
-                        common::t("pro-desk-assign").into(),
-                        common::t("pro-desk-exercises").into(),
-                    ],
-                    usize::from(tab() == AsideTab::Exercises),
-                )
-                .on_select(move |at: usize| {
-                    tab.set(if at == 0 {
-                        AsideTab::Assign
-                    } else {
-                        AsideTab::Exercises
-                    });
-                }),
+        let tabs = Some(
+            ui::SegmentedControl::new(
+                vec![
+                    common::t("pro-desk-assign").into(),
+                    common::t("pro-desk-exercises").into(),
+                ],
+                usize::from(tab() == AsideTab::Exercises),
             )
-            .child(match tab() {
-                AsideTab::Assign => AssignPane {
-                    assign_to: self.assign_to,
-                    on_back: None,
-                }
-                .into_element(),
-                AsideTab::Exercises => crate::screens::routine_editor::ExerciseAside.into_element(),
+            .on_select(move |at: usize| {
+                tab.set(if at == 0 {
+                    AsideTab::Assign
+                } else {
+                    AsideTab::Exercises
+                });
             })
-            .into_element()
+            .into_element(),
+        );
+        match tab() {
+            AsideTab::Assign => AssignPane {
+                assign_to: self.assign_to,
+                on_back: None,
+                tabs,
+            }
+            .into_element(),
+            AsideTab::Exercises => {
+                crate::screens::routine_editor::ExerciseAside { tabs }.into_element()
+            }
+        }
     }
 }
 
@@ -198,6 +193,18 @@ impl Component for DeskHeader {
         });
         let on_assign = self.on_assign.clone();
         let mut back_nav = nav;
+        let mut heading = ui::LargeTitle::new(title);
+        if let Some(meta) = meta {
+            heading = heading.subtitle(meta);
+        }
+        if let Some(on_assign) = on_assign {
+            heading = heading.trailing(
+                ui::Button::primary(common::t("pro-assign-clients"))
+                    .size(ui::ButtonSize::Medium)
+                    .enabled(draft.is_some())
+                    .on_press(move || on_assign.call(())),
+            );
+        }
         rect()
             .width(Size::fill())
             .horizontal()
@@ -209,23 +216,7 @@ impl Component for DeskHeader {
                 ui::IconButton::new(IconName::Back, common::t("pro-routines-library"))
                     .on_press(move || back_nav.write().close_editor())
             }))
-            .child(
-                rect()
-                    .width(Size::flex(1.))
-                    .spacing(ui::Space::XS)
-                    .child(ui::Text::new(title).role(ui::TextRole::PageTitle))
-                    .maybe_child(meta.map(|meta| {
-                        ui::Text::new(meta)
-                            .role(ui::TextRole::Detail)
-                            .tone(ui::Tone::Muted)
-                    })),
-            )
-            .maybe_child(on_assign.map(|on_assign| {
-                ui::Button::primary(common::t("pro-assign-clients"))
-                    .size(ui::ButtonSize::Medium)
-                    .enabled(draft.is_some())
-                    .on_press(move || on_assign.call(()))
-            }))
+            .child(rect().width(Size::flex(1.)).child(heading))
             .into_element()
     }
 }
@@ -242,6 +233,8 @@ pub struct AssignPane {
     pub assign_to: Option<Uuid>,
     /// Back to the editor (narrow windows, where the pane replaces it).
     pub on_back: Option<EventHandler<()>>,
+    /// What switches the pane to something else, above the title.
+    pub tabs: Option<Element>,
 }
 
 impl Component for AssignPane {
@@ -302,20 +295,22 @@ impl Component for AssignPane {
                 .collect(),
             _ => Vec::new(),
         };
-        let mut children = vec![
+        let mut top: Vec<Element> = self.tabs.clone().into_iter().collect();
+        top.push(
             ui::Text::new(common::t("pro-assign-title"))
                 .role(ui::TextRole::Title2)
                 .into_element(),
-        ];
+        );
+        let mut children = Vec::new();
         if let Some(on_back) = self.on_back.clone() {
-            children.push(
+            top.push(
                 ui::Button::ghost(common::t("pro-assign-back"))
                     .icon(IconName::ChevronLeft)
                     .on_press(move || on_back.call(()))
                     .into_element(),
             );
         }
-        children.push(ui::SearchField::new(query, common::t("pro-assign-search")).into_element());
+        top.push(ui::SearchField::new(query, common::t("pro-assign-search")).into_element());
         let retry_core = core;
         let retry_slot = slot;
         if let Some(status) = remote_status(&clients.read(), now, move || {
@@ -445,50 +440,48 @@ impl Component for AssignPane {
             .collect();
         let count = usable.len();
         let outcome_slot = outcome_slot;
-        children.push(
-            ui::Button::primary(if count == 0 {
-                common::t("pro-assign-send-none")
-            } else {
-                t!("pro-assign-send", count = count as i64)
-            })
-            .size(ui::ButtonSize::Large)
-            .expanded()
-            .enabled(count > 0 && routine.is_some() && !dirty)
-            .loading(matches!(*progress.read(), Action::Running))
-            .on_press(move || {
-                let Some(routine) = routine else {
-                    return;
-                };
-                let clients = usable.clone();
-                let names = names.clone();
-                let how = *delivery.peek();
-                let day = *start.peek();
-                let sent_slot = sent_slot.clone();
-                let outcome = outcome_slot.clone();
-                assign.haptic(Haptic::Selection);
-                assign.core().perform(&action, move |app| {
-                    let answers = app.pro().assign_routine(routine, &clients, how, day)?;
-                    let missed: Vec<String> = answers
-                        .iter()
-                        .filter(|(_, answer)| answer.is_err())
-                        .filter_map(|(client, _)| {
-                            names
-                                .iter()
-                                .find(|(id, _)| id == client)
-                                .map(|(_, name)| name.clone())
-                        })
-                        .collect();
-                    outcome.set(Some((answers.len() - missed.len(), missed)));
-                    app.pro().load_sent(&sent_slot);
-                    Ok(())
-                });
-                picked.write().clear();
-            })
-            .into_element(),
-        );
+        let mut footer = rect().width(Size::fill()).spacing(ui::Space::MD);
+        let deliver = ui::Button::primary(if count == 0 {
+            common::t("pro-assign-send-none")
+        } else {
+            t!("pro-assign-send", count = count as i64)
+        })
+        .size(ui::ButtonSize::Large)
+        .expanded()
+        .enabled(count > 0 && routine.is_some() && !dirty)
+        .loading(matches!(*progress.read(), Action::Running))
+        .on_press(move || {
+            let Some(routine) = routine else {
+                return;
+            };
+            let clients = usable.clone();
+            let names = names.clone();
+            let how = *delivery.peek();
+            let day = *start.peek();
+            let sent_slot = sent_slot.clone();
+            let outcome = outcome_slot.clone();
+            assign.haptic(Haptic::Selection);
+            assign.core().perform(&action, move |app| {
+                let answers = app.pro().assign_routine(routine, &clients, how, day)?;
+                let missed: Vec<String> = answers
+                    .iter()
+                    .filter(|(_, answer)| answer.is_err())
+                    .filter_map(|(client, _)| {
+                        names
+                            .iter()
+                            .find(|(id, _)| id == client)
+                            .map(|(_, name)| name.clone())
+                    })
+                    .collect();
+                outcome.set(Some((answers.len() - missed.len(), missed)));
+                app.pro().load_sent(&sent_slot);
+                Ok(())
+            });
+            picked.write().clear();
+        });
         if let Some((sent_to, missed)) = outcome.read().clone() {
             if sent_to > 0 {
-                children.push(
+                footer = footer.child(
                     ui::Banner::new(
                         ui::Signal::Positive,
                         IconName::Check,
@@ -498,7 +491,7 @@ impl Component for AssignPane {
                 );
             }
             if !missed.is_empty() {
-                children.push(
+                footer = footer.child(
                     ui::Banner::new(
                         ui::Signal::Excess,
                         IconName::Alert,
@@ -508,11 +501,11 @@ impl Component for AssignPane {
                 );
             }
         }
-        children.extend(action_error(&progress.read()));
-        rect()
-            .width(Size::fill())
-            .spacing(ui::Space::MD)
-            .children(children)
-            .into_element()
+        footer = footer
+            .children(action_error(&progress.read()))
+            .child(deliver);
+        common::page_with(common::PAGE_WIDTH, top, children)
+            .bottom(footer)
+            .in_pane(ui::Space::LG)
     }
 }

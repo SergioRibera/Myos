@@ -14,7 +14,7 @@ use myos_core::nutrition::{
 };
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page};
+use super::common::{self, failed, nav_bar, page_with};
 use super::diet::{day_kind_name, plan_owner_line, slot_name};
 use crate::context::{use_data, use_nav, use_shell};
 use crate::nav::Route;
@@ -360,7 +360,8 @@ impl Component for NutritionPlanScreen {
                 )
             })
             .into_element();
-        let mut children = vec![bar];
+        let mut top = vec![bar];
+        let mut children = Vec::new();
         match &read {
             Read::Ready(view) if view.schedule.is_some() => {
                 let schedule = view.schedule.unwrap_or_default();
@@ -390,7 +391,7 @@ impl Component for NutritionPlanScreen {
                     today
                 };
                 children.push(author_card(view, units));
-                children.push(week_pills(view, &pills, units, selected, chosen));
+                top.push(week_pills(view, &pills, units, selected, chosen));
                 if let Some(pill) = pills.get(selected) {
                     match pill.day.and_then(|day| view.days.get(day)) {
                         Some(day) => children.push(weekday_section(
@@ -425,7 +426,7 @@ impl Component for NutritionPlanScreen {
                 };
                 children.push(author_card(view, units));
                 if view.days.len() > 1 {
-                    children.push(day_pills(view, units, selected, chosen));
+                    top.push(day_pills(view, units, selected, chosen));
                 }
                 if let Some(day) = view.days.get(selected) {
                     children.push(day_section(day, selected == today, units));
@@ -444,7 +445,7 @@ impl Component for NutritionPlanScreen {
             Read::Empty(_) => children.push(empty(nav)),
             Read::Failed(error) => children.push(failed(error, None)),
         }
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children)
     }
 }
 
@@ -978,7 +979,7 @@ impl Component for PlanEditor {
                 form.adding = None;
             })
         });
-        let mut children = vec![
+        let mut top = vec![
             nav_bar(common::t(if current.plan.is_some() {
                 "diet-plan-edit"
             } else {
@@ -990,10 +991,9 @@ impl Component for PlanEditor {
                     .on_press(save),
             )
             .into_element(),
-            name_field.into_element(),
-            split.into_element(),
         ];
-        children.extend(day_switch.map(IntoElement::into_element));
+        top.extend(day_switch.map(IntoElement::into_element));
+        let mut children = vec![name_field.into_element(), split.into_element()];
         children.push(week_form(&current, form));
         if let Some(day) = current.days.get(day_index) {
             children.push(targets_form(day, day_index, current.tried, form));
@@ -1067,7 +1067,7 @@ impl Component for PlanEditor {
                 );
             }
         }
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children)
     }
 }
 

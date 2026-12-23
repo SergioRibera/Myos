@@ -9,7 +9,7 @@ use myos_core::muscle::Muscle;
 use myos_core::plan::{Response, SuggestionKind};
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, map_state, nav_bar, page, page_of};
+use super::common::{self, failed, map_state, nav_bar, page_with};
 use super::suggestion;
 use crate::context::{use_data, use_nav, use_shell};
 use crate::nav::{LibraryPurpose, Route, Sheet};
@@ -458,7 +458,11 @@ impl Component for DeskGroups {
 /// the legend (and the hovered muscle's popover) beside what is missing,
 /// then the weekly push / pull / legs sets with the ranges, and the latest
 /// sessions.
-fn desktop(view: &MapView, controls: Element, mut hovered: State<Option<Muscle>>) -> Vec<Element> {
+fn desktop(
+    view: &MapView,
+    controls: Element,
+    mut hovered: State<Option<Muscle>>,
+) -> (Element, Vec<Element>) {
     let mut nav = use_nav();
     let judged = view.week_complete || view.weeks > 1;
     let state = map_state(&view.muscles, judged);
@@ -481,21 +485,21 @@ fn desktop(view: &MapView, controls: Element, mut hovered: State<Option<Muscle>>
         .and_then(|muscle| view.muscles.iter().find(|load| load.muscle == muscle))
         .map(|load| hover_card(load, judged));
     let rows = range_rows(view);
-    vec![
-        rect()
-            .width(Size::fill())
-            .horizontal()
-            .content(Content::flex())
-            .cross_align(Alignment::Center)
-            .spacing(ui::Space::LG)
-            .child(
-                rect().width(Size::flex(1.)).child(
-                    ui::LargeTitle::new(common::t("map-title"))
-                        .subtitle(crate::format::day_span(view.span.first(), view.span.last())),
-                ),
-            )
-            .child(controls)
-            .into_element(),
+    let header = rect()
+        .width(Size::fill())
+        .horizontal()
+        .content(Content::flex())
+        .cross_align(Alignment::Center)
+        .spacing(ui::Space::LG)
+        .child(
+            rect().width(Size::flex(1.)).child(
+                ui::LargeTitle::new(common::t("map-title"))
+                    .subtitle(crate::format::day_span(view.span.first(), view.span.last())),
+            ),
+        )
+        .child(controls)
+        .into_element();
+    let body = vec![
         rect()
             .width(Size::fill())
             .horizontal()
@@ -555,7 +559,8 @@ fn desktop(view: &MapView, controls: Element, mut hovered: State<Option<Muscle>>
             )
             .child(rect().width(Size::flex(1.)).child(DeskSessions))
             .into_element(),
-    ]
+    ];
+    (header, body)
 }
 
 impl Component for MapScreen {
@@ -572,7 +577,7 @@ impl Component for MapScreen {
             shell.core().training().map(*weeks.read())
         });
         let class = ui::use_width_class();
-        let mut children = vec![
+        let top = vec![
             ui::LargeTitle::new(common::t("map-title")).into_element(),
             ui::SegmentedControl::new(
                 vec![
@@ -585,6 +590,7 @@ impl Component for MapScreen {
             .on_select(move |index: usize| period.set(index))
             .into_element(),
         ];
+        let mut children = Vec::new();
         match &*map.read() {
             Read::Ready(view) if class == ui::WidthClass::Expanded => {
                 let controls = rect()
@@ -611,7 +617,8 @@ impl Component for MapScreen {
                             .on_press(move || nav.write().open(Sheet::Register)),
                     )
                     .into_element();
-                return page_of(common::GRID_WIDTH, desktop(view, controls, hovered));
+                let (header, body) = desktop(view, controls, hovered);
+                return page_with(common::GRID_WIDTH, vec![header], body);
             }
             Read::Ready(view) => {
                 let state = map_state(&view.muscles, view.week_complete || view.weeks > 1);
@@ -759,7 +766,7 @@ impl Component for MapScreen {
             }
             Read::Failed(error) => children.push(failed(error, None)),
         }
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children)
     }
 }
 
@@ -847,7 +854,7 @@ impl Component for Missing {
             Read::Ready(cards) => cards.len(),
             Read::Empty(_) | Read::Failed(_) => 0,
         };
-        let mut children = vec![
+        let top = vec![
             nav_bar(common::t("missing-title")).into_element(),
             ui::SegmentedControl::new(
                 vec![
@@ -859,6 +866,7 @@ impl Component for Missing {
             .on_select(move |index: usize| tab.set(index))
             .into_element(),
         ];
+        let mut children = Vec::new();
         if tab() == 1 {
             match &*answered.read() {
                 Read::Ready(cards) => {
@@ -908,7 +916,7 @@ impl Component for Missing {
                 ),
                 Read::Failed(error) => children.push(failed(error, None)),
             }
-            return page(children);
+            return page_with(common::PAGE_WIDTH, top, children).showing(tab());
         }
         match &*suggestions.read() {
             Read::Ready(cards) if !cards.is_empty() => {
@@ -979,6 +987,6 @@ impl Component for Missing {
                 )
                 .into_element(),
         );
-        page(children)
+        page_with(common::PAGE_WIDTH, top, children).showing(tab())
     }
 }

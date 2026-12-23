@@ -525,7 +525,7 @@ fn press(test: &mut TestingRunner, label: &str) {
             .first()
             .map(freya_testing::TestingNode::center);
         match center {
-            Some(at) if at.y > 700. => test.scroll_at((at.x, 400.), (0., -150.)),
+            Some(at) if at.y > 600. => test.scroll_at((at.x, 560.), (0., -150.)),
             _ => break,
         }
         settle(test);

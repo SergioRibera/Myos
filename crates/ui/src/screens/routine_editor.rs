@@ -102,30 +102,26 @@ impl Component for RoutinesDesk {
                 .expanded()
                 .corner_radius(24.)
                 .background(palette.surface)
-                .child(
-                    ui::ScrollArea::new().child(
-                        ui::OnSurface::new()
-                            .width(Size::fill())
-                            .padding(ui::Space::LG)
-                            .spacing(ui::Space::LG)
-                            .child(child),
-                    ),
-                )
+                .child(ui::OnSurface::new().expanded().child(child))
                 .into_element()
         };
         let detail = if has_draft {
             EditorBody { embedded: true }.into_element()
         } else {
-            ui::EmptyState::new(
-                common::t("routines-pick-title"),
-                common::t("routines-pick-body"),
-            )
-            .art(ui::EmptyArt::Icon(IconName::Dumbbell))
-            .into_element()
+            ui::PageFrame::new()
+                .in_pane(ui::Space::LG)
+                .child(
+                    ui::EmptyState::new(
+                        common::t("routines-pick-title"),
+                        common::t("routines-pick-body"),
+                    )
+                    .art(ui::EmptyArt::Icon(IconName::Dumbbell)),
+                )
+                .into_element()
         };
         let aside = || {
             panel(match mode {
-                DeskMode::Personal => ExerciseAside.into_element(),
+                DeskMode::Personal => ExerciseAside { tabs: None }.into_element(),
                 DeskMode::Panel { assign_to } => {
                     super::pro::routines::DeskAside { assign_to }.into_element()
                 }
@@ -205,20 +201,22 @@ impl Component for RoutineEditor {
             match draft_for(&shell, routine) {
                 Some(draft) => nav.write().adopt(draft),
                 None => {
-                    return common::page(vec![
-                        nav_bar(common::t("routine-edit-title")).into_element(),
-                        common::failed(
+                    return common::page_with(
+                        common::PAGE_WIDTH,
+                        vec![nav_bar(common::t("routine-edit-title")).into_element()],
+                        vec![common::failed(
                             &myos_app::UserError {
                                 id: myos_app::ErrorId::NotFound,
                                 params: Vec::new(),
                             },
                             None,
-                        ),
-                    ]);
+                        )],
+                    )
+                    .into_element();
                 }
             }
         }
-        common::page(vec![EditorBody { embedded: false }.into_element()])
+        EditorBody { embedded: false }.into_element()
     }
 }
 
@@ -323,7 +321,7 @@ impl Component for EditorBody {
             .routine
             .map_or_else(|| "new".to_owned(), |id| id.uuid().to_string());
         rect()
-            .width(Size::fill())
+            .expanded()
             .key(key)
             .child(EditorContent {
                 embedded,
@@ -406,6 +404,7 @@ impl Component for EditorContent {
             RoutineProblem::NameTooLong => Some(common::t("routine-name-long")),
             _ => None,
         });
+        let mut top: Vec<Element> = Vec::new();
         let mut children: Vec<Element> = Vec::new();
         if embedded {
             // DB2: the name is the title, renamed in place; "Compartir"
@@ -416,7 +415,7 @@ impl Component for EditorContent {
                     .size(ui::ButtonSize::Medium)
                     .on_press(move || nav.write().push(Route::RoutineShare(id)))
             });
-            children.push(
+            top.push(
                 rect()
                     .width(Size::fill())
                     .horizontal()
@@ -439,7 +438,7 @@ impl Component for EditorContent {
                 ui::IconButton::new(IconName::Share, common::t("routine-action-share"))
                     .on_press(move || nav.write().push(Route::RoutineShare(id)))
             });
-            children.push(
+            top.push(
                 nav_bar(common::t(if draft.routine.is_some() {
                     "routine-edit-title"
                 } else {
@@ -508,7 +507,7 @@ impl Component for EditorContent {
                 })
                 .into_element(),
         );
-        children.push(
+        top.push(
             ScrollView::new()
                 .direction(Direction::Horizontal)
                 .width(Size::fill())
@@ -523,9 +522,14 @@ impl Component for EditorContent {
             children.push(progression_card(&day, units()));
             children.push(impact_card(&day, day_index, &heads));
         }
+        let frame = common::page_with(common::PAGE_WIDTH, top, children).showing(day_index);
+        let frame = if embedded {
+            frame.in_pane(ui::Space::LG)
+        } else {
+            frame
+        };
         rect()
-            .width(Size::fill())
-            .spacing(ui::Space::LG)
+            .expanded()
             .on_capture_global_pointer_move(move |e: Event<PointerEventData>| {
                 let current = *drag.peek();
                 if let Some((block, start, _)) = current {
@@ -543,7 +547,7 @@ impl Component for EditorContent {
                     day.move_block(block, to);
                 }
             })
-            .children(children)
+            .child(frame)
             .into_element()
     }
 }
@@ -1619,7 +1623,10 @@ impl Component for DaySheet {
 
 /// DB2's third pane: exercises to add to the day open in the editor.
 #[derive(Clone, PartialEq)]
-pub(super) struct ExerciseAside;
+pub(super) struct ExerciseAside {
+    /// What switches the pane to something else, above the title.
+    pub(super) tabs: Option<Element>,
+}
 
 impl Component for ExerciseAside {
     fn render(&self) -> impl IntoElement {
@@ -1638,7 +1645,8 @@ impl Component for ExerciseAside {
             })
         });
         let editing = nav.read().editor().is_some();
-        let mut children = vec![
+        let mut top: Vec<Element> = self.tabs.clone().into_iter().collect();
+        top.extend([
             ui::Text::new(common::t("routine-exercises"))
                 .role(ui::TextRole::Title2)
                 .into_element(),
@@ -1651,7 +1659,8 @@ impl Component for ExerciseAside {
                 })
                 .on_press(move || mine.toggle())
                 .into_element(),
-        ];
+        ]);
+        let mut children = Vec::new();
         if !editing {
             children.push(
                 ui::Text::new(common::t("routine-exercises-pick"))
@@ -1698,11 +1707,9 @@ impl Component for ExerciseAside {
             ),
             myos_app::Screen::Failed(error) => children.push(common::failed(error, None)),
         }
-        rect()
-            .width(Size::fill())
-            .spacing(ui::Space::MD)
-            .children(children)
-            .into_element()
+        common::page_with(common::PAGE_WIDTH, top, children)
+            .in_pane(ui::Space::LG)
+            .showing((query.read().clone(), mine()))
     }
 }
 
