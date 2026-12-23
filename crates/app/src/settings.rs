@@ -176,6 +176,38 @@ impl PanelDensity {
     }
 }
 
+/// Which side of the app the window shows.
+///
+/// The user's own training or the professional panel: a setting of this
+/// device (a trainer may keep the panel on the gym's computer and their
+/// training on the phone).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PanelMode {
+    /// "Mi entrenamiento" (the default).
+    #[default]
+    Personal,
+    /// The professional panel (D2–D5, DP1–DP6).
+    Professional,
+}
+
+impl PanelMode {
+    /// Device setting holding the mode.
+    const KEY: &str = "panel-mode";
+
+    const fn code(self) -> &'static str {
+        match self {
+            Self::Personal => "personal",
+            Self::Professional => "professional",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<Self> {
+        [Self::Personal, Self::Professional]
+            .into_iter()
+            .find(|mode| mode.code() == code)
+    }
+}
+
 /// One muscle's weekly range on the ranges screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RangeRow {
@@ -558,6 +590,27 @@ impl<B: Backend> Settings<B> {
             .platform
             .settings
             .set(PanelDensity::KEY, density.code())?;
+        self.core.db.touched();
+        Ok(())
+    }
+
+    /// The side of the app this device shows.
+    pub fn panel_mode(&self) -> Result<PanelMode, AppError> {
+        Ok(self
+            .core
+            .platform
+            .settings
+            .get(PanelMode::KEY)?
+            .and_then(|code| PanelMode::from_code(&code))
+            .unwrap_or_default())
+    }
+
+    /// Show the professional panel or the user's own training.
+    pub fn set_panel_mode(&self, mode: PanelMode) -> Result<(), AppError> {
+        self.core
+            .platform
+            .settings
+            .set(PanelMode::KEY, mode.code())?;
         self.core.db.touched();
         Ok(())
     }

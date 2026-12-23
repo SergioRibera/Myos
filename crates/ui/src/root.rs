@@ -192,6 +192,16 @@ impl Component for Main {
             None => screens::tab_root(tab),
         };
         let sheet = current.sheet().map(screens::sheet);
+        let mode =
+            crate::context::use_data(|core| core.settings().panel_mode().unwrap_or_default());
+        if mode() == myos_app::settings::PanelMode::Professional
+            && !top.as_ref().is_some_and(Route::immersive)
+        {
+            return ui::Screen::new()
+                .child(screens::pro::ProPanel)
+                .maybe_child(sheet)
+                .into_element();
+        }
         if top.as_ref().is_some_and(Route::immersive) {
             return ui::Screen::new()
                 .child(ui::ToastHost::default().child(screen))
@@ -275,7 +285,15 @@ impl Component for Main {
                         nav.write().open(Sheet::Register);
                     })
                     .context(crate::CATALOG.text("nav-context"))
-                    .footer(SyncFooter),
+                    .footer(
+                        rect()
+                            .width(Size::fill())
+                            .spacing(ui::Space::SM)
+                            .child(SyncFooter)
+                            .child(screens::pro::ModeSwitch(
+                                myos_app::settings::PanelMode::Professional,
+                            )),
+                    ),
             )
             .maybe_child(sheet)
             .into_element()

@@ -189,6 +189,17 @@ impl<B: Backend> Pro<B> {
         }
     }
 
+    /// Fetch the caller's professional profile into `slot` (`None` before
+    /// becoming one).
+    pub fn load_profile(&self, slot: &Observable<Remote<Option<ProfessionalProfile>>>) {
+        self.core.fetch(slot, |core| {
+            Self {
+                core: Arc::clone(core),
+            }
+            .profile()
+        });
+    }
+
     /// Become a professional, or edit the profile.
     pub fn set_profile(
         &self,

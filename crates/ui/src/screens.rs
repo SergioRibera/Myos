@@ -21,6 +21,7 @@ pub mod nutrition_plan;
 pub mod onboarding;
 pub mod plan;
 pub mod plan_event;
+pub mod pro;
 pub mod professionals;
 pub mod progress;
 pub mod projection;
