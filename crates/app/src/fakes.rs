@@ -583,6 +583,9 @@ impl Backend for FakeBackend {
             return Err(server_error(401, Some(ErrorCode::InvalidToken)));
         }
         let link = LinkInfo {
+            archived: false,
+            client_name: None,
+            requests: Vec::new(),
             id: Uuid::now_v7(),
             client_id: state.user,
             professional_id: Uuid::from_u128(77),

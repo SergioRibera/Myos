@@ -119,6 +119,64 @@ pub struct AcceptLink {
     pub grants: Vec<GrantRequest>,
     /// Version of the consent terms the client accepted.
     pub terms_version: u32,
+    /// How the professional sees the client ("Sofía Acosta").
+    #[serde(default)]
+    pub client_name: Option<String>,
+}
+
+/// Longest client name on a link.
+pub const CLIENT_NAME_MAX: usize = 80;
+
+/// `PUT /v1/links/{id}/name`: how the professional sees the client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetClientName {
+    /// The name.
+    pub client_name: String,
+}
+
+impl SetClientName {
+    /// Check the limits.
+    pub fn validate(&self) -> Result<(), ErrorCode> {
+        check(crate::common::valid_text(
+            &self.client_name,
+            CLIENT_NAME_MAX,
+        ))
+    }
+}
+
+/// `POST /v1/pro/clients/{client}/requests`: ask a client for one more
+/// category. Once declined, the same category is not asked again on that
+/// link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequestAccess {
+    /// Category asked for.
+    pub category: GrantCategory,
+    /// Its level, for the cycle.
+    pub cycle_level: Option<CycleLevel>,
+}
+
+impl RequestAccess {
+    /// Check the shape.
+    pub fn validate(&self) -> Result<(), ErrorCode> {
+        check((self.category == GrantCategory::Cycle) == self.cycle_level.is_some())
+    }
+}
+
+/// A professional's request for one more category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessRequest {
+    /// Id.
+    pub id: Uuid,
+    /// The link.
+    pub link_id: Uuid,
+    /// Category asked for.
+    pub category: GrantCategory,
+    /// Its level, for the cycle.
+    pub cycle_level: Option<CycleLevel>,
+    /// Asked at.
+    pub created_at_ms: i64,
+    /// Answered: `Some(true)` shared, `Some(false)` declined.
+    pub answer: Option<bool>,
 }
 
 impl AcceptLink {
@@ -127,7 +185,14 @@ impl AcceptLink {
         let mut categories: Vec<_> = self.grants.iter().map(|grant| grant.category).collect();
         categories.sort_unstable();
         categories.dedup();
-        check(categories.len() == self.grants.len() && self.terms_version > 0)?;
+        check(
+            categories.len() == self.grants.len()
+                && self.terms_version > 0
+                && self
+                    .client_name
+                    .as_deref()
+                    .is_none_or(|name| crate::common::valid_text(name, CLIENT_NAME_MAX)),
+        )?;
         self.grants.iter().try_for_each(GrantRequest::validate)
     }
 }
@@ -188,6 +253,15 @@ pub struct LinkInfo {
     pub ended_at_ms: Option<i64>,
     /// Grants of the link, live and past.
     pub grants: Vec<GrantInfo>,
+    /// How the professional sees the client.
+    #[serde(default)]
+    pub client_name: Option<String>,
+    /// Requests for more categories.
+    #[serde(default)]
+    pub requests: Vec<AccessRequest>,
+    /// The professional put the ended link away.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 /// What a consent event records.
@@ -288,6 +362,10 @@ pub struct ClientEntry {
     pub link: LinkInfo,
     /// What the client publishes, filtered by the live grants.
     pub summary: Option<crate::summary::ClientSummary>,
+    /// Colleagues of the caller's organizations linked to the same client
+    /// ("Plan: Martina + Ana (nutri)").
+    #[serde(default)]
+    pub team: Vec<crate::orgs::Colleague>,
 }
 
 #[cfg(test)]
@@ -314,6 +392,7 @@ mod tests {
                 .is_ok()
         );
         let twice = AcceptLink {
+            client_name: None,
             token: crate::common::Secret("t".into()),
             grants: vec![
                 grant(GrantCategory::Body, None),

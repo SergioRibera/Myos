@@ -377,7 +377,7 @@ impl Store {
         followed_version: RoutineVersionId,
         content: &RoutineContent,
     ) -> Result<RoutineId, Error> {
-        self.receive(name, follow, followed_version, content, None)
+        self.receive(name, follow, followed_version, content, None, None)
     }
 
     /// Store a routine a professional sent: like [`Store::receive_routine`]
@@ -402,7 +402,76 @@ impl Store {
             delivery,
             content,
             Some((professional, owner_name)),
+            None,
         )
+    }
+
+    /// Receive a professional's routine sent with "follow my changes":
+    /// the first delivery of `upstream` (the professional's routine) adds
+    /// a `Follow` routine, later ones become its next versions.
+    pub fn receive_followed_routine(
+        &mut self,
+        name: &str,
+        professional: Uuid,
+        professional_name: Option<&str>,
+        delivery: RoutineVersionId,
+        upstream: Uuid,
+        content: &RoutineContent,
+    ) -> Result<RoutineId, Error> {
+        let existing: Option<[u8; 16]> = self
+            .conn()
+            .query_row(
+                "SELECT id FROM routine
+                 WHERE upstream_id = ?1 AND owner_user_id = ?2 AND follow_mode = ?3
+                   AND deleted_at IS NULL",
+                params![
+                    upstream.as_bytes().as_slice(),
+                    professional.as_bytes().as_slice(),
+                    FollowMode::Follow.code()
+                ],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(id) = existing {
+            let routine = Id::from(Uuid::from_bytes(id));
+            self.follow_routine_version(routine, delivery, content)?;
+            return Ok(routine);
+        }
+        let owner_name = professional_name
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.chars().count() <= MAX_NAME);
+        self.receive(
+            name,
+            FollowMode::Follow,
+            delivery,
+            content,
+            Some((professional, owner_name)),
+            Some(upstream),
+        )
+    }
+
+    /// The live routine following `upstream` of `professional`, if one
+    /// was received.
+    pub fn followed_routine_of(
+        &self,
+        professional: Uuid,
+        upstream: Uuid,
+    ) -> Result<Option<RoutineId>, Error> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT id FROM routine
+                 WHERE upstream_id = ?1 AND owner_user_id = ?2 AND follow_mode = ?3
+                   AND deleted_at IS NULL",
+                params![
+                    upstream.as_bytes().as_slice(),
+                    professional.as_bytes().as_slice(),
+                    FollowMode::Follow.code()
+                ],
+                |row| row.get::<_, [u8; 16]>(0),
+            )
+            .optional()?
+            .map(|id| Id::from(Uuid::from_bytes(id))))
     }
 
     fn receive(
@@ -412,13 +481,21 @@ impl Store {
         followed_version: RoutineVersionId,
         content: &RoutineContent,
         owner: Option<(Uuid, Option<&str>)>,
+        upstream: Option<Uuid>,
     ) -> Result<RoutineId, Error> {
         check_name(name)?;
         check_content(content)?;
         let bytes = encode_routine(content)?;
         let followed = followed_version.uuid();
         let id = self.write(|tx, stamp| {
-            let id = insert_routine(tx, name, follow, None, &bytes, stamp)?;
+            let id = insert_routine(
+                tx,
+                name,
+                follow,
+                upstream.map(|upstream| (upstream, None)),
+                &bytes,
+                stamp,
+            )?;
             tx.execute(
                 "UPDATE routine SET followed_version_id = ?2, owner_user_id = ?3, owner_name = ?4
                  WHERE id = ?1",

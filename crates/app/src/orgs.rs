@@ -164,6 +164,7 @@ impl<B: Backend> Orgs<B> {
     /// Add a site.
     pub fn add_site(&self, org: Uuid, name: &str) -> Result<Site, AppError> {
         let request = CreateSite {
+            address: None,
             name: valid_name(name)?,
         };
         self.core

@@ -2,8 +2,9 @@
 
 use myos_api::ErrorCode;
 use myos_api::orgs::{
-    CreateInvite, Entitlements, InviteCreated, InviteInfo, Member, OrgMetrics, OrgRole,
-    Organization, ProfessionalKind, ProfessionalProfile, Site, UpdateMember,
+    Cohort, CreateInvite, Entitlements, InviteCreated, InviteInfo, KindShare, Member, OrgDashboard,
+    OrgMetrics, OrgRole, Organization, ProfessionalKind, ProfessionalProfile, Site, SiteCount,
+    TrainerRow, UpdateMember,
 };
 use tokio_postgres::Transaction;
 use uuid::Uuid;
@@ -200,6 +201,7 @@ impl Db {
         user: Uuid,
         org: Uuid,
         name: &str,
+        address: Option<&str>,
     ) -> Result<Site, DbError> {
         let mut client = self.client().await?;
         let tx = client.transaction().await?;
@@ -209,14 +211,15 @@ impl Db {
         }
         let id = Uuid::now_v7();
         tx.execute(
-            "INSERT INTO org_site (id, org_id, name) VALUES ($1, $2, $3)",
-            &[&id, &org, &name],
+            "INSERT INTO org_site (id, org_id, name, address) VALUES ($1, $2, $3, $4)",
+            &[&id, &org, &name, &address],
         )
         .await?;
         tx.commit().await?;
         Ok(Site {
             id,
             name: name.to_owned(),
+            address: address.map(str::to_owned),
         })
     }
 
@@ -228,7 +231,7 @@ impl Db {
         role(&tx, org).await?;
         let sites = tx
             .query(
-                "SELECT id, name FROM org_site WHERE org_id = $1 AND deleted_at IS NULL
+                "SELECT id, name, address FROM org_site WHERE org_id = $1 AND deleted_at IS NULL
                  ORDER BY created_at",
                 &[&org],
             )
@@ -237,6 +240,7 @@ impl Db {
             .map(|row| Site {
                 id: row.get(0),
                 name: row.get(1),
+                address: row.get(2),
             })
             .collect();
         tx.commit().await?;
@@ -468,6 +472,76 @@ impl Db {
             active_30d: count(row.get(3)),
             mean_adherence_bp: optional(row.get(4)),
             retention_bp: optional(row.get(5)),
+        })
+    }
+
+    /// DP5's dashboard of an organization, or of one site (owners and
+    /// admins; counts and rates only).
+    pub(crate) async fn org_dashboard(
+        &self,
+        user: Uuid,
+        org: Uuid,
+        site: Option<Uuid>,
+    ) -> Result<OrgDashboard, DbError> {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            user_id: Uuid,
+            display_name: Option<String>,
+            kind: Option<i16>,
+            site_id: Option<Uuid>,
+            clients: u32,
+            adherence_bp: Option<u32>,
+            alerts: u32,
+            deliveries_30d: u32,
+        }
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            active_clients: u32,
+            active_clients_before: u32,
+            retention_bp: Option<u32>,
+            retention_before_bp: Option<u32>,
+            adherence_bp: Option<u32>,
+            adherence_before_bp: Option<u32>,
+            at_risk: u32,
+            cohorts: Vec<Cohort>,
+            kinds: Vec<KindShare>,
+            trainers: Vec<Row>,
+            sites: Vec<SiteCount>,
+        }
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        let text: String = tx
+            .query_one("SELECT org_dashboard($1, $2)::text", &[&org, &site])
+            .await?
+            .get(0);
+        tx.commit().await?;
+        let raw: Raw = serde_json::from_str(&text).map_err(|_| DbError::Corrupt)?;
+        Ok(OrgDashboard {
+            active_clients: raw.active_clients,
+            active_clients_before: raw.active_clients_before,
+            retention_bp: raw.retention_bp,
+            retention_before_bp: raw.retention_before_bp,
+            adherence_bp: raw.adherence_bp,
+            adherence_before_bp: raw.adherence_before_bp,
+            at_risk: raw.at_risk,
+            cohorts: raw.cohorts,
+            kinds: raw.kinds,
+            trainers: raw
+                .trainers
+                .into_iter()
+                .map(|row| TrainerRow {
+                    user_id: row.user_id,
+                    display_name: row.display_name,
+                    kind: row.kind.and_then(ProfessionalKind::from_code),
+                    site_id: row.site_id,
+                    clients: row.clients,
+                    adherence_bp: row.adherence_bp,
+                    alerts: row.alerts,
+                    deliveries_30d: row.deliveries_30d,
+                })
+                .collect(),
+            sites: raw.sites,
         })
     }
 }

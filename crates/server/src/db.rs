@@ -43,6 +43,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_identity.sql"),
     include_str!("../migrations/0005_professional.sql"),
     include_str!("../migrations/0006_strava.sql"),
+    include_str!("../migrations/0007_pro_panel.sql"),
 ];
 
 /// Largest payload of one row.

@@ -810,6 +810,67 @@ impl ApiClient {
         )
     }
 
+    /// The professional puts a client's ended link away.
+    pub fn archive_client(&self, client: Uuid) -> Result<(), ApiError> {
+        self.empty(
+            &Method::Post,
+            &format!("/v1/pro/clients/{client}/archive"),
+            None::<&()>,
+            true,
+        )
+    }
+
+    /// The professional asks a client for one more category (once).
+    pub fn request_access(
+        &self,
+        client: Uuid,
+        request: &myos_api::links::RequestAccess,
+    ) -> Result<Uuid, ApiError> {
+        self.json(
+            &Method::Post,
+            &format!("/v1/pro/clients/{client}/requests"),
+            Some(request),
+            true,
+        )
+    }
+
+    /// The client answers a request for more data.
+    pub fn answer_request(&self, request: Uuid, accepted: bool) -> Result<(), ApiError> {
+        self.empty(
+            &Method::Post,
+            &format!("/v1/requests/{request}"),
+            Some(&serde_json::json!({ "accepted": accepted })),
+            true,
+        )
+    }
+
+    /// The client names themselves on a link.
+    pub fn set_client_name(
+        &self,
+        link: Uuid,
+        name: &myos_api::links::SetClientName,
+    ) -> Result<(), ApiError> {
+        self.empty(
+            &Method::Put,
+            &format!("/v1/links/{link}/name"),
+            Some(name),
+            true,
+        )
+    }
+
+    /// DP5's dashboard of an organization or one site.
+    pub fn org_dashboard(
+        &self,
+        org: Uuid,
+        site: Option<Uuid>,
+    ) -> Result<myos_api::orgs::OrgDashboard, ApiError> {
+        let path = site.map_or_else(
+            || format!("/v1/orgs/{org}/dashboard"),
+            |site| format!("/v1/orgs/{org}/dashboard?site={site}"),
+        );
+        self.json(&Method::Get, &path, None::<&()>, true)
+    }
+
     /// Activities read from Strava after `after`.
     pub fn strava_activities(
         &self,

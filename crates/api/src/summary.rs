@@ -74,6 +74,19 @@ pub struct Alert {
     pub value: i64,
 }
 
+/// One muscle of the week's body map in a summary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapCell {
+    /// `myos_core::muscle::Muscle` code.
+    pub muscle: u16,
+    /// 0 untrained, 1 under half the minimum, 2 under the minimum,
+    /// 3 within the range, 4 above it.
+    pub level: u8,
+}
+
+/// Most map cells in a summary.
+pub const MAP_MAX: usize = 32;
+
 /// `PUT /v1/summary`: the device's current summary (replaces the last).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublishSummary {
@@ -83,6 +96,20 @@ pub struct PublishSummary {
     pub week_adherence_bp: Option<u32>,
     /// Active alerts.
     pub alerts: Vec<Alert>,
+    /// `myos_core::profile::Goal` code in force (training grant).
+    #[serde(default)]
+    pub goal: Option<u16>,
+    /// Routine adherence of the last four ISO weeks, oldest first (the
+    /// current one last), basis points; `None` for a week without a
+    /// followed routine.
+    #[serde(default)]
+    pub adherence_weeks: Vec<Option<u32>>,
+    /// This week's body map.
+    #[serde(default)]
+    pub map: Vec<MapCell>,
+    /// Kinds trained (`myos_core::exercise::Modality` codes).
+    #[serde(default)]
+    pub kinds: Vec<u16>,
 }
 
 impl PublishSummary {
@@ -97,7 +124,16 @@ impl PublishSummary {
                 && self
                     .last_session_day
                     .is_none_or(|day| (0..=73_000).contains(&day))
-                && self.week_adherence_bp.is_none_or(|bp| bp <= 10_000),
+                && self.week_adherence_bp.is_none_or(|bp| bp <= 10_000)
+                && self.adherence_weeks.len() <= 4
+                && self
+                    .adherence_weeks
+                    .iter()
+                    .flatten()
+                    .all(|bp| *bp <= 10_000)
+                && self.map.len() <= MAP_MAX
+                && self.map.iter().all(|cell| cell.level <= 4)
+                && self.kinds.len() <= 8,
         )
     }
 }
@@ -116,6 +152,18 @@ pub struct ClientSummary {
     pub alerts: Vec<Alert>,
     /// Published at.
     pub updated_at_ms: i64,
+    /// Goal (training grant).
+    #[serde(default)]
+    pub goal: Option<u16>,
+    /// Four weeks of adherence (training grant).
+    #[serde(default)]
+    pub adherence_weeks: Vec<Option<u32>>,
+    /// This week's body map (training grant).
+    #[serde(default)]
+    pub map: Vec<MapCell>,
+    /// Kinds trained (training grant).
+    #[serde(default)]
+    pub kinds: Vec<u16>,
 }
 
 #[cfg(test)]
@@ -132,6 +180,10 @@ mod tests {
             value: 2,
         };
         let summary = |alerts, bp| PublishSummary {
+            goal: None,
+            adherence_weeks: Vec::new(),
+            map: Vec::new(),
+            kinds: Vec::new(),
             last_session_day: Some(20_000),
             week_adherence_bp: bp,
             alerts,

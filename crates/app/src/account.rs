@@ -228,6 +228,10 @@ impl<B: Backend> Account<B> {
             }
             alerts.truncate(myos_api::summary::ALERTS_MAX);
             Ok(PublishSummary {
+                goal: None,
+                adherence_weeks: Vec::new(),
+                map: Vec::new(),
+                kinds: Vec::new(),
                 last_session_day: last.and_then(day_number),
                 week_adherence_bp: adherence,
                 alerts,

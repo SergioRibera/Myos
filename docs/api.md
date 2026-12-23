@@ -147,6 +147,8 @@ erasing synced rows that do not come back (`myos_store` does this).
 | `POST /v1/deliveries/{id}/accept` | bearer (client) | — | `204` |
 | `POST /v1/deliveries/{id}/dismiss` | bearer (client) | — | `204` |
 | `POST /v1/deliveries/{id}/withdraw` | bearer (professional) | — | `204` |
+| `PUT /v1/links/{id}/name` | bearer (client) | `SetClientName` | `204`: how the professional sees the client (also `AcceptLink.client_name`) |
+| `POST /v1/requests/{id}` | bearer (client) | `{"accepted": bool}` | `204`: the answer to a professional's request for one more category (sharing it is the grant added with it) |
 
 Grants: one per category (training, body, diet, wellbeing, cycle); cycle
 needs a level (`limited`: the day's status only; `full`: every cycle
@@ -168,6 +170,20 @@ are the present and stay visible); `expires_at_ms` ends the grant.
 | `GET /v1/pro/clients/{client}/summary` | professional | — | `ClientSummary` (audited) |
 | `POST /v1/pro/clients/{client}/deliveries` | professional | `CreateDelivery` | `DeliveryInfo` |
 | `GET /v1/pro/alerts` | professional | — | `[ClientSummary]` with alerts (audited) |
+| `POST /v1/pro/clients/{client}/requests` | professional | `RequestAccess` | the request's id; `conflict` when the category is shared or was asked before on this link (a declined one is not asked again) |
+| `POST /v1/pro/clients/{client}/archive` | professional | — | `204`: the client's ended links leave the list |
+
+`GET /v1/pro/clients` also lists links that ended in the last 180 days
+until the professional archives them (no summary: D5's "dejó de
+compartir"), each with `client_name`, the requests made on it and `team`:
+colleagues of the caller's organizations with a live link to the same
+client (names and kinds). Summaries carry, under the training grant, the
+goal, four ISO weeks of routine adherence, the week's body map
+(`MapCell`: muscle and level) and the kinds trained. Deliveries may be a
+`report` (kind 5, JSON `myos_api::report::Report`), a routine may
+`follow` its source (`about_id` = the professional's routine: later
+versions reach the client on their own) and any delivery may wait until
+`deliver_at_ms` before the client sees it.
 
 Reads go through `SECURITY DEFINER` functions that check a live grant on a
 live link, skip tombstones and rows outside `data_from`, and log one
@@ -195,6 +211,7 @@ category (routine, periodization, comment: training; nutrition plan: diet).
 | `DELETE /v1/orgs/{org}/invites/{invite}` | owner, admin | — | `204` |
 | `POST /v1/orgs/invites/accept` | professional | `TokenRequest` | `Organization` |
 | `GET /v1/orgs/{org}/metrics` | owner, admin | — | `OrgMetrics` (counts only) |
+| `GET /v1/orgs/{org}/dashboard?site=<id>` | owner, admin | — | `OrgDashboard` (DP5): active clients now and 30 days ago, 90-day retention now and a month before, adherence this week and last, clients without a session in 7 days, five monthly cohorts, kinds trained, each member's clients, adherence, open alerts and deliveries of 30 days, clients per site; counts and rates only, summaries only where a member holds a live training grant |
 
 Rules: only the owner manages admins; nobody becomes or stops being the
 owner through the API; admins remove trainers; the owner never leaves. An

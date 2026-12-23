@@ -149,12 +149,21 @@ pub struct Entitlements {
 pub struct CreateSite {
     /// Name of the location.
     pub name: String,
+    /// Street address.
+    #[serde(default)]
+    pub address: Option<String>,
 }
 
 impl CreateSite {
     /// Check the limits.
     pub fn validate(&self) -> Result<(), ErrorCode> {
-        check(valid_text(&self.name, ORG_NAME_MAX))
+        check(
+            valid_text(&self.name, ORG_NAME_MAX)
+                && self
+                    .address
+                    .as_deref()
+                    .is_none_or(|address| valid_text(address, ORG_NAME_MAX)),
+        )
     }
 }
 
@@ -165,6 +174,98 @@ pub struct Site {
     pub id: Uuid,
     /// Name.
     pub name: String,
+    /// Street address.
+    #[serde(default)]
+    pub address: Option<String>,
+}
+
+/// A colleague linked to the same client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Colleague {
+    /// Their account.
+    pub user_id: Uuid,
+    /// Display name.
+    pub display_name: String,
+    /// Trainer, nutritionist, other.
+    pub kind: ProfessionalKind,
+}
+
+/// `GET /v1/orgs/{org}/dashboard?site=<id>`: DP5, counts and rates only
+/// (owners and admins).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct OrgDashboard {
+    /// Clients with a live link now.
+    pub active_clients: u32,
+    /// Clients with a live link 30 days ago.
+    pub active_clients_before: u32,
+    /// Links made 90 to 180 days ago still live after 90 days (bp).
+    pub retention_bp: Option<u32>,
+    /// The same for links made 120 to 210 days ago (the month before).
+    pub retention_before_bp: Option<u32>,
+    /// Mean weekly routine adherence of the current week (bp).
+    pub adherence_bp: Option<u32>,
+    /// The same, last week.
+    pub adherence_before_bp: Option<u32>,
+    /// Clients with no session in the last 7 days.
+    pub at_risk: u32,
+    /// Monthly cohorts of new links, oldest first (five months).
+    pub cohorts: Vec<Cohort>,
+    /// Clients by kind trained (`Modality` codes).
+    pub kinds: Vec<KindShare>,
+    /// Members with their clients.
+    pub trainers: Vec<TrainerRow>,
+    /// Clients per site.
+    pub sites: Vec<SiteCount>,
+}
+
+/// New links of one month and how many stayed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cohort {
+    /// First day of the month (days since 1970-01-01).
+    pub month_day: i32,
+    /// Links made that month.
+    pub size: u32,
+    /// Still live after 0, 1, 2, 3 months (bp); only months already past.
+    pub kept_bp: Vec<u32>,
+}
+
+/// Clients training a kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KindShare {
+    /// `Modality` code.
+    pub kind: u16,
+    /// Clients.
+    pub clients: u32,
+}
+
+/// A member's row in DP5.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrainerRow {
+    /// Account.
+    pub user_id: Uuid,
+    /// Name.
+    pub display_name: Option<String>,
+    /// Kind.
+    pub kind: Option<ProfessionalKind>,
+    /// Site.
+    pub site_id: Option<Uuid>,
+    /// Live clients.
+    pub clients: u32,
+    /// Mean adherence of their clients (bp).
+    pub adherence_bp: Option<u32>,
+    /// Open alerts of their clients.
+    pub alerts: u32,
+    /// Deliveries sent in the last 30 days.
+    pub deliveries_30d: u32,
+}
+
+/// Clients of one site (their professional's site).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteCount {
+    /// Site.
+    pub site_id: Uuid,
+    /// Clients.
+    pub clients: u32,
 }
 
 /// A member of an organization.

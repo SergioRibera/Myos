@@ -60,6 +60,10 @@ fn deletion_freezes_writes_can_be_cancelled_and_purges_after_grace() {
     let (mut client, signed) = server.google("leaving");
     let user = signed.account.user_id;
     let summary = PublishSummary {
+        goal: None,
+        adherence_weeks: Vec::new(),
+        map: Vec::new(),
+        kinds: Vec::new(),
         last_session_day: Some(20_400),
         week_adherence_bp: Some(5_000),
         alerts: vec![],

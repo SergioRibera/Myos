@@ -109,6 +109,8 @@ pub enum Applied {
     Periodization(u32),
     /// A comment: nothing to store.
     Comment,
+    /// A report: read on the server, nothing to store.
+    Report,
 }
 
 /// The client's consent use cases.
@@ -171,6 +173,7 @@ impl<B: Backend> Consent<B> {
             return Err(AppError::Invalid { field: "grants" });
         }
         let request = AcceptLink {
+            client_name: None,
             token,
             grants,
             terms_version: TERMS_VERSION,
@@ -221,6 +224,9 @@ impl<B: Backend> Consent<B> {
     }
 
     /// Fetch the deliveries received into `slot`, pending first.
+    ///
+    /// A new version of a routine the user follows ("Seguir mis cambios")
+    /// is taken at once, without asking again.
     pub fn load_deliveries(&self, slot: &Observable<Remote<Vec<DeliveryInfo>>>) {
         self.core.fetch(slot, |core| {
             let me = core.session.user().ok_or(AppError::SignedOut)?;
@@ -230,6 +236,24 @@ impl<B: Backend> Consent<B> {
                 .into_iter()
                 .filter(|delivery| delivery.client_id == me)
                 .collect();
+            let consent = Self {
+                core: Arc::clone(core),
+            };
+            for delivery in &mut received {
+                let followed = match (delivery.follow, delivery.about_id, delivery.state) {
+                    (true, Some(upstream), DeliveryState::Pending) => core
+                        .db
+                        .read("read followed routine", |store| {
+                            store.followed_routine_of(delivery.professional_id, upstream)
+                        })?
+                        .is_some(),
+                    _ => false,
+                };
+                if followed {
+                    consent.accept_delivery(delivery)?;
+                    delivery.state = DeliveryState::Accepted;
+                }
+            }
             received.sort_by_key(|delivery| {
                 (
                     delivery.state != DeliveryState::Pending,
@@ -283,13 +307,23 @@ impl<B: Backend> Consent<B> {
                 })?;
                 let professional_name = self.professional_name(delivery.professional_id);
                 let routine = self.core.db.write("receive routine", |store| {
-                    store.receive_delivered_routine(
-                        &delivery.title,
-                        delivery.professional_id,
-                        professional_name.as_deref(),
-                        Id::from(delivery.id),
-                        &content,
-                    )
+                    match (delivery.follow, delivery.about_id) {
+                        (true, Some(upstream)) => store.receive_followed_routine(
+                            &delivery.title,
+                            delivery.professional_id,
+                            professional_name.as_deref(),
+                            Id::from(delivery.id),
+                            upstream,
+                            &content,
+                        ),
+                        _ => store.receive_delivered_routine(
+                            &delivery.title,
+                            delivery.professional_id,
+                            professional_name.as_deref(),
+                            Id::from(delivery.id),
+                            &content,
+                        ),
+                    }
                 })?;
                 Ok(Applied::Routine(routine))
             }
@@ -330,6 +364,7 @@ impl<B: Backend> Consent<B> {
                 Ok(Applied::Periodization(count))
             }
             DeliveryKind::Comment => Ok(Applied::Comment),
+            DeliveryKind::Report => Ok(Applied::Report),
         }
     }
 

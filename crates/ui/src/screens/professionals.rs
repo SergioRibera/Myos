@@ -62,6 +62,7 @@ fn delivery_kind(kind: DeliveryKind) -> String {
         DeliveryKind::NutritionPlan => "settings-delivery-plan",
         DeliveryKind::Periodization => "settings-delivery-periodization",
         DeliveryKind::Comment => "settings-delivery-comment",
+        DeliveryKind::Report => "settings-delivery-report",
     })
 }
 

@@ -28,6 +28,8 @@ pub enum DeliveryKind {
     Periodization,
     /// A comment (UTF-8 text), optionally about one of the client's rows.
     Comment,
+    /// A progress report (`crate::report::Report`, JSON).
+    Report,
 }
 
 impl DeliveryKind {
@@ -39,6 +41,7 @@ impl DeliveryKind {
             Self::NutritionPlan => 2,
             Self::Periodization => 3,
             Self::Comment => 4,
+            Self::Report => 5,
         }
     }
 
@@ -50,6 +53,7 @@ impl DeliveryKind {
             2 => Some(Self::NutritionPlan),
             3 => Some(Self::Periodization),
             4 => Some(Self::Comment),
+            5 => Some(Self::Report),
             _ => None,
         }
     }
@@ -58,7 +62,9 @@ impl DeliveryKind {
     #[must_use]
     pub const fn category(self) -> GrantCategory {
         match self {
-            Self::Routine | Self::Periodization | Self::Comment => GrantCategory::Training,
+            Self::Routine | Self::Periodization | Self::Comment | Self::Report => {
+                GrantCategory::Training
+            }
             Self::NutritionPlan => GrantCategory::Diet,
         }
     }
@@ -75,8 +81,17 @@ pub struct CreateDelivery {
     pub content: Bytes,
     /// Entity code of the client row a comment is about.
     pub about_entity: Option<u16>,
-    /// Id of that row.
+    /// Id of that row; for a routine, the professional's own routine it
+    /// was sent from (versions sent later follow it).
     pub about_id: Option<Uuid>,
+    /// A routine whose later versions reach the client on their own
+    /// ("Seguir mis cambios"); a copy otherwise.
+    #[serde(default)]
+    pub follow: bool,
+    /// The client sees it from this instant on ("Empieza lunes"); now
+    /// when absent.
+    #[serde(default)]
+    pub deliver_at_ms: Option<i64>,
 }
 
 impl CreateDelivery {
@@ -86,15 +101,29 @@ impl CreateDelivery {
             DeliveryKind::Comment => {
                 std::str::from_utf8(&self.content.0).is_ok_and(|text| valid_text(text, COMMENT_MAX))
             }
-            DeliveryKind::Routine | DeliveryKind::NutritionPlan | DeliveryKind::Periodization => {
+            DeliveryKind::Routine
+            | DeliveryKind::NutritionPlan
+            | DeliveryKind::Periodization
+            | DeliveryKind::Report => {
                 !self.content.0.is_empty() && self.content.0.len() <= CONTENT_MAX
             }
         };
         check(
             valid_text(&self.title, TITLE_MAX)
                 && content_ok
-                && self.about_entity.is_some() == self.about_id.is_some()
-                && (self.about_id.is_none() || self.kind == DeliveryKind::Comment),
+                && match self.kind {
+                    // A comment may be about one of the client's rows.
+                    DeliveryKind::Comment => self.about_entity.is_some() == self.about_id.is_some(),
+                    // A routine names the professional's routine it came from.
+                    DeliveryKind::Routine => self.about_entity.is_none(),
+                    DeliveryKind::NutritionPlan
+                    | DeliveryKind::Periodization
+                    | DeliveryKind::Report => {
+                        self.about_entity.is_none() && self.about_id.is_none()
+                    }
+                }
+                && (!self.follow || self.kind == DeliveryKind::Routine && self.about_id.is_some())
+                && self.deliver_at_ms.is_none_or(|at| at > 0),
         )
     }
 }
@@ -157,6 +186,12 @@ pub struct DeliveryInfo {
     pub about_entity: Option<u16>,
     /// Its id.
     pub about_id: Option<Uuid>,
+    /// Later versions follow (routines).
+    #[serde(default)]
+    pub follow: bool,
+    /// Seen by the client from this instant on.
+    #[serde(default)]
+    pub deliver_at_ms: Option<i64>,
     /// State.
     pub state: DeliveryState,
     /// Sent at.
@@ -172,6 +207,8 @@ mod tests {
     #[test]
     fn comments_are_text_and_about_needs_both_parts() {
         let delivery = |kind, content: &[u8], about| CreateDelivery {
+            deliver_at_ms: None,
+            follow: false,
             kind,
             title: "Semana 1".into(),
             content: Bytes(content.to_vec()),

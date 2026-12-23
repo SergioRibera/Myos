@@ -454,6 +454,7 @@ fn consent_is_written_only_through_the_database_functions() {
     };
     let link = client_api
         .accept_link(&AcceptLink {
+            client_name: None,
             token: invite.token,
             grants: vec![
                 grant(GrantCategory::Cycle, Some(CycleLevel::Limited)),

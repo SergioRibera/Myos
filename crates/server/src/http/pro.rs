@@ -45,6 +45,9 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/v1/orgs/{org}/invites", get(invites).post(create_invite))
         .route("/v1/orgs/{org}/invites/{invite}", delete(revoke_invite))
         .route("/v1/orgs/{org}/metrics", get(metrics))
+        .route("/v1/orgs/{org}/dashboard", get(dashboard))
+        .route("/v1/pro/clients/{client}/requests", post(request_access))
+        .route("/v1/pro/clients/{client}/archive", post(archive_client))
 }
 
 async fn profile(
@@ -225,7 +228,12 @@ async fn create_site(
     json(
         state
             .db
-            .create_site(principal.user, org, &request.name)
+            .create_site(
+                principal.user,
+                org,
+                &request.name,
+                request.address.as_deref(),
+            )
             .await?,
     )
 }
@@ -319,4 +327,47 @@ async fn metrics(
     Params(org): Params<Uuid>,
 ) -> ApiResult<OrgMetrics> {
     json(state.db.org_metrics(principal.user, org).await?)
+}
+
+#[derive(Debug, Deserialize)]
+struct SiteFilter {
+    site: Option<Uuid>,
+}
+
+async fn dashboard(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(org): Params<Uuid>,
+    QueryOf(filter): QueryOf<SiteFilter>,
+) -> ApiResult<myos_api::orgs::OrgDashboard> {
+    json(
+        state
+            .db
+            .org_dashboard(principal.user, org, filter.site)
+            .await?,
+    )
+}
+
+async fn request_access(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(client): Params<Uuid>,
+    Body(request): Body<myos_api::links::RequestAccess>,
+) -> ApiResult<Uuid> {
+    request.validate()?;
+    json(
+        state
+            .db
+            .request_access(principal.user, client, &request)
+            .await?,
+    )
+}
+
+async fn archive_client(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(client): Params<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    state.db.archive_client(principal.user, client).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

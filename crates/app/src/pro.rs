@@ -356,6 +356,8 @@ impl<B: Backend> Pro<B> {
         content: Vec<u8>,
     ) -> Result<DeliveryInfo, AppError> {
         let request = CreateDelivery {
+            deliver_at_ms: None,
+            follow: false,
             kind,
             title,
             content: Bytes(content),

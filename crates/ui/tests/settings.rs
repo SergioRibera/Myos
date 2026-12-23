@@ -103,6 +103,9 @@ fn answer(state: &mut Server, method: &str, path: &str) -> (u16, String) {
                 Vec::new()
             } else {
                 vec![LinkInfo {
+                    archived: false,
+                    client_name: None,
+                    requests: Vec::new(),
                     id: uuid::Uuid::from_u128(LINK),
                     client_id: uuid::Uuid::from_u128(8),
                     professional_id: uuid::Uuid::from_u128(PRO),

@@ -850,6 +850,8 @@ fn accepting_an_invitation_and_deliveries_adds_them_here() {
 
     let me = harness.app.core.session.user().unwrap();
     let delivery = |kind, content: Vec<u8>| DeliveryInfo {
+        deliver_at_ms: None,
+        follow: false,
         id: Uuid::now_v7(),
         professional_id: Uuid::from_u128(77),
         client_id: me,
@@ -1029,7 +1031,11 @@ fn the_professional_reads_a_clients_rows_through_an_in_memory_copy() {
 
     // The same fake server answers the professional with those rows.
     let entry = |categories: &[GrantCategory]| myos_api::links::ClientEntry {
+        team: Vec::new(),
         link: myos_api::links::LinkInfo {
+            archived: false,
+            client_name: None,
+            requests: Vec::new(),
             id: Uuid::now_v7(),
             client_id,
             professional_id: Uuid::from_u128(77),
@@ -1121,7 +1127,11 @@ fn only_a_full_cycle_grant_shows_the_forecast_and_fertile_window() {
         Round::Synced { .. }
     ));
     let entry = |level| myos_api::links::ClientEntry {
+        team: Vec::new(),
         link: myos_api::links::LinkInfo {
+            archived: false,
+            client_name: None,
+            requests: Vec::new(),
             id: Uuid::now_v7(),
             client_id,
             professional_id: Uuid::from_u128(77),

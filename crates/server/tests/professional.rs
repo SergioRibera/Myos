@@ -230,6 +230,7 @@ fn reads_follow_the_grants_and_are_audited() {
     assert_eq!(preview.professional_id, coach_id);
     let link = client
         .accept_link(&AcceptLink {
+            client_name: None,
             token: token.clone(),
             grants: vec![
                 GrantRequest {
@@ -245,6 +246,7 @@ fn reads_follow_the_grants_and_are_audited() {
     assert_eq!(code(stranger.preview_link(&token)), ErrorCode::InvalidToken);
     assert_eq!(
         code(stranger.accept_link(&AcceptLink {
+            client_name: None,
             token,
             grants: vec![],
             terms_version: 1,
@@ -317,6 +319,12 @@ fn reads_follow_the_grants_and_are_audited() {
     // Ending the link ends every grant.
     client.end_link(link.id).unwrap();
     assert_eq!(code(readable(&coach, client_id)), ErrorCode::NoGrant);
+    // The professional still sees that the client stopped sharing (D5),
+    // with no summary, until they put the link away.
+    let ended = coach.pro_clients().unwrap();
+    assert_eq!(ended.len(), 1);
+    assert!(ended[0].link.ended_at_ms.is_some() && ended[0].summary.is_none());
+    coach.archive_client(client_id).unwrap();
     assert_eq!(coach.pro_clients().unwrap(), []);
     assert_eq!(code(client.end_link(link.id)), ErrorCode::NotFound);
 }
@@ -337,6 +345,10 @@ fn summaries_show_only_granted_parts_and_expired_grants_stop() {
     };
     client
         .publish_summary(&PublishSummary {
+            goal: None,
+            adherence_weeks: Vec::new(),
+            map: Vec::new(),
+            kinds: Vec::new(),
             last_session_day: Some(20_400),
             week_adherence_bp: Some(8_000),
             alerts: vec![
@@ -363,6 +375,7 @@ fn summaries_show_only_granted_parts_and_expired_grants_stop() {
     let expires = myos_server::db::now_ms() + 2_000;
     let link = client
         .accept_link(&AcceptLink {
+            client_name: None,
             token,
             grants: vec![
                 grant(GrantCategory::Training, None),
@@ -462,6 +475,7 @@ fn an_acceptance_cannot_grant_more_than_the_invitation_asked_for() {
     ] {
         assert_eq!(
             code(client.accept_link(&AcceptLink {
+                client_name: None,
                 token: token.clone(),
                 grants: vec![grant(GrantCategory::Training, None), extra],
                 terms_version: 1,
@@ -477,6 +491,7 @@ fn an_acceptance_cannot_grant_more_than_the_invitation_asked_for() {
     );
     assert_eq!(
         code(client.accept_link(&AcceptLink {
+            client_name: None,
             token: cycle,
             grants: vec![grant(GrantCategory::Cycle, Some(CycleLevel::Full))],
             terms_version: 1,
@@ -485,6 +500,7 @@ fn an_acceptance_cannot_grant_more_than_the_invitation_asked_for() {
     );
     let link = client
         .accept_link(&AcceptLink {
+            client_name: None,
             token,
             grants: vec![grant(GrantCategory::Training, None)],
             terms_version: 1,
@@ -508,6 +524,7 @@ fn invitations_expire_and_cannot_be_self_accepted() {
     let token = invite(&coach, None, vec![GrantCategory::Training]);
     assert_eq!(
         code(coach.accept_link(&AcceptLink {
+            client_name: None,
             token: token.clone(),
             grants: vec![],
             terms_version: 1,
@@ -521,6 +538,7 @@ fn invitations_expire_and_cannot_be_self_accepted() {
     assert_eq!(code(client.preview_link(&token)), ErrorCode::InvalidToken);
     assert_eq!(
         code(client.accept_link(&AcceptLink {
+            client_name: None,
             token,
             grants: vec![],
             terms_version: 1,
@@ -567,6 +585,8 @@ fn deliveries_need_a_grant_and_each_side_answers_its_way() {
         return;
     };
     let routine = CreateDelivery {
+        deliver_at_ms: None,
+        follow: false,
         kind: DeliveryKind::Routine,
         title: "Fuerza 4 dias".into(),
         content: Bytes(vec![0x0a, 0x00]),
@@ -581,6 +601,7 @@ fn deliveries_need_a_grant_and_each_side_answers_its_way() {
     let token = invite(&coach, None, vec![GrantCategory::Training]);
     client
         .accept_link(&AcceptLink {
+            client_name: None,
             token,
             grants: vec![grant(GrantCategory::Training, None)],
             terms_version: 1,
@@ -620,6 +641,8 @@ fn deliveries_need_a_grant_and_each_side_answers_its_way() {
         .send_delivery(
             client_id,
             &CreateDelivery {
+                deliver_at_ms: None,
+                follow: false,
                 kind: DeliveryKind::Comment,
                 title: "Sesion del lunes".into(),
                 content: Bytes(b"Buen trabajo".to_vec()),
@@ -670,6 +693,7 @@ fn organizations_keep_roles_seats_and_invitations_in_check() {
         .create_site(
             org.id,
             &CreateSite {
+                address: None,
                 name: "Sede Norte".into(),
             },
         )
@@ -814,6 +838,7 @@ fn organizations_keep_roles_seats_and_invitations_in_check() {
     };
     let accept = |api: &ApiClient, token| {
         api.accept_link(&AcceptLink {
+            client_name: None,
             token,
             grants: vec![grant(GrantCategory::Training, None)],
             terms_version: 1,
@@ -861,4 +886,209 @@ fn organizations_keep_roles_seats_and_invitations_in_check() {
         code(admin.delete_site(org.id, site.id)),
         ErrorCode::Forbidden
     );
+}
+
+#[test]
+#[expect(clippy::too_many_lines, reason = "one scenario, step by step")]
+fn the_panel_names_clients_asks_once_and_follows_routines() {
+    let Some(People {
+        server: _server,
+        client,
+        coach,
+        stranger,
+        client_id,
+        coach_id,
+    }) = people()
+    else {
+        return;
+    };
+    // An organization with an address, the coach and a nutritionist in it.
+    let org = coach
+        .create_org(&CreateOrganization {
+            name: "FitBox".into(),
+        })
+        .unwrap();
+    let site = coach
+        .create_site(
+            org.id,
+            &CreateSite {
+                name: "Centro".into(),
+                address: Some("Av. Corrientes 1234".into()),
+            },
+        )
+        .unwrap();
+    assert_eq!(coach.sites(org.id).unwrap()[0].address, site.address);
+    let joining = coach
+        .create_org_invite(
+            org.id,
+            &CreateInvite {
+                role: OrgRole::Trainer,
+                max_uses: 1,
+                expires_in_hours: 24,
+            },
+        )
+        .unwrap();
+    stranger.accept_org_invite(&joining.token).unwrap();
+
+    // The client names themselves at acceptance; colleagues around the
+    // client show as the team.
+    let link = client
+        .accept_link(&AcceptLink {
+            token: invite(&coach, Some(org.id), vec![GrantCategory::Training]),
+            grants: vec![grant(GrantCategory::Training, None)],
+            terms_version: 1,
+            client_name: Some("Sofía Acosta".into()),
+        })
+        .unwrap();
+    client
+        .accept_link(&AcceptLink {
+            token: invite(&stranger, Some(org.id), vec![GrantCategory::Training]),
+            grants: vec![grant(GrantCategory::Training, None)],
+            terms_version: 1,
+            client_name: Some("Sofía".into()),
+        })
+        .unwrap();
+    let clients = coach.pro_clients().unwrap();
+    assert_eq!(clients[0].link.client_name.as_deref(), Some("Sofía Acosta"));
+    assert_eq!(clients[0].team.len(), 1, "the colleague linked to her");
+    assert_eq!(clients[0].team[0].display_name, "Someone Else");
+    assert_eq!(
+        code(coach.set_client_name(
+            link.id,
+            &myos_api::links::SetClientName {
+                client_name: "Renamed".into(),
+            }
+        )),
+        ErrorCode::NotFound,
+        "only the client names themselves"
+    );
+    client
+        .set_client_name(
+            link.id,
+            &myos_api::links::SetClientName {
+                client_name: "Sofi".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        coach.pro_clients().unwrap()[0].link.client_name.as_deref(),
+        Some("Sofi")
+    );
+
+    // The richer summary reaches the coach under the training grant.
+    client
+        .publish_summary(&PublishSummary {
+            last_session_day: Some(20_400),
+            week_adherence_bp: Some(8_100),
+            alerts: Vec::new(),
+            goal: Some(2),
+            adherence_weeks: vec![Some(9_000), None, Some(7_000), Some(8_100)],
+            map: vec![myos_api::summary::MapCell {
+                muscle: 1_400,
+                level: 2,
+            }],
+            kinds: vec![1, 2],
+        })
+        .unwrap();
+    let summary = coach.pro_clients().unwrap()[0].summary.clone().unwrap();
+    assert_eq!(summary.goal, Some(2));
+    assert_eq!(summary.adherence_weeks[1], None);
+    assert_eq!(summary.map[0].level, 2);
+
+    // Asking for diet once; the client declines; not again.
+    let asked = coach
+        .request_access(
+            client_id,
+            &myos_api::links::RequestAccess {
+                category: GrantCategory::Diet,
+                cycle_level: None,
+            },
+        )
+        .unwrap();
+    let requests = &client.links().unwrap()[0].requests;
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].answer, None);
+    assert_eq!(
+        code(stranger.request_access(
+            client_id,
+            &myos_api::links::RequestAccess {
+                category: GrantCategory::Training,
+                cycle_level: None,
+            }
+        )),
+        ErrorCode::Conflict,
+        "what is shared is not asked for"
+    );
+    assert_eq!(
+        code(coach.answer_request(asked, false)),
+        ErrorCode::NotFound,
+        "only the client answers"
+    );
+    client.answer_request(asked, false).unwrap();
+    assert_eq!(
+        code(coach.request_access(
+            client_id,
+            &myos_api::links::RequestAccess {
+                category: GrantCategory::Diet,
+                cycle_level: None,
+            }
+        )),
+        ErrorCode::Conflict,
+        "a declined category is not asked again"
+    );
+
+    // A routine that follows its source, seen from a later day; a report.
+    let source = Uuid::now_v7();
+    let later = myos_server::db::now_ms() + 86_400_000;
+    let sent = coach
+        .send_delivery(
+            client_id,
+            &CreateDelivery {
+                kind: DeliveryKind::Routine,
+                title: "Fuerza 4 días".into(),
+                content: Bytes(vec![1, 2, 3]),
+                about_entity: None,
+                about_id: Some(source),
+                follow: true,
+                deliver_at_ms: Some(later),
+            },
+        )
+        .unwrap();
+    assert!(sent.follow);
+    assert!(
+        client.deliveries().unwrap().is_empty(),
+        "the client sees it from that day"
+    );
+    assert_eq!(coach.deliveries().unwrap().len(), 1);
+    coach
+        .send_delivery(
+            client_id,
+            &CreateDelivery {
+                kind: DeliveryKind::Report,
+                title: "Informe de progreso".into(),
+                content: Bytes(b"{}".to_vec()),
+                about_entity: None,
+                about_id: None,
+                follow: false,
+                deliver_at_ms: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(client.deliveries().unwrap()[0].kind, DeliveryKind::Report);
+
+    // The dashboard counts the organization's clients; trainers cannot see
+    // it.
+    let dashboard = coach.org_dashboard(org.id, None).unwrap();
+    assert_eq!(dashboard.active_clients, 1);
+    assert_eq!(dashboard.trainers.len(), 2);
+    assert_eq!(dashboard.cohorts.len(), 5);
+    assert_eq!(
+        dashboard.sites[0].clients, 0,
+        "nobody works at the site yet"
+    );
+    assert_eq!(
+        code(stranger.org_dashboard(org.id, None)),
+        ErrorCode::Forbidden
+    );
+    let _ = coach_id;
 }

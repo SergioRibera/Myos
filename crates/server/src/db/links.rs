@@ -3,11 +3,11 @@
 
 use myos_api::deliveries::{CreateDelivery, DeliveryInfo, DeliveryKind, DeliveryState};
 use myos_api::links::{
-    AcceptLink, AddGrant, AuditEntry, ClientEntry, CreateClientInvite, GrantInfo, GrantRequest,
-    LinkInfo, LinkPreview,
+    AcceptLink, AccessRequest, AddGrant, AuditEntry, ClientEntry, CreateClientInvite, GrantInfo,
+    GrantRequest, LinkInfo, LinkPreview, RequestAccess,
 };
-use myos_api::orgs::{InviteCreated, ProfessionalKind};
-use myos_api::summary::{Alert, AlertKind, ClientSummary, PublishSummary};
+use myos_api::orgs::{Colleague, InviteCreated, ProfessionalKind};
+use myos_api::summary::{Alert, AlertKind, ClientSummary, MapCell, PublishSummary};
 use myos_api::{Bytes, CycleLevel, ErrorCode, GrantCategory};
 use myos_sync_wire::protocol::{PullPage, RemoteRow};
 use tokio_postgres::Transaction;
@@ -75,7 +75,8 @@ pub(super) async fn load_links(
     let rows = tx
         .query(
             "SELECT l.id, l.client_id, l.professional_id, p.display_name, l.org_id, o.name,
-                    epoch_ms(l.created_at), epoch_ms(l.ended_at)
+                    epoch_ms(l.created_at), epoch_ms(l.ended_at), l.client_name,
+                    l.pro_archived_at IS NOT NULL
              FROM client_link l
              LEFT JOIN professional p ON p.user_id = l.professional_id
              LEFT JOIN organization o ON o.id = l.org_id
@@ -94,10 +95,37 @@ pub(super) async fn load_links(
             &[&ids],
         )
         .await?;
+    let requests = tx
+        .query(
+            "SELECT id, link_id, category, cycle_access, epoch_ms(created_at), accepted
+             FROM access_request WHERE link_id = ANY ($1) ORDER BY created_at",
+            &[&ids],
+        )
+        .await?;
     rows.iter()
         .map(|row| {
             let id: Uuid = row.get(0);
             Ok(LinkInfo {
+                client_name: row.get(8),
+                archived: row.get(9),
+                requests: requests
+                    .iter()
+                    .filter(|request| request.get::<_, Uuid>(1) == id)
+                    .map(|request| {
+                        let category: i16 = request.get(2);
+                        Ok(AccessRequest {
+                            id: request.get(0),
+                            link_id: id,
+                            category: u16::try_from(category)
+                                .ok()
+                                .and_then(GrantCategory::from_code)
+                                .ok_or(DbError::Corrupt)?,
+                            cycle_level: cycle_level(request.get(3)),
+                            created_at_ms: request.get(4),
+                            answer: request.get(5),
+                        })
+                    })
+                    .collect::<Result<_, DbError>>()?,
                 id,
                 client_id: row.get(1),
                 professional_id: row.get(2),
@@ -136,6 +164,8 @@ pub(super) async fn load_audit(
 fn delivery_info(row: &tokio_postgres::Row) -> Result<DeliveryInfo, DbError> {
     let about: Option<i16> = row.get(6);
     Ok(DeliveryInfo {
+        follow: row.get(11),
+        deliver_at_ms: row.get(12),
         id: row.get(0),
         professional_id: row.get(1),
         client_id: row.get(2),
@@ -151,7 +181,8 @@ fn delivery_info(row: &tokio_postgres::Row) -> Result<DeliveryInfo, DbError> {
 }
 
 const DELIVERY_COLUMNS: &str = "id, professional_id, client_id, kind, title, content, \
-     about_entity, about_id, state, epoch_ms(created_at), epoch_ms(answered_at)";
+     about_entity, about_id, state, epoch_ms(created_at), epoch_ms(answered_at), follow, \
+     epoch_ms(deliver_at)";
 
 /// Deliveries the caller sent or received (one with `id`), newest first.
 pub(super) async fn load_deliveries(
@@ -162,7 +193,9 @@ pub(super) async fn load_deliveries(
     tx.query(
         &format!(
             "SELECT {DELIVERY_COLUMNS} FROM delivery
-             WHERE (client_id = $1 OR professional_id = $1) AND ($2::uuid IS NULL OR id = $2)
+             WHERE (professional_id = $1
+                    OR client_id = $1 AND (deliver_at IS NULL OR deliver_at <= now()))
+               AND ($2::uuid IS NULL OR id = $2)
              ORDER BY created_at DESC LIMIT 500"
         ),
         &[&user, &id],
@@ -177,7 +210,31 @@ fn summary(row: &tokio_postgres::Row) -> ClientSummary {
     let kinds: Vec<i16> = row.get(3);
     let values: Vec<i64> = row.get(4);
     let bp: Option<i32> = row.get(2);
+    let weeks: Vec<Option<i32>> = row.get(7);
+    let muscles: Vec<i16> = row.get(8);
+    let levels: Vec<i16> = row.get(9);
+    let trained: Vec<i16> = row.get(10);
+    let goal: Option<i16> = row.get(6);
     ClientSummary {
+        goal: goal.and_then(|code| u16::try_from(code).ok()),
+        adherence_weeks: weeks
+            .into_iter()
+            .map(|bp| bp.and_then(|bp| u32::try_from(bp).ok()))
+            .collect(),
+        map: muscles
+            .iter()
+            .zip(&levels)
+            .filter_map(|(&muscle, &level)| {
+                Some(MapCell {
+                    muscle: u16::try_from(muscle).ok()?,
+                    level: u8::try_from(level).ok()?,
+                })
+            })
+            .collect(),
+        kinds: trained
+            .iter()
+            .filter_map(|&kind| u16::try_from(kind).ok())
+            .collect(),
         client_id: row.get(0),
         last_session_day: row.get(1),
         week_adherence_bp: bp.and_then(|bp| u32::try_from(bp).ok()),
@@ -384,6 +441,10 @@ impl Db {
         for grant in &request.grants {
             add_grant(&tx, link, grant, request.terms_version).await?;
         }
+        if let Some(name) = &request.client_name {
+            tx.execute("SELECT client_link_set_name($1, $2)", &[&link, name])
+                .await?;
+        }
         let info = load_links(&tx, user, Side::Client, false)
             .await?
             .into_iter()
@@ -485,11 +546,40 @@ impl Db {
         let mut client = self.client().await?;
         let tx = client.transaction().await?;
         act_as(&tx, professional).await?;
-        let links = load_links(&tx, professional, Side::Professional, false).await?;
+        // Live links, and ended ones of the last 180 days not put away
+        // (D5: the client stopped sharing).
+        let cutoff = now_ms() - 180 * 86_400_000;
+        let links: Vec<LinkInfo> = load_links(&tx, professional, Side::Professional, true)
+            .await?
+            .into_iter()
+            .filter(|link| {
+                link.ended_at_ms
+                    .is_none_or(|ended| ended >= cutoff && !link.archived)
+            })
+            .collect();
+        let mut teams = Vec::with_capacity(links.len());
+        for link in &links {
+            let team: Vec<Colleague> = tx
+                .query(
+                    "SELECT user_id, display_name, kind FROM client_team($1)",
+                    &[&link.client_id],
+                )
+                .await?
+                .iter()
+                .filter_map(|row| {
+                    Some(Colleague {
+                        user_id: row.get(0),
+                        display_name: row.get(1),
+                        kind: ProfessionalKind::from_code(row.get(2))?,
+                    })
+                })
+                .collect();
+            teams.push(team);
+        }
         let summaries: Vec<ClientSummary> = tx
             .query(
                 "SELECT client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
-                        epoch_ms(updated_at)
+                        epoch_ms(updated_at), goal, adherence_weeks, map_muscles, map_levels, kinds
                  FROM pro_client_summaries(NULL)",
                 &[],
             )
@@ -500,12 +590,19 @@ impl Db {
         tx.commit().await?;
         Ok(links
             .into_iter()
-            .map(|link| {
+            .zip(teams)
+            .map(|(link, team)| {
                 let summary = summaries
                     .iter()
-                    .find(|summary| summary.client_id == link.client_id)
+                    .find(|summary| {
+                        summary.client_id == link.client_id && link.ended_at_ms.is_none()
+                    })
                     .cloned();
-                ClientEntry { link, summary }
+                ClientEntry {
+                    link,
+                    summary,
+                    team,
+                }
             })
             .collect())
     }
@@ -522,7 +619,7 @@ impl Db {
         let found: Option<ClientSummary> = tx
             .query_opt(
                 "SELECT client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
-                        epoch_ms(updated_at)
+                        epoch_ms(updated_at), goal, adherence_weeks, map_muscles, map_levels, kinds
                  FROM pro_client_summaries($1)",
                 &[&client_id],
             )
@@ -596,19 +693,54 @@ impl Db {
         let bp = summary
             .week_adherence_bp
             .map(|bp| i32::try_from(bp).unwrap_or(i32::MAX));
+        let goal = summary.goal.and_then(|code| i16::try_from(code).ok());
+        let weeks: Vec<Option<i32>> = summary
+            .adherence_weeks
+            .iter()
+            .map(|bp| bp.and_then(|bp| i32::try_from(bp).ok()))
+            .collect();
+        let muscles: Vec<i16> = summary
+            .map
+            .iter()
+            .map(|cell| i16::try_from(cell.muscle).unwrap_or(i16::MAX))
+            .collect();
+        let levels: Vec<i16> = summary
+            .map
+            .iter()
+            .map(|cell| i16::from(cell.level))
+            .collect();
+        let trained: Vec<i16> = summary
+            .kinds
+            .iter()
+            .map(|kind| i16::try_from(*kind).unwrap_or(i16::MAX))
+            .collect();
         let mut client = self.client().await?;
         let tx = client.transaction().await?;
         act_as(&tx, user).await?;
         tx.execute(
             "INSERT INTO client_summary
-               (client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values)
-             VALUES ($1, $2, $3, $4, $5)
+               (client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
+                goal, adherence_weeks, map_muscles, map_levels, kinds)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT (client_id) DO UPDATE SET
                last_session_day = excluded.last_session_day,
                week_adherence_bp = excluded.week_adherence_bp,
                alert_kinds = excluded.alert_kinds, alert_values = excluded.alert_values,
-               updated_at = now()",
-            &[&user, &summary.last_session_day, &bp, &kinds, &values],
+               goal = excluded.goal, adherence_weeks = excluded.adherence_weeks,
+               map_muscles = excluded.map_muscles, map_levels = excluded.map_levels,
+               kinds = excluded.kinds, updated_at = now()",
+            &[
+                &user,
+                &summary.last_session_day,
+                &bp,
+                &kinds,
+                &values,
+                &goal,
+                &weeks,
+                &muscles,
+                &levels,
+                &trained,
+            ],
         )
         .await?;
         tx.commit().await?;
@@ -642,8 +774,9 @@ impl Db {
             .map(|entity| i16::try_from(entity).unwrap_or(i16::MAX));
         tx.execute(
             "INSERT INTO delivery
-               (id, professional_id, client_id, kind, title, content, about_entity, about_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+               (id, professional_id, client_id, kind, title, content, about_entity, about_id,
+                follow, deliver_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10::bigint / 1000.0))",
             &[
                 &id,
                 &professional,
@@ -653,6 +786,8 @@ impl Db {
                 &request.content.0,
                 &about,
                 &request.about_id,
+                &request.follow,
+                &request.deliver_at_ms,
             ],
         )
         .await?;
@@ -673,6 +808,81 @@ impl Db {
         let list = load_deliveries(&tx, user, None).await?;
         tx.commit().await?;
         Ok(list)
+    }
+
+    /// The client names themselves on a live link.
+    pub(crate) async fn set_client_name(
+        &self,
+        user: Uuid,
+        link: Uuid,
+        name: &str,
+    ) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        tx.execute("SELECT client_link_set_name($1, $2)", &[&link, &name])
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The professional puts a client's ended links away.
+    pub(crate) async fn archive_client(
+        &self,
+        professional: Uuid,
+        client_id: Uuid,
+    ) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        tx.execute("SELECT client_link_archive($1)", &[&client_id])
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The professional asks a client for one more category (once).
+    pub(crate) async fn request_access(
+        &self,
+        professional: Uuid,
+        client_id: Uuid,
+        request: &RequestAccess,
+    ) -> Result<Uuid, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        let id: Uuid = tx
+            .query_one(
+                "SELECT access_request_create($1, $2, $3)",
+                &[
+                    &client_id,
+                    &category_code(request.category),
+                    &level_code(request.cycle_level),
+                ],
+            )
+            .await?
+            .get(0);
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    /// The client answers a request for more data.
+    pub(crate) async fn answer_request(
+        &self,
+        user: Uuid,
+        request: Uuid,
+        accepted: bool,
+    ) -> Result<(), DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, user).await?;
+        tx.execute(
+            "SELECT access_request_answer($1, $2)",
+            &[&request, &accepted],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Answer a pending delivery: the client accepts or dismisses, the

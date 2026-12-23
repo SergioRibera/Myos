@@ -285,6 +285,8 @@ fn answer(path: &str) -> (u16, String) {
         let content = myos_store::transfer::routine_to_bytes(&support::own_routine())
             .expect("routine encodes");
         serde_json::to_string(&vec![DeliveryInfo {
+            deliver_at_ms: None,
+            follow: false,
             id: uuid::Uuid::from_u128(0x6000),
             professional_id: uuid::Uuid::from_u128(0x5000),
             client_id: uuid::Uuid::from_u128(8),

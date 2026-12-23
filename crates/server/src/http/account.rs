@@ -32,6 +32,8 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/v1/links/accept", post(accept_link))
         .route("/v1/links/{id}", delete(end_link))
         .route("/v1/links/{id}/grants", post(add_grant))
+        .route("/v1/links/{id}/name", put(set_client_name))
+        .route("/v1/requests/{id}", post(answer_request))
         .route(
             "/v1/grants/{id}",
             patch(set_cycle_level).delete(revoke_grant),
@@ -216,4 +218,38 @@ async fn withdraw_delivery(
     Params(id): Params<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     answer(&state, principal, id, DeliveryState::Withdrawn).await
+}
+
+async fn set_client_name(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(link): Params<Uuid>,
+    Body(request): Body<myos_api::links::SetClientName>,
+) -> Result<StatusCode, ApiError> {
+    request.validate()?;
+    state
+        .db
+        .set_client_name(principal.user, link, &request.client_name)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /v1/requests/{id}`: the client's answer to a request for more
+/// data (sharing is the grant added with it).
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+struct Answer {
+    accepted: bool,
+}
+
+async fn answer_request(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Params(request): Params<Uuid>,
+    Body(answer): Body<Answer>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .db
+        .answer_request(principal.user, request, answer.accepted)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

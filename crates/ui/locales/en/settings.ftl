@@ -540,3 +540,4 @@ strava-disconnect-detail = What was imported stays in your log
 strava-disconnect-title = Disconnect Strava?
 strava-disconnect-body = Myos stops receiving your activities and gives Strava back its access. What was imported stays in your log.
 strava-disconnected = Strava is disconnected.
+settings-delivery-report = Progress report
