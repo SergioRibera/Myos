@@ -214,7 +214,7 @@ settings-equipment-empty-body = Agrega lo que tienes donde entrenas, así las su
 
 ## A6 Rangos de volumen
 
-settings-ranges-tap-to-adjust = Toca un músculo para fijar tú su rango.
+settings-ranges-tap-to-adjust = Elige un músculo para fijar tú su rango.
 settings-ranges-pro = { $count ->
     [one] Tu profesional ajustó 1 rango para ti
    *[other] Tu profesional ajustó { $count } rangos para ti

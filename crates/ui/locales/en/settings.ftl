@@ -214,7 +214,7 @@ settings-equipment-empty-body = Add what you have where you train, so suggestion
 
 ## A6 Volume ranges
 
-settings-ranges-tap-to-adjust = Tap a muscle to set its range yourself.
+settings-ranges-tap-to-adjust = Choose a muscle to set its range yourself.
 settings-ranges-pro = { $count ->
     [one] Your professional adjusted 1 range for you
    *[other] Your professional adjusted { $count } ranges for you

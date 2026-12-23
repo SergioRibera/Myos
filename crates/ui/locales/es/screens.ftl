@@ -223,7 +223,7 @@ map-title = Mapa
 map-front = Frente
 map-back = Espalda
 map-flip = Girar
-map-tap-hint = Toca un músculo para ver detalle
+map-tap-hint = Elige un músculo para ver detalle
 map-ranges = Series / semana · rango
 map-see-missing = Ver qué te falta
 map-deficits = { $count ->
@@ -397,8 +397,8 @@ progress-empty-body = Tu fuerza y tus récords aparecen aquí cuando registres.
 progress-empty-note = Cada ejercicio estima su 1RM a partir de tus series.
 history-title = Historial
 session-detail-summary = { $count ->
-    [one] { $count } serie · toca una para editarla
-   *[other] { $count } series · toca una para editarla
+    [one] { $count } serie · elige una para editarla
+   *[other] { $count } series · elige una para editarla
 }
 session-delete = Borrar sesión
 session-delete-title = ¿Borrar esta sesión?

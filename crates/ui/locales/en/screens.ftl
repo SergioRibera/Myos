@@ -220,7 +220,7 @@ map-title = Map
 map-front = Front
 map-back = Back
 map-flip = Turn
-map-tap-hint = Tap a muscle for detail
+map-tap-hint = Choose a muscle for detail
 map-ranges = Sets per week · range
 map-see-missing = See what's missing
 map-deficits = { $count ->
@@ -394,8 +394,8 @@ progress-empty-body = Your strength and records show here once you log.
 progress-empty-note = Each lift gets its estimated 1RM from your sets.
 history-title = History
 session-detail-summary = { $count ->
-    [one] { $count } set · tap one to edit it
-   *[other] { $count } sets · tap one to edit it
+    [one] { $count } set · choose one to edit it
+   *[other] { $count } sets · choose one to edit it
 }
 session-delete = Delete session
 session-delete-title = Delete this session?
