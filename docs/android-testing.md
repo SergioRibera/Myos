@@ -104,6 +104,14 @@ entre dispositivos, compartir rutinas y el panel de profesionales.
   RUST_LOG=info cargo run -p myos-server
   ```
 
+  Para los avisos con la app cerrada, el servidor necesita su clave VAPID
+  (se genera una vez y se guarda):
+
+  ```sh
+  cargo run -p myos-server -- vapid-key | sed '/^public key:/d' > $D/vapid.pem
+  MYOS_PUSH_VAPID_KEY_FILE=$D/vapid.pem MYOS_PUSH_CONTACT=mailto:yo@example.com …
+  ```
+
   Guardar `MYOS_AUTH_SECRET` entre arranques: si cambia, las cuentas
   creadas por correo dejan de encontrarse. Iniciar sesión con Google o
   Apple necesita los identificadores de cliente (`docs/server.md`); con
@@ -143,7 +151,15 @@ Anotar en cada punto si funciona, qué falla y en qué pantalla.
    algo sin red, volver a conectar y comprobar que llega al servidor.
 9. **Enlaces**: `adb shell am start -a android.intent.action.VIEW -d
    "myos://r/<token>" rs.sergioribera.myos` con la app cerrada y abierta.
-10. **Fluidez**: desplazarse por el mapa de inicio, el historial y la
+10. **Avisos con la app cerrada** (con servidor y la clave VAPID): sin
+    ninguna app de avisos, Ajustes → Notificaciones muestra «Recibe avisos
+    con la app cerrada» con ntfy y Sunup; instalar ntfy (Google Play o
+    F-Droid), volver a Myos: pasa a «Te avisamos aunque Myos esté
+    cerrada». Con otra cuenta como profesional, enviar una rutina o pedir
+    más datos con la app del cliente cerrada: llega el aviso, sin nombres
+    ni datos en la pantalla bloqueada; tocarlo abre Profesionales. Con la
+    app abierta, el aviso aparece dentro de la app con «Ver».
+11. **Fluidez**: desplazarse por el mapa de inicio, el historial y la
     sesión en curso. Notar tirones.
 
 ## 5. Registros (logcat)
