@@ -205,6 +205,14 @@ impl<B: Backend> Diet<B> {
             .read("read food", |store| store.catalog_food(id, &language))
     }
 
+    /// What `food` is now (name, nutrients, portions); `None` when it is gone.
+    pub fn choice(&self, food: &myos_core::diet::FoodRef) -> Result<Option<FoodChoice>, AppError> {
+        let language = self.core.language();
+        self.core
+            .db
+            .read("read food", |store| foods::resolve(store, &language, food))
+    }
+
     /// Foods matching `query`: the user's own foods and saved meals first,
     /// then the catalog, then Open Food Facts products by name. Empty for
     /// an empty query.
@@ -219,9 +227,18 @@ impl<B: Backend> Diet<B> {
     /// the amount they were last logged with.
     pub fn recent_foods(&self) -> Result<Vec<RecentFood>, AppError> {
         let today = self.core.clock().today();
+        let language = self.core.language();
         self.core.db.read("read recent foods", |store| {
             let meals = store.meals_in(days_back(today, HISTORY_DAYS)?)?.meals;
-            Ok(foods::recent(&meals))
+            let mut recent = foods::recent(&meals);
+            // The food's portions as it is now; what was eaten stays the
+            // snapshot.
+            for food in &mut recent {
+                if let Some(now) = foods::resolve(store, &language, &food.choice.food)? {
+                    food.choice.portions = now.portions;
+                }
+            }
+            Ok(recent)
         })
     }
 

@@ -419,20 +419,54 @@ pub fn valid_barcode(text: &str) -> bool {
     BARCODE_DIGITS.contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
+/// `text` and the other spelling of the same product: a UPC-A (12 digits)
+/// is an EAN-13 with a leading zero, and scanners report either.
+fn spellings(text: &str) -> Vec<String> {
+    let mut spellings = vec![text.to_owned()];
+    if text.len() == 12 {
+        spellings.push(format!("0{text}"));
+    } else if let Some(upc) = text.strip_prefix('0').filter(|_| text.len() == 13) {
+        spellings.push(upc.to_owned());
+    }
+    spellings
+}
+
 pub(crate) fn barcode(store: &Store, text: &str) -> Result<BarcodeLookup, myos_store::Error> {
     let text = text.trim();
     if !valid_barcode(text) {
         return Ok(BarcodeLookup::Invalid);
     }
-    if let Some((id, food)) = store.custom_food_by_barcode(text)? {
-        return Ok(BarcodeLookup::Own(custom_choice(id, food)));
+    let spellings = spellings(text);
+    for spelling in &spellings {
+        if let Some((id, food)) = store.custom_food_by_barcode(spelling)? {
+            return Ok(BarcodeLookup::Own(custom_choice(id, food)));
+        }
     }
     if store.food_facts_info()?.is_none() {
         return Ok(BarcodeLookup::NoProducts);
     }
-    Ok(store
-        .product(text)?
-        .map_or(BarcodeLookup::NotFound, |product| {
-            BarcodeLookup::Product(product_choice(product))
-        }))
+    for spelling in &spellings {
+        if let Some(product) = store.product(spelling)? {
+            return Ok(BarcodeLookup::Product(product_choice(product)));
+        }
+    }
+    Ok(BarcodeLookup::NotFound)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upc_and_ean_spellings_are_the_same_product() {
+        assert_eq!(spellings("012345678905"), ["012345678905", "0012345678905"]);
+        assert_eq!(
+            spellings("0012345678905"),
+            ["0012345678905", "012345678905"]
+        );
+        assert_eq!(spellings("7790001000017"), ["7790001000017"]);
+        assert!(valid_barcode("77900011"));
+        assert!(!valid_barcode("7790001a"));
+        assert!(!valid_barcode("123456789012345"));
+    }
 }
