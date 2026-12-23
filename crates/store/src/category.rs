@@ -53,6 +53,48 @@ pub struct CategoryExport {
     pub attachments: Vec<ExportedAttachment>,
 }
 
+/// What dates a row of `table` as history, for an export of a period;
+/// tables without it (profile, routines, foods, settings) are definitions
+/// and go whole.
+const fn history_day(table: &str) -> Option<HistoryDay> {
+    Some(match table.as_bytes() {
+        b"workout_session"
+        | b"set_entry"
+        | b"body_measurement"
+        | b"meal"
+        | b"calibration_result"
+        | b"daily_checkin"
+        | b"cycle_day"
+        | b"cycle_status" => HistoryDay::Column("day"),
+        b"plan_event" => HistoryDay::Column("on_day"),
+        b"suggestion" | b"week_range" => HistoryDay::Column("week_day"),
+        b"cycle_period" => HistoryDay::Period,
+        _ => return None,
+    })
+}
+
+/// The day column of a dated table.
+#[derive(Clone, Copy)]
+enum HistoryDay {
+    /// One day column.
+    Column(&'static str),
+    /// A period: its last day, or its first while it runs.
+    Period,
+}
+
+/// `AND <day of the row> >= since` for `table` read as `alias` (`""` or
+/// `"p."`), or nothing. `since` is a day number, so nothing is spliced
+/// from outside.
+fn since_clause(table: &str, alias: &str, since: Option<i64>) -> String {
+    match (since, history_day(table)) {
+        (Some(day), Some(HistoryDay::Column(column))) => format!(" AND {alias}{column} >= {day}"),
+        (Some(day), Some(HistoryDay::Period)) => {
+            format!(" AND COALESCE({alias}end_day, {alias}start_day) >= {day}")
+        }
+        _ => String::new(),
+    }
+}
+
 fn tables_of(category: Category) -> impl Iterator<Item = &'static TableSpec> {
     TABLES
         .iter()
@@ -148,15 +190,30 @@ impl Store {
 
     /// Live rows of every table of `category`, as CSV.
     pub fn export_category(&self, category: Category) -> Result<CategoryExport, Error> {
+        self.export_category_since(category, None)
+    }
+
+    /// [`Store::export_category`] of the history from `since` on: rows of
+    /// tables dated by a day (sessions and sets, measurements, meals and
+    /// their items, check-ins, cycle days and periods, events, suggestions
+    /// and weekly ranges) only from that day; everything else whole.
+    /// Attachments follow the rows exported.
+    pub fn export_category_since(
+        &self,
+        category: Category,
+        since: Option<jiff::civil::Date>,
+    ) -> Result<CategoryExport, Error> {
+        let since = since.map(crate::convert::day_number).transpose()?;
         let mut tables = Vec::new();
         for spec in tables_of(category) {
             let mut header = vec!["id"];
             header.extend(spec.columns);
             // Table and column names are literals of the spec.
             let sql = format!(
-                "SELECT {} FROM {} WHERE deleted_at IS NULL ORDER BY id",
+                "SELECT {} FROM {} WHERE deleted_at IS NULL{} ORDER BY id",
                 header.join(", "),
-                spec.table
+                spec.table,
+                since_clause(spec.table, "", since)
             );
             tables.push(self.csv(spec.table, &sql, &header)?);
             if let Some(members) = spec.members {
@@ -166,17 +223,18 @@ impl Store {
                     header.iter().map(|column| format!("m.{column}")).collect();
                 let sql = format!(
                     "SELECT {} FROM {} m JOIN {} p ON p.id = m.{}
-                     WHERE p.deleted_at IS NULL ORDER BY m.{}",
+                     WHERE p.deleted_at IS NULL{} ORDER BY m.{}",
                     columns.join(", "),
                     members.table,
                     spec.table,
                     members.parent,
+                    since_clause(spec.table, "p.", since),
                     members.parent
                 );
                 tables.push(self.csv(members.table, &sql, &header)?);
             }
         }
-        let attachments = self.category_attachments(category)?;
+        let attachments = self.category_attachments(category, since)?;
         tables.push(attachment_table(&attachments));
         Ok(CategoryExport {
             category,
@@ -185,14 +243,49 @@ impl Store {
         })
     }
 
+    /// The first day of `category`'s dated history (sessions, meals,
+    /// measurements, check-ins, cycle days…), `None` without any.
+    pub fn first_history_day(
+        &self,
+        category: Category,
+    ) -> Result<Option<jiff::civil::Date>, Error> {
+        let mut first: Option<i64> = None;
+        for spec in tables_of(category) {
+            let column = match history_day(spec.table) {
+                Some(HistoryDay::Column(column)) => column,
+                Some(HistoryDay::Period) => "start_day",
+                None => continue,
+            };
+            // Table and column names are literals.
+            let day: Option<i64> = self.conn().query_row(
+                &format!(
+                    "SELECT MIN({column}) FROM {} WHERE deleted_at IS NULL",
+                    spec.table
+                ),
+                [],
+                |row| row.get(0),
+            )?;
+            first = match (first, day) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        first.map(crate::convert::day_from_number).transpose()
+    }
+
     /// Attachments of live rows of `category`, with their bytes.
-    fn category_attachments(&self, category: Category) -> Result<Vec<ExportedAttachment>, Error> {
+    fn category_attachments(
+        &self,
+        category: Category,
+        since: Option<i64>,
+    ) -> Result<Vec<ExportedAttachment>, Error> {
         let mut out = Vec::new();
         for spec in tables_of(category) {
+            let from = since_clause(spec.table, "p.", since);
             // Table names are literals of the spec.
             let sql = format!(
                 "SELECT DISTINCT a.owner_id FROM attachment a JOIN {} p ON p.id = a.owner_id
-                 WHERE a.owner_entity = ?1 AND p.deleted_at IS NULL ORDER BY a.owner_id",
+                 WHERE a.owner_entity = ?1 AND p.deleted_at IS NULL{from} ORDER BY a.owner_id",
                 spec.table
             );
             let owners: Vec<[u8; 16]> = self

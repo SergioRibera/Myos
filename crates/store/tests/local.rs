@@ -213,10 +213,14 @@ fn professionals_keep_notes_about_clients() {
 }
 
 fn quick_meal(store: &mut Store, note: &str) -> Uuid {
+    meal_on(store, jiff::civil::date(2026, 11, 18), note)
+}
+
+fn meal_on(store: &mut Store, day: jiff::civil::Date, note: &str) -> Uuid {
     use myos_core::diet::{Meal, MealContent, PortionSize, ProteinLevel};
     let meal = Meal {
         eaten_at: Timestamp::from_second(1_795_000_000).unwrap(),
-        day: jiff::civil::date(2026, 11, 18),
+        day,
         slot: None,
         plan_meal: None,
         content: MealContent::Quick {
@@ -277,4 +281,45 @@ fn deleting_a_row_drops_its_attachments_and_unused_bytes() {
             .len(),
         0
     );
+}
+
+#[test]
+fn an_export_of_a_period_keeps_dated_rows_from_its_first_day() {
+    let mut store = store();
+    let old = meal_on(&mut store, jiff::civil::date(2026, 8, 1), "old");
+    meal_on(&mut store, jiff::civil::date(2026, 11, 18), "recent");
+    store
+        .add_attachment(
+            AttachmentOwner {
+                entity: Entity::Meal,
+                id: old,
+            },
+            "image/png",
+            &[1, 2, 3],
+        )
+        .unwrap();
+    let rows = |export: &myos_store::CategoryExport, name: &str| {
+        export
+            .tables
+            .iter()
+            .find(|table| table.name == name)
+            .map(|table| (table.rows, table.csv.clone()))
+            .unwrap()
+    };
+    let all = store.export_category_since(Category::Diet, None).unwrap();
+    assert_eq!(all, store.export_category(Category::Diet).unwrap());
+    assert_eq!(rows(&all, "meal").0, 2);
+    assert_eq!(all.attachments.len(), 1);
+    let recent = store
+        .export_category_since(Category::Diet, Some(jiff::civil::date(2026, 11, 1)))
+        .unwrap();
+    let (count, csv) = rows(&recent, "meal");
+    assert_eq!(count, 1);
+    assert!(csv.contains("recent") && !csv.contains("old"));
+    assert_eq!(recent.attachments, [], "the old meal's photo stays out");
+    assert_eq!(
+        store.first_history_day(Category::Diet).unwrap(),
+        Some(jiff::civil::date(2026, 8, 1))
+    );
+    assert_eq!(store.first_history_day(Category::Cycle).unwrap(), None);
 }

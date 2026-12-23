@@ -106,7 +106,7 @@ phone at 200 % text (`tests/screens.rs`).
 | Profesionales | `Route::Settings(Some(Professionals))` (the sidebar's "Mis profesionales") | A8, A11 | "Tengo un código", what professionals sent waiting (add, dismiss), each professional with since when, a switch per category, the cycle as its own control (no / today only / everything, female profiles or when shared), "Revocar todo" (A11's confirm), who read what, organizations (leave with a confirm, not the owner); signed out; loading, offline with the last answer or nothing, failed |
 | Tengo un código | `Sheet::Code` (A8, Yo's "Compartes con") | (follows E5) | scan the QR (phones; camera refused, no scanner, failed as banners), paste or type a link of any kind or a share code: it opens R6 like the link; refused in place |
 | Agregar un correo | `Sheet::LinkEmail` | (follows Cuenta) | address, the mailed code, failures as banners |
-| Exportar mis datos | `Route::Settings(Some(Export))` | A9 | what the encrypted `.myos` holds, the passphrase twice (8 characters or more, mismatch, inline), "Preparar archivo", the save dialog's outcome (saved, cancelled, no dialog, failed), what the server keeps (signed in: load, the counts, loading, offline, failed) |
+| Exportar mis datos | `Route::Settings(Some(Export))` | A9 | the format (CSV (planilla), the default, or Copia cifrada). CSV: "Qué incluir" (training with routines and plans, body, eating, the daily check-ins, cycle, settings; the first four on), nothing chosen refused in place, the period (todo el historial "desde sep 2026" or nothing logged yet, the last 12 months, 3 months, the last month "Desde el 18 oct", where routines, foods and settings go whole), "Preparar archivo" (a `myos-<day>.zip` through the save dialog). Encrypted: what the `.myos` holds, the passphrase twice (8 characters or more, mismatch, inline), "Preparar archivo"; both with the save dialog's outcome (saved, cancelled, no dialog, failed), what the server keeps (signed in: load, the counts, loading, offline, failed) |
 | Borrar cuenta | `Route::Settings(Some(DeleteAccount))` | A10 | what goes, the grace period, export first, the typed word ("BORRAR"), scheduled with its date and "Conservar mi cuenta", deleted; no account (to delete this device's data) |
 | Acerca de | `Route::Settings(Some(About))` | (follows M9) | version, not medical advice, the catalog's sources with license and attribution (`catalog.source`), free-exercise-db's images not used, the products file's license and attribution or none, the open-source licenses of every linked package by license (`assets/licenses.tsv`, written by `cargo run -p licenses`) |
 | Enlace | `Route::Link` | R6 | routine share preview (copy or follow, save; saved, "Ver mis rutinas" opens R1 where it is listed under Guardadas), professional invitation (only the categories asked for, cycle as its own switch, accept), organization invitation (join); loading, offline, failed, sign-in required, done |
@@ -130,6 +130,10 @@ phone at 200 % text (`tests/screens.rs`).
   threads); an export saved where the user chose (a recorded save dialog)
   that opens with its passphrase and not with another, a cancelled dialog;
   a reminder added after allowing notifications.
+- `tests/settings.rs` (A9 CSV): with every category unticked the export is
+  refused in place; training over the last month is saved as
+  `myos-<day>.zip` (`application/zip`) whose `training/workout_session.csv`
+  holds that month's sessions only and no body folder.
 - `tests/language.rs`: choosing Español in Idioma switches the interface at
   once and keeps the choice in the preferences; following the system clears
   it.
@@ -335,3 +339,15 @@ phone at 200 % text (`tests/screens.rs`).
   reached with the keyboard (Tab) keeps Enter and Space for itself; one
   focused by a click does not take them (kit `keys_free_for_screen`), so
   Enter after choosing an option continues instead of pressing it again.
+
+## Settings: decisions
+
+- A9 puts the format first (the board shows it between "Qué incluir" and
+  the period): the categories and the period only apply to the CSV, so the
+  choice that changes the rest of the screen leads. The board's "JSON
+  (completo)" is the encrypted `.myos` copy, the complete export that
+  imports back. "Notas de profesionales" is not offered: what a
+  professional writes about a client stays on the professional's side
+  (category `Practice`, never exported to the client). The board's "Último
+  export: 2 nov · 3,4 MB" is not shown: nothing records past exports on
+  the device.

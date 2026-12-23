@@ -23,6 +23,9 @@ myos-sync-wire = { path = "../sync-wire" }
 thiserror = "2.0"
 uuid = { version = "1.29", features = ["v7"] }
 zeroize = "1.9"
+# A CSV export of several categories is one .zip file the save dialog
+# takes (deflate only: the same build the catalog tool uses).
+zip = { version = "2.6", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 # The end-to-end test starts the real server over a throwaway PostgreSQL

@@ -51,6 +51,10 @@ impl<B: Backend> Account<B> {
         Self { core }
     }
 
+    pub(crate) fn core(&self) -> &Core<B> {
+        &self.core
+    }
+
     /// Fetch the signed-in devices into `slot`.
     pub fn load_sessions(&self, slot: &Observable<Remote<Vec<SessionInfo>>>) {
         self.core.fetch(slot, |core| {

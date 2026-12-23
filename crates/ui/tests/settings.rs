@@ -421,6 +421,7 @@ fn deletion_is_scheduled_with_the_typed_word_and_cancelled() {
 fn an_encrypted_export_is_saved_and_opens_with_its_passphrase() {
     let harness = start("settings-export", Seed::Trained, Theme::Dark);
     let mut test = phone(&harness, settings(Some(Section::Export)));
+    press(&mut test, "Encrypted copy");
     type_into(&mut test, "Passphrase", "short");
     press(&mut test, "Prepare file");
     expect(&test, "Use 8 characters or more.", "too short");
@@ -430,6 +431,7 @@ fn an_encrypted_export_is_saved_and_opens_with_its_passphrase() {
     expect(&test, "The two passphrases are different.", "mismatch");
     // Clear the repeat field by typing over nothing: a fresh window.
     let mut test = phone(&harness, settings(Some(Section::Export)));
+    press(&mut test, "Encrypted copy");
     type_into(&mut test, "Passphrase", "correct horse");
     type_into(&mut test, "Repeat the passphrase", "correct horse");
     press(&mut test, "Prepare file");
@@ -461,6 +463,7 @@ fn an_encrypted_export_is_saved_and_opens_with_its_passphrase() {
     // A cancelled dialog says nothing was saved.
     harness.recorder.queue_save(SaveOutcome::Cancelled);
     let mut test = phone(&harness, settings(Some(Section::Export)));
+    press(&mut test, "Encrypted copy");
     type_into(&mut test, "Passphrase", "correct horse");
     type_into(&mut test, "Repeat the passphrase", "correct horse");
     press(&mut test, "Prepare file");
@@ -570,4 +573,75 @@ fn professionals_show_loading_while_the_server_answers() {
         std::thread::sleep(Duration::from_millis(50));
     }
     expect(&test, "Ana López", "loaded after the wait");
+}
+
+#[test]
+fn a_csv_export_holds_the_categories_and_period_chosen() {
+    use std::io::Read as _;
+    let harness = start("settings-export-csv", Seed::Trained, Theme::Dark);
+    let mut test = phone(&harness, settings(Some(Section::Export)));
+    expect(&test, "CSV (spreadsheet)", "CSV is the default format");
+    // Nothing chosen is refused in place.
+    for name in [
+        "Workouts, sets, routines and plans",
+        "Body and measurements",
+        "Eating",
+        "Daily check-ins",
+    ] {
+        press(&mut test, name);
+    }
+    press(&mut test, "Prepare file");
+    expect(
+        &test,
+        "Choose at least one thing to include.",
+        "none chosen",
+    );
+    press(&mut test, "Workouts, sets, routines and plans");
+    press(&mut test, "Last month");
+    press(&mut test, "Prepare file");
+    settle(&mut test);
+    expect(&test, "The file was saved where you chose.", "saved");
+    snap(&mut test, "settings-export-csv-saved");
+    let name = format!("myos-{}.zip", support::today());
+    assert!(
+        harness
+            .recorder
+            .calls()
+            .contains(&Recorded::Saved(name.clone(), "application/zip".into()))
+    );
+    let saved = harness.recorder.saved_path(&name);
+    let mut archive =
+        zip::ZipArchive::new(std::fs::File::open(&saved).expect("saved")).expect("a zip archive");
+    let mut sessions = String::new();
+    archive
+        .by_name("training/workout_session.csv")
+        .expect("the sessions")
+        .read_to_string(&mut sessions)
+        .expect("text");
+    let header = sessions.lines().next().expect("a header");
+    assert!(header.starts_with("id,") && header.contains("day"));
+    let recent = harness
+        .core
+        .training()
+        .history(
+            myos_core::volume::DaySpan::new(
+                support::today()
+                    .checked_sub(jiff::Span::new().months(1))
+                    .expect("day"),
+                support::today(),
+            )
+            .expect("span"),
+        )
+        .data()
+        .map_or(0, Vec::len);
+    assert!(recent > 0, "the seed has sessions this month");
+    assert_eq!(
+        sessions.lines().count(),
+        recent + 1,
+        "this month's sessions only: {sessions}"
+    );
+    assert!(
+        archive.by_name("body/body_measurement.csv").is_err(),
+        "body left out"
+    );
 }

@@ -250,6 +250,16 @@ pub enum AppError {
         /// What it was.
         what: &'static str,
     },
+    /// A file on the device could not be written or read during
+    /// `operation`.
+    #[error("{operation} failed")]
+    File {
+        /// What was being done.
+        operation: &'static str,
+        /// The file error.
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 impl AppError {
@@ -307,6 +317,7 @@ impl AppError {
             Self::Unreadable { what } => {
                 UserError::new(ErrorId::Unexpected).with("what", Param::Key(what))
             }
+            Self::File { .. } => ErrorId::StorageFailed.into(),
         }
     }
 }

@@ -720,8 +720,19 @@ enum Export {
     Done(SaveOutcome),
 }
 
-/// A9: an encrypted copy of everything on this device (a passphrase twice,
-/// the system's save dialog) and what the server keeps about the account.
+/// What A9 prepares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExportFormat {
+    /// Readable CSV files of chosen categories, in a `.zip`.
+    Csv,
+    /// The encrypted copy of everything (`.myos`).
+    Encrypted,
+}
+
+/// A9: CSV files of chosen categories, or an encrypted copy of everything.
+///
+/// Both go through the system's save dialog; signed in, what the server
+/// keeps about the account follows.
 #[derive(Clone, PartialEq)]
 pub struct ExportSection(pub Frame);
 
@@ -729,13 +740,275 @@ impl Component for ExportSection {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
         let core = shell.core().clone();
+        let (_, auth) = use_observable(move || core.auth_state());
+        let mut format = use_state(|| ExportFormat::Csv);
+        let mut children = vec![
+            ui::SectionHeader::new(common::t("settings-export-format").to_uppercase())
+                .into_element(),
+            ui::SegmentedControl::new(
+                vec![
+                    common::t("settings-export-csv").into(),
+                    common::t("settings-export-encrypted").into(),
+                ],
+                usize::from(format() == ExportFormat::Encrypted),
+            )
+            .on_select(move |index: usize| {
+                format.set(if index == 0 {
+                    ExportFormat::Csv
+                } else {
+                    ExportFormat::Encrypted
+                });
+            })
+            .into_element(),
+        ];
+        children.push(match format() {
+            ExportFormat::Csv => CsvExport.into_element(),
+            ExportFormat::Encrypted => EncryptedExport.into_element(),
+        });
+        children.push(note(common::t("settings-export-private")));
+        if matches!(*auth.read(), AuthState::SignedIn(_)) {
+            children.push(ServerExport.into_element());
+        }
+        framed(self.0, Section::Export, children)
+    }
+}
+
+/// A period of history to export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExportPeriod {
+    All,
+    Year,
+    Quarter,
+    Month,
+}
+
+impl ExportPeriod {
+    const ALL: [Self; 4] = [Self::All, Self::Year, Self::Quarter, Self::Month];
+
+    /// First day exported, as of `today`.
+    fn since(self, today: jiff::civil::Date) -> Option<jiff::civil::Date> {
+        let span = match self {
+            Self::All => return None,
+            Self::Year => jiff::Span::new().years(1),
+            Self::Quarter => jiff::Span::new().months(3),
+            Self::Month => jiff::Span::new().months(1),
+        };
+        today.checked_sub(span).ok()
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::All => "settings-export-period-all",
+            Self::Year => "settings-export-period-year",
+            Self::Quarter => "settings-export-period-quarter",
+            Self::Month => "settings-export-period-month",
+        }
+    }
+}
+
+/// The name of an exportable category in A9.
+fn export_category_name(category: myos_store::Category) -> String {
+    common::t(match category {
+        myos_store::Category::Training => "settings-export-training",
+        myos_store::Category::Body => "settings-export-body",
+        myos_store::Category::Diet => "settings-export-diet",
+        myos_store::Category::Wellbeing => "settings-export-wellbeing",
+        myos_store::Category::Cycle => "settings-export-cycle",
+        myos_store::Category::Settings => "settings-export-settings",
+        myos_store::Category::Practice => "settings-export-practice",
+    })
+}
+
+/// The outcome of the save dialog as a banner.
+fn save_banner(outcome: SaveOutcome) -> Element {
+    let (signal, icon, id) = match outcome {
+        SaveOutcome::Saved => (
+            ui::Signal::Positive,
+            IconName::Check,
+            "settings-export-saved",
+        ),
+        SaveOutcome::Cancelled => (
+            ui::Signal::Neutral,
+            IconName::Info,
+            "settings-export-cancelled",
+        ),
+        SaveOutcome::Unavailable => (
+            ui::Signal::Excess,
+            IconName::Alert,
+            "settings-export-unavailable",
+        ),
+        SaveOutcome::Failed => (
+            ui::Signal::Excess,
+            IconName::Alert,
+            "settings-export-failed",
+        ),
+    };
+    ui::Banner::new(signal, icon, common::t(id)).into_element()
+}
+
+/// A9 "CSV (planilla)": which categories, the period, then the file.
+#[derive(Clone, PartialEq)]
+struct CsvExport;
+
+impl Component for CsvExport {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut chosen = use_state(|| {
+            vec![
+                myos_store::Category::Training,
+                myos_store::Category::Body,
+                myos_store::Category::Diet,
+                myos_store::Category::Wellbeing,
+            ]
+        });
+        let mut period = use_state(|| ExportPeriod::All);
+        let mut missing = use_state(|| false);
+        let (action, progress) = use_observable(|| Observable::new(Action::Idle));
+        let mut export = use_state(|| Export::Idle);
+        let mut target = use_state(|| None::<(std::path::PathBuf, String)>);
+        let start = use_data(|core| {
+            core.account()
+                .history_start(&myos_app::data_export::PERSONAL)
+                .ok()
+                .flatten()
+        });
+        use_side_effect({
+            let shell = shell.clone();
+            move || {
+                let prepared = target.peek().clone();
+                if matches!(*progress.read(), Action::Done)
+                    && let Some((path, name)) = prepared
+                {
+                    target.set(None);
+                    export.set(Export::Saving);
+                    let outcome = shell.platform().save_file(&path, &name, "application/zip");
+                    spawn(async move {
+                        let outcome = outcome.recv_async().await.unwrap_or(SaveOutcome::Failed);
+                        export.set(Export::Done(outcome));
+                    });
+                }
+            }
+        });
+        let rows: Vec<ui::ListRow> = myos_app::data_export::PERSONAL
+            .into_iter()
+            .map(|category| {
+                ui::ListRow::new(export_category_name(category))
+                    .trailing(ui::Trailing::Check(chosen.read().contains(&category)))
+                    .on_press(move || {
+                        // Read when pressed: rows keep their first handler.
+                        let mut chosen = chosen.write();
+                        if let Some(at) = chosen.iter().position(|item| *item == category) {
+                            chosen.remove(at);
+                        } else {
+                            chosen.push(category);
+                        }
+                        missing.set(false);
+                    })
+            })
+            .collect();
+        let mut children = super::settings::group("settings-export-include", rows);
+        if missing() {
+            children.push(
+                ui::Banner::new(
+                    ui::Signal::Excess,
+                    IconName::Alert,
+                    common::t("settings-export-none-chosen"),
+                )
+                .into_element(),
+            );
+        }
+        children.push(
+            ui::SectionHeader::new(common::t("settings-export-period").to_uppercase())
+                .into_element(),
+        );
+        children.push(
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::wrap_spacing(ui::Space::SM))
+                .spacing(ui::Space::SM)
+                .children(ExportPeriod::ALL.into_iter().map(|choice| {
+                    ui::Chip::new(common::t(choice.label()))
+                        .kind(if period() == choice {
+                            ui::ChipKind::Selected
+                        } else {
+                            ui::ChipKind::Neutral
+                        })
+                        .on_press(move || period.set(choice))
+                        .into_element()
+                }))
+                .into_element(),
+        );
+        let today = shell.core().today();
+        let reach = match (period().since(today), start()) {
+            (None, Some(first)) => t!(
+                "settings-export-since-start",
+                month = crate::format::month_short(first),
+                year = first.year().to_string()
+            ),
+            (None, None) => common::t("settings-export-no-history"),
+            (Some(since), _) => t!(
+                "settings-export-since",
+                day = crate::format::day_month(since)
+            ),
+        };
+        children.push(note(reach));
+        let busy = matches!(*progress.read(), Action::Running) || *export.read() == Export::Saving;
+        let prepare = shell;
+        children.push(
+            ui::Button::primary(common::t("settings-export-prepare"))
+                .size(ui::ButtonSize::Large)
+                .icon(IconName::Upload)
+                .expanded()
+                .loading(busy)
+                .on_press(move || {
+                    let categories = chosen.read().clone();
+                    if categories.is_empty() {
+                        missing.set(true);
+                        prepare.haptic(Haptic::Warning);
+                        return;
+                    }
+                    export.set(Export::Idle);
+                    let today = prepare.core().today();
+                    let since = period.peek().since(today);
+                    let name = format!("myos-{today}.zip");
+                    let path = prepare.platform().scratch_dir().join(&name);
+                    target.set(Some((path.clone(), name)));
+                    prepare.core().perform(&action, move |app| {
+                        app.account()
+                            .export_csv(&categories, since, &path)
+                            .map(drop)
+                    });
+                })
+                .into_element(),
+        );
+        if let Some(error) = action_error(&progress.read()) {
+            children.push(error);
+        }
+        if let Export::Done(outcome) = export.read().clone() {
+            children.push(save_banner(outcome));
+        }
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::LG)
+            .children(children)
+            .into_element()
+    }
+}
+
+/// A9 "Copia cifrada": everything on this device behind a passphrase.
+#[derive(Clone, PartialEq)]
+struct EncryptedExport;
+
+impl Component for EncryptedExport {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
         let passphrase = use_state(String::new);
         let repeat = use_state(String::new);
         let mut problem = use_state(|| None::<&'static str>);
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
         let mut export = use_state(|| Export::Idle);
         let mut target = use_state(|| None::<(std::path::PathBuf, String)>);
-        let (_, auth) = use_observable(move || core.auth_state());
         // Once the file is written, the user picks where it goes.
         use_side_effect({
             let shell = shell.clone();
@@ -844,35 +1117,13 @@ impl Component for ExportSection {
             children.push(error);
         }
         if let Export::Done(outcome) = export.read().clone() {
-            let (signal, icon, id) = match outcome {
-                SaveOutcome::Saved => (
-                    ui::Signal::Positive,
-                    IconName::Check,
-                    "settings-export-saved",
-                ),
-                SaveOutcome::Cancelled => (
-                    ui::Signal::Neutral,
-                    IconName::Info,
-                    "settings-export-cancelled",
-                ),
-                SaveOutcome::Unavailable => (
-                    ui::Signal::Excess,
-                    IconName::Alert,
-                    "settings-export-unavailable",
-                ),
-                SaveOutcome::Failed => (
-                    ui::Signal::Excess,
-                    IconName::Alert,
-                    "settings-export-failed",
-                ),
-            };
-            children.push(ui::Banner::new(signal, icon, common::t(id)).into_element());
+            children.push(save_banner(outcome));
         }
-        children.push(note(common::t("settings-export-private")));
-        if matches!(*auth.read(), AuthState::SignedIn(_)) {
-            children.push(ServerExport.into_element());
-        }
-        framed(self.0, Section::Export, children)
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::LG)
+            .children(children)
+            .into_element()
     }
 }
 

@@ -38,6 +38,8 @@ uuid = { version = "1.29", features = ["v7"] }
 zeroize = "1.9"
 # Answers of the small HTTP server the link tests run.
 serde_json = "1.0"
+# Reads the CSV export the settings tests save.
+zip = { version = "2.6", default-features = false, features = ["deflate"] }
 # A small catalog file for the screen tests (plaintext SQLite, the store's
 # build of the library).
 [target.'cfg(not(any(target_vendor = "apple", windows)))'.dev-dependencies]

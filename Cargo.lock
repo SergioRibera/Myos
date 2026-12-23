@@ -3721,6 +3721,7 @@ dependencies = [
  "ureq",
  "uuid",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -3837,6 +3838,7 @@ dependencies = [
  "serde_json",
  "uuid",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

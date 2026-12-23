@@ -2080,3 +2080,54 @@ fn getting_started_follows_the_first_steps() {
     assert!(!steps.health);
     assert!(!steps.diet);
 }
+
+#[test]
+fn a_csv_export_of_a_period_holds_the_chosen_categories() {
+    use std::io::Read as _;
+    let parts = Parts::new();
+    let harness = parts.start();
+    let today = harness.app.today();
+    let old = today.checked_sub(jiff::Span::new().days(200)).unwrap();
+    let body = harness.app.body();
+    body.record(&weigh_in(82_000, old)).unwrap();
+    body.record(&weigh_in(80_000, today)).unwrap();
+    let account = harness.app.account();
+    assert_eq!(
+        account
+            .history_start(&[myos_store::Category::Body])
+            .unwrap(),
+        Some(old)
+    );
+    let dir = std::env::temp_dir().join(format!("myos-csv-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dest = dir.join("export.zip");
+    assert!(matches!(
+        account.export_csv(&[], None, &dest),
+        Err(AppError::Invalid {
+            field: "categories"
+        })
+    ));
+    let since = today.checked_sub(jiff::Span::new().days(90)).unwrap();
+    let summary = account
+        .export_csv(
+            &[myos_store::Category::Body, myos_store::Category::Diet],
+            Some(since),
+            &dest,
+        )
+        .unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&dest).unwrap()).unwrap();
+    let mut csv = String::new();
+    archive
+        .by_name("body/body_measurement.csv")
+        .unwrap()
+        .read_to_string(&mut csv)
+        .unwrap();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines.len(), 2, "the header and today's weigh-in: {csv}");
+    assert!(lines[1].contains("80000"));
+    assert!(archive.by_name("diet/meal.csv").is_ok());
+    assert!(archive.by_name("training/workout_session.csv").is_err());
+    assert_eq!(summary.attachments, 0);
+    assert!(summary.rows >= 1 && summary.bytes > 0);
+    let _removed = std::fs::remove_dir_all(&dir);
+}
