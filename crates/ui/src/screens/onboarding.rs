@@ -110,6 +110,77 @@ fn pass(shell: &Shell, mut current: State<OnboardingStep>, step: OnboardingStep)
 
 /// The frame of every step but the welcome: back, progress, skip, title,
 /// content, and the bottom button.
+/// The body map the welcome and DB8's brand panel show: a few muscles
+/// lit at different levels.
+fn sample_map() -> ui::MuscleMapState {
+    ui::MuscleMapState::default()
+        .with(ui::BodyRegion::Chest, ui::RegionState::Load(3))
+        .with(ui::BodyRegion::FrontDeltoids, ui::RegionState::Load(2))
+        .with(ui::BodyRegion::LateralDeltoids, ui::RegionState::Load(2))
+        .with(ui::BodyRegion::Biceps, ui::RegionState::Load(2))
+        .with(ui::BodyRegion::Abs, ui::RegionState::Load(1))
+        .with(ui::BodyRegion::Quadriceps, ui::RegionState::Load(3))
+        .with(ui::BodyRegion::Forearms, ui::RegionState::Load(1))
+}
+
+/// DB8's left panel: the logo, the body map, what Myos does and that it
+/// works offline.
+fn brand_panel() -> Element {
+    let palette = ui::use_theme().palette;
+    rect()
+        .width(Size::percent(43.))
+        .height(Size::fill())
+        .background(palette.sidebar)
+        .padding((56., 64.))
+        .content(Content::flex())
+        .spacing(ui::Space::XL)
+        .child(ui::Logo::new(38.))
+        .child(
+            rect()
+                .width(Size::fill())
+                .height(Size::flex(1.))
+                .center()
+                .child(
+                    ui::MuscleMap::new(ui::BodyView::Front)
+                        .state(sample_map())
+                        .width(Size::px(260.))
+                        .height(Size::px(500.)),
+                ),
+        )
+        .child(ui::Text::new(common::t("welcome-title")).role(ui::TextRole::Title1))
+        .child(
+            ui::Text::new(common::t("welcome-offline"))
+                .role(ui::TextRole::Detail)
+                .tone(ui::Tone::Muted),
+        )
+        .into_element()
+}
+
+/// DB8: the brand panel on the left, the step's column on the right.
+fn desktop_frame(column: Element) -> Element {
+    let palette = ui::use_theme().palette;
+    rect()
+        .expanded()
+        .horizontal()
+        .content(Content::flex())
+        .background(palette.ground)
+        .child(brand_panel())
+        .child(
+            rect().width(Size::flex(1.)).height(Size::fill()).child(
+                ScrollView::new().child(
+                    rect().width(Size::fill()).padding((64., 80.)).child(
+                        rect()
+                            .width(Size::fill())
+                            .max_width(Size::px(560.))
+                            .spacing(ui::Space::LG)
+                            .child(column),
+                    ),
+                ),
+            ),
+        )
+        .into_element()
+}
+
 fn frame(
     step: OnboardingStep,
     mut current: State<OnboardingStep>,
@@ -156,6 +227,40 @@ fn frame(
                 .size(ui::ButtonSize::Small)
                 .on_press(skip)
         }));
+    if class == ui::WidthClass::Expanded {
+        return desktop_frame(
+            rect()
+                .width(Size::fill())
+                .spacing(ui::Space::LG)
+                .child(bar)
+                .child(
+                    ui::Text::new(
+                        t!(
+                            "onboarding-step-of",
+                            current = (index + 1) as i64,
+                            total = 6
+                        )
+                        .to_uppercase(),
+                    )
+                    .role(ui::TextRole::Tag)
+                    .tone(ui::Tone::Muted),
+                )
+                .child(ui::Text::new(title).role(ui::TextRole::Display))
+                .child(
+                    ui::Text::new(subtitle)
+                        .role(ui::TextRole::Body)
+                        .tone(ui::Tone::Muted),
+                )
+                .children(content)
+                .child(
+                    rect()
+                        .width(Size::fill())
+                        .padding((ui::Space::MD, 0., 0., 0.))
+                        .child(footer),
+                )
+                .into_element(),
+        );
+    }
     rect()
         .expanded()
         .background(ui::use_theme().palette.ground)
@@ -228,17 +333,50 @@ impl Component for Welcome {
         let current = self.0;
         let mut signing_in = use_state(|| false);
         let palette = ui::use_theme().palette;
-        let map = ui::MuscleMapState::default()
-            .with(ui::BodyRegion::Chest, ui::RegionState::Load(3))
-            .with(ui::BodyRegion::FrontDeltoids, ui::RegionState::Load(2))
-            .with(ui::BodyRegion::LateralDeltoids, ui::RegionState::Load(2))
-            .with(ui::BodyRegion::Biceps, ui::RegionState::Load(2))
-            .with(ui::BodyRegion::Abs, ui::RegionState::Load(1))
-            .with(ui::BodyRegion::Quadriceps, ui::RegionState::Load(3))
-            .with(ui::BodyRegion::Forearms, ui::RegionState::Load(1));
+        let map = sample_map();
         let class = ui::use_width_class();
         let gutter = class.gutter();
         let start = shell;
+        if class == ui::WidthClass::Expanded {
+            // DB8: the brand panel holds the logo and the map.
+            let begin = start;
+            return rect()
+                .expanded()
+                .child(desktop_frame(
+                    rect()
+                        .width(Size::fill())
+                        .spacing(ui::Space::LG)
+                        .child(
+                            ui::Text::new(common::t("welcome-desk-title"))
+                                .role(ui::TextRole::Display),
+                        )
+                        .child(
+                            ui::Text::new(common::t("welcome-body"))
+                                .role(ui::TextRole::Body)
+                                .tone(ui::Tone::Muted),
+                        )
+                        .child(
+                            ui::Button::primary(common::t("welcome-start"))
+                                .size(ui::ButtonSize::Large)
+                                .expanded()
+                                .on_press(move || {
+                                    pass(&begin, current, OnboardingStep::Welcome);
+                                }),
+                        )
+                        .child(
+                            ui::Button::plain(common::t("welcome-have-account"))
+                                .on_press(move || signing_in.set(true)),
+                        )
+                        .child(
+                            ui::Text::new(common::t("welcome-not-medical"))
+                                .role(ui::TextRole::Caption)
+                                .tone(ui::Tone::Subtle),
+                        )
+                        .into_element(),
+                ))
+                .maybe_child(signing_in().then(|| WelcomeSignIn(signing_in).into_element()))
+                .into_element();
+        }
         rect()
             .expanded()
             .background(palette.ground)
@@ -297,6 +435,7 @@ impl Component for Welcome {
                 ),
             )
             .maybe_child(signing_in().then(|| WelcomeSignIn(signing_in).into_element()))
+            .into_element()
     }
 }
 

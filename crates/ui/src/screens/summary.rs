@@ -471,3 +471,28 @@ impl Component for Summary {
         common::page(children)
     }
 }
+
+/// Up to four records as a list (latest progress, DB3, DB5), `None`
+/// without records.
+#[must_use]
+pub fn record_rows(
+    records: &[myos_core::records::Record],
+    units: myos_app::quantity::Units,
+    today: jiff::civil::Date,
+) -> Option<Element> {
+    (!records.is_empty()).then(|| {
+        records
+            .iter()
+            .take(4)
+            .fold(ui::ListGroup::new(), |group, record| {
+                let (title, value) = record_text(record, units);
+                group.row(
+                    ui::ListRow::new(value)
+                        .subtitle(title)
+                        .leading(ui::Leading::Tile(IconName::Trophy, ui::Signal::Positive))
+                        .value(crate::format::relative_day(record.day, today)),
+                )
+            })
+            .into_element()
+    })
+}

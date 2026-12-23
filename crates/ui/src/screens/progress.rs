@@ -1,5 +1,5 @@
-//! Progreso (M7, E4), the session history and one logged session with its
-//! sets editable.
+//! Progreso (M7, DB5, E4), the session history and one logged session
+//! with its sets editable.
 
 use freya::prelude::*;
 use istmo_i18n::t;
@@ -14,9 +14,8 @@ use myos_core::session::{SessionId, SetId, SetRecord};
 use myos_core::volume::DaySpan;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page};
+use super::common::{self, failed, nav_bar, page, page_of};
 use super::live::{Draft, draft_of, record, set_line};
-use super::summary::record_text;
 use crate::context::{use_data, use_nav, use_revision, use_shell};
 use crate::nav::{Route, Sheet};
 use crate::platform::Haptic;
@@ -58,7 +57,7 @@ pub fn frequent(sessions: &[SessionCard]) -> Vec<(ExerciseId, String)> {
         .collect()
 }
 
-fn session_row(card: &SessionCard, today: Date) -> Element {
+pub(super) fn session_row(card: &SessionCard, today: Date) -> Element {
     let mut nav = use_nav();
     let (id, day) = (card.id, card.day);
     let names: Vec<String> = card
@@ -100,6 +99,17 @@ impl Component for Progress {
         let today = crate::context::today();
         let history = use_data(move |core| core.training().history(history_span(today)));
         let mut chosen = use_state(|| None::<ExerciseId>);
+        let window = use_state(|| Window::Weeks8);
+        let wide = ui::use_width_class() == ui::WidthClass::Expanded;
+        let weight = use_data(|core| core.body().weight());
+        let summary = use_data(|core| core.body().summary());
+        let goal = use_data(|core| {
+            core.settings()
+                .view()
+                .data()
+                .and_then(|view| view.goal.map(|period| period.goal))
+        });
+        let units = use_data(|core| core.settings().units().unwrap_or_default());
         let mut children = vec![
             ui::LargeTitle::new(common::t("progress-title"))
                 .trailing(
@@ -145,6 +155,83 @@ impl Component for Progress {
         }
         let chips = frequent(&sessions);
         let current = chosen().or_else(|| chips.first().map(|(id, _)| *id));
+        if wide {
+            // DB5: the exercises on the left, the chosen one's trend over
+            // the window, its records and the body beside them.
+            let trend = match &*weight.read() {
+                Read::Ready(view) => view.trend.clone(),
+                Read::Empty(_) | Read::Failed(_) => Vec::new(),
+            };
+            let summary = summary.read().data().cloned();
+            let body = super::me::body_card(&trend, summary.as_ref(), goal(), units());
+            let list = ui::Card::new()
+                .width(Size::fill())
+                .child(ui::Text::new(common::t("progress-exercises")).role(ui::TextRole::CardTitle))
+                .children(chips.iter().map(|(id, name)| {
+                    let id = *id;
+                    rect()
+                        .width(Size::fill())
+                        .key(id.uuid().to_string())
+                        .child(ExerciseRow {
+                            id,
+                            name: name.clone(),
+                            selected: Some(id) == current,
+                            window: window(),
+                            chosen,
+                        })
+                        .into_element()
+                }));
+            return page_of(
+                common::GRID_WIDTH,
+                vec![
+                    ui::LargeTitle::new(common::t("progress-title"))
+                        .subtitle(common::t("progress-subtitle"))
+                        .trailing(
+                            ui::IconButton::new(IconName::Search, common::t("library-title"))
+                                .on_press(move || {
+                                    nav.write()
+                                        .push(Route::Library(crate::nav::LibraryPurpose::Browse));
+                                }),
+                        )
+                        .into_element(),
+                    rect()
+                        .width(Size::fill())
+                        .horizontal()
+                        .content(Content::flex())
+                        .spacing(ui::Space::LG)
+                        .child(rect().width(Size::px(280.)).child(list))
+                        .child(
+                            rect()
+                                .width(Size::flex(1.))
+                                .spacing(ui::Space::LG)
+                                .maybe_child(current.map(|exercise| {
+                                    DeskTrend {
+                                        id: exercise,
+                                        name: chips
+                                            .iter()
+                                            .find(|(id, _)| *id == exercise)
+                                            .map(|(_, name)| name.clone())
+                                            .unwrap_or_default(),
+                                        window,
+                                        body: body.clone(),
+                                    }
+                                }))
+                                .child(
+                                    ui::SectionHeader::new(common::t("progress-sessions")).action(
+                                        common::t("action-see-all"),
+                                        move || {
+                                            nav.write().push(Route::History);
+                                        },
+                                    ),
+                                )
+                                .children(
+                                    sessions.iter().take(3).map(|card| session_row(card, today)),
+                                ),
+                        )
+                        .into_element(),
+                ],
+            );
+        }
         children.push(
             ScrollView::new()
                 .direction(Direction::Horizontal)
@@ -186,6 +273,288 @@ impl Component for Progress {
         );
         children.extend(sessions.iter().take(3).map(|card| session_row(card, today)));
         page(children)
+    }
+}
+
+/// How far back DB5's trend looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Window {
+    /// The last eight weeks.
+    Weeks8,
+    /// The last six months.
+    Months6,
+    /// Everything logged.
+    All,
+}
+
+impl Window {
+    const ALL: [Self; 3] = [Self::Weeks8, Self::Months6, Self::All];
+
+    /// First day inside the window.
+    fn first(self, today: Date) -> Option<Date> {
+        match self {
+            Self::Weeks8 => today.checked_sub(jiff::Span::new().weeks(8)).ok(),
+            Self::Months6 => today.checked_sub(jiff::Span::new().months(6)).ok(),
+            Self::All => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Weeks8 => "progress-window-8w",
+            Self::Months6 => "progress-window-6m",
+            Self::All => "progress-window-all",
+        }
+    }
+}
+
+/// Estimated 1RMs over time (kilograms), oldest first.
+fn one_rep_maxes(detail: &myos_app::training::ExerciseDetail) -> Vec<(Date, f64)> {
+    let mut points: Vec<(Date, f64)> = detail
+        .progress
+        .iter()
+        .filter(|record| record.key.kind == RecordKind::OneRepMax)
+        .map(|record| (record.day, record.value as f64 / 1_000.0))
+        .collect();
+    points.sort_by_key(|(day, _)| *day);
+    points
+}
+
+/// Change of the latest estimate against the one in force when `window`
+/// starts (or its first inside it), as a ratio.
+#[must_use]
+pub fn change_in(points: &[(Date, f64)], window: Window, today: Date) -> Option<f64> {
+    let (_, last) = points.last()?;
+    let first = window.first(today);
+    let base = match first {
+        Some(first) => points
+            .iter()
+            .rev()
+            .find(|(day, _)| *day <= first)
+            .or_else(|| points.iter().find(|(day, _)| *day >= first))?,
+        None => points.first()?,
+    };
+    (base.1 > 0.0).then(|| last / base.1 - 1.0)
+}
+
+/// A signed percent ("+6 %", "−2 %").
+fn signed_percent(ratio: f64) -> String {
+    let sign = if ratio < 0.0 { "\u{2212}" } else { "+" };
+    format!("{sign}{}", crate::format::percent(ratio.abs()))
+}
+
+/// One exercise of DB5's list: its best estimate and the change over the
+/// window.
+#[derive(Clone, PartialEq)]
+struct ExerciseRow {
+    id: ExerciseId,
+    name: String,
+    selected: bool,
+    window: Window,
+    chosen: State<Option<ExerciseId>>,
+}
+
+impl Component for ExerciseRow {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let revision = use_revision();
+        let units = use_data(|core| core.settings().units().unwrap_or_default());
+        let target = use_reactive(&self.id);
+        let detail = use_memo(move || {
+            let _seen = *revision.read();
+            shell.core().training().exercise(*target.read())
+        });
+        let today = crate::context::today();
+        let (subtitle, change) = match &*detail.read() {
+            Read::Ready(detail) => {
+                let points = one_rep_maxes(detail);
+                let best = detail
+                    .best
+                    .and_then(|best| myos_core::units::Mass::from_kg(best.kg))
+                    .map(|mass| {
+                        t!(
+                            "progress-row-1rm",
+                            value = crate::format::load(units(), mass)
+                        )
+                    });
+                (
+                    best,
+                    change_in(&points, self.window, today).map(signed_percent),
+                )
+            }
+            Read::Empty(_) | Read::Failed(_) => (None, None),
+        };
+        let id = self.id;
+        let mut chosen = self.chosen;
+        let mut row = ui::ListRow::new(self.name.clone())
+            .selected(self.selected)
+            .on_press(move || chosen.set(Some(id)));
+        if let Some(subtitle) = subtitle {
+            row = row.subtitle(subtitle);
+        }
+        if let Some(change) = change {
+            row = row.value(change);
+        }
+        row
+    }
+}
+
+/// DB5's trend card of the chosen exercise (best, change, the window and
+/// the chart), then its records beside the body card.
+#[derive(Clone, PartialEq)]
+struct DeskTrend {
+    id: ExerciseId,
+    name: String,
+    window: State<Window>,
+    body: Element,
+}
+
+impl Component for DeskTrend {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let revision = use_revision();
+        let units = use_data(|core| core.settings().units().unwrap_or_default());
+        let target = use_reactive(&self.id);
+        let detail = use_memo(move || {
+            let _seen = *revision.read();
+            shell.core().training().exercise(*target.read())
+        });
+        let today = crate::context::today();
+        let mut window = self.window;
+        let current = window();
+        let detail = match &*detail.read() {
+            Read::Ready(detail) => detail.clone(),
+            Read::Empty(_) => return rect().into_element(),
+            Read::Failed(error) => return failed(error, None),
+        };
+        let points = one_rep_maxes(&detail);
+        let first = current.first(today);
+        let shown: Vec<(Date, f64)> = points
+            .iter()
+            .copied()
+            .filter(|(day, _)| first.is_none_or(|first| *day >= first))
+            .collect();
+        let value = detail
+            .best
+            .and_then(|best| myos_core::units::Mass::from_kg(best.kg))
+            .map(|mass| crate::format::load(units(), mass));
+        let change = change_in(&points, current, today);
+        let chart = (shown.len() >= 2).then(|| {
+            let last = shown.len() - 1;
+            let labels = [0, last / 2, last]
+                .into_iter()
+                .filter_map(|index| {
+                    shown
+                        .get(index)
+                        .map(|(day, _)| (index, crate::format::month_short(*day).into()))
+                })
+                .collect();
+            ui::LineChart::new(
+                shown
+                    .iter()
+                    .filter_map(|(_, kg)| myos_core::units::Mass::from_kg(*kg))
+                    .map(|mass| units().mass(mass).value as f32)
+                    .collect(),
+                common::t("progress-chart"),
+            )
+            .x_labels(labels)
+            .highlights(vec![last])
+        });
+        let records = super::summary::record_rows(&detail.records, units(), today);
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::LG)
+            .child(
+                ui::Card::new()
+                    .width(Size::fill())
+                    .child(
+                        rect()
+                            .width(Size::fill())
+                            .horizontal()
+                            .content(Content::flex())
+                            .cross_align(Alignment::Center)
+                            .child(
+                                rect().width(Size::flex(1.)).child(
+                                    ui::Text::new(t!(
+                                        "progress-desk-title",
+                                        exercise = self.name.clone()
+                                    ))
+                                    .role(ui::TextRole::CardTitle),
+                                ),
+                            )
+                            .child(
+                                rect().width(Size::px(300.)).child(
+                                    ui::SegmentedControl::new(
+                                        Window::ALL
+                                            .iter()
+                                            .map(|window| common::t(window.label()).into())
+                                            .collect(),
+                                        Window::ALL
+                                            .iter()
+                                            .position(|window| *window == current)
+                                            .unwrap_or(0),
+                                    )
+                                    .on_select(
+                                        move |index: usize| {
+                                            if let Some(chosen) = Window::ALL.get(index) {
+                                                window.set(*chosen);
+                                            }
+                                        },
+                                    ),
+                                ),
+                            ),
+                    )
+                    .child(
+                        rect()
+                            .horizontal()
+                            .cross_align(Alignment::Center)
+                            .spacing(ui::Space::LG)
+                            .child(
+                                ui::Text::new(value.unwrap_or_else(|| "\u{2014}".to_owned()))
+                                    .role(ui::TextRole::BigNumber),
+                            )
+                            .maybe_child(change.map(|change| {
+                                common::tag(
+                                    t!(
+                                        "progress-change",
+                                        change = signed_percent(change),
+                                        window = common::t(current.label())
+                                    ),
+                                    if change >= 0.0 {
+                                        ui::Signal::Positive
+                                    } else {
+                                        ui::Signal::Neutral
+                                    },
+                                )
+                            })),
+                    )
+                    .maybe_child(chart)
+                    .maybe_child((shown.len() < 2).then(|| {
+                        ui::Text::new(common::t("progress-window-few"))
+                            .role(ui::TextRole::Detail)
+                            .tone(ui::Tone::Muted)
+                    })),
+            )
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .spacing(ui::Space::LG)
+                    .child(
+                        rect().width(Size::flex(1.)).child(
+                            ui::Card::new()
+                                .width(Size::fill())
+                                .child(
+                                    ui::Text::new(common::t("progress-records"))
+                                        .role(ui::TextRole::CardTitle),
+                                )
+                                .maybe_child(records),
+                        ),
+                    )
+                    .child(rect().width(Size::flex(1.)).child(self.body.clone())),
+            )
+            .into_element()
     }
 }
 
@@ -277,25 +646,10 @@ pub fn strength_trend(detail: &myos_app::training::ExerciseDetail, units: Units)
                 .into_element(),
         );
     }
-    if !detail.records.is_empty() {
+    let today = crate::context::today();
+    if let Some(rows) = super::summary::record_rows(&detail.records, units, today) {
         children.push(ui::SectionHeader::new(common::t("progress-records")).into_element());
-        let today = crate::context::today();
-        children.push(
-            detail
-                .records
-                .iter()
-                .take(4)
-                .fold(ui::ListGroup::new(), |group, record| {
-                    let (title, value) = record_text(record, units);
-                    group.row(
-                        ui::ListRow::new(value)
-                            .subtitle(title)
-                            .leading(ui::Leading::Tile(IconName::Trophy, ui::Signal::Positive))
-                            .value(crate::format::relative_day(record.day, today)),
-                    )
-                })
-                .into_element(),
-        );
+        children.push(rows);
     }
     children
 }

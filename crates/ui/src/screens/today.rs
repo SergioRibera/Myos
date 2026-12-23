@@ -243,6 +243,25 @@ fn week_card(home: &HomeView) -> Element {
         .into_element()
 }
 
+/// Ask for the health store and import from it, off the UI thread.
+pub(super) fn start_health_import(shell: &crate::context::Shell) {
+    let core = shell.core().clone();
+    let spawned = std::thread::Builder::new()
+        .name("myos-health-import".into())
+        .spawn(move || {
+            if let Err(err) = core
+                .health()
+                .request_access()
+                .and_then(|_| core.health().import())
+            {
+                log::warn!("health import failed: {err}");
+            }
+        });
+    if let Err(err) = spawned {
+        log::warn!("cannot start the health import: {err}");
+    }
+}
+
 /// The empty map card of the first day (E1).
 #[derive(Clone, PartialEq)]
 struct FirstDayCard;
@@ -270,23 +289,7 @@ fn first_day_card() -> Element {
             .action(
                 common::t("first-map-import"),
                 Some(IconName::Sync),
-                move || {
-                    let core = shell.core().clone();
-                    let spawned = std::thread::Builder::new()
-                        .name("myos-health-import".into())
-                        .spawn(move || {
-                            if let Err(err) = core
-                                .health()
-                                .request_access()
-                                .and_then(|_| core.health().import())
-                            {
-                                log::warn!("health import failed: {err}");
-                            }
-                        });
-                    if let Err(err) = spawned {
-                        log::warn!("cannot start the health import: {err}");
-                    }
-                },
+                move || start_health_import(&shell),
             )
             .note(common::t("first-map-import-note"))
     } else {
@@ -576,6 +579,50 @@ impl Component for Today {
                 // The day's check-in (P5 carries its own in the focus).
                 let check_in = (!first_day && !matches!(focus, TodayFocus::Reduced(_)))
                     .then(|| super::check_in::CheckInCard(true).into_element());
+                if wide && first_day {
+                    // DB9: the empty map at full height on the left; what
+                    // the plan leads with (or the starter routine) and the
+                    // first steps on the right.
+                    let lead = if matches!(focus, TodayFocus::Normal) {
+                        starter_card
+                    } else {
+                        Some(map_card)
+                    };
+                    children = vec![
+                        rect()
+                            .width(Size::fill())
+                            .horizontal()
+                            .cross_align(Alignment::Center)
+                            .content(Content::flex())
+                            .child(rect().width(Size::flex(1.)).child(title_element))
+                            .child(cta)
+                            .into_element(),
+                    ];
+                    children.extend(notices);
+                    children.push(
+                        rect()
+                            .width(Size::fill())
+                            .horizontal()
+                            .content(Content::flex())
+                            .spacing(ui::Space::XL)
+                            .child(
+                                rect()
+                                    .width(Size::flex(1.))
+                                    .child(super::first_use::EmptyMapCard),
+                            )
+                            .child(
+                                rect()
+                                    .width(Size::flex(1.))
+                                    .spacing(ui::Space::LG)
+                                    .maybe_child(lead)
+                                    .child(super::first_use::GettingStartedCard)
+                                    .maybe_child(skip_calibration)
+                                    .child(log_past),
+                            )
+                            .into_element(),
+                    );
+                    return page_of(common::GRID_WIDTH, children);
+                }
                 if wide {
                     // DB1: title and the main action on one row, the map on
                     // the left, the week and the suggestion on the right.

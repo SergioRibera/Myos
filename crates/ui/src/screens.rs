@@ -8,6 +8,7 @@ pub mod cycle;
 pub mod diet;
 mod diet_desk;
 pub mod exercise;
+pub mod first_use;
 pub mod library;
 pub mod link;
 pub mod live;

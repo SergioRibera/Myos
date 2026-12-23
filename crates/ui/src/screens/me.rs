@@ -24,7 +24,7 @@ const TREND_WEIGH_INS: usize = 3;
 
 /// The body card (M8): weight with its 30-day change and trend, body fat,
 /// waist and the goal; opens the projection.
-fn body_card(
+pub(super) fn body_card(
     trend: &[myos_core::projection::TrendPoint],
     summary: Option<&myos_app::body::BodySummary>,
     goal: Option<myos_core::profile::Goal>,

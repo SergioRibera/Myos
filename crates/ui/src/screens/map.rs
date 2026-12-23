@@ -1,4 +1,4 @@
-//! Mapa (M5, E2) and what the week is missing (M6, E3).
+//! Mapa (M5, D1, E2) and what the week is missing (M6, E3).
 
 use freya::prelude::*;
 use istmo_i18n::t;
@@ -8,7 +8,7 @@ use myos_app::training::{MapView, MuscleLoad, RangeStatus};
 use myos_core::plan::{Response, SuggestionKind};
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, map_state, nav_bar, page};
+use super::common::{self, failed, map_state, nav_bar, page, page_of};
 use super::suggestion;
 use crate::context::{use_data, use_nav, use_shell};
 use crate::nav::{LibraryPurpose, Route, Sheet};
@@ -97,6 +97,260 @@ fn legend() -> Element {
         .into_element()
 }
 
+/// D1's legend, one line per step of the ramp and the two states.
+fn desk_legend() -> Element {
+    let palette = ui::use_theme().palette;
+    let line = |swatch: Element, text: String| {
+        rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(ui::Space::SM)
+            .child(swatch)
+            .child(
+                ui::Text::new(text)
+                    .role(ui::TextRole::Caption)
+                    .tone(ui::Tone::Muted),
+            )
+            .into_element()
+    };
+    let swatch = |color: Color| {
+        rect()
+            .width(Size::px(18.))
+            .height(Size::px(10.))
+            .corner_radius(5.)
+            .background(color)
+            .into_element()
+    };
+    let names = [
+        "legend-level-0",
+        "legend-level-1",
+        "legend-level-2",
+        "legend-level-3",
+    ];
+    rect()
+        .spacing(ui::Space::SM)
+        .child(
+            ui::Text::new(common::t("legend-title").to_uppercase())
+                .role(ui::TextRole::Tag)
+                .tone(ui::Tone::Muted),
+        )
+        .children(
+            palette
+                .map_levels
+                .iter()
+                .zip(names)
+                .map(|(color, name)| line(swatch(*color), common::t(name))),
+        )
+        .child(line(swatch(palette.excess), common::t("legend-excess")))
+        .child(line(
+            rect()
+                .width(Size::px(18.))
+                .height(Size::px(10.))
+                .corner_radius(5.)
+                .border(Border::new().fill(palette.deficit).width(1.5))
+                .into_element(),
+            common::t("legend-deficit"),
+        ))
+        .into_element()
+}
+
+/// D1's "Qué te falta": the open suggestions, each opening its "why?",
+/// and the way to all of them.
+#[derive(Clone, PartialEq)]
+struct DeskMissing;
+
+impl Component for DeskMissing {
+    fn render(&self) -> impl IntoElement {
+        let mut nav = use_nav();
+        let suggestions = use_data(|core| core.insights().suggestions());
+        let cards = match &*suggestions.read() {
+            Read::Ready(cards) => cards.clone(),
+            Read::Empty(_) | Read::Failed(_) => Vec::new(),
+        };
+        let rows = cards.iter().take(3).map(|card| {
+            let id = card.id;
+            let signal = match card.suggestion.kind {
+                SuggestionKind::Deficit => ui::Signal::Deficit,
+                SuggestionKind::Excess | SuggestionKind::Spike | SuggestionKind::Imbalance => {
+                    ui::Signal::Excess
+                }
+                SuggestionKind::Deload
+                | SuggestionKind::Exercise
+                | SuggestionKind::Frequency
+                | SuggestionKind::Intensity => ui::Signal::Neutral,
+            };
+            rect()
+                .width(Size::fill())
+                .key(id.uuid().to_string())
+                .child(
+                    ui::ListRow::new(suggestion::title(card))
+                        .subtitle(suggestion::body(card))
+                        .leading(ui::Leading::Tile(IconName::Info, signal))
+                        .trailing(ui::Trailing::Chevron)
+                        .on_press(move || nav.write().open(Sheet::Why(id))),
+                )
+                .into_element()
+        });
+        let count = cards.len();
+        ui::Card::new()
+            .width(Size::fill())
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .cross_align(Alignment::Center)
+                    .child(rect().width(Size::flex(1.)).child(
+                        ui::Text::new(common::t("missing-title")).role(ui::TextRole::CardTitle),
+                    ))
+                    .maybe_child((count > 0).then(|| {
+                        common::tag(t!("map-alerts", count = count as i64), ui::Signal::Excess)
+                    })),
+            )
+            .children(rows)
+            .maybe_child((count == 0).then(|| {
+                ui::Text::new(common::t("map-nothing-missing"))
+                    .role(ui::TextRole::Body)
+                    .tone(ui::Tone::Muted)
+            }))
+            .child(
+                ui::Button::plain(common::t("map-see-missing"))
+                    .size(ui::ButtonSize::Small)
+                    .on_press(move || nav.write().push(Route::Missing)),
+            )
+            .into_element()
+    }
+}
+
+/// D1's latest sessions.
+#[derive(Clone, PartialEq)]
+struct DeskSessions;
+
+impl Component for DeskSessions {
+    fn render(&self) -> impl IntoElement {
+        let mut nav = use_nav();
+        let today = crate::context::today();
+        let history = use_data(move |core| {
+            let first = today
+                .checked_sub(jiff::Span::new().days(60))
+                .unwrap_or(today);
+            core.training().history(
+                myos_core::volume::DaySpan::new(first, today)
+                    .unwrap_or_else(|| myos_core::volume::DaySpan::iso_week(today)),
+            )
+        });
+        let rows: Vec<Element> = match &*history.read() {
+            Read::Ready(sessions) => sessions
+                .iter()
+                .take(4)
+                .map(|card| super::progress::session_row(card, today))
+                .collect(),
+            Read::Empty(_) | Read::Failed(_) => vec![
+                ui::Text::new(common::t("map-no-sessions"))
+                    .role(ui::TextRole::Body)
+                    .tone(ui::Tone::Muted)
+                    .into_element(),
+            ],
+        };
+        ui::Card::new()
+            .width(Size::fill())
+            .child(
+                ui::SectionHeader::new(common::t("progress-sessions")).action(
+                    common::t("action-see-all"),
+                    move || {
+                        nav.write().push(Route::History);
+                    },
+                ),
+            )
+            .children(rows)
+            .into_element()
+    }
+}
+
+/// D1: the title with the period and "Registrar sesión", both figures with
+/// the legend beside what is missing, then the ranges and the latest
+/// sessions.
+fn desktop(view: &MapView, controls: Element) -> Vec<Element> {
+    let mut nav = use_nav();
+    let state = map_state(&view.muscles, view.week_complete || view.weeks > 1);
+    let figure = |side: ui::BodyView| {
+        ui::MuscleMap::new(side)
+            .state(state)
+            .width(Size::px(220.))
+            .height(Size::px(420.))
+            .on_region_press(move |hit: ui::MuscleHit| {
+                if let Some(muscle) = common::muscle_of(hit.region) {
+                    nav.write().push(Route::Muscle(muscle));
+                }
+            })
+            .into_element()
+    };
+    let rows = range_rows(view);
+    vec![
+        rect()
+            .width(Size::fill())
+            .horizontal()
+            .content(Content::flex())
+            .cross_align(Alignment::Center)
+            .spacing(ui::Space::LG)
+            .child(
+                rect().width(Size::flex(1.)).child(
+                    ui::LargeTitle::new(common::t("map-title"))
+                        .subtitle(crate::format::day_span(view.span.first(), view.span.last())),
+                ),
+            )
+            .child(controls)
+            .into_element(),
+        rect()
+            .width(Size::fill())
+            .horizontal()
+            .content(Content::flex())
+            .spacing(ui::Space::LG)
+            .child(
+                rect().width(Size::flex(1.6)).child(
+                    ui::Card::new()
+                        .width(Size::fill())
+                        .child(
+                            ui::Text::new(common::t("map-desk-title"))
+                                .role(ui::TextRole::CardTitle),
+                        )
+                        .child(
+                            ui::Text::new(common::t("map-tap-hint"))
+                                .role(ui::TextRole::Detail)
+                                .tone(ui::Tone::Muted),
+                        )
+                        .child(
+                            rect()
+                                .width(Size::fill())
+                                .horizontal()
+                                .main_align(Alignment::SpaceEvenly)
+                                .cross_align(Alignment::Center)
+                                .child(figure(ui::BodyView::Front))
+                                .child(figure(ui::BodyView::Back))
+                                .child(desk_legend()),
+                        ),
+                ),
+            )
+            .child(rect().width(Size::flex(1.)).child(DeskMissing))
+            .into_element(),
+        rect()
+            .width(Size::fill())
+            .horizontal()
+            .content(Content::flex())
+            .spacing(ui::Space::LG)
+            .child(
+                rect().width(Size::flex(1.6)).child(
+                    ui::Card::new()
+                        .width(Size::fill())
+                        .child(ui::Text::new(common::t("map-ranges")).role(ui::TextRole::CardTitle))
+                        .maybe_child((!rows.is_empty()).then(|| ui::RangeBars::new(rows))),
+                ),
+            )
+            .child(rect().width(Size::flex(1.)).child(DeskSessions))
+            .into_element(),
+    ]
+}
+
 impl Component for MapScreen {
     fn render(&self) -> impl IntoElement {
         let mut nav = use_nav();
@@ -124,6 +378,33 @@ impl Component for MapScreen {
             .into_element(),
         ];
         match &*map.read() {
+            Read::Ready(view) if class == ui::WidthClass::Expanded => {
+                let controls = rect()
+                    .horizontal()
+                    .cross_align(Alignment::Center)
+                    .spacing(ui::Space::LG)
+                    .child(
+                        rect().width(Size::px(320.)).child(
+                            ui::SegmentedControl::new(
+                                vec![
+                                    common::t("period-week").into(),
+                                    common::t("period-month").into(),
+                                    common::t("period-three-months").into(),
+                                ],
+                                period(),
+                            )
+                            .on_select(move |index: usize| period.set(index)),
+                        ),
+                    )
+                    .child(
+                        ui::Button::primary(common::t("map-log-session"))
+                            .size(ui::ButtonSize::Medium)
+                            .icon(IconName::Plus)
+                            .on_press(move || nav.write().open(Sheet::Register)),
+                    )
+                    .into_element();
+                return page_of(common::GRID_WIDTH, desktop(view, controls));
+            }
             Read::Ready(view) => {
                 let state = map_state(&view.muscles, view.week_complete || view.weeks > 1);
                 let (main, other) = if back_view() {
