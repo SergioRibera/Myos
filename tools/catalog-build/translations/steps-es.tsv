@@ -5,10 +5,11 @@
 # app shows the English steps. Edit a translation in place; when the English
 # source changes, update the source column with it.
 #
-# Covered: the staple lifts of common beginner and intermediate programs
-# (squat, hinge, press, row and pull patterns with barbell, dumbbell, cable,
-# machine and body weight), the curls, triceps and core work most routines
-# add, and every exercise the Penpot "Myos - Workout" screens name.
+# Covered: every catalog exercise that has English steps. Neutral Spanish
+# (Latin America and Spain), the vocabulary of the exercise names in es.tsv;
+# imperial distances and weights are given as rounded metric values; clear
+# slips of the source (wrong side, inhale/exhale swapped, a barbell step that
+# says dumbbells, stray characters) are corrected in the translation.
 # exercise id	position	English source	translation	origin (human)
 004a6029-aa7e-566e-92b4-f2a5cf1389d5	1	Sit on a Military Press Bench with a bar at shoulder level with a pronated grip (palms facing forward). Tip: Your grip should be wider than shoulder width and it should create a 90-degree angle between the forearm and the upper arm as the barbell goes down. This is your starting position.	Siéntate en un banco de press militar con una barra a la altura de los hombros, tomada con agarre prono (palmas hacia adelante). Consejo: el agarre, más ancho que los hombros, de modo que antebrazo y brazo formen 90 grados al bajar la barra. Esta es la posición inicial.	human
 004a6029-aa7e-566e-92b4-f2a5cf1389d5	2	Once you pick up the barbell with the correct grip, lift the bar up over your head by locking your arms.	Con el agarre correcto, sube la barra por encima de la cabeza bloqueando los brazos.	human
