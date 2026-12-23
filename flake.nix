@@ -59,6 +59,7 @@
 
         app = import ./nix/package.nix { inherit pkgs lib; };
         inherit (app) pname version;
+        server = import ./nix/server.nix { inherit pkgs lib app; };
 
         # The app identity lives in istmo.toml, like on Android and iOS.
         manifest = (fromTOML (builtins.readFile ./istmo.toml)).app;
@@ -155,6 +156,15 @@
           default = app.wrapped;
           ${pname} = app.wrapped;
           "${pname}-unwrapped" = app.unwrapped;
+        }
+        // {
+          # The sync server (release build, never `dev-auth`).
+          myos-server = server.checked;
+        }
+        # Its OCI image (Linux only): `nix build .#myos-server-image` gives
+        # a script that streams the tarball to stdout.
+        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          myos-server-image = server.image;
         }
         // nativeBundles
         // windowsBundles;

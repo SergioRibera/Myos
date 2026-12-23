@@ -34,8 +34,6 @@ let
         ../tools
         # `[app.icon]` in istmo.toml: build.rs reads the icons.
         ../brand/app-icon
-        # The translations build.rs checks and the crate embeds.
-        ../locales
         # The release scripts a store test runs.
         ../.github/scripts
       ]
