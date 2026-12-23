@@ -513,6 +513,19 @@ impl<B: Backend> App<B> {
         self.core.db.is_open()
     }
 
+    /// Bring the derived caches (volume, records, weight trend) up to date
+    /// now, so the first screens find them ready instead of computing them
+    /// while they draw. Cheap when nothing changed; call it off the UI
+    /// thread, after the reference files are attached.
+    pub fn refresh_caches(&self) {
+        if !self.core.db.is_open() {
+            return;
+        }
+        if let Err(error) = self.core.refresh_derived() {
+            log::warn!("derived data not refreshed: {error}");
+        }
+    }
+
     /// Try to open the database again ([`App::database_open`] was false);
     /// a signed-in account starts syncing once it opens.
     pub fn reopen_database(&self) -> Result<(), AppError> {

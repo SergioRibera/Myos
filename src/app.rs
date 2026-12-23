@@ -310,13 +310,14 @@ fn device_id(settings: &impl KeyValue) -> Uuid {
 }
 
 impl App {
-    /// Build the app state: open the user's database, install and attach
-    /// the catalog, wire the platform services (istmo plugins), start the
-    /// use cases (a signed-in account resumes syncing), follow the
-    /// system's language, time zone and links, and look for catalog
-    /// updates. A database that cannot be opened (no credential store,
-    /// disk failure) is kept as the error so the UI can explain it instead
-    /// of crashing.
+    /// Build the app state: open the user's database, attach the catalog
+    /// already installed, wire the platform services (istmo plugins),
+    /// start the use cases (a signed-in account resumes syncing) and
+    /// follow the system's language, time zone and links. A database that
+    /// cannot be opened (no credential store, disk failure) is kept as the
+    /// error so the UI can explain it instead of crashing. A newer bundled
+    /// catalog and published updates come later
+    /// ([`App::install_bundled_catalog`], [`App::check_for_updates`]).
     #[must_use]
     pub fn new(runtime: Arc<Runtime>) -> Self {
         let (config, warning) = Config::load();
@@ -341,10 +342,7 @@ impl App {
         };
         let mut catalog = None;
         let store = store.map(|mut store| {
-            match reference::install_catalog(&mut store) {
-                Ok(info) => catalog = info,
-                Err(err) => log::warn!("catalog unavailable: {}", chain(&err)),
-            }
+            catalog = reference::attach_installed_catalog(&mut store);
             store
         });
         let system = SystemInfoClient::from_runtime(&runtime)
@@ -410,9 +408,8 @@ impl App {
         };
         // Barcodes are looked up in the products of the system's region.
         if let Some(country) = region(system.as_ref()) {
-            app.set_food_facts_country(&country);
+            app.attach_food_facts_country(&country);
         }
-        app.check_for_updates();
         app
     }
 
@@ -461,6 +458,13 @@ impl App {
     /// lowercase) for barcode lookups: attach them when already downloaded
     /// and fetch updates for them from now on.
     pub fn set_food_facts_country(&mut self, country: &str) {
+        self.attach_food_facts_country(country);
+        self.check_for_updates();
+    }
+
+    /// Use the products of `country` from now on, attached when already
+    /// downloaded.
+    fn attach_food_facts_country(&mut self, country: &str) {
         if !myos_catalog_update::valid_country(country) {
             log::warn!("not a country code: {country:?}");
             return;
@@ -477,7 +481,23 @@ impl App {
                 })
             });
         self.food_facts = Some((country.to_owned(), info));
-        self.check_for_updates();
+    }
+
+    /// Swap in the catalog bundled with the app when it is newer than the
+    /// attached one (the first run, an app update): screens re-read, and
+    /// the derived caches follow the new catalog.
+    pub fn install_bundled_catalog(&mut self) {
+        if self.storage_error.is_some() {
+            return;
+        }
+        match reference::bundled_catalog(self.catalog.map(|info| info.version)) {
+            Ok(Some(ready)) => {
+                self.apply_ready(vec![ready]);
+                self.core.refresh_caches();
+            }
+            Ok(None) => {}
+            Err(err) => log::warn!("bundled catalog not installed: {}", chain(&err)),
+        }
     }
 
     /// Look for newer reference files in the background.
@@ -586,10 +606,16 @@ impl App {
         self.reset
     }
 
-    /// What the screens start with; the links the app is opened with go
-    /// to them from now on.
-    fn ui_init(&mut self) -> myos_ui::ShellInit {
-        crate::ui::shell_init(
+    /// What the screens start with, prepared on this (the starting)
+    /// thread; the links the app is opened with go to them from now on.
+    fn started(
+        &mut self,
+        environment: (
+            myos_uikit::Environment,
+            flume::Receiver<myos_uikit::Environment>,
+        ),
+    ) -> myos_ui::Started {
+        let started = crate::ui::StartedShell::new(
             &self.runtime,
             self.core.clone(),
             self.links.clone(),
@@ -599,67 +625,100 @@ impl App {
                 notices: self.notices.take(),
             },
             Arc::clone(&self.settings),
-        )
+            environment,
+        );
+        Box::new(move || started.into_init())
     }
 
-    /// Keep applying finished background work (reference updates) while
-    /// the window runs.
-    fn poll_in_background(mut self) {
+    /// Start the app behind the loading screen: on a thread, build the
+    /// state ([`App::new`]), bring the derived caches up to date and hand
+    /// the screens to the window; then swap in a newer bundled catalog,
+    /// look for published updates and keep applying them.
+    fn start(
+        runtime: Arc<Runtime>,
+        environment: (
+            myos_uikit::Environment,
+            flume::Receiver<myos_uikit::Environment>,
+        ),
+        starter: myos_ui::Starter,
+    ) {
+        let run = move || {
+            let began = Instant::now();
+            let mut app = Self::new(runtime);
+            app.core.refresh_caches();
+            starter.ready(app.started(environment));
+            log::info!("ready after {} ms", began.elapsed().as_millis());
+            app.install_bundled_catalog();
+            app.check_for_updates();
+            loop {
+                std::thread::sleep(POLL_INTERVAL);
+                app.poll();
+            }
+        };
         let spawned = std::thread::Builder::new()
-            .name("myos-updates".into())
-            .spawn(move || {
-                loop {
-                    self.poll();
-                    std::thread::sleep(POLL_INTERVAL);
-                }
-            });
+            .name("myos-start".into())
+            .spawn(run);
         if let Err(err) = spawned {
-            log::warn!("reference updates are not applied: {err}");
+            // The window then says the app could not start.
+            log::error!("cannot start the app: {err}");
         }
     }
 
-    /// The window of this app.
-    fn window(shell: myos_ui::Shell) -> freya::prelude::WindowConfig {
+    /// The window of this app, opened on the loading screen; until it
+    /// draws, the window has the ground of the system's appearance.
+    fn window(
+        launch: myos_ui::Launch,
+        appearance: Option<myos_uikit::Appearance>,
+    ) -> freya::prelude::WindowConfig {
         use freya::prelude::WindowConfig;
+        let ground = match appearance {
+            Some(myos_uikit::Appearance::Light) => myos_uikit::Palette::LIGHT.ground,
+            Some(myos_uikit::Appearance::Dark) | None => myos_uikit::Palette::DARK.ground,
+        };
         let window = WindowConfig::new(crate::ui::root)
             .with_title("Myos")
             .with_size(1280., 820.)
             .with_min_size(360., 600.)
             .with_app_id(crate::storage::APP_ID)
-            .with_background(myos_uikit::Palette::DARK.ground)
-            .with_root_context(shell);
+            .with_background(ground)
+            .with_root_context(launch);
         match istmo::app_icon!() {
             Some(icon) => window.with_icon_bytes(icon),
             None => window,
         }
     }
 
-    /// Desktop entry point: the window on Freya's own event loop.
-    pub fn run_desktop(mut self) {
+    /// Desktop entry point: the window on Freya's own event loop, the app
+    /// starting behind it.
+    pub fn run_desktop(runtime: Arc<Runtime>) {
         use freya::prelude::{LaunchConfig, launch};
         use myos_uikit::LaunchConfigExt as _;
-        let shell = myos_ui::Shell::from(self.ui_init());
-        self.poll_in_background();
+        let environment = crate::ui::environment(&runtime);
+        let appearance = environment.0.system_appearance;
+        let (window, starter) = myos_ui::Launch::new(environment.0);
+        Self::start(runtime, environment, starter);
         launch(
             LaunchConfig::new()
                 .with_myos_fonts()
-                .with_window(Self::window(shell)),
+                .with_window(Self::window(window, appearance)),
         );
     }
 
     /// Mobile entry point: on Android the event loop is built on the
-    /// activity istmo received; iOS uses Freya's default one.
-    pub fn run_mobile(mut self) {
+    /// activity istmo received; iOS uses Freya's default one. The app
+    /// starts behind the loading screen.
+    pub fn run_mobile(runtime: Arc<Runtime>) {
         use freya::prelude::{LaunchConfig, launch};
         use myos_uikit::LaunchConfigExt as _;
-        let shell = myos_ui::Shell::from(self.ui_init());
         let (keyboard, input) = myos_uikit::SoftKeyboardPlugin::new();
-        crate::ui::follow_soft_keyboard(&self.runtime, input);
-        self.poll_in_background();
+        crate::ui::follow_soft_keyboard(&runtime, input);
+        let environment = crate::ui::environment(&runtime);
+        let appearance = environment.0.system_appearance;
+        let (window, starter) = myos_ui::Launch::new(environment.0);
         let config = LaunchConfig::new()
             .with_myos_fonts()
             .with_plugin(keyboard)
-            .with_window(Self::window(shell));
+            .with_window(Self::window(window, appearance));
         #[cfg(target_os = "android")]
         let config = {
             use winit::platform::android::EventLoopBuilderExtAndroid as _;
@@ -678,6 +737,7 @@ impl App {
                 }
             }
         };
+        Self::start(runtime, environment, starter);
         launch(config);
     }
 }

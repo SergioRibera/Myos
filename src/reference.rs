@@ -153,38 +153,53 @@ fn bundled_manifest() -> Option<Manifest> {
 /// Attach `catalog.db`, installing the bundled copy first when it is newer
 /// than the one on disk (or there is none). `None`: no catalog anywhere.
 pub fn install_catalog(store: &mut Store) -> Result<Option<ReferenceInfo>, ReferenceError> {
+    let installed = attach_installed_catalog(store);
+    match bundled_catalog(installed.map(|info| info.version))? {
+        Some(ready) => Ok(Some(ready.apply(store)?)),
+        None => Ok(installed),
+    }
+}
+
+/// Attach the `catalog.db` already on disk, when there is a readable one.
+/// Cheap: nothing is copied.
+pub fn attach_installed_catalog(store: &mut Store) -> Option<ReferenceInfo> {
+    let current = reference_dir().join("catalog.db");
+    if !current.is_file() {
+        return None;
+    }
+    store
+        .attach_reference(Reference::Catalog, &current)
+        .inspect_err(|err| log::warn!("installed catalog is unreadable, replacing it: {err}"))
+        .ok()
+}
+
+/// Copy the bundled catalog next to the installed one when it is newer
+/// than `installed` (or nothing is installed).
+///
+/// The copy is checked against the signed bundled manifest and made
+/// without the database: the returned file is swapped in with
+/// [`Ready::apply`]. `None`: nothing newer is bundled.
+pub fn bundled_catalog(installed: Option<u32>) -> Result<Option<Ready>, ReferenceError> {
+    let Some(entry) = bundled_manifest()
+        .and_then(|manifest| manifest.catalog().cloned())
+        .filter(readable)
+        .filter(|entry| installed.is_none_or(|version| entry.version > version))
+    else {
+        return Ok(None);
+    };
     let dir = reference_dir();
     std::fs::create_dir_all(&dir).map_err(io(&dir))?;
-    let current = dir.join("catalog.db");
-    let installed = if current.is_file() {
-        match store.attach_reference(Reference::Catalog, &current) {
-            Ok(info) => Some(info),
-            Err(err) => {
-                log::warn!("installed catalog is unreadable, replacing it: {err}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-    let bundled = bundled_manifest()
-        .and_then(|manifest| manifest.catalog().cloned())
-        .filter(readable);
-    match bundled {
-        Some(entry) if installed.is_none_or(|info| entry.version > info.version) => {
-            let next = dir.join("catalog.next.db");
-            let asset = istmo::assets::open(format!("catalog/{}", entry.file))
-                .map_err(io(Path::new("catalog.db (asset)")))?;
-            // The bundled file must match the signed bundled manifest.
-            myos_catalog_update::install(asset, &entry, &next)?;
-            Ok(Some(store.replace_reference(
-                Reference::Catalog,
-                &next,
-                &current,
-            )?))
-        }
-        _ => Ok(installed),
-    }
+    let next = dir.join("catalog.next.db");
+    let asset = istmo::assets::open(format!("catalog/{}", entry.file))
+        .map_err(io(Path::new("catalog.db (asset)")))?;
+    // The bundled file must match the signed bundled manifest.
+    myos_catalog_update::install(asset, &entry, &next)?;
+    Ok(Some(Ready {
+        reference: Reference::Catalog,
+        next,
+        current: dir.join("catalog.db"),
+        country: None,
+    }))
 }
 
 /// Attach the food-facts file of `country` when it was downloaded before.

@@ -18,8 +18,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
 
+    // The window opens at once; the app starts behind its loading screen.
     // `istmo::app_icon!()` holds the `[app.icon]` PNG for the window icon.
-    App::new(std::sync::Arc::clone(&desktop.runtime)).run_desktop();
+    App::run_desktop(std::sync::Arc::clone(&desktop.runtime));
     drop(desktop);
     Ok(())
 }

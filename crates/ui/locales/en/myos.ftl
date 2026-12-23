@@ -143,3 +143,6 @@ reminder-weigh-in-title = Weigh-in
 reminder-weigh-in-body = Time to log your weight.
 reminder-period-soon-title = Myos
 reminder-period-soon-body = You have a reminder.
+launch-preparing = Getting your data ready
+launch-failed-title = Myos couldn't start
+launch-failed-body = Close the app and open it again. Nothing was deleted.

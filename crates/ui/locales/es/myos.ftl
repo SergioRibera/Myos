@@ -143,3 +143,6 @@ reminder-weigh-in-title = Pesaje
 reminder-weigh-in-body = Es hora de registrar tu peso.
 reminder-period-soon-title = Myos
 reminder-period-soon-body = Tienes un recordatorio.
+launch-preparing = Preparando tus datos
+launch-failed-title = Myos no pudo iniciar
+launch-failed-body = Cierra la app y vuelve a abrirla. No se borró nada.

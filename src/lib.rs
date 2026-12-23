@@ -114,7 +114,7 @@ fn mobile_main() {
         }
     };
 
-    app::App::new(runtime).run_mobile();
+    app::App::run_mobile(runtime);
 }
 
 /// Send panics to the log: on a phone standard error goes nowhere, so a

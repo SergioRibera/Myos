@@ -506,7 +506,7 @@ const fn apply_insets(environment: &mut Environment, insets: istmo::plugins::Saf
 }
 
 /// The environment now, and a feed of its changes.
-fn environment(runtime: &Arc<Runtime>) -> (Environment, flume::Receiver<Environment>) {
+pub fn environment(runtime: &Arc<Runtime>) -> (Environment, flume::Receiver<Environment>) {
     let mut now = Environment {
         pointer: pointer(),
         shortcut_keys: shortcut_keys(runtime),
@@ -644,33 +644,61 @@ pub struct Opened {
     pub notices: Option<flume::Receiver<myos_ui::PushNotice>>,
 }
 
-/// Everything the screens start with.
-pub fn shell_init(
-    runtime: &Arc<Runtime>,
+/// Everything the screens start with, made on the starting thread;
+/// [`StartedShell::into_init`] finishes it on the UI thread.
+#[derive(Debug)]
+pub struct StartedShell {
     core: myos_ui::Core,
-    links_base: myos_app::links::PublicLinks,
-    opened: Opened,
-    settings: Arc<DataStoreSettings>,
-) -> ShellInit {
-    let (environment, environment_feed) = environment(runtime);
-    ShellInit {
-        core,
-        platform: Rc::new(ShellPlatform::start(runtime, settings)),
-        links: links_base,
-        environment,
-        feeds: Feeds {
-            environment: Some(environment_feed),
-            links: links(opened.links),
-            back: back(runtime),
-            destinations: opened.destinations,
-            notices: opened.notices,
-        },
-        start: None,
+    platform: ShellPlatform,
+    links: myos_app::links::PublicLinks,
+    environment: Environment,
+    feeds: Feeds,
+}
+
+impl StartedShell {
+    /// Gather what the screens start with: the use cases, the device
+    /// services, the environment and its feed (from [`environment`]), and
+    /// the events from outside.
+    pub fn new(
+        runtime: &Arc<Runtime>,
+        core: myos_ui::Core,
+        links_base: myos_app::links::PublicLinks,
+        opened: Opened,
+        settings: Arc<DataStoreSettings>,
+        (environment, environment_feed): (Environment, flume::Receiver<Environment>),
+    ) -> Self {
+        Self {
+            core,
+            platform: ShellPlatform::start(runtime, settings),
+            links: links_base,
+            environment,
+            feeds: Feeds {
+                environment: Some(environment_feed),
+                links: links(opened.links),
+                back: back(runtime),
+                destinations: opened.destinations,
+                notices: opened.notices,
+            },
+        }
+    }
+
+    /// The screens' start, on the UI thread.
+    #[must_use]
+    pub fn into_init(self) -> ShellInit {
+        ShellInit {
+            core: self.core,
+            platform: Rc::new(self.platform),
+            links: self.links,
+            environment: self.environment,
+            feeds: self.feeds,
+            start: None,
+        }
     }
 }
 
-/// The window's root.
+/// The window's root: the loading screen until the app is ready, then
+/// the screens.
 #[must_use]
 pub fn root() -> impl freya::prelude::IntoElement {
-    myos_ui::Root
+    myos_ui::LaunchRoot
 }

@@ -185,6 +185,11 @@ adb shell dumpsys gfxinfo rs.sergioribera.myos  # fotogramas lentos
 adb shell dumpsys meminfo rs.sergioribera.myos  # memoria
 ```
 
+`TotalTime` mide hasta el primer fotograma, que es la pantalla de carga
+(el logo y la línea de progreso): la base de datos, el catálogo y los
+cálculos derivados se preparan detrás. Cuánto tardó eso lo dice el log:
+`adb logcat -d -s myos | grep "ready after"`.
+
 ## 6. Informar de un fallo
 
 Abrir un issue con:
