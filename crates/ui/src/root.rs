@@ -249,7 +249,16 @@ impl Component for Root {
 
         let body = match onboarding() {
             _ if !database_open() => DatabaseLocked.into_element(),
-            Some(step) => screens::onboarding::Onboarding::new(step).into_element(),
+            // The sign-in sheet opens over onboarding too (connecting a
+            // service needs the account); other sheets wait for the app.
+            Some(step) => {
+                let signing_in = nav.read().sheet() == Some(&Sheet::SignIn);
+                rect()
+                    .expanded()
+                    .child(screens::onboarding::Onboarding::new(step))
+                    .maybe_child(signing_in.then(|| screens::sheet(&Sheet::SignIn)))
+                    .into_element()
+            }
             None => Main.into_element(),
         };
         let key_shell = shell;

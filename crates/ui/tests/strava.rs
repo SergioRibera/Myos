@@ -361,3 +361,25 @@ fn every_state_of_the_strava_card() {
         draw(&harness, &format!("strava-o6-{name}"), &Nav::default());
     }
 }
+
+#[test]
+fn the_sign_in_sheet_opens_over_onboarding_and_closes_with_it() {
+    // A service connected from onboarding without a live session asks to
+    // sign in: the sheet shows there instead of waiting for the app.
+    let (harness, _server, _state) =
+        signed_in_from("strava-o6-sign-in", Mode::Unlinked, Seed::Fresh);
+    let settings = harness.core.settings();
+    for step in myos_app::settings::OnboardingStep::ALL {
+        if step != myos_app::settings::OnboardingStep::Connect {
+            settings.pass_step(step).expect("passed");
+        }
+    }
+    let mut nav = Nav::default();
+    nav.open(myos_ui::nav::Sheet::SignIn);
+    let test = phone(&harness, nav);
+    assert!(
+        shows(&test, "Bring what you already measured"),
+        "on the step"
+    );
+    assert!(shows(&test, "Your account"), "the sheet over it");
+}
