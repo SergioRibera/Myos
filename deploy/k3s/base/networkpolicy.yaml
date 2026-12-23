@@ -1,0 +1,84 @@
+# k3s enforces NetworkPolicy (kube-router). Only Traefik reaches the
+# server; the server reaches DNS, its database and the internet (mail,
+# push services, identity providers, Strava) but not other pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: myos-server
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: myos-server
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 8080
+    # Kubelet probes come from the node.
+    - from:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: myos-db
+      ports:
+        - port: 5432
+    # Public addresses only (the server also refuses private ones itself).
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports:
+        - { port: 443, protocol: TCP }
+        - { port: 465, protocol: TCP }
+        - { port: 587, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: myos-db
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: myos-db
+  policyTypes: [Ingress]
+  ingress:
+    # The server, the migration job, the other instances, and the
+    # CloudNativePG operator (status, backups).
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: myos-server
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: myos-migrate
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: myos-db
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - port: 5432
+        - port: 8000

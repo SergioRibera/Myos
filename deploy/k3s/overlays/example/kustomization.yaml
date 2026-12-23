@@ -1,0 +1,73 @@
+# An example production overlay: copy it (overlays/production), fill the
+# placeholders, then follow docs/deploy.md. Nothing applies it
+# automatically.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+components:
+  - ../../components/cert-manager
+  - ../../components/traefik-k3s
+  # Optional self-hosted UnifiedPush distributor:
+  # - ../../components/ntfy
+images:
+  # Pin the digest the publish job of .github/workflows/server.yml prints.
+  - name: myos-server
+    newName: ghcr.io/sergioribera/myos-server
+    newTag: 0.1.0
+patches:
+  # Each release gets its own migration job (jobs are immutable).
+  - target:
+      kind: Job
+      name: myos-migrate
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: myos-migrate-0-1-0
+  - target:
+      kind: ConfigMap
+      name: myos-server
+    patch: |-
+      - op: replace
+        path: /data/MYOS_PUBLIC_URL
+        value: https://myos.sergioribera.rs
+      - op: replace
+        path: /data/MYOS_MAIL_FROM
+        value: "Myos <no-reply@myos.sergioribera.rs>"
+      - op: replace
+        path: /data/MYOS_PUSH_CONTACT
+        value: mailto:contact@sergioribera.rs
+  - target:
+      kind: Ingress
+      name: myos-server
+    patch: |-
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: myos.sergioribera.rs
+      - op: replace
+        path: /spec/rules/0/host
+        value: myos.sergioribera.rs
+  - target:
+      kind: Ingress
+      name: myos-server-http
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: myos.sergioribera.rs
+  - target:
+      kind: ObjectStore
+      name: myos-backups
+    patch: |-
+      - op: replace
+        path: /spec/configuration/destinationPath
+        value: s3://BUCKET/myos-db
+      - op: replace
+        path: /spec/configuration/endpointURL
+        value: https://S3_ENDPOINT
+  - target:
+      kind: ClusterIssuer
+      name: letsencrypt
+    patch: |-
+      - op: replace
+        path: /spec/acme/email
+        value: contact@sergioribera.rs

@@ -1,0 +1,23 @@
+# Settings that are not secret (docs/server.md lists every variable).
+# Overlays set the public host and the app identity.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: myos-server
+data:
+  MYOS_LISTEN: "0.0.0.0:8080"
+  MYOS_LOG_FORMAT: json
+  RUST_LOG: info
+  # Traefik reaches the pods from the k3s pod network (default cluster CIDR
+  # 10.42.0.0/16): only its X-Forwarded-For is believed. Change it if the
+  # cluster was installed with another --cluster-cidr.
+  MYOS_TRUSTED_PROXIES: 10.42.0.0/16
+  MYOS_DB_POOL: "16"
+  # Pod grace (45 s) = preStop pause (10 s) + this drain + margin.
+  MYOS_SHUTDOWN_GRACE_S: "25"
+  MYOS_DATABASE_CA: /etc/myos/db-ca/ca.crt
+  MYOS_PUBLIC_URL: https://myos.example.com
+  MYOS_APP_ID: rs.sergioribera.myos
+  MYOS_MAIL_FROM: "Myos <no-reply@myos.example.com>"
+  MYOS_PUSH_CONTACT: mailto:ops@myos.example.com
+  MYOS_PUSH_VAPID_KEY_FILE: /etc/myos/keys/vapid.pem

@@ -11,7 +11,8 @@ Every route of `crates/server`. Request and response types are in
 - **Bodies.** JSON ([`myos_api`]) except sync and professional row pages,
   which are TLV messages (`myos_sync_wire::message`,
   `application/octet-stream`). JSON bodies are at most 512 KiB, sync bodies
-  8 MiB; a body must arrive within 10 s, a request finishes within 30 s.
+  8 MiB; a JSON body must arrive within 10 s and the request finish
+  within 30 s, a sync body within 60 s and the request within 120 s.
 - **Units.** Instants are Unix milliseconds (`*_ms`), local days are days
   since 1970-01-01 (`*_day`), binary values are standard base64, secrets
   (tokens, codes, nonces) are strings.
@@ -28,6 +29,7 @@ Every route of `crates/server`. Request and response types are in
   | `invalid_nonce` | 401 | sign-in nonce unknown, expired or used |
   | `account_deleted` | 410 | the account was deleted: wipe local data |
   | `forbidden` | 403 | the caller may not do this |
+  | `reauth_required` | 403 | the action needs a recent sign-in: re-check with `POST /v1/auth/reauth/*`, then retry |
   | `no_grant` | 403 | no live consent covers the data |
   | `not_found` | 404 | nothing with that id the caller may see |
   | `share_unavailable` | 404 | share link unknown, expired or revoked |
@@ -48,7 +50,11 @@ Every route of `crates/server`. Request and response types are in
 - **Limits.** Per client address: 240 requests in a burst, 600 a minute;
   sign-in, refresh and share previews: 20 in a burst, 10 a minute. Per
   account: 300 in a burst, 600 a minute, at most 4 requests in flight. 64
-  requests run at once in total. Each response carries `x-request-id`.
+  authenticated requests run at once in total (more wait); 64 anonymous
+  ones (sign-in, share previews), more are refused with `429` at once.
+  Behind the reverse proxy the client address is the last
+  `X-Forwarded-For` entry not in `MYOS_TRUSTED_PROXIES`; IPv6 clients
+  share a bucket per `/64`. Each response carries `x-request-id`.
 - **Pending deliveries.** The client sees a pending delivery only while the
   sender keeps a live link with a live grant of the delivery's category;
   answered ones stay listed. The app takes a new version of a followed
@@ -80,16 +86,38 @@ client ids, `exp`, `iat`, `sub`, and a nonce the server issued, single use).
   on desktop): put the server nonce in the authorization URL with the
   flow's PKCE challenge; send the callback's code, the flow's verifier and
   redirect URI to `/v1/auth/oidc/code`; the server exchanges them.
-- **Mail:** a 6-digit code, valid 10 minutes, 5 tries, 5 codes an hour per
-  address. The server stores neither the address nor the code, only keyed
+- **Mail:** `email/start` answers `202` with `EmailStarted`: an `attempt`
+  secret and the code's lifetime. The mailed code is 8 characters of
+  Crockford base 32 shown as `K7QM-2XPA` (case, blanks and dashes ignored,
+  O reads as 0, I and L as 1; `EmailCode::parse`), valid 10 minutes, and
+  it is accepted only together with the `attempt` of the request that
+  asked for it (`EmailVerify.attempt`, `LinkEmail.attempt`,
+  `ReauthEmail.attempt`; a missing one answers `invalid_code`): someone
+  who asks a code for another person's address can only guess at their
+  own. Each code takes 5 tries. Per address: 5 codes an hour from one
+  client address block, 30 a day in all (then `rate_limited`). Ten wrong
+  codes in a day lock the address for 15 minutes, doubling up to 4 hours;
+  while it is locked only an attempt with no wrong try yet is checked, so
+  the owner typing the code they just received is never locked out by
+  someone else's guesses (a locked attempt answers `rate_limited`). The
+  server stores neither the address, the code nor the attempt, only keyed
   hashes.
+- **Step-up.** Linking an identity, removing one and asking for the
+  account's deletion need the session to have proved its owner within the
+  last 10 minutes: its own sign-in, or a re-check (`/v1/auth/reauth/oidc`
+  with a fresh ID token, or `/v1/auth/reauth/email` with a mailed code, of
+  an identity of this account; anything else answers `forbidden`).
+  Otherwise they answer `reauth_required` (403). A stolen access token
+  alone cannot add the thief's identity or delete the account. Every such
+  change also sends an account security push to the account's devices
+  (Push, below).
 
 | Route | Auth | Body | Answer |
 |---|---|---|---|
 | `POST /v1/auth/nonce` | none | — | `NonceResponse` |
 | `POST /v1/auth/oidc` | none | `IdTokenSignIn` | `SignedIn` |
 | `POST /v1/auth/oidc/code` | none | `CodeSignIn` | `SignedIn` |
-| `POST /v1/auth/email/start` | none | `EmailStart` | `202` (also for unknown addresses) |
+| `POST /v1/auth/email/start` | none | `EmailStart` | `202` `EmailStarted` (also for unknown addresses) |
 | `POST /v1/auth/email/verify` | none | `EmailVerify` | `SignedIn` |
 | `POST /v1/auth/refresh` | none | `RefreshRequest` | `TokenPair` |
 | `POST /v1/auth/sign-out` | bearer | — | `204`, this session ends |
@@ -97,9 +125,11 @@ client ids, `exp`, `iat`, `sub`, and a nonce the server issued, single use).
 | `GET /v1/auth/sessions` | bearer | — | `[SessionInfo]` |
 | `DELETE /v1/auth/sessions/{id}` | bearer | — | `204` |
 | `GET /v1/auth/identities` | bearer | — | `[IdentityInfo]` |
-| `POST /v1/auth/identities/oidc` | bearer | `LinkIdToken` | `[IdentityInfo]` |
-| `POST /v1/auth/identities/email` | bearer | `LinkEmail` (after `email/start`) | `[IdentityInfo]` |
-| `DELETE /v1/auth/identities/{id}` | bearer | — | `204` (never the last one) |
+| `POST /v1/auth/identities/oidc` | bearer, step-up | `LinkIdToken` | `[IdentityInfo]` |
+| `POST /v1/auth/identities/email` | bearer, step-up | `LinkEmail` (after `email/start`) | `[IdentityInfo]` |
+| `DELETE /v1/auth/identities/{id}` | bearer, step-up | — | `204` (never the last one) |
+| `POST /v1/auth/reauth/oidc` | bearer (a session) | `ReauthIdToken` | `Reauthenticated` (`valid_for_s`) |
+| `POST /v1/auth/reauth/email` | bearer (a session) | `ReauthEmail` (after `email/start`) | `Reauthenticated` |
 
 `SignedIn` = `TokenPair` + `AccountInfo` + `created`. A sign-in with an
 identity nobody has creates the account. A refresh token used a second
@@ -112,13 +142,17 @@ signs in again. Refreshing a token of a deleted account answers `410`.
 |---|---|---|---|
 | `GET /v1/account` | bearer | — | `AccountInfo`: user id, 32-byte account key (natural-id rewrite, `Store::attach_account`), `id_epoch`, pending deletion |
 | `GET /v1/account/export` | bearer | — | `AccountExport`: identities, sessions, profile, memberships, links and grants, consent history, read audit, deliveries, synced row count, push targets (provider, topics, language, times; never the endpoint or its keys) |
-| `POST /v1/account/deletion` | bearer | — | `DeletionScheduled`: due in 30 days; every link and grant ends now, writes freeze |
+| `POST /v1/account/deletion` | bearer, step-up | — | `DeletionScheduled`: due in 30 days; every link and grant ends now, writes freeze |
 | `DELETE /v1/account/deletion` | bearer | — | `204`; ended links stay ended |
 | `PUT /v1/summary` | bearer | `PublishSummary` | `204`: the device's last session day, week adherence and alerts, and the first day of the client's current week (`week_first_day`: weekly figures are the client's own weeks), for professionals |
 
 After the grace period a job purges the account: synced rows category by
 category, receipts, summary, deliveries, shares, invitations, profile and
-identities. Every request with a token of the account then answers `410`.
+identities, and what others keep about it: its name on links and
+invitations, alert history, requests on its links, the device ids of its
+sessions; an organization it leaves without an owner passes to its
+longest-serving admin (else trainer), one nobody else is in loses its name
+and sites. Every request with a token of the account then answers `410`.
 Consent grants, their history and the read audit stay as the record of
 consent (ids and times).
 
@@ -134,6 +168,21 @@ consent (ids and times).
 horizon is the newest purged revision. A device whose cursor is above 0 and
 below it gets an empty page with the horizon and starts over from 0,
 erasing synced rows that do not come back (`myos_store` does this).
+
+**Quota.** An account stores at most `MYOS_QUOTA_ROWS` rows (default
+250 000) and `MYOS_QUOTA_BYTES` payload bytes (default 512 MiB),
+tombstones included. An op that would add a row or grow the payload past
+them is rejected with code 6 (`reject::QUOTA`) and not remembered, so the
+same op passes once space is freed; ops that shrink or keep the size
+always pass.
+
+**Restores.** Push and pull answers carry the server's data epoch in
+`x-myos-epoch` (`myos_api::EPOCH_HEADER`), a UUID that changes when the
+operator restores the database from a backup (`myos-server rotate-epoch`).
+A pull whose `after` is above the account's revision also carries
+`x-myos-cursor-ahead: <revision>` (`myos_api::CURSOR_AHEAD_HEADER`). Either
+one means the server lost writes the device had seen: the device sends its
+rows again (as unsynced) and pulls from 0.
 
 ## Client side of links and consent
 
@@ -332,6 +381,7 @@ What is sent, to whom and when:
 | A request for more data | the client | `professionals` | at once | `myos://open/professionals` |
 | An alert new in a client's summary | each professional with a live grant of the alert's category | `client_alerts` | at once, once a day at most per professional, client and alert | `myos://open/client/<client id>` |
 | The account's deletion | the account | none (always) | 7 days and 1 day before the purge | `myos://open/account-deletion` |
+| Account security: an identity linked, an identity removed, deletion asked | the account (every session with a target) | none (always) | at once | `myos://open/account-security` (`myos_api::push::SECURITY_URL`) |
 
 - **Checked again before sending.** An event fans out to the targets
   present when it is due and is checked again before every attempt: a

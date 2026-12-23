@@ -1893,3 +1893,17 @@ Where `crates/store` refines or departs from the sections above.
   aspect and event time, retried with a doubling wait), `strava_activity`
   (the feed, `rev` from the sequence `strava_rev`); row-level security as
   everywhere (own rows, maintenance for the webhook and the worker).
+- **Server hardening (migration `0011_hardening.sql`).** `email_code`
+  gains `attempt_hash` (the code belongs to the `email/start` request that
+  asked for it) and `source_hash` (keyed hash of the asking address block,
+  per-source limit); `email_guard` counts wrong codes per address over a
+  day and holds the lockout. `auth_session.verified_at` (sign-in or
+  re-check) gates identity changes and deletion; `push_event` kind 5 is
+  the account security notice. `purge_user_refs(uuid)` clears what others
+  keep about a purged account; `purge_retry` holds the backoff of failed
+  purges; `worker_lease` keeps the Strava worker to one instance;
+  `user_rev.row_count` / `payload_bytes` (statement triggers on
+  `sync_row`) back the storage quota; `server_epoch` is the data epoch sent
+  in `x-myos-epoch`. The runtime may no longer create objects in `public`,
+  update an organization beyond its name, or write invitation columns
+  other than at creation and `revoked_at`.

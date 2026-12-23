@@ -1,0 +1,65 @@
+# Applies the migrations as the migration role, then exits. Jobs are
+# immutable: every release renames it (the overlay's nameSuffix or a new
+# image tag in the name), applies it, waits for it, then rolls the
+# Deployment (docs/deploy.md). Take a backup first: migrations only move
+# forward, and an older server refuses a newer schema.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: myos-migrate
+  labels:
+    app.kubernetes.io/name: myos-migrate
+spec:
+  # Retries with growing pauses while a new database cluster comes up.
+  backoffLimit: 8
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: myos-migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: myos-server
+          args: ["migrate"]
+          env:
+            - name: OWNER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: myos-db-owner
+                  key: password
+            - name: MYOS_MIGRATE_URL
+              value: host=myos-db-rw.myos.svc port=5432 dbname=myos user=myos_owner password=$(OWNER_PASSWORD) sslmode=require connect_timeout=5
+            - name: MYOS_DATABASE_CA
+              value: /etc/myos/db-ca/ca.crt
+            - name: MYOS_LOG_FORMAT
+              value: json
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - name: db-ca
+              mountPath: /etc/myos/db-ca
+              readOnly: true
+      volumes:
+        - name: db-ca
+          secret:
+            secretName: myos-db-ca
+            items:
+              - key: ca.crt
+                path: ca.crt

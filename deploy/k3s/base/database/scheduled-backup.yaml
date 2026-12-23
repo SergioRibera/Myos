@@ -1,0 +1,15 @@
+# A base backup every night at 03:00 UTC (six-field cron: seconds first),
+# plus one as soon as the cluster exists.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: myos-db-nightly
+spec:
+  schedule: "0 0 3 * * *"
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: myos-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

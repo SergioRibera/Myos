@@ -1,0 +1,50 @@
+# The public host. TLS comes from the secret myos-tls: cert-manager fills
+# it when the cert-manager component is used (overlays/example), or create
+# it yourself from any certificate (kubectl create secret tls myos-tls …)
+# and leave the component out.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: myos-server
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: myos-body-limit@kubernetescrd,myos-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [myos.example.com]
+      secretName: myos-tls
+  rules:
+    - host: myos.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: myos-server
+                port:
+                  name: http
+---
+# Port 80 of the same host: only the redirect to HTTPS.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: myos-server-http
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: myos-https-redirect@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: myos.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: myos-server
+                port:
+                  name: http

@@ -1,0 +1,67 @@
+# PostgreSQL through CloudNativePG (install the operator and the Barman
+# Cloud plugin first, docs/deploy.md). Roles match docs/server.md:
+#   myos_owner    owns the database and the schema; runs the migrations
+#                 (the migrate job only). From the secret myos-db-owner.
+#   myos_runtime  group role, no login: the grants of the migrations go to
+#                 it.
+#   myos_app      the server's login, a member of myos_runtime only (never
+#                 of myos_owner, a superuser or BYPASSRLS: the server
+#                 refuses to start then). From the secret myos-db-app.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: myos-db
+spec:
+  # One instance on a single VPS; a second node would make this 2 for a
+  # hot standby. Backups and WAL archives go off the machine either way.
+  instances: 1
+  # Pin a minor version (and later its digest) in the overlay.
+  imageName: ghcr.io/cloudnative-pg/postgresql:17
+  enableSuperuserAccess: false
+  bootstrap:
+    initdb:
+      database: myos
+      owner: myos_owner
+      secret:
+        name: myos-db-owner
+      encoding: UTF8
+      postInitApplicationSQL:
+        # Nobody but the owner creates objects; the runtime connects only.
+        - REVOKE CREATE ON SCHEMA public FROM PUBLIC
+  managed:
+    roles:
+      - name: myos_runtime
+        ensure: present
+        login: false
+        inherit: true
+      - name: myos_app
+        ensure: present
+        login: true
+        inherit: true
+        inRoles:
+          - myos_runtime
+        connectionLimit: 40
+        passwordSecret:
+          name: myos-db-app
+  postgresql:
+    parameters:
+      max_connections: "100"
+      shared_buffers: 256MB
+      # Statements and locks are bounded per transaction by the server too.
+      idle_in_transaction_session_timeout: 60s
+      log_min_duration_statement: 1s
+    pg_hba:
+      # TLS only, password (SCRAM) only.
+      - hostssl myos myos_app all scram-sha-256
+      - hostssl myos myos_owner all scram-sha-256
+  storage:
+    size: 10Gi
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  # Continuous WAL archiving to the object store: point-in-time recovery.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: myos-backups

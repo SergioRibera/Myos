@@ -1,0 +1,8 @@
+# Optional: a self-hosted ntfy, a UnifiedPush distributor Android users
+# can pick in the ntfy app (Settings → default server) instead of ntfy.sh.
+# Devices register its URL as their push endpoint; the server posts there
+# over the public host like to any other distributor.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - ntfy.yaml

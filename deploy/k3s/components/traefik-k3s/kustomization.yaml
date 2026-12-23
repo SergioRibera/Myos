@@ -1,0 +1,6 @@
+# Settings of the Traefik that k3s installs (kube-system), through its
+# HelmChartConfig. Cluster-wide: include it from one overlay only.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - helmchartconfig.yaml

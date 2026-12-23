@@ -1,0 +1,29 @@
+# The Myos sync server on k3s: the server, its migration job, the
+# PostgreSQL cluster (CloudNativePG) with continuous backups, and the
+# Traefik ingress. Secrets are never part of this tree: docs/deploy.md
+# lists each one (name and keys) with the command that creates it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: myos
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: myos
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - migrate-job.yaml
+  - networkpolicy.yaml
+  - database/cluster.yaml
+  - database/objectstore.yaml
+  - database/scheduled-backup.yaml
+  - ingress/middlewares.yaml
+  - ingress/ingress.yaml
+images:
+  # Overlays pin the published digest (docs/deploy.md).
+  - name: myos-server
+    newName: ghcr.io/sergioribera/myos-server
+    newTag: 0.1.0

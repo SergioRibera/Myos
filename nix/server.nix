@@ -41,7 +41,7 @@ let
   };
 
   # Fails the build if a development-token build slipped through.
-  checked = pkgs.runCommand "${pname}-${version}-checked" { } ''
+  checked = pkgs.runCommand "${pname}-${version}-checked" { meta.mainProgram = pname; } ''
     if ${pkgs.binutils}/bin/strings ${server}/bin/${pname} | grep -q MYOS_DEV_TOKENS; then
       echo "myos-server was built with dev-auth" >&2
       exit 1

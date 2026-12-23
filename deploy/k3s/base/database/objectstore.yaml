@@ -1,0 +1,25 @@
+# Where base backups and WAL archives go: any S3-compatible store (Contabo
+# Object Storage, Backblaze B2, Cloudflare R2, …). The overlay sets the
+# bucket and endpoint; keys come from the secret myos-backup-s3.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: myos-backups
+spec:
+  # Base backups and the WAL needed to replay from them, for 30 days.
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://BUCKET/myos-db
+    endpointURL: https://S3_ENDPOINT
+    s3Credentials:
+      accessKeyId:
+        name: myos-backup-s3
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: myos-backup-s3
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+      maxParallel: 2
+    data:
+      compression: gzip

@@ -1,0 +1,152 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: myos-server
+  labels:
+    app.kubernetes.io/name: myos-server
+spec:
+  # One replica on purpose: rate limits and per-account request slots live
+  # in each instance's memory, so N replicas would allow N times the rate.
+  # Everything else (jobs, push, the Strava lease, migrations) is safe with
+  # several, so scaling out later means moving the limits to a shared
+  # store first.
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # The new pod is ready (migrated schema, database answering) before
+      # the old one stops.
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: myos-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: myos-server
+    spec:
+      serviceAccountName: myos-server
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # preStop pause (10 s) + MYOS_SHUTDOWN_GRACE_S (25 s) + margin.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # New pods wait for the migration job instead of crash-looping on
+        # an old schema; they never get the migration role.
+        - name: wait-migrated
+          image: myos-server
+          args: ["wait-migrated"]
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: myos-db-app
+                  key: password
+            # Generate the password with letters and digits only: it is
+            # spliced into a libpq connection string.
+            - name: MYOS_DATABASE_URL
+              value: host=myos-db-rw.myos.svc port=5432 dbname=myos user=myos_app password=$(DB_PASSWORD) sslmode=require connect_timeout=5
+            - name: MYOS_DATABASE_CA
+              value: /etc/myos/db-ca/ca.crt
+            - name: MYOS_LOG_FORMAT
+              value: json
+            - name: MYOS_WAIT_S
+              value: "900"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          volumeMounts:
+            - name: db-ca
+              mountPath: /etc/myos/db-ca
+              readOnly: true
+      containers:
+        - name: server
+          image: myos-server
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: myos-server
+            - secretRef:
+                name: myos-server
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: myos-db-app
+                  key: password
+            # Generate the password with letters and digits only: it is
+            # spliced into a libpq connection string.
+            - name: MYOS_DATABASE_URL
+              value: host=myos-db-rw.myos.svc port=5432 dbname=myos user=myos_app password=$(DB_PASSWORD) sslmode=require connect_timeout=5
+            - name: MYOS_DATABASE_CA
+              value: /etc/myos/db-ca/ca.crt
+            - name: MYOS_LOG_FORMAT
+              value: json
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # /ready answers 503 while draining or when the database does not
+          # answer within the pool's 5 s.
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 7
+            failureThreshold: 2
+          lifecycle:
+            # Endpoints and Traefik drop the pod before the server stops
+            # taking connections (the image has no shell: the kubelet's
+            # own sleep).
+            preStop:
+              sleep:
+                seconds: 10
+          volumeMounts:
+            - name: keys
+              mountPath: /etc/myos/keys
+              readOnly: true
+            - name: db-ca
+              mountPath: /etc/myos/db-ca
+              readOnly: true
+      volumes:
+        # vapid.pem (and apple-signin.p8 when MYOS_APPLE_KEY_FILE is set).
+        - name: keys
+          secret:
+            secretName: myos-server-keys
+            defaultMode: 0440
+        # CloudNativePG's CA: the server verifies the database certificate.
+        - name: db-ca
+          secret:
+            secretName: myos-db-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
+            defaultMode: 0444
