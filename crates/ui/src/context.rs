@@ -24,6 +24,22 @@ pub struct Feeds {
     pub links: Option<flume::Receiver<(LinkKind, String)>>,
     /// The system back (Android back button and gesture).
     pub back: Option<flume::Receiver<()>>,
+    /// Pushed notifications tapped (where they lead).
+    pub destinations: Option<flume::Receiver<myos_api::push::PushDestination>>,
+    /// Pushed messages that arrived while the app was on screen.
+    pub notices: Option<flume::Receiver<PushNotice>>,
+}
+
+/// A pushed message shown inside the app (it arrived while the app was on
+/// screen, so the notification shade does not keep it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushNotice {
+    /// Its title, in the language the server wrote it.
+    pub title: String,
+    /// Its body.
+    pub body: Option<String>,
+    /// Where it leads.
+    pub destination: Option<myos_api::push::PushDestination>,
 }
 
 /// Everything the shell hands the screens.

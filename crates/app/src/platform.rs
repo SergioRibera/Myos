@@ -296,3 +296,88 @@ pub trait Notifier: Send + Sync {
     /// Cancel every notification whose id starts with `prefix`.
     fn cancel_prefixed(&self, prefix: &str) -> Result<(), PlatformError>;
 }
+
+/// What the device holds after registering for remote push: where the
+/// server posts and the keys it encrypts to. The endpoint is a bearer
+/// capability: it goes to the app's server only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushRegistration {
+    /// The push service.
+    pub provider: myos_api::push::PushProvider,
+    /// Endpoint URL.
+    pub endpoint: Secret,
+    /// The device's P-256 public key (base64url).
+    pub p256dh: String,
+    /// The device's authentication secret (base64url).
+    pub auth: String,
+}
+
+/// Whether this device can receive remote push.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushAvailability {
+    /// A push service is there.
+    Available,
+    /// Android without a UnifiedPush distributor app.
+    NoDistributor,
+    /// No push service on this platform or build (desktop: the app reads
+    /// the server while it runs).
+    Unsupported,
+}
+
+/// Why registering for remote push failed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PushRegisterError {
+    /// No distributor is installed.
+    #[error("no push distributor installed")]
+    NoDistributor,
+    /// No push service here.
+    #[error("push unsupported here")]
+    Unsupported,
+    /// The distributor needs the user to act (pick one, sign in).
+    #[error("the push distributor needs the user")]
+    ActionRequired,
+    /// The provider failed (message for logs).
+    #[error("push registration failed: {0}")]
+    Failed(String),
+}
+
+/// A UnifiedPush distributor to suggest when none is installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Distributor {
+    /// Display name.
+    pub name: String,
+    /// Its F-Droid page.
+    pub f_droid: String,
+    /// Its Google Play page, when published there.
+    pub google_play: Option<String>,
+}
+
+/// Remote push (istmo notifications, UnifiedPush). Blocking: the use cases
+/// call it on a worker thread.
+pub trait PushService: Send + Sync {
+    /// Whether a push service is there.
+    fn availability(&self) -> PushAvailability;
+    /// Register (or return the current registration) with the server's
+    /// VAPID public key.
+    fn register(&self, vapid_key: &str) -> Result<PushRegistration, PushRegisterError>;
+    /// Distributors to suggest when none is installed.
+    fn distributors(&self) -> Vec<Distributor>;
+}
+
+/// A device without remote push.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoPush;
+
+impl PushService for NoPush {
+    fn availability(&self) -> PushAvailability {
+        PushAvailability::Unsupported
+    }
+
+    fn register(&self, _vapid_key: &str) -> Result<PushRegistration, PushRegisterError> {
+        Err(PushRegisterError::Unsupported)
+    }
+
+    fn distributors(&self) -> Vec<Distributor> {
+        Vec::new()
+    }
+}

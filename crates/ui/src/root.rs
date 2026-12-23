@@ -23,6 +23,85 @@ const fn theme_mode(theme: Theme) -> ThemeMode {
     }
 }
 
+/// Open where a pushed notification leads: the client side's screens in
+/// the personal panel, a client's card in the professional panel.
+pub(crate) fn open_destination(
+    shell: &crate::context::Shell,
+    mut nav: State<Nav>,
+    destination: myos_api::push::PushDestination,
+) {
+    use myos_api::push::PushDestination;
+    use myos_app::settings::PanelMode;
+    let mode = match destination {
+        PushDestination::Client(_) => PanelMode::Professional,
+        PushDestination::Professionals
+        | PushDestination::Report(_)
+        | PushDestination::AccountDeletion => PanelMode::Personal,
+    };
+    let settings = shell.core().settings();
+    if settings.panel_mode().unwrap_or_default() != mode
+        && let Err(err) = settings.set_panel_mode(mode)
+    {
+        log::warn!("the panel mode was not changed: {err}");
+    }
+    let mut nav = nav.write();
+    match destination {
+        PushDestination::Professionals => nav.open_settings(Some(Section::Professionals)),
+        PushDestination::Report(id) => {
+            nav.open_settings(Some(Section::Professionals));
+            nav.push(Route::Report(id));
+        }
+        PushDestination::Client(client) => nav.open_pro_client(client),
+        PushDestination::AccountDeletion => nav.open_settings(Some(Section::DeleteAccount)),
+    }
+}
+
+/// Shows the pushed message that arrived while the app was on screen, in
+/// the nearest toast host, with "Ver" when it leads somewhere.
+#[derive(Clone, PartialEq)]
+pub(crate) struct NoticeToast;
+
+impl Component for NoticeToast {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = crate::context::use_nav();
+        let toaster = ui::use_toaster();
+        use_side_effect(move || {
+            if nav.read().notice().is_none() {
+                return;
+            }
+            let Some(notice) = nav.write().take_notice() else {
+                return;
+            };
+            let Some(toaster) = toaster else {
+                return;
+            };
+            let message = match &notice.body {
+                Some(body) => format!("{} · {body}", notice.title),
+                None => notice.title.clone(),
+            };
+            let toast = ui::Toast::new(message).icon(ui::IconName::Bell);
+            let toast = match notice.destination {
+                Some(destination) => {
+                    let shell = shell.clone();
+                    toast.action(crate::screens::common::t("action-see"), move || {
+                        // After the toast has left: the screen it lives on
+                        // may change.
+                        let shell = shell.clone();
+                        spawn(async move { open_destination(&shell, nav, destination) });
+                    })
+                }
+                None => toast,
+            };
+            toaster.show(toast);
+        });
+        rect()
+            .position(Position::new_absolute())
+            .width(Size::px(0.))
+            .height(Size::px(0.))
+    }
+}
+
 /// Run `apply` with every value `feed` delivers, on the UI executor.
 fn follow<T: 'static>(feed: Option<flume::Receiver<T>>, mut apply: impl FnMut(T) + 'static) {
     if let Some(feed) = feed {
@@ -57,6 +136,11 @@ impl Component for Root {
                 });
                 let back_shell = shell.clone();
                 follow(feeds.back, move |()| go_back(&back_shell, nav));
+                let tap_shell = shell.clone();
+                follow(feeds.destinations, move |destination| {
+                    open_destination(&tap_shell, nav, destination);
+                });
+                follow(feeds.notices, move |notice| nav.write().show_notice(notice));
                 let mut changes = shell.core().changes().subscribe();
                 spawn(async move {
                     while let Some(version) = changes.next().await {
@@ -204,7 +288,7 @@ impl Component for Main {
         }
         if top.as_ref().is_some_and(Route::immersive) {
             return ui::Screen::new()
-                .child(ui::ToastHost::default().child(screen))
+                .child(ui::ToastHost::default().child(screen).child(NoticeToast))
                 .maybe_child(sheet)
                 .into_element();
         }
@@ -280,20 +364,23 @@ impl Component for Main {
                 }
             })
             .child(
-                ui::AppShell::new(destinations, ui::ToastHost::default().child(screen))
-                    .center_action(crate::CATALOG.text("nav-register"), move || {
-                        nav.write().open(Sheet::Register);
-                    })
-                    .context(crate::CATALOG.text("nav-context"))
-                    .footer(
-                        rect()
-                            .width(Size::fill())
-                            .spacing(ui::Space::SM)
-                            .child(SyncFooter)
-                            .child(screens::pro::ModeSwitch(
-                                myos_app::settings::PanelMode::Professional,
-                            )),
-                    ),
+                ui::AppShell::new(
+                    destinations,
+                    ui::ToastHost::default().child(screen).child(NoticeToast),
+                )
+                .center_action(crate::CATALOG.text("nav-register"), move || {
+                    nav.write().open(Sheet::Register);
+                })
+                .context(crate::CATALOG.text("nav-context"))
+                .footer(
+                    rect()
+                        .width(Size::fill())
+                        .spacing(ui::Space::SM)
+                        .child(SyncFooter)
+                        .child(screens::pro::ModeSwitch(
+                            myos_app::settings::PanelMode::Professional,
+                        )),
+                ),
             )
             .maybe_child(sheet)
             .into_element()

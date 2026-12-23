@@ -58,6 +58,14 @@ pub fn start() -> Result<Option<Desktop>, IstmoError> {
     runtime.register_host(istmo_notifications::NotificationsHost::new(
         istmo_notifications::DesktopNotifications::default(),
     ));
+    // No OS push service on desktop: notices arrive while the app runs.
+    runtime.register_host(istmo_notifications::push::PushNotificationsHost::new(
+        istmo_notifications::push::UnavailablePush::default(),
+    ));
+    // Store pages of push distributors and other links, in the browser.
+    runtime.register_host(istmo_opener::OpenerHost::new(
+        istmo_opener::DesktopOpener::default(),
+    ));
     // Google sign-in in the default browser with a loopback callback.
     runtime.register_host(istmo_web_auth::WebAuthHost::new(
         istmo_web_auth::desktop::DesktopWebAuth::new(&runtime),

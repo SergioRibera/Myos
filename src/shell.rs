@@ -6,12 +6,14 @@
 //!   (`istmo-data-store`, [`settings`]).
 //! - Sign-in goes through `istmo-google-sign-in` and `istmo-web-auth`
 //!   ([`sign_in`]), reminders through `istmo-notifications`
-//!   ([`notifier`]), health data through `istmo-health` ([`health`]).
+//!   ([`notifier`]), remote push through its UnifiedPush feature
+//!   ([`push`]), health data through `istmo-health` ([`health`]).
 //! - Database files and reference files come from [`crate::storage`] and
 //!   [`crate::reference`].
 
 pub mod health;
 pub mod notifier;
+pub mod push;
 pub mod secrets;
 pub mod settings;
 pub mod sign_in;

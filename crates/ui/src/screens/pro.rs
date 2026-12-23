@@ -157,6 +157,16 @@ impl Component for ProPanel {
         let nav = crate::context::use_nav();
         let compact = ui::use_width_class() == ui::WidthClass::Compact;
         let mut page = use_state(|| Page::Clients);
+        // A pushed alert tapped opens the client's card.
+        let mut opening = nav;
+        let wanted = nav.read().pro_client();
+        use_side_effect(move || {
+            if wanted.is_some()
+                && let Some(client) = opening.write().take_pro_client()
+            {
+                page.set(Page::Client(client));
+            }
+        });
         // The routine editor opens the exercise library as a screen on
         // narrow windows; in the panel it shows in place of the page.
         let picking_exercise = nav.read().top().cloned().filter(|route| {
@@ -320,10 +330,15 @@ impl Component for ProPanel {
             || common::t("pro-context"),
             |org| t!("pro-context-org", org = org.name.clone()),
         );
-        ui::AppShell::new(destinations, ui::ToastHost::default().child(body))
-            .context(context)
-            .footer(ModeSwitch(PanelMode::Personal))
-            .into_element()
+        ui::AppShell::new(
+            destinations,
+            ui::ToastHost::default()
+                .child(body)
+                .child(crate::root::NoticeToast),
+        )
+        .context(context)
+        .footer(ModeSwitch(PanelMode::Personal))
+        .into_element()
     }
 }
 

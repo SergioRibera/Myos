@@ -120,6 +120,8 @@ pub trait UiPlatform {
     fn share_text(&self, subject: &str, text: &str);
     /// Put `text` on the clipboard.
     fn copy_text(&self, text: &str);
+    /// Open `url` (an `https` page: a store listing) with the system.
+    fn open_url(&self, url: &str);
     /// Whether this device has a camera scanner (phones); desktops offer
     /// typing the code instead.
     fn can_scan(&self) -> bool;
@@ -158,6 +160,8 @@ pub enum Recorded {
     SharedText(String, String),
     /// [`UiPlatform::copy_text`].
     Copied(String),
+    /// [`UiPlatform::open_url`].
+    OpenedUrl(String),
     /// [`UiPlatform::scan`]: what it looked for and the prompt.
     Scanned(ScanKind, String),
     /// [`UiPlatform::save_file`]: the name offered and the type.
@@ -259,6 +263,10 @@ impl UiPlatform for Recorder {
 
     fn copy_text(&self, text: &str) {
         self.push(Recorded::Copied(text.to_owned()));
+    }
+
+    fn open_url(&self, url: &str) {
+        self.push(Recorded::OpenedUrl(url.to_owned()));
     }
 
     fn can_scan(&self) -> bool {

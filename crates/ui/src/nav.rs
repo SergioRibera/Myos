@@ -804,9 +804,48 @@ pub struct Nav {
     meal_opened: Option<MealDraft>,
     /// Back was asked while the meal had unsaved changes.
     confirm_meal_discard: bool,
+    /// A client's card the professional panel opens next (a pushed alert
+    /// tapped).
+    pro_client: Option<uuid::Uuid>,
+    /// A pushed message that arrived while the app was on screen, shown
+    /// as a notice.
+    notice: Option<crate::context::PushNotice>,
 }
 
 impl Nav {
+    /// Open a client's card in the professional panel (the panel takes it
+    /// with [`Nav::take_pro_client`]).
+    pub fn open_pro_client(&mut self, client: uuid::Uuid) {
+        self.sheet = None;
+        self.pro_client = Some(client);
+    }
+
+    /// The client card asked for, once.
+    pub const fn take_pro_client(&mut self) -> Option<uuid::Uuid> {
+        self.pro_client.take()
+    }
+
+    /// The client card asked for, without taking it.
+    #[must_use]
+    pub const fn pro_client(&self) -> Option<uuid::Uuid> {
+        self.pro_client
+    }
+
+    /// Show `notice` (replacing one not seen yet).
+    pub fn show_notice(&mut self, notice: crate::context::PushNotice) {
+        self.notice = Some(notice);
+    }
+
+    /// The notice to show, once.
+    pub const fn take_notice(&mut self) -> Option<crate::context::PushNotice> {
+        self.notice.take()
+    }
+
+    /// The notice waiting, without taking it.
+    #[must_use]
+    pub const fn notice(&self) -> Option<&crate::context::PushNotice> {
+        self.notice.as_ref()
+    }
     /// The selected tab.
     #[must_use]
     pub const fn tab(&self) -> Tab {

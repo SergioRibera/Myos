@@ -25,6 +25,7 @@ pub mod pro;
 pub mod professionals;
 pub mod progress;
 pub mod projection;
+pub mod push;
 pub mod register;
 pub mod report;
 pub mod routine_editor;

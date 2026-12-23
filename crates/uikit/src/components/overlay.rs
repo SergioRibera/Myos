@@ -1310,7 +1310,10 @@ impl Toaster {
 
     /// Hides the toast on screen.
     pub fn dismiss(self) {
-        if let Some(id) = self.current.peek().as_ref().map(|shown| shown.id) {
+        // The read ends before leaving: without motion the toast goes at
+        // once, writing the state this read would still hold.
+        let shown = self.current.peek().as_ref().map(|shown| shown.id);
+        if let Some(id) = shown {
             self.leave(id);
         }
     }

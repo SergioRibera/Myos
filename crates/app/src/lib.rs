@@ -37,6 +37,7 @@ pub mod orgs;
 pub mod plan;
 pub mod platform;
 pub mod pro;
+pub mod push;
 pub mod quantity;
 pub mod reminders;
 pub mod settings;
@@ -63,7 +64,8 @@ pub use state::{Action, Empty, Remote, Screen};
 pub use sync::{SyncPhase, SyncStatus, Syncer};
 
 use crate::platform::{
-    Clock, Executor, KeyValue, Notifier, SecretStore, SignInMethod, SignInProvider, StoreOpener,
+    Clock, Executor, KeyValue, Notifier, PushService, SecretStore, SignInMethod, SignInProvider,
+    StoreOpener,
 };
 
 /// The platform services the shell provides.
@@ -77,6 +79,8 @@ pub struct Platform {
     pub sign_in: Arc<dyn SignInProvider>,
     /// Local notifications (istmo notifications).
     pub notifier: Arc<dyn Notifier>,
+    /// Remote push (istmo notifications, UnifiedPush).
+    pub push: Arc<dyn PushService>,
     /// Health data (istmo health).
     pub health: Arc<dyn health::HealthSource>,
     /// Database files and their lifecycle.
@@ -105,6 +109,7 @@ pub(crate) const ACCOUNT_SETTINGS: &[&str] = &[
     settings::ONBOARDING_KEY,
     strava::CURSOR_KEY,
     strava::IMPORTED_KEY,
+    push::SENT_KEY,
 ];
 
 /// State every use case shares.
@@ -119,6 +124,8 @@ pub(crate) struct Core<B> {
     autosync: bool,
     syncer: Mutex<Option<Syncer>>,
     language: Mutex<String>,
+    pub(crate) push_state: Observable<push::PushState>,
+    pub(crate) push_runs: Mutex<push::PushRuns>,
 }
 
 impl<B> std::fmt::Debug for Core<B> {
@@ -227,7 +234,9 @@ impl<B: Backend> Core<B> {
             }
             Err(error) => return Err(error),
         }
-        self.start_sync(attach.user)
+        self.start_sync(attach.user)?;
+        push::refresh(self);
+        Ok(())
     }
 
     /// Change the session's account through `sign_in`. The running sync
@@ -357,6 +366,8 @@ impl<B: Backend> App<B> {
             autosync,
             syncer: Mutex::new(None),
             language: Mutex::new(language.to_owned()),
+            push_state: Observable::default(),
+            push_runs: Mutex::default(),
         });
         let weak = Arc::downgrade(&core);
         core.db.on_write(move || {
@@ -404,12 +415,17 @@ impl<B: Backend> App<B> {
     pub fn set_language(&self, language: &str) {
         language.clone_into(&mut lock(&self.core.language));
         self.core.db.touched();
+        // Notification texts come in the interface language.
+        push::refresh(&self.core);
     }
 
     /// The app moved to the foreground: sync now and keep syncing.
     pub fn set_foreground(&self, foreground: bool) {
         self.core
             .with_syncer(|syncer| syncer.set_foreground(foreground));
+        if foreground {
+            push::refresh(&self.core);
+        }
         // What Strava sent while the app was away.
         if foreground && self.strava().linked_here().unwrap_or(false) {
             self.core.spawn("myos-strava", |core| {
@@ -505,7 +521,10 @@ impl<B: Backend> App<B> {
     pub fn sign_out(&self, everywhere: bool, erase_local: bool, action: &Observable<Action>) {
         self.core.act(action, move |core| {
             core.stop_sync();
+            // The server drops the session's push target with the session.
+            core.platform.settings.remove(push::SENT_KEY)?;
             core.session.sign_out(everywhere)?;
+            core.push_state.set(push::PushState::SignedOut);
             if erase_local {
                 core.erase_local()?;
             }
@@ -534,6 +553,12 @@ impl<B: Backend> App<B> {
     ) {
         let app = self.clone();
         self.core.fetch(slot, move |_| call(&app));
+    }
+
+    /// Remote push of this device.
+    #[must_use]
+    pub fn push(&self) -> push::Push<B> {
+        push::Push::new(Arc::clone(&self.core))
     }
 
     /// Training: home, logging, history, routines, exercises.

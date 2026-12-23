@@ -440,7 +440,10 @@ impl<B: Backend> Settings<B> {
     pub fn set_preferences(&self, preferences: &Preferences) -> Result<(), AppError> {
         self.core.db.write("save preferences", |store| {
             store.set_preferences(preferences)
-        })
+        })?;
+        // The notification switches decide what the server pushes.
+        crate::push::refresh(&self.core);
+        Ok(())
     }
 
     /// Set the goal from a day on.

@@ -53,6 +53,7 @@ App<B: Backend>
 | `KeyValue` | onboarding progress, health anchors, followed routines, device id | istmo-data-store, namespace `myos` (`src/shell/settings.rs`; the `settings.tsv` of earlier builds is moved in once) |
 | `SignInProvider` | Google / Apple ID token or a browser flow's code bound to the server nonce | istmo-google-sign-in (Google, Android and iOS), istmo-apple-sign-in (Sign in with Apple, iOS and signed macOS bundles) and istmo-web-auth (Google on desktop, Sign in with Apple on Android over the App Link callback) (`src/shell/sign_in.rs`) |
 | `Notifier` | reminders, weekly notices | istmo-notifications, channel `reminders` with translated texts by `platform::Topic` (`messages::notification`; the weekly ones say nothing of the week, the cycle reminder hides its content on the lock screen) (`src/shell/notifier.rs`) |
+| `PushService` | remote push: availability, registration with the server's VAPID key, distributors to suggest | istmo-notifications feature `push-unifiedpush` (UnifiedPush, no Google services; `src/shell/push.rs`); the channels pushed messages show in (`professionals`, `client_alerts`, `account`) are created with the reminders' before the first registration. Desktop and iOS report it unsupported (`UnavailablePush` on desktop; APNs is not compiled in) |
 | `health::HealthSource` | Health Connect / `HealthKit` records and change anchors | istmo-health, features `read-activity`, `read-body`, `write-body`, `read-sleep`, `read-cycle` (`src/shell/health.rs`) |
 | `StoreOpener` | second connection for sync, erase-and-reopen, catalog attach for client copies | `src/storage.rs` + `src/reference.rs` |
 | `Clock` | now and the user's UTC offset | `SystemClock` (offset from istmo system info) |
@@ -91,12 +92,21 @@ App<B: Backend>
   and reminder to a message id, tested against both catalogs. The
   interface language follows the system (`I18n::follow_system`); catalog
   names follow it (`App::set_language`).
+- **Remote push** (`src/shell/push.rs`): `follow` watches the plugin's
+  streams. A new endpoint calls `push().endpoint_changed()`; a message
+  that arrives while the app is in the foreground is taken off the shade
+  (`IstmoNotifier::cancel`) and handed to the screens as a `PushNotice`
+  (a toast with "Ver"). Tapping a pushed notification opens its
+  `myos://open/...` link: `open_links` routes `PushDestination`s to the
+  screens apart from shared links (A8, a report, a client's card in the
+  professional panel, A10).
 - **System** (istmo built-ins): time zone → `SystemClock` offset, device
   name → `DeviceInfo::name`, theme → `App::theme_preference`, lifecycle →
   `set_foreground`, network state → `set_online`. Desktop publishes them
   itself (`SystemInfoPublisher`, `ThemePreferencePublisher`,
   `NetworkStatePublisher`, `DeviceInfoPublisher`, sampled every 5 s).
-- **Desktop hosts** (`src/desktop.rs`): data store, notifications,
+- **Desktop hosts** (`src/desktop.rs`): data store, notifications (push
+  answered `UnavailablePush`), the opener (`DesktopOpener`, store pages),
   web-auth, haptics (`DesktopHaptics`), health (`UnavailableHealth`),
   share, clipboard (`DesktopClipboard`), file picker (`DesktopFilePicker`, the system save dialog) and the barcode scanner
   (`DesktopBarcodeScanner`, always unavailable) run in-process; anything else (native Google sign-in) is answered
@@ -165,6 +175,7 @@ minutes. Offline it waits for the network. `SyncPhase`: `NotSignedIn`,
 | `account` | `load_sessions`, `load_identities`, `load_server_export`; `summary()`; `App::account_id()` (the signed-in account, to leave an organization) | end session, link provider or address, unlink, `export_local(path, passphrase)`, `export_csv(categories, since, path)` (a `.zip` with a folder per category, `data_export::folder`, holding a CSV per table and the attached files; dated rows from `since` on, definitions whole; `CsvSummary` with tables, rows, files and size; an empty choice refused) and `history_start(categories)` (first logged day, `data_export::PERSONAL` in A9), schedule / cancel deletion (the date shows in `AccountView`), `publish_summary()` |
 | `health` | `availability()` | `request_access()`, `import()`, `export_weights()` |
 | `strava` | `load(slot)` → `StravaView` (the server's `StravaStatus` and what this device imported: last import, sessions); `imported()`, `linked_here()` | `connect()` (the server's client id, the browser through `SignInProvider::authorize` with `AuthorizeProvider::Strava`, the code to the server, then `import()`), `import()` (the server's feed after the device's cursor, `record_external_activity` with source Strava; deleted activities skipped), `disconnect()` (the server revokes the tokens; what was imported stays); imports also run when the app comes to the foreground on a device that imported before |
+| `push` | `state()` → `PushState` (`SignedOut`, `Checking`, `ServerOff`, `Unsupported`, `NoDistributor`, `ActionRequired`, `PermissionNeeded`, `Registered`, `Failed`); `distributors()` | `refresh()` (on sign-in, the foreground, a language change, a preferences save; coalesced, one run at a time), `endpoint_changed()` (the distributor rotated it). A round asks the server's `PushConfig`, registers with the VAPID key and `PUT`s the session's target with the topics the synced switches allow (`NotificationKind::Professionals`, `ClientAlerts`) and the interface language; what was sent is kept hashed in the device setting `push-sent` (account, digest, time) and sent again only when it changes or after 12 h. Sign-out forgets it (the server drops the target with the session) |
 | `reminders` | `view()` with the notification permission; `permission()` (also without reminders) | add / update / delete (each reschedules), `request_permission`, `reschedule()`: two weeks of the reminders that are on (when `NotificationKind::Reminders` is allowed) and of the weekly notices the preferences allow (`Topic::WeeklySuggestions` Monday 8:00, `Topic::WeeklySummary` Sunday 20:00, ids `weekly:<kind>:<second>`); with `Preferences::gym_mode` nothing fires in the first `GYM_QUIET_HOURS` (3) of a session being logged. Starting, ending or deleting a session reschedules |
 | `catalog` | `state()` (`Empty::NoCatalog`), search exercises and foods, products; `sources()` (the catalog's `source` rows: name, license, attribution, url, version), `food_facts()` (the products file's license and attribution) | `update(…)` for the shell's installer |
 

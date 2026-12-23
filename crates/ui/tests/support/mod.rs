@@ -572,6 +572,75 @@ impl SignInProvider for NoSignIn {
     }
 }
 
+/// Remote push whose availability the test sets (unsupported at first,
+/// as on a desktop).
+#[derive(Debug)]
+pub struct Pushes(Mutex<Option<Result<(), myos_app::platform::PushRegisterError>>>);
+
+impl Default for Pushes {
+    fn default() -> Self {
+        Self(Mutex::new(None))
+    }
+}
+
+impl Pushes {
+    /// Registering succeeds (`Some(Ok)`), fails with the error, or the
+    /// device has no push service (`None`).
+    pub fn set(&self, outcome: Option<Result<(), myos_app::platform::PushRegisterError>>) {
+        *self.0.lock().expect("lock") = outcome;
+    }
+}
+
+impl myos_app::platform::PushService for Pushes {
+    fn availability(&self) -> myos_app::platform::PushAvailability {
+        use myos_app::platform::{PushAvailability, PushRegisterError};
+        match &*self.0.lock().expect("lock") {
+            None | Some(Err(PushRegisterError::Unsupported)) => PushAvailability::Unsupported,
+            Some(Err(PushRegisterError::NoDistributor)) => PushAvailability::NoDistributor,
+            Some(_) => PushAvailability::Available,
+        }
+    }
+    fn register(
+        &self,
+        _vapid_key: &str,
+    ) -> Result<myos_app::platform::PushRegistration, myos_app::platform::PushRegisterError> {
+        use base64::Engine as _;
+        let outcome = self
+            .0
+            .lock()
+            .expect("lock")
+            .clone()
+            .unwrap_or(Err(myos_app::platform::PushRegisterError::Unsupported));
+        outcome.map(|()| {
+            let mut point = [7_u8; 65];
+            point[0] = 4;
+            myos_app::platform::PushRegistration {
+                provider: myos_api::push::PushProvider::UnifiedPush,
+                endpoint: myos_api::Secret("https://ntfy.example/upTest".into()),
+                p256dh: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(point),
+                auth: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([1_u8; 16]),
+            }
+        })
+    }
+    fn distributors(&self) -> Vec<myos_app::platform::Distributor> {
+        vec![
+            myos_app::platform::Distributor {
+                name: "ntfy".into(),
+                f_droid: "https://f-droid.org/en/packages/io.heckel.ntfy/".into(),
+                google_play: Some(
+                    "https://play.google.com/store/apps/details?id=io.heckel.ntfy".into(),
+                ),
+            },
+            myos_app::platform::Distributor {
+                name: "Sunup".into(),
+                f_droid: "https://f-droid.org/en/packages/org.unifiedpush.distributor.sunup/"
+                    .into(),
+                google_play: None,
+            },
+        ]
+    }
+}
+
 /// Notifications with a permission the test sets (not asked yet at
 /// first; asking grants it).
 #[derive(Debug)]
@@ -1146,6 +1215,8 @@ pub struct Harness {
     pub notifications: Arc<Quiet>,
     /// The health store the app sees.
     pub health: Arc<Health>,
+    /// Remote push as the app sees it.
+    pub push: Arc<Pushes>,
 }
 
 fn session(
@@ -1510,11 +1581,13 @@ fn start_on(
     };
     let notifications = Arc::new(Quiet::default());
     let health = Arc::new(Health::default());
+    let push = Arc::new(Pushes::default());
     let platform = Platform {
         secrets: Arc::new(Memory::default()),
         settings,
         sign_in: Arc::new(NoSignIn),
         notifier: notifications.clone(),
+        push: push.clone(),
         health: health.clone(),
         stores: Arc::new(Files { catalog }),
         clock: Arc::new(Fixed),
@@ -1534,6 +1607,7 @@ fn start_on(
         recorder: Recorder::default(),
         notifications,
         health,
+        push,
     }
 }
 

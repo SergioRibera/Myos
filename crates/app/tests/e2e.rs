@@ -368,6 +368,7 @@ fn device_app(server: &Server, subject: &str) -> (App<HttpBackend>, Arc<Files>) 
         settings: Arc::new(Memory::default()),
         sign_in: Arc::new(Google(subject.to_owned())),
         notifier: Arc::new(Silent),
+        push: Arc::new(myos_app::platform::NoPush),
         health: Arc::new(NoHealth),
         stores: files.clone(),
         clock: Arc::new(SystemClock::default()),

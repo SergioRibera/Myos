@@ -236,6 +236,21 @@ fn a_toast_moves_above_the_keyboard_and_its_action_dismisses_it() {
     );
 }
 
+#[test]
+fn a_toast_action_dismisses_it_without_motion() {
+    SETUP.with(|cell| cell.set((ThemeMode::Dark, 1., true)));
+    UNDONE.with(|cell| cell.set(false));
+    let mut test = support::runner(toast_app, (390., 600.));
+    poll(&mut test, 100);
+    test.click_at(support::text_area(&test, "Undo").center().to_f64());
+    poll(&mut test, 100);
+    assert!(UNDONE.with(Cell::get), "the action ran");
+    assert!(
+        support::role_areas(&test, AccessibilityRole::Status).is_empty(),
+        "the toast leaves at once"
+    );
+}
+
 // The phone sheet.
 
 const PHONE: (f32, f32) = (390., 844.);

@@ -91,20 +91,29 @@ impl IstmoNotifier {
             return Ok(());
         }
         let (name, description) = messages::REMINDER_CHANNEL;
-        let spec = ChannelSpec {
-            id: ChannelId::try_from(CHANNEL).map_err(|err| failed(&err))?,
-            name: text(name),
-            description: Some(text(description)),
-            importance: Interruption::Normal,
-            sound: None,
-            vibration: None,
-            light_color: None,
-            show_badge: false,
-            lock_screen: Some(LockScreen::HideContent),
-            bypass_dnd: false,
-            group: None,
+        let channel = |id: &str, name: &str, description: &str| {
+            Ok::<_, PlatformError>(ChannelSpec {
+                id: ChannelId::try_from(id).map_err(|err| failed(&err))?,
+                name: text(name),
+                description: Some(text(description)),
+                importance: Interruption::Normal,
+                sound: None,
+                vibration: None,
+                light_color: None,
+                show_badge: false,
+                lock_screen: Some(LockScreen::HideContent),
+                bypass_dnd: false,
+                group: None,
+            })
         };
-        block_on(client.set_channels(vec![spec]))
+        // The server's push messages are shown by the plugin in these
+        // channels even while the app is closed, so they exist from the
+        // first registration on.
+        let mut specs = vec![channel(CHANNEL, name, description)?];
+        for (id, name, description) in messages::PUSH_CHANNELS {
+            specs.push(channel(id, name, description)?);
+        }
+        block_on(client.set_channels(specs))
             .map_err(NotificationError::from)
             .map_err(platform_error)?;
         let _set = self.channel.set(());
@@ -134,6 +143,27 @@ impl IstmoNotifier {
 }
 
 impl IstmoNotifier {
+    /// Create the notification channels (reminders and the server's push
+    /// messages) if they are not there yet.
+    ///
+    /// # Errors
+    /// The plugin is missing or refused the channels.
+    pub fn ensure_channels(&self) -> Result<(), PlatformError> {
+        self.ensure_channel(self.client()?)
+    }
+
+    /// Remove a shown notification (a push answered in the app instead).
+    ///
+    /// # Errors
+    /// The plugin is missing, the id is malformed or the removal failed.
+    pub fn cancel(&self, id: &str) -> Result<(), PlatformError> {
+        let client = self.client()?;
+        let id = istmo_notifications::NotificationId::try_from(id).map_err(|err| failed(&err))?;
+        block_on(client.cancel(id))
+            .map_err(NotificationError::from)
+            .map_err(platform_error)
+    }
+
     /// Notify at `at` that the rest is over, replacing the previous rest.
     ///
     /// # Errors

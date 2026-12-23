@@ -75,6 +75,7 @@ enum Command {
         text: String,
     },
     Copy(String),
+    OpenUrl(String),
     Scan {
         kind: ScanKind,
         prompt: String,
@@ -136,6 +137,16 @@ fn run(
                 }
             }
             Err(err) => log::warn!("no clipboard: {err}"),
+        },
+        Command::OpenUrl(url) => match istmo_opener::OpenerClient::from_runtime(runtime) {
+            Ok(client) => {
+                // Only web pages: nothing else is ever offered to open.
+                let policy = istmo_opener::SchemePolicy::only(["https"]);
+                if let Err(err) = block_on(client.open_checked(url, &policy)) {
+                    log::warn!("the page did not open: {err}");
+                }
+            }
+            Err(err) => log::warn!("no opener: {err}"),
         },
         Command::Scan {
             kind,
@@ -411,6 +422,10 @@ impl UiPlatform for ShellPlatform {
         self.send(Command::Copy(text.to_owned()));
     }
 
+    fn open_url(&self, url: &str) {
+        self.send(Command::OpenUrl(url.to_owned()));
+    }
+
     fn can_scan(&self) -> bool {
         // The platform scanners are Android's and iOS's; desktops type the
         // code (istmo's desktop scanner reports itself unavailable).
@@ -617,12 +632,24 @@ pub fn follow_soft_keyboard(runtime: &Arc<Runtime>, input: myos_uikit::SoftKeybo
     }
 }
 
+/// What reaches the screens from outside: links the app was opened with,
+/// tapped push notifications, pushed messages shown in the app.
+#[derive(Debug)]
+pub struct Opened {
+    /// Shared links and invitations, routed.
+    pub links: Option<Receiver<Route>>,
+    /// Where tapped push notifications lead.
+    pub destinations: Option<flume::Receiver<myos_api::push::PushDestination>>,
+    /// Pushed messages that arrived while the app was on screen.
+    pub notices: Option<flume::Receiver<myos_ui::PushNotice>>,
+}
+
 /// Everything the screens start with.
 pub fn shell_init(
     runtime: &Arc<Runtime>,
     core: myos_ui::Core,
     links_base: myos_app::links::PublicLinks,
-    opened: Option<Receiver<Route>>,
+    opened: Opened,
     settings: Arc<DataStoreSettings>,
 ) -> ShellInit {
     let (environment, environment_feed) = environment(runtime);
@@ -633,8 +660,10 @@ pub fn shell_init(
         environment,
         feeds: Feeds {
             environment: Some(environment_feed),
-            links: links(opened),
+            links: links(opened.links),
             back: back(runtime),
+            destinations: opened.destinations,
+            notices: opened.notices,
         },
         start: None,
     }

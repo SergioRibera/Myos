@@ -6,6 +6,7 @@ action-continue = Continue
 action-done = Done
 action-retry = Try again
 action-save = Save
+action-see = See
 action-see-all = See all
 action-skip = Skip
 state-failed-title = Something went wrong

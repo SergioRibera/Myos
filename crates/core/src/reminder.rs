@@ -188,6 +188,8 @@ pub enum NotificationKind {
     Records,
     /// The week's summary, Sunday evening.
     WeeklySummary,
+    /// New alerts on a client's card (professionals).
+    ClientAlerts,
 }
 
 crate::codes!(NotificationKind {
@@ -197,6 +199,7 @@ crate::codes!(NotificationKind {
     Professionals = 4,
     Records = 5,
     WeeklySummary = 6,
+    ClientAlerts = 7,
 });
 
 /// Notifications the user allows.
@@ -212,6 +215,7 @@ pub fn all_notifications() -> NotificationSet {
         NotificationKind::Professionals,
         NotificationKind::Records,
         NotificationKind::WeeklySummary,
+        NotificationKind::ClientAlerts,
     ]
     .into_iter()
     .collect()

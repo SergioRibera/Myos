@@ -1819,6 +1819,17 @@ Where `crates/store` refines or departs from the sections above.
   `notifications` bits; `Suggestions` (2) now also gates the Monday
   notice. Both are on by default (bits never set read as every kind) and
   sync with the preferences; nothing new is stored.
+- **Remote push (app `myos_app::push`, server `0009_push.sql`).**
+  `NotificationKind::ClientAlerts` = 7 joins the synced switches (new
+  alerts on a client's card, professionals); with `Professionals` = 4 they
+  are the topics a device registers. The device keeps only `push-sent`
+  (account setting: account, SHA-256 of the registration, time). Server
+  tables: `push_target` (one per session, cascades with it, endpoint
+  unique across accounts), `push_event` (queued by triggers on
+  `delivery`, `access_request`, `client_summary.alert_kinds` and
+  `account.deletion_due_at`), `push_job` (one per event and target,
+  leased five minutes, retried); events are checked against live grants,
+  answers and resolutions before every send (`docs/api.md`, Push).
 - **Strava (app, `myos_app::strava`).** The server links the account and
   reads activities (`docs/api.md`, Strava); the device pages through the
   server's feed from a cursor kept in the device settings

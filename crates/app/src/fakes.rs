@@ -38,9 +38,9 @@ use crate::health::{
     HealthWrite,
 };
 use crate::platform::{
-    Clock, Credential, CredentialRequest, InlineExecutor, KeyValue, Notification,
-    NotificationPermission, Notifier, SecretStore, SignInError, SignInMethod, SignInProvider,
-    StoreOpener,
+    Clock, Credential, CredentialRequest, Distributor, InlineExecutor, KeyValue, Notification,
+    NotificationPermission, Notifier, PushAvailability, PushRegisterError, PushRegistration,
+    PushService, SecretStore, SignInError, SignInMethod, SignInProvider, StoreOpener,
 };
 use crate::{App, Platform};
 
@@ -164,6 +164,63 @@ impl Notifier for FakeNotifier {
             .unwrap()
             .retain(|n| !n.id.starts_with(prefix));
         Ok(())
+    }
+}
+
+/// A push service with a settable availability and endpoint.
+pub(crate) struct FakePush {
+    pub(crate) availability: Mutex<PushAvailability>,
+    pub(crate) endpoint: Mutex<String>,
+    pub(crate) registered: Mutex<u32>,
+    pub(crate) vapid: Mutex<Option<String>>,
+}
+
+impl Default for FakePush {
+    fn default() -> Self {
+        Self {
+            availability: Mutex::new(PushAvailability::Available),
+            endpoint: Mutex::new("https://ntfy.example/upA".to_owned()),
+            registered: Mutex::new(0),
+            vapid: Mutex::new(None),
+        }
+    }
+}
+
+impl PushService for FakePush {
+    fn availability(&self) -> PushAvailability {
+        *self.availability.lock().unwrap()
+    }
+    fn register(&self, vapid_key: &str) -> Result<PushRegistration, PushRegisterError> {
+        match self.availability() {
+            PushAvailability::Available => {}
+            PushAvailability::NoDistributor => return Err(PushRegisterError::NoDistributor),
+            PushAvailability::Unsupported => return Err(PushRegisterError::Unsupported),
+        }
+        *self.registered.lock().unwrap() += 1;
+        *self.vapid.lock().unwrap() = Some(vapid_key.to_owned());
+        Ok(PushRegistration {
+            provider: myos_api::push::PushProvider::UnifiedPush,
+            endpoint: Secret(self.endpoint.lock().unwrap().clone()),
+            p256dh: {
+                use base64::Engine as _;
+                let mut point = [7_u8; 65];
+                point[0] = 4;
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(point)
+            },
+            auth: {
+                use base64::Engine as _;
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([1_u8; 16])
+            },
+        })
+    }
+    fn distributors(&self) -> Vec<Distributor> {
+        vec![Distributor {
+            name: "ntfy".to_owned(),
+            f_droid: "https://f-droid.org/en/packages/io.heckel.ntfy/".to_owned(),
+            google_play: Some(
+                "https://play.google.com/store/apps/details?id=io.heckel.ntfy".to_owned(),
+            ),
+        }]
     }
 }
 
@@ -318,6 +375,10 @@ pub(crate) struct ServerState {
     pub(crate) strava_code: Option<String>,
     pub(crate) strava_linked: bool,
     pub(crate) strava_activities: Vec<myos_api::strava::StravaActivity>,
+    /// The server's VAPID key; `None`: the server does not push.
+    pub(crate) push_vapid: Option<String>,
+    /// Push targets registered, in order.
+    pub(crate) push_targets: Vec<myos_api::push::RegisterPush>,
 }
 
 impl ServerState {
@@ -347,6 +408,8 @@ impl ServerState {
             strava_linked: false,
             strava_activities: Vec::new(),
             calls: Vec::new(),
+            push_vapid: Some("vapid-public".to_owned()),
+            push_targets: Vec::new(),
         }
     }
 
@@ -577,6 +640,23 @@ impl Backend for FakeBackend {
         drop(self.authorized("schedule deletion")?);
         Ok(DeletionScheduled { due_at_ms: 42 })
     }
+    fn push_config(&mut self) -> Result<myos_api::push::PushConfig, ApiError> {
+        let state = self.authorized("push config")?;
+        Ok(myos_api::push::PushConfig {
+            available: state.push_vapid.is_some(),
+            vapid_public_key: state.push_vapid.clone(),
+        })
+    }
+    fn register_push(&mut self, request: &myos_api::push::RegisterPush) -> Result<(), ApiError> {
+        request.validate().map_err(|code| ApiError::Server {
+            status: 400,
+            code: Some(code),
+        })?;
+        self.authorized("register push")?
+            .push_targets
+            .push(request.clone());
+        Ok(())
+    }
     fn publish_summary(&mut self, summary: &PublishSummary) -> Result<(), ApiError> {
         self.authorized("publish summary")?
             .summaries
@@ -776,6 +856,7 @@ pub(crate) struct Harness {
     pub(crate) settings: Arc<MemorySettings>,
     pub(crate) provider: Arc<FakeProvider>,
     pub(crate) notifier: Arc<FakeNotifier>,
+    pub(crate) push: Arc<FakePush>,
     pub(crate) health: Arc<FakeHealth>,
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) stores: Arc<TempStores>,
@@ -811,12 +892,14 @@ impl Parts {
         let provider = Arc::new(FakeProvider::default());
         *provider.subject.lock().unwrap() = self.server.state.lock().unwrap().user.to_string();
         let notifier = Arc::new(FakeNotifier::default());
+        let push = Arc::new(FakePush::default());
         let health = Arc::new(FakeHealth::default());
         let platform = Platform {
             secrets: self.secrets.clone(),
             settings: self.settings.clone(),
             sign_in: provider.clone(),
             notifier: notifier.clone(),
+            push: push.clone(),
             health: health.clone(),
             stores: self.stores.clone(),
             clock: self.clock.clone(),
@@ -844,6 +927,7 @@ impl Parts {
             settings: self.settings.clone(),
             provider,
             notifier,
+            push,
             health,
             clock: self.clock.clone(),
             stores: self.stores.clone(),

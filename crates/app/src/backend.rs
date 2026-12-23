@@ -153,6 +153,12 @@ backend! {
     fn cancel_deletion() -> ();
     /// Publish the device summary for professionals.
     fn publish_summary(summary: &PublishSummary) -> ();
+    /// Whether the server pushes, and its VAPID key.
+    fn push_config() -> myos_api::push::PushConfig;
+    /// Register this session's push target.
+    fn register_push(request: &myos_api::push::RegisterPush) -> ();
+    /// Remove this session's push target.
+    fn unregister_push() -> ();
     /// Live links with professionals.
     fn links() -> Vec<LinkInfo>;
     /// What an invitation asks for.

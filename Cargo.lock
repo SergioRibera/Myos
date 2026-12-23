@@ -3906,6 +3906,7 @@ dependencies = [
 name = "myos-ui"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "flume",
  "freya",
  "freya-testing",

@@ -8,6 +8,7 @@
 //! each frame or tick.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,7 @@ use istmo::plugins::{
 };
 use istmo_i18n::{I18n, SystemFollower};
 use myos_api::auth::{DeviceInfo, Platform as Os};
+use myos_api::push::PushDestination;
 use myos_app::links::{PublicLinks, Route};
 use myos_app::platform::{KeyValue, SystemClock, ThreadExecutor};
 use myos_app::{HttpBackend, Platform};
@@ -29,6 +31,7 @@ use crate::reference::{self, Checked, Installed, Ready};
 use crate::shell::DatabaseFiles;
 use crate::shell::health::IstmoHealth;
 use crate::shell::notifier::IstmoNotifier;
+use crate::shell::push::IstmoPush;
 use crate::shell::secrets::PlatformSecrets;
 use crate::shell::settings::DataStoreSettings;
 use crate::shell::sign_in::IstmoSignIn;
@@ -82,20 +85,27 @@ fn follow_catalog_language(core: &myos_app::App<HttpBackend>) {
 }
 
 /// Sync follows the app's foreground and the network (istmo lifecycle and
-/// network state).
-fn follow_app_state(runtime: &Arc<Runtime>, core: &myos_app::App<HttpBackend>) {
+/// network state); `foreground` tells pushed messages where to show.
+fn follow_app_state(
+    runtime: &Arc<Runtime>,
+    core: &myos_app::App<HttpBackend>,
+    foreground: &Arc<AtomicBool>,
+) {
     if let Ok(lifecycle) = AppLifecycle::from_runtime(runtime) {
         let states = lifecycle.stream();
         let core = core.clone();
+        let foreground = Arc::clone(foreground);
         let spawned = std::thread::Builder::new()
             .name("myos-lifecycle".into())
             .spawn(move || {
                 while let Ok(state) = states.recv() {
                     match state {
                         LifecycleState::Started | LifecycleState::Resumed => {
+                            foreground.store(true, Ordering::Relaxed);
                             core.set_foreground(true);
                         }
                         LifecycleState::Paused | LifecycleState::Stopped => {
+                            foreground.store(false, Ordering::Relaxed);
                             core.set_foreground(false);
                         }
                         LifecycleState::Created
@@ -170,8 +180,14 @@ fn device_name(runtime: &Arc<Runtime>) -> Option<String> {
         .and_then(|info| info.name)
 }
 
-/// Route the links the app is opened with (istmo deep links) on a thread.
-fn open_links(runtime: &Arc<Runtime>, links: PublicLinks) -> Option<Receiver<Route>> {
+/// Route the links the app is opened with (istmo deep links) on a thread:
+/// shared links and invitations to `routes`, tapped push notifications to
+/// `destinations`.
+fn open_links(
+    runtime: &Arc<Runtime>,
+    links: PublicLinks,
+    destinations: flume::Sender<PushDestination>,
+) -> Option<Receiver<Route>> {
     let stream = DeepLinks::from_runtime(runtime)
         .inspect_err(|err| log::warn!("links do not open the app: {err}"))
         .ok()?
@@ -181,6 +197,12 @@ fn open_links(runtime: &Arc<Runtime>, links: PublicLinks) -> Option<Receiver<Rou
         .name("myos-links".into())
         .spawn(move || {
             while let Ok(link) = stream.recv() {
+                if let Some(destination) = PushDestination::parse(&link.uri) {
+                    if destinations.send(destination).is_err() {
+                        log::debug!("the screens are gone");
+                    }
+                    continue;
+                }
                 match links.route(&link.uri) {
                     Some(route) => {
                         if opened.send(route).is_err() {
@@ -224,6 +246,10 @@ pub struct App {
     _language: Option<SystemFollower>,
     /// The device settings (the screens keep their navigation there).
     settings: Arc<DataStoreSettings>,
+    /// Tapped push notifications, for the screens.
+    destinations: Option<flume::Receiver<PushDestination>>,
+    /// Pushed messages that arrived while the app was on screen.
+    notices: Option<flume::Receiver<myos_ui::PushNotice>>,
 }
 
 fn chain(error: &dyn std::error::Error) -> String {
@@ -302,6 +328,7 @@ impl App {
         let language = follow_language(system.as_ref());
         let clock = Arc::new(SystemClock::with_offset(offset_min(system.as_ref())));
         let settings = Arc::new(DataStoreSettings::open(&runtime));
+        let notifier = Arc::new(IstmoNotifier::new(&runtime));
         let platform = Platform {
             secrets: Arc::new(PlatformSecrets::new(&runtime)),
             device: DeviceInfo {
@@ -311,7 +338,8 @@ impl App {
             },
             settings: Arc::clone(&settings) as Arc<dyn KeyValue>,
             sign_in: Arc::new(IstmoSignIn::new(Arc::clone(&runtime), config.clone())),
-            notifier: Arc::new(IstmoNotifier::new(&runtime)),
+            notifier: Arc::clone(&notifier) as Arc<dyn myos_app::platform::Notifier>,
+            push: Arc::new(IstmoPush::new(&runtime, Arc::clone(&notifier))),
             health: Arc::new(IstmoHealth::new(&runtime)),
             stores: Arc::new(DatabaseFiles),
             clock: Arc::clone(&clock) as Arc<dyn myos_app::platform::Clock>,
@@ -330,9 +358,15 @@ impl App {
             follow_time_zone(system, &clock);
         }
         follow_catalog_language(&core);
-        follow_app_state(&runtime, &core);
+        let foreground = Arc::new(AtomicBool::new(true));
+        follow_app_state(&runtime, &core, &foreground);
+        let (notice, notices) = flume::unbounded();
+        crate::shell::push::follow(&runtime, &core, notifier, foreground, notice);
+        let (destination, destinations) = flume::unbounded();
         let mut app = Self {
-            opened: open_links(&runtime, config.links.clone()),
+            opened: open_links(&runtime, config.links.clone(), destination),
+            destinations: Some(destinations),
+            notices: Some(notices),
             theme: ThemePreferenceClient::from_runtime(&runtime)
                 .inspect_err(|err| log::warn!("system theme unavailable: {err}"))
                 .ok(),
@@ -534,7 +568,11 @@ impl App {
             &self.runtime,
             self.core.clone(),
             self.links.clone(),
-            self.opened.take(),
+            crate::ui::Opened {
+                links: self.opened.take(),
+                destinations: self.destinations.take(),
+                notices: self.notices.take(),
+            },
             Arc::clone(&self.settings),
         )
     }

@@ -2664,3 +2664,90 @@ fn the_panel_archives_asks_resolves_and_exports_notes() {
     assert!(csv.contains("\"'=HYPERLINK"), "formula neutralised: {csv}");
     assert!(!csv.contains(",=") && !csv.contains(",\"="), "{csv}");
 }
+
+#[test]
+fn push_registers_on_sign_in_and_follows_switches_language_and_endpoint() {
+    use crate::push::PushState;
+    use myos_api::push::{PushLanguage, PushTopic};
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let targets = || harness.server.lock().unwrap().push_targets.clone();
+    assert_eq!(harness.app.push().state().get(), PushState::Registered);
+    assert_eq!(targets().len(), 1);
+    assert_eq!(
+        targets()[0].topics,
+        [PushTopic::Professionals, PushTopic::ClientAlerts]
+    );
+    assert_eq!(targets()[0].language, PushLanguage::En);
+    assert_eq!(
+        harness.push.vapid.lock().unwrap().as_deref(),
+        Some("vapid-public")
+    );
+    // The foreground registers again with the service, but the server
+    // already has it.
+    harness.app.set_foreground(true);
+    assert_eq!(*harness.push.registered.lock().unwrap(), 2);
+    assert_eq!(targets().len(), 1);
+    // A switch turned off changes what the server pushes.
+    let settings = harness.app.settings();
+    let mut preferences = settings.view().data().unwrap().preferences.clone();
+    preferences.notifications = preferences
+        .notifications
+        .without(myos_core::reminder::NotificationKind::Professionals);
+    settings.set_preferences(&preferences).unwrap();
+    assert_eq!(targets().last().unwrap().topics, [PushTopic::ClientAlerts]);
+    // The language of the texts follows the interface.
+    harness.app.set_language("es");
+    assert_eq!(targets().last().unwrap().language, PushLanguage::Es);
+    // A new endpoint from the distributor.
+    *harness.push.endpoint.lock().unwrap() = "https://ntfy.example/upB".to_owned();
+    harness.app.push().endpoint_changed();
+    assert_eq!(
+        targets().last().unwrap().endpoint.expose(),
+        "https://ntfy.example/upB"
+    );
+    // Without permission it is registered but says so.
+    *harness.notifier.denied.lock().unwrap() = true;
+    harness.app.push().refresh();
+    assert_eq!(
+        harness.app.push().state().get(),
+        PushState::PermissionNeeded
+    );
+    // Signing out forgets what was sent; the server drops the target.
+    let action = Observable::new(Action::Idle);
+    harness.app.sign_out(false, false, &action);
+    assert_eq!(action.get(), Action::Done);
+    assert_eq!(harness.app.push().state().get(), PushState::SignedOut);
+    assert_eq!(
+        crate::platform::KeyValue::get(harness.settings.as_ref(), crate::push::SENT_KEY).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn push_says_why_it_cannot_register() {
+    use crate::platform::PushAvailability;
+    use crate::push::PushState;
+    let parts = Parts::new();
+    let harness = parts.start();
+    harness.app.push().refresh();
+    assert_eq!(harness.app.push().state().get(), PushState::SignedOut);
+    *harness.push.availability.lock().unwrap() = PushAvailability::NoDistributor;
+    let action = Observable::new(Action::Idle);
+    harness.app.sign_in(SignInMethod::Google, &action);
+    assert_eq!(harness.app.push().state().get(), PushState::NoDistributor);
+    assert_eq!(harness.app.push().distributors()[0].name, "ntfy");
+    assert_eq!(harness.server.lock().unwrap().push_targets.len(), 0);
+    *harness.push.availability.lock().unwrap() = PushAvailability::Unsupported;
+    harness.app.push().refresh();
+    assert_eq!(harness.app.push().state().get(), PushState::Unsupported);
+    *harness.push.availability.lock().unwrap() = PushAvailability::Available;
+    harness.server.lock().unwrap().push_vapid = None;
+    harness.app.push().refresh();
+    assert_eq!(harness.app.push().state().get(), PushState::ServerOff);
+    // Installing a distributor and coming back registers.
+    harness.server.lock().unwrap().push_vapid = Some("vapid-public".to_owned());
+    harness.app.set_foreground(true);
+    assert_eq!(harness.app.push().state().get(), PushState::Registered);
+    assert_eq!(harness.server.lock().unwrap().push_targets.len(), 1);
+}

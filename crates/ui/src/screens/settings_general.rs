@@ -717,6 +717,8 @@ impl Component for NotificationsSection {
                 ),
             ],
         ));
+        // What the server pushes, and whether it reaches this device.
+        children.push(super::push::PushSection.into_element());
         let gym_shell = shell.clone();
         let alarm_shell = shell;
         let alarm_on = rest_alarm();

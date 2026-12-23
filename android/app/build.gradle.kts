@@ -78,7 +78,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     packaging { jniLibs { useLegacyPackaging = false } }
 
     // The Kotlin runtime from the istmo checkout the Rust crates come from
@@ -87,6 +86,10 @@ android {
     sourceSets.getByName("main").java.srcDir(
         File(gradle.extensions.extraProperties["istmoRoot"] as String, "runtime/android/src/main/java"),
     )
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 dependencies {

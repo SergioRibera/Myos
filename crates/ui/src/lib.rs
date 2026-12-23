@@ -15,7 +15,7 @@ pub mod root;
 pub mod screens;
 pub mod shortcuts;
 
-pub use context::{Core, Feeds, Shell, ShellInit};
+pub use context::{Core, Feeds, PushNotice, Shell, ShellInit};
 pub use root::Root;
 
 istmo_i18n::catalog!();

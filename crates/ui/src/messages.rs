@@ -231,6 +231,26 @@ pub const fn notification(topic: myos_app::platform::Topic) -> (&'static str, &'
 pub const REMINDER_CHANNEL: (&str, &str) =
     ("reminder-channel-name", "reminder-channel-description");
 
+/// The channels the server's push messages go to: id, name and
+/// description ids. The ids are the server's (`myos_server::push::channel`).
+pub const PUSH_CHANNELS: [(&str, &str, &str); 3] = [
+    (
+        "professionals",
+        "push-channel-professionals",
+        "push-channel-professionals-description",
+    ),
+    (
+        "client_alerts",
+        "push-channel-client-alerts",
+        "push-channel-client-alerts-description",
+    ),
+    (
+        "account",
+        "push-channel-account",
+        "push-channel-account-description",
+    ),
+];
+
 /// Label ids of the cycle screen's estimate (shown with the
 /// [`FertileExplanation`]).
 pub const FERTILE_LABELS: [&str; 2] = ["cycle-fertile-window", "cycle-ovulation-estimate"];
@@ -405,6 +425,9 @@ mod tests {
             ids.extend(<[&str; 2]>::from((title, body)));
         }
         ids.extend([REMINDER_CHANNEL.0, REMINDER_CHANNEL.1, "app-name"]);
+        for (_, name, description) in PUSH_CHANNELS {
+            ids.extend([name, description]);
+        }
         for topic in [
             myos_app::platform::Topic::WeeklySuggestions,
             myos_app::platform::Topic::WeeklySummary,
