@@ -20,6 +20,38 @@ use crate::state::{Empty, Screen};
 /// Device setting holding the onboarding steps already passed.
 pub(crate) const ONBOARDING_KEY: &str = "onboarding";
 
+/// What the first days ask for (DB9's "Para sacarle provecho"), each
+/// done or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent steps, each done or not"
+)]
+pub struct GettingStarted {
+    /// Year of birth and height set, or a weigh-in logged.
+    pub body: bool,
+    /// A routine of the user's own, a professional's or a saved one.
+    pub routine: bool,
+    /// The health store has been imported from.
+    pub health: bool,
+    /// A nutrition plan or a meal logged.
+    pub diet: bool,
+}
+
+impl GettingStarted {
+    /// Steps done, out of four.
+    #[must_use]
+    pub fn done(self) -> u8 {
+        [self.body, self.routine, self.health, self.diet]
+            .into_iter()
+            .map(u8::from)
+            .sum()
+    }
+}
+
+/// Days back a logged meal or weigh-in counts for [`GettingStarted`].
+const STARTED_DAYS: i64 = 365;
+
 /// The settings screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsView {
@@ -270,6 +302,41 @@ pub struct Settings<B> {
 }
 
 impl<B: Backend> Settings<B> {
+    /// The first-use steps and which are done.
+    #[must_use]
+    pub fn getting_started(&self) -> Screen<GettingStarted> {
+        let today = self.core.clock().today();
+        let health = self
+            .core
+            .platform
+            .settings
+            .get(crate::health::ANCHORS_KEY)
+            .map(|anchors| anchors.is_some_and(|anchors| !anchors.is_empty()));
+        let result = self.core.db.read("read first steps", |store| {
+            let first = today
+                .checked_sub(jiff::Span::new().days(STARTED_DAYS))
+                .unwrap_or(today);
+            let span = myos_core::volume::DaySpan::new(first, today)
+                .ok_or(myos_store::Error::OutOfRange("span"))?;
+            let profile = store.profile()?;
+            let weighed = !store
+                .measurements(myos_core::body::MeasurementKind::Weight, span)?
+                .measurements
+                .is_empty();
+            Ok(GettingStarted {
+                body: (profile.birth_year.is_some() && profile.height.is_some()) || weighed,
+                routine: !store.routines()?.is_empty(),
+                health: false,
+                diet: !store.nutrition_plans()?.is_empty()
+                    || !store.meals_in(span)?.meals.is_empty(),
+            })
+        });
+        Screen::from_result(result.map(|steps| GettingStarted {
+            health: health.unwrap_or(false),
+            ..steps
+        }))
+    }
+
     pub(crate) const fn new(core: Arc<Core<B>>) -> Self {
         Self { core }
     }

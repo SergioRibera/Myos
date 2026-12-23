@@ -2042,3 +2042,40 @@ fn snoozing_to_a_day_starts_at_its_midnight() {
         })
     ));
 }
+
+#[test]
+fn getting_started_follows_the_first_steps() {
+    use myos_core::routine::RoutineContent;
+
+    let parts = Parts::new();
+    let harness = parts.start();
+    let Screen::Ready(steps) = harness.app.settings().getting_started() else {
+        panic!("steps")
+    };
+    assert_eq!(steps.done(), 0);
+    harness
+        .app
+        .settings()
+        .set_profile(&Profile {
+            birth_year: Some(1990),
+            sex: None,
+            height: Some(myos_core::units::Length::from_millimeters(1_750)),
+            max_heart_rate: None,
+            resting_heart_rate: None,
+            somatotype: None,
+        })
+        .unwrap();
+    harness
+        .app
+        .training()
+        .create_routine("Mía", &RoutineContent::default())
+        .unwrap();
+    let Screen::Ready(steps) = harness.app.settings().getting_started() else {
+        panic!("steps")
+    };
+    assert!(steps.body);
+    assert!(steps.routine);
+    assert_eq!(steps.done(), 2);
+    assert!(!steps.health);
+    assert!(!steps.diet);
+}
