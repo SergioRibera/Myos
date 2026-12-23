@@ -569,12 +569,14 @@ fn weekday_picker(day: &RoutineDay, mut nav: State<Nav>, start: jiff::civil::Wee
     rect()
         .width(Size::fill())
         .spacing(ui::Space::SM)
+        // Wraps instead of scrolling sideways: every day stays in sight.
         .child(
-            ScrollView::new()
-                .direction(Direction::Horizontal)
+            rect()
                 .width(Size::fill())
-                .height(Size::auto())
-                .child(rect().horizontal().spacing(ui::Space::XS).children(chips)),
+                .horizontal()
+                .content(Content::wrap_spacing(ui::Space::XS))
+                .spacing(ui::Space::XS)
+                .children(chips),
         )
         .child(
             ui::Text::new(common::t(if day.weekdays.is_empty() {
