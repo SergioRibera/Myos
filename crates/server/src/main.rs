@@ -11,6 +11,13 @@
 //! `/ready` with `503`, and gives in-flight requests
 //! `MYOS_SHUTDOWN_GRACE_S` seconds to finish.
 //!
+//! `myos-server wait-migrated` waits (up to `MYOS_WAIT_S` seconds, default
+//! 600) until the database carries this build's schema, reading only
+//! `MYOS_DATABASE_URL` (and `MYOS_DATABASE_CA`): an init container, so new
+//! pods start once the migration job finished instead of crash-looping.
+//! A schema newer than the build (a rollback across a migration) fails at
+//! once.
+//!
 //! `myos-server rotate-epoch` (migration role) gives the data a new epoch
 //! after a restore from backup, so devices send their rows again.
 //!
@@ -54,7 +61,7 @@ enum StartError {
     #[error("Strava setup failed")]
     Strava(#[from] myos_server::strava::StravaError),
     #[error(
-        "usage: myos-server [migrate | rotate-epoch | vapid-key | strava-subscription create|show|delete <id>]"
+        "usage: myos-server [migrate | wait-migrated | rotate-epoch | vapid-key | strava-subscription create|show|delete <id>]"
     )]
     Usage,
     #[error("push setup failed")]
@@ -193,6 +200,43 @@ async fn migrate_command() -> Result<(), StartError> {
     Ok(())
 }
 
+/// `wait-migrated`: poll the runtime check until the schema is this
+/// build's, or fail at once on anything waiting cannot fix.
+async fn wait_migrated_command() -> Result<(), StartError> {
+    use myos_server::db::DbError;
+    let url = Env
+        .get("MYOS_DATABASE_URL")
+        .ok_or(StartError::Needs("MYOS_DATABASE_URL"))?;
+    let ca = Env.get("MYOS_DATABASE_CA").map(std::path::PathBuf::from);
+    let wait_s: u64 = Env
+        .get("MYOS_WAIT_S")
+        .map_or(Ok(600), |value| value.trim().parse())
+        .map_err(|_| StartError::Config(ConfigError::Invalid("MYOS_WAIT_S")))?;
+    let tls = DbTls::new(ca.as_deref()).map_err(StartError::Database)?;
+    let db = Db::new(url.parse().map_err(StartError::DatabaseUrl)?, 1, &tls)
+        .map_err(StartError::Database)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(wait_s);
+    loop {
+        match db.check_runtime().await {
+            Ok(()) => {
+                tracing::info!("schema is current");
+                return Ok(());
+            }
+            // Not migrated yet, or the database is not up yet: wait.
+            Err(
+                error @ (DbError::NotMigrated { .. } | DbError::Pool(_) | DbError::Postgres(_)),
+            ) => {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(StartError::Database(error));
+                }
+                tracing::info!(%error, "waiting for the migration");
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+            Err(error) => return Err(StartError::Database(error)),
+        }
+    }
+}
+
 /// `rotate-epoch`: after restoring the database from a backup, a new data
 /// epoch tells devices to send their rows again.
 async fn rotate_epoch_command() -> Result<(), StartError> {
@@ -265,23 +309,63 @@ async fn serve(state: AppState, listen: &str, grace_s: u64) -> Result<(), StartE
     Ok(())
 }
 
+impl StartError {
+    /// The error and its causes, one line, without database messages
+    /// (they may quote row values): database failures show their SQLSTATE.
+    fn report(&self) -> String {
+        let mut line = self.to_string();
+        let mut source: Option<&(dyn std::error::Error + 'static)> = match self {
+            Self::Database(error) => {
+                line.push_str(": ");
+                line.push_str(&error.to_string());
+                None
+            }
+            other => std::error::Error::source(other),
+        };
+        while let Some(error) = source {
+            line.push_str(": ");
+            line.push_str(&error.to_string());
+            source = error.source();
+        }
+        line
+    }
+}
+
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    init_logs().map_err(StartError::Config)?;
-    let mut args = std::env::args().skip(1);
+async fn main() -> std::process::ExitCode {
+    if let Err(error) = init_logs() {
+        #[expect(clippy::print_stderr, reason = "no logger without its settings")]
+        {
+            eprintln!("{}", StartError::Config(error).report());
+        }
+        return std::process::ExitCode::FAILURE;
+    }
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(error = %error.report(), "myos-server stopped");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), StartError> {
+    // Collected: `std::env::Args` is not `Send` across the awaits below.
+    let mut args = std::env::args().skip(1).collect::<Vec<_>>().into_iter();
     let command = args.next();
     // These commands need no other setting.
     match command.as_deref() {
-        Some("vapid-key") => return Ok(print_vapid_key()?),
-        Some("migrate") => return Ok(migrate_command().await?),
-        Some("rotate-epoch") => return Ok(rotate_epoch_command().await?),
+        Some("vapid-key") => return print_vapid_key(),
+        Some("migrate") => return migrate_command().await,
+        Some("rotate-epoch") => return rotate_epoch_command().await,
+        Some("wait-migrated") => return wait_migrated_command().await,
         _ => {}
     }
     let mut config = Config::from_source(&Env).map_err(StartError::Config)?;
     if let Some(command) = command {
         match command.as_str() {
             "strava-subscription" => strava_subscription(&config, args).await?,
-            _ => return Err(StartError::Usage.into()),
+            _ => return Err(StartError::Usage),
         }
         return Ok(());
     }

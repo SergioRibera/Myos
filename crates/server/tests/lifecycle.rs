@@ -95,6 +95,26 @@ fn migrate_is_its_own_step_and_sigterm_drains() {
     let status = wait_exit(&mut early, Duration::from_secs(20));
     assert!(!status.success(), "an unmigrated database stops the start");
 
+    // `wait-migrated` gives up after its deadline while nothing migrates.
+    let waited = Command::new(BIN)
+        .env_clear()
+        .env("MYOS_DATABASE_URL", url(&cluster, "myos_app"))
+        .env("MYOS_WAIT_S", "1")
+        .arg("wait-migrated")
+        .status()
+        .unwrap();
+    assert!(!waited.success());
+    // Waiting while the migration runs: it returns once it is done.
+    let mut waiting = Command::new(BIN)
+        .env_clear()
+        .env("MYOS_DATABASE_URL", url(&cluster, "myos_app"))
+        .env("MYOS_WAIT_S", "60")
+        .arg("wait-migrated")
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(waiting.try_wait().unwrap().is_none(), "still waiting");
+
     // `migrate` needs only the migration settings and exits.
     let migrated = Command::new(BIN)
         .env_clear()
@@ -104,6 +124,8 @@ fn migrate_is_its_own_step_and_sigterm_drains() {
         .unwrap();
     assert!(migrated.status.success(), "{migrated:?}");
     assert_ne!(cluster.scalar("SELECT count(*) FROM schema_version"), "0");
+    let waited = wait_exit(&mut waiting, Duration::from_secs(20));
+    assert!(waited.success(), "the waiter sees the migration");
     // Again: nothing to do.
     let again = Command::new(BIN)
         .env_clear()
