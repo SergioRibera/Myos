@@ -179,17 +179,18 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-34 build-tools;34.0.0 ndk;26.3.11579264'
+          packages: 'platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358'
       - uses: gradle/actions/setup-gradle@v6
         with: { gradle-version: '8.14.3' }
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: 'aarch64-linux-android,x86_64-linux-android' }
       - uses: Swatinem/rust-cache@v2
       # OpenSSL (vendored, behind SQLCipher) looks for `<target>-ranlib`; NDK r23+
-      # ships only the LLVM binutils.
+      # ships only the LLVM binutils. r26's assembler lacks the SM4
+      # instructions OpenSSL 3.6 uses on x86_64.
       - name: NDK binutils for OpenSSL
         run: |
-          bin="$ANDROID_SDK_ROOT/ndk/26.3.11579264/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          bin="$ANDROID_SDK_ROOT/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for target in aarch64_linux_android armv7_linux_androideabi x86_64_linux_android i686_linux_android; do
             echo "AR_$target=$bin/llvm-ar" >> "$GITHUB_ENV"
             echo "RANLIB_$target=$bin/llvm-ranlib" >> "$GITHUB_ENV"
@@ -213,7 +214,7 @@ jobs:
           ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/26.3.11579264
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/28.2.13676358
 
       - name: stage
         env:

@@ -16,7 +16,7 @@ cómo crear la clave de firma de las versiones publicadas.
   conserva las comprobaciones de depuración. El APK pesa bastante (lleva
   tablas de líneas para que los fallos indiquen archivo y línea).
 
-Compilarlo (desde `android/`, con el SDK, el NDK 26.3 y Rust con el
+Compilarlo (desde `android/`, con el SDK, el NDK 28.2 (o 26.3 si solo compilás arm64) y Rust con el
 objetivo `aarch64-linux-android`; además `make` y `perl` para OpenSSL):
 
 ```sh
