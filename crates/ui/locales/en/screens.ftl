@@ -269,6 +269,7 @@ sets-count = { $count ->
 }
 unit-sets = sets
 unit-meters = m
+unit-yards = yd
 unit-minutes = min
 
 ## Logging

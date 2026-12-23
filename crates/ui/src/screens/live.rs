@@ -1023,10 +1023,34 @@ impl Component for ExerciseLog {
                 )
                 .into_element(),
             Modality::Cardio | Modality::Swimming => {
-                let (distance_step, distance_unit) = if modality == Modality::Swimming {
-                    (25, common::t("unit-meters"))
-                } else {
-                    (100, common::t("unit-meters"))
+                // Pools count in the swimming unit (25 m or 25 yd lengths);
+                // the set is stored in meters either way.
+                let yards = modality == Modality::Swimming
+                    && units.swim == myos_app::quantity::SwimUnit::Yard;
+                let (distance_step, distance_unit) = match modality {
+                    Modality::Swimming if yards => (25, common::t("unit-yards")),
+                    Modality::Swimming => (25, common::t("unit-meters")),
+                    _ => (100, common::t("unit-meters")),
+                };
+                let shown = move |meters: u32| -> u32 {
+                    if yards {
+                        units
+                            .swim_distance(Distance::from_meters(meters))
+                            .value
+                            .round()
+                            .clamp(0.0, f64::from(u32::MAX)) as u32
+                    } else {
+                        meters
+                    }
+                };
+                let stored = move |value: u32| -> u32 {
+                    if yards {
+                        units
+                            .parse_swim(f64::from(value))
+                            .map_or(value, Distance::meters)
+                    } else {
+                        value
+                    }
                 };
                 rect()
                     .width(Size::fill())
@@ -1055,18 +1079,18 @@ impl Component for ExerciseLog {
                         rect().width(Size::flex(1.)).child(
                             ui::NumberStepper::new(
                                 common::t("live-distance"),
-                                crate::format::integer(i64::from(current.meters)),
+                                crate::format::integer(i64::from(shown(current.meters))),
                                 distance_unit,
                             )
-                            .at_min(current.meters <= distance_step)
+                            .at_min(shown(current.meters) <= distance_step)
                             .on_decrement(move || {
-                                let meters = draft.read().meters;
+                                let value = shown(draft.read().meters);
                                 draft.write().meters =
-                                    meters.saturating_sub(distance_step).max(distance_step);
+                                    stored(value.saturating_sub(distance_step).max(distance_step));
                             })
                             .on_increment(move || {
-                                let meters = draft.read().meters;
-                                draft.write().meters = meters.saturating_add(distance_step);
+                                let value = shown(draft.read().meters);
+                                draft.write().meters = stored(value.saturating_add(distance_step));
                             }),
                         ),
                     )
