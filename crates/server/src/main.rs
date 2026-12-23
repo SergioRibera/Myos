@@ -56,13 +56,20 @@ async fn strava_subscription(
             .ok_or(StartError::Needs("MYOS_STRAVA_*"))?,
     )?;
     let action = match args.next().as_deref() {
-        Some("create") => Subscription::Create(format!(
-            "{}/strava/webhook",
-            config
-                .public_url
-                .as_deref()
-                .ok_or(StartError::Needs("MYOS_PUBLIC_URL"))?
-        )),
+        Some("create") => {
+            let strava = config
+                .strava
+                .as_ref()
+                .ok_or(StartError::Needs("MYOS_STRAVA_*"))?;
+            Subscription::Create(format!(
+                "{}/strava/webhook/{}",
+                config
+                    .public_url
+                    .as_deref()
+                    .ok_or(StartError::Needs("MYOS_PUBLIC_URL"))?,
+                strava.webhook_secret
+            ))
+        }
         Some("show") => Subscription::Show,
         Some("delete") => Subscription::Delete(args.next().ok_or(StartError::Usage)?),
         _ => return Err(StartError::Usage),

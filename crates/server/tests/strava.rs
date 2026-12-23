@@ -1,8 +1,9 @@
 //! Strava end to end against a fake Strava on a loopback port: an account
 //! links with a code (tokens sealed at rest), its first 90 days are read,
 //! webhook events arrive once each and are read with a refreshed token, a
-//! `429` holds reads back, a forged deauthorization does not end the link
-//! while a real one does, unlinking and deleting the account revoke the
+//! `429` holds reads back, forged deletes and deauthorizations change
+//! nothing while real ones do, events at another path or of another
+//! subscription are refused, unlinking and deleting the account revoke the
 //! tokens, and the handshake answers only Strava's verify token.
 #![cfg(feature = "dev-auth")]
 #![expect(clippy::unwrap_used, reason = "tests: a panic is the failure report")]
@@ -24,6 +25,7 @@ use uuid::Uuid;
 
 const ATHLETE: i64 = 4_242;
 const VERIFY: &str = "verify-token-of-the-test";
+const SECRET: &str = "webhook-path-secret-of-the-test";
 
 /// What the fake Strava holds and saw.
 #[derive(Default)]
@@ -207,6 +209,8 @@ fn config(base: &str) -> StravaConfig {
         client_id: "1234".into(),
         client_secret: "client-secret".into(),
         verify_token: VERIFY.into(),
+        webhook_secret: SECRET.into(),
+        subscription_id: Some(1),
         token_key: [9; 32],
         base: base.into(),
     }
@@ -225,11 +229,15 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 fn post_event(base: &str, event: &serde_json::Value) -> u16 {
+    post_to(base, SECRET, event)
+}
+
+fn post_to(base: &str, secret: &str, event: &serde_json::Value) -> u16 {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()
         .new_agent()
-        .post(format!("{base}/strava/webhook"))
+        .post(format!("{base}/strava/webhook/{secret}"))
         .header("content-type", "application/json")
         .send(event.to_string())
         .unwrap()
@@ -332,28 +340,42 @@ fn an_account_links_imports_and_unlinks_strava() {
     });
     assert_eq!(fake.lock().unwrap().reads, 1, "one read for two deliveries");
 
-    // A 429 holds the read back: the event waits for the next window.
-    fake.lock().unwrap().activities.push((4, now - 300));
-    fake.lock().unwrap().limited = 1;
+    // Events are unsigned: a delete of an activity Strava still has is
+    // forged or stale and changes nothing; events at another path or of
+    // another subscription are refused.
+    let reads = fake.lock().unwrap().reads;
     assert_eq!(
-        post_event(&server.base, &event("create", "activity", 4, now + 1)),
+        post_event(&server.base, &event("delete", "activity", 1, now + 2)),
         200
     );
-    eventually("the limit is hit", || fake.lock().unwrap().limited == 0);
-    std::thread::sleep(Duration::from_millis(300));
+    eventually("the check with Strava", || {
+        fake.lock().unwrap().reads > reads
+    });
+    std::thread::sleep(Duration::from_millis(200));
     assert!(
-        !client
+        client
             .strava_activities(0, 50)
             .unwrap()
             .activities
             .iter()
-            .any(|activity| activity.id == 4),
-        "nothing read while held"
+            .any(|activity| activity.id == 1 && !activity.deleted),
+        "a forged delete keeps the activity"
     );
-
-    // A deleted activity is marked, kept on devices.
     assert_eq!(
-        post_event(&server.base, &event("delete", "activity", 1, now + 2)),
+        post_to(
+            &server.base,
+            "guessed",
+            &event("delete", "activity", 2, now + 2)
+        ),
+        404
+    );
+    let mut other = event("delete", "activity", 2, now + 2);
+    other["subscription_id"] = serde_json::json!(99);
+    assert_eq!(post_event(&server.base, &other), 403);
+    // Deleted on Strava: marked deleted, kept on devices.
+    fake.lock().unwrap().activities.retain(|(id, _)| *id != 1);
+    assert_eq!(
+        post_event(&server.base, &event("delete", "activity", 1, now + 5)),
         200
     );
     eventually("the deletion", || {
@@ -382,7 +404,7 @@ fn an_account_links_imports_and_unlinks_strava() {
         .new_agent();
     let mut good = agent
         .get(format!(
-            "{}/strava/webhook?hub.mode=subscribe&hub.challenge=abc&hub.verify_token={VERIFY}",
+            "{}/strava/webhook/{SECRET}?hub.mode=subscribe&hub.challenge=abc&hub.verify_token={VERIFY}",
             server.base
         ))
         .call()
@@ -392,7 +414,7 @@ fn an_account_links_imports_and_unlinks_strava() {
     assert_eq!(echoed["hub.challenge"], "abc");
     let bad = agent
         .get(format!(
-            "{}/strava/webhook?hub.mode=subscribe&hub.challenge=abc&hub.verify_token=nope",
+            "{}/strava/webhook/{SECRET}?hub.mode=subscribe&hub.challenge=abc&hub.verify_token=nope",
             server.base
         ))
         .call()
@@ -472,5 +494,49 @@ fn one_athlete_links_one_account() {
     assert!(
         !fake.lock().unwrap().revoked.is_empty(),
         "the refused link's tokens go back"
+    );
+}
+
+#[test]
+fn a_429_holds_reads_back_until_the_window_resets() {
+    let (fake_base, fake) = fake_strava();
+    let user = Uuid::now_v7();
+    let Some((server, strava)) =
+        Server::start_strava(DevTokens::default().with("dev", user), config(&fake_base))
+    else {
+        return;
+    };
+    let client = server.dev("dev");
+    client.account().unwrap();
+    let now = now_s();
+    fake.lock().unwrap().codes.push("code".into());
+    client.link_strava(&link("code")).unwrap();
+    eventually("the first read", || {
+        client
+            .strava_status()
+            .unwrap()
+            .connection
+            .unwrap()
+            .backfilled
+    });
+    {
+        let mut fake = fake.lock().unwrap();
+        fake.activities.push((4, now - 300));
+        fake.limited = 1;
+    }
+    assert_eq!(
+        post_event(&server.base, &event("create", "activity", 4, now)),
+        200
+    );
+    eventually("the limit is hit", || fake.lock().unwrap().limited == 0);
+    assert!(
+        strava.limits.held_until(now_s() * 1000).is_some(),
+        "reads wait for the next window"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(fake.lock().unwrap().reads, 0, "nothing read while held");
+    assert_eq!(
+        client.strava_activities(0, 50).unwrap().activities,
+        Vec::new()
     );
 }

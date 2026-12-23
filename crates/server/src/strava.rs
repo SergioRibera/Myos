@@ -2,6 +2,10 @@
 //! the import needs, the read rate limits, sealed tokens and the worker
 //! that handles webhook events and first reads.
 //!
+//! Webhook events carry no signature: they only name what to read, and the
+//! worker reads it from Strava with the account's own token (a delete
+//! removes an activity only when Strava no longer has it).
+//!
 //! Strava (`developers.strava.com`): authorization code flow with the
 //! client secret on the server (no PKCE is documented); access tokens last
 //! six hours and refresh tokens change on every refresh, the newest one
@@ -57,6 +61,13 @@ pub struct StravaConfig {
     pub client_secret: String,
     /// The token Strava echoes in the webhook handshake.
     pub verify_token: String,
+    /// The unguessable last segment of the webhook's path
+    /// (`/strava/webhook/<secret>`): Strava's events are unsigned, so only
+    /// who was told the URL can post them.
+    pub webhook_secret: String,
+    /// The webhook subscription's id, once made: events of any other id
+    /// are refused.
+    pub subscription_id: Option<i64>,
     /// The key tokens are sealed with (32 bytes).
     pub token_key: [u8; 32],
     /// `https://www.strava.com`, or a loopback address in tests.
@@ -320,6 +331,8 @@ pub struct Strava {
     pub limits: ReadLimits,
     /// Wakes the worker when an event arrives.
     pub wake: Notify,
+    /// Events accepted by the webhook (all senders together).
+    pub webhook_rate: crate::limit::Limiter<()>,
     agent: ureq::Agent,
 }
 
@@ -349,6 +362,12 @@ impl Strava {
             config,
             limits: ReadLimits::default(),
             wake: Notify::new(),
+            // Strava sends bursts for busy athletes; anything faster is
+            // refused with `429` and retried by Strava.
+            webhook_rate: crate::limit::Limiter::new(crate::limit::Rate {
+                burst: 300,
+                per_minute: 600,
+            }),
             agent: ureq::Agent::new_with_config(
                 ureq::Agent::config_builder()
                     .timeout_global(Some(Duration::from_secs(15)))
@@ -664,9 +683,34 @@ impl Strava {
         };
         match event.kind {
             EventKind::Deleted => {
-                db.delete_strava_activity(link.user, event.object_id)
-                    .await?;
-                Ok(true)
+                // Events are unsigned: the activity goes only when Strava no
+                // longer has it.
+                let access = match self.access(db, &link).await {
+                    Ok(access) => access,
+                    Err(StravaError::Refused) => {
+                        db.delete_strava_link(link.user).await?;
+                        return Ok(true);
+                    }
+                    Err(error) => return Err(error),
+                };
+                match self.activity(&access, event.object_id).await {
+                    Err(StravaError::NotFound) => {
+                        db.delete_strava_activity(link.user, event.object_id)
+                            .await?;
+                        Ok(true)
+                    }
+                    // Still there: a forged or stale event; keep the fresh
+                    // copy.
+                    Ok(activity) => {
+                        db.save_strava_activity(link.user, &activity).await?;
+                        Ok(true)
+                    }
+                    Err(StravaError::Refused) => {
+                        db.delete_strava_link(link.user).await?;
+                        Ok(true)
+                    }
+                    Err(error) => Err(error),
+                }
             }
             EventKind::Deauthorized => {
                 // Anyone can post to the webhook: the link ends only when

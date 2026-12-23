@@ -76,7 +76,9 @@ pub struct Config {
     pub public_url: Option<String>,
     /// The Strava client (`MYOS_STRAVA_CLIENT_ID`,
     /// `MYOS_STRAVA_CLIENT_SECRET`, `MYOS_STRAVA_VERIFY_TOKEN`,
-    /// `MYOS_STRAVA_TOKEN_KEY`, `MYOS_STRAVA_BASE`); all or none.
+    /// `MYOS_STRAVA_TOKEN_KEY`, `MYOS_STRAVA_WEBHOOK_SECRET`, then
+    /// `MYOS_STRAVA_SUBSCRIPTION_ID` and `MYOS_STRAVA_BASE`); the first
+    /// four all or none.
     pub strava: Option<crate::strava::StravaConfig>,
 }
 
@@ -282,6 +284,20 @@ fn strava(source: &impl Source) -> Result<Option<crate::strava::StravaConfig>, C
     if verify_token.len() < 16 {
         return Err(ConfigError::Invalid("MYOS_STRAVA_VERIFY_TOKEN"));
     }
+    let webhook_secret = source
+        .get("MYOS_STRAVA_WEBHOOK_SECRET")
+        .filter(|secret| {
+            secret.len() >= 24
+                && secret
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+        .ok_or(ConfigError::Invalid("MYOS_STRAVA_WEBHOOK_SECRET"))?;
+    let subscription_id = source
+        .get("MYOS_STRAVA_SUBSCRIPTION_ID")
+        .map(|id| id.trim().parse())
+        .transpose()
+        .map_err(|_| ConfigError::Invalid("MYOS_STRAVA_SUBSCRIPTION_ID"))?;
     let base = source
         .get("MYOS_STRAVA_BASE")
         .unwrap_or_else(|| "https://www.strava.com".to_owned());
@@ -293,6 +309,8 @@ fn strava(source: &impl Source) -> Result<Option<crate::strava::StravaConfig>, C
         client_id,
         client_secret,
         verify_token,
+        webhook_secret,
+        subscription_id,
         token_key,
         base,
     }))

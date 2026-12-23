@@ -1,6 +1,7 @@
 //! Strava: the account's link and its activities (bearer), the webhook
-//! Strava calls (anonymous: the handshake checks the verify token, events
-//! only make the server read from Strava with its own tokens), and the
+//! Strava calls (anonymous, under a secret path segment: the handshake
+//! checks the verify token, events must name the subscription and only
+//! make the server read from Strava with its own tokens), and the
 //! page a browser lands on when the app does not open the return link.
 
 use axum::Router;
@@ -12,7 +13,7 @@ use myos_api::ErrorCode;
 use myos_api::strava::{PAGE_MAX, StravaActivities, StravaLink, StravaStatus};
 use serde::Deserialize;
 
-use super::{ApiError, ApiResult, AppState, Body, QueryOf, json};
+use super::{ApiError, ApiResult, AppState, Body, Params, QueryOf, json};
 use crate::auth::Principal;
 use crate::db::EventKind;
 use crate::secret::constant_eq;
@@ -29,7 +30,7 @@ pub(super) fn routes() -> Router<AppState> {
 
 pub(super) fn public_routes() -> Router<AppState> {
     Router::new()
-        .route("/strava/webhook", get(handshake).post(event))
+        .route("/strava/webhook/{secret}", get(handshake).post(event))
         .route("/strava/callback", get(landing))
 }
 
@@ -152,6 +153,14 @@ async fn handshake(State(state): State<AppState>, QueryOf(query): QueryOf<Handsh
     axum::Json(serde_json::json!({ "hub.challenge": challenge })).into_response()
 }
 
+/// Strava, when `secret` is the webhook's path secret.
+fn webhook<'a>(state: &'a AppState, secret: &str) -> Option<&'a Strava> {
+    state
+        .strava
+        .as_deref()
+        .filter(|strava| constant_eq(secret.as_bytes(), strava.config.webhook_secret.as_bytes()))
+}
+
 #[derive(Debug, Deserialize)]
 struct Event {
     object_type: String,
@@ -162,6 +171,7 @@ struct Event {
     time: i64,
     #[serde(default)]
     updates: serde_json::Map<String, serde_json::Value>,
+    subscription_id: Option<i64>,
 }
 
 impl Event {
@@ -187,11 +197,22 @@ impl Event {
 /// (Strava waits two seconds).
 async fn event(
     State(state): State<AppState>,
+    Params(secret): Params<String>,
     Body(event): Body<Event>,
 ) -> Result<StatusCode, ApiError> {
-    let Some(strava) = state.strava.as_deref() else {
-        return Err(ApiError(ErrorCode::ProviderNotConfigured));
+    let Some(strava) = webhook(&state, &secret) else {
+        return Err(ApiError(ErrorCode::NotFound));
     };
+    if !strava.webhook_rate.allow(()) {
+        return Err(ApiError(ErrorCode::RateLimited));
+    }
+    if strava
+        .config
+        .subscription_id
+        .is_some_and(|ours| event.subscription_id != Some(ours))
+    {
+        return Err(ApiError(ErrorCode::Forbidden));
+    }
     if let Some(kind) = event.kind()
         && state
             .db

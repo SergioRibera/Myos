@@ -246,16 +246,21 @@ is always kept.
 | `POST /v1/integrations/strava` | bearer | `StravaLink` (code, redirect URI, granted scope) | `StravaStatus`; `invalid_token` for a used or bad code, `identity_in_use` when the athlete is linked to another account (its tokens are revoked), `provider_not_configured` without a Strava client |
 | `DELETE /v1/integrations/strava` | bearer | — | `204`: tokens revoked at Strava (`POST /oauth/revoke`), the link and the activities read for it removed |
 | `GET /v1/integrations/strava/activities?after=<rev>&limit=<n>` | bearer | — | `StravaActivities`: activities after the cursor, oldest first (at most 200), and the next cursor |
-| `GET /strava/webhook?hub.mode=subscribe&hub.challenge=…&hub.verify_token=…` | none | — | `{"hub.challenge": …}` when the verify token is `MYOS_STRAVA_VERIFY_TOKEN`, else `403` |
-| `POST /strava/webhook` | none | a Strava event | `200` at once; the event is kept once (`owner_id`, object, aspect, `event_time`) and handled by the worker |
+| `GET /strava/webhook/<secret>?hub.mode=subscribe&hub.challenge=…&hub.verify_token=…` | none | — | `{"hub.challenge": …}` when the path secret is `MYOS_STRAVA_WEBHOOK_SECRET` and the verify token `MYOS_STRAVA_VERIFY_TOKEN`, else `403` |
+| `POST /strava/webhook/<secret>` | none | a Strava event | `200` at once; the event is kept once (`owner_id`, object, aspect, `event_time`) and handled by the worker. Another path secret: `404`; another `subscription_id` than `MYOS_STRAVA_SUBSCRIPTION_ID` (when set): `403`; more than 300 in a burst or 600 a minute (all senders): `429`, which Strava retries |
 | `GET /strava/callback` | none | — | a short page asking to finish in the app (the browser lands here when the app did not take the return link); the code is never read |
 
 - **First read.** Once linked, the worker reads the athlete's activities of
   the last 90 days (`GET /api/v3/athlete/activities`, 100 a page).
-- **Events.** `create` / `update` read the activity (`GET
+- **Events.** Strava's events are unsigned, so they are only a hint of
+  what to read: nothing in an event's body but the athlete and the object
+  id is used, and every change comes from Strava itself with the account's
+  token. `create` / `update` read the activity (`GET
   /api/v3/activities/{id}`) with the account's token and keep it at the end
-  of the feed; `delete` marks it deleted (devices keep what they imported,
-  as with the health stores); an athlete `update` with `authorized:
+  of the feed; `delete` reads it too and marks it deleted only when Strava
+  answers that it is gone (still there: a forged or stale event, the fresh
+  copy is kept; devices keep what they imported, as with the health
+  stores); an athlete `update` with `authorized:
   "false"` ends the link only when Strava refuses its refresh token, so a
   forged event changes nothing. Unknown athletes and objects are dropped.
   Failures are retried with a doubling wait (one minute first, eight tries).

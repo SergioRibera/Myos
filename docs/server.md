@@ -49,6 +49,8 @@ migration run and the runtime check.
 | `MYOS_ANDROID_CERT_SHA256` | no | comma-separated SHA-256 fingerprints of the Android signing certificates (`:` optional); enables `/.well-known/assetlinks.json` (App Links) |
 | `MYOS_PUBLIC_URL` | no | public base `https://<host>`; the Strava webhook's callback is `<base>/strava/webhook` |
 | `MYOS_STRAVA_CLIENT_ID`, `MYOS_STRAVA_CLIENT_SECRET`, `MYOS_STRAVA_VERIFY_TOKEN`, `MYOS_STRAVA_TOKEN_KEY` | no (all or none) | the Strava application (`developers.strava.com`): its client id and secret, the token echoed by the webhook handshake (16 characters or more), and base64 of 32 random bytes that seals stored tokens (keep it: without it stored links are unusable and must be made again) |
+| `MYOS_STRAVA_WEBHOOK_SECRET` | with Strava | the webhook's last path segment (`/strava/webhook/<secret>`), 24 or more of `A-Z a-z 0-9 - _`: events carry no signature, so only who knows the URL can post them |
+| `MYOS_STRAVA_SUBSCRIPTION_ID` | no | the webhook subscription's id (shown by `strava-subscription create` / `show`); once set, events of any other subscription are refused |
 | `MYOS_STRAVA_BASE` | no | Strava's address, default `https://www.strava.com` (`http` only to a loopback address, for tests) |
 | `RUST_LOG` | no | log filter (`tracing`), e.g. `info` |
 
@@ -69,13 +71,15 @@ is the public host. The webhook subscription (one per application) is
 managed with the same environment:
 
 ```sh
-myos-server strava-subscription create   # Strava calls <MYOS_PUBLIC_URL>/strava/webhook now
+myos-server strava-subscription create   # Strava calls <MYOS_PUBLIC_URL>/strava/webhook/<secret> now
 myos-server strava-subscription show
 myos-server strava-subscription delete <id>
 ```
 
 `create` needs a server already answering at `MYOS_PUBLIC_URL` (Strava
-checks the handshake within two seconds).
+checks the handshake within two seconds). Put the id it prints in
+`MYOS_STRAVA_SUBSCRIPTION_ID` and restart. Changing the path secret means
+deleting and creating the subscription again.
 
 ## Jobs
 
