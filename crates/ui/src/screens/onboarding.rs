@@ -2,6 +2,9 @@
 //! O4 equipment, O5 body (optional), O6 connect (optional; each permission
 //! explained before the system asks).
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use freya::prelude::*;
 use istmo_i18n::t;
 use myos_app::settings::{OnboardingStep, StartingPoint};
@@ -157,10 +160,21 @@ fn brand_panel() -> Element {
 }
 
 /// DB8: the brand panel on the left, the step's column on the right.
-fn desktop_frame(column: Element) -> Element {
+/// DB8's two halves; Escape goes back to `back`'s step when given.
+fn desktop_frame(
+    column: Element,
+    back: Option<(State<OnboardingStep>, OnboardingStep)>,
+) -> Element {
     let palette = ui::use_theme().palette;
     rect()
         .expanded()
+        .map(back, |el, (mut current, previous)| {
+            el.on_global_key_down(move |event: Event<KeyboardEventData>| {
+                if event.key == Key::Named(NamedKey::Escape) {
+                    current.set(previous);
+                }
+            })
+        })
         .horizontal()
         .content(Content::flex())
         .background(palette.ground)
@@ -256,15 +270,31 @@ fn frame(
                     rect()
                         .width(Size::fill())
                         .padding((ui::Space::MD, 0., 0., 0.))
-                        .child(footer),
+                        .spacing(ui::Space::MD)
+                        .child(footer)
+                        .child(
+                            ui::Text::new(common::t("onboarding-keys-hint"))
+                                .role(ui::TextRole::Caption)
+                                .tone(ui::Tone::Muted)
+                                .align(TextAlign::Center)
+                                .width(Size::fill()),
+                        ),
                 )
                 .into_element(),
+            previous.map(|previous| (current, previous)),
         );
     }
     rect()
         .expanded()
         .background(ui::use_theme().palette.ground)
         .content(Content::flex())
+        .map(previous, |el, previous| {
+            el.on_global_key_down(move |event: Event<KeyboardEventData>| {
+                if event.key == Key::Named(NamedKey::Escape) {
+                    current.set(previous);
+                }
+            })
+        })
         .child(
             ScrollView::new().height(Size::flex(1.)).child(
                 ui::SafeArea::new(ui::Edges::TOP).child(
@@ -297,12 +327,37 @@ fn frame(
 }
 
 fn continue_button(on_press: impl FnMut() + 'static, enabled: bool) -> Element {
-    let on_press = on_press;
-    ui::Button::primary(common::t("action-continue"))
-        .size(ui::ButtonSize::Large)
-        .expanded()
-        .enabled(enabled)
-        .on_press(on_press)
+    step_button(common::t("action-continue"), on_press, enabled)
+}
+
+/// A step's main button. Enter presses it too while it is enabled and no
+/// control reached with the keyboard holds the focus (DB8: "Enter para
+/// continuar").
+fn step_button(label: String, on_press: impl FnMut() + 'static, enabled: bool) -> Element {
+    let on_press = Rc::new(RefCell::new(on_press));
+    let on_enter = Rc::clone(&on_press);
+    rect()
+        .width(Size::fill())
+        .on_global_key_down(move |event: Event<KeyboardEventData>| {
+            if enabled
+                && event.key == Key::Named(NamedKey::Enter)
+                && ui::keys_free_for_screen()
+                && let Ok(mut on_enter) = on_enter.try_borrow_mut()
+            {
+                on_enter();
+            }
+        })
+        .child(
+            ui::Button::primary(label)
+                .size(ui::ButtonSize::Large)
+                .expanded()
+                .enabled(enabled)
+                .on_press(move || {
+                    if let Ok(mut on_press) = on_press.try_borrow_mut() {
+                        on_press();
+                    }
+                }),
+        )
         .into_element()
 }
 
@@ -373,6 +428,7 @@ impl Component for Welcome {
                                 .tone(ui::Tone::Subtle),
                         )
                         .into_element(),
+                    None,
                 ))
                 .maybe_child(signing_in().then(|| WelcomeSignIn(signing_in).into_element()))
                 .into_element();
@@ -1183,14 +1239,14 @@ impl Component for ConnectStep {
             Some(ui::Action::new(move || {
                 pass(&skip_shell, current, OnboardingStep::Connect);
             })),
-            ui::Button::primary(common::t("onboarding-see-map"))
-                .size(ui::ButtonSize::Large)
-                .expanded()
-                .on_press(move || {
+            step_button(
+                common::t("onboarding-see-map"),
+                move || {
                     pass(&done, current, OnboardingStep::Connect);
                     done.haptic(Haptic::Success);
-                })
-                .into_element(),
+                },
+                true,
+            ),
         )
     }
 }

@@ -125,6 +125,9 @@ impl Component for Root {
             core.settings().onboarding().map_or(None, |view| view.next)
         });
 
+        // A step after the welcome takes Escape for its own back.
+        let steps_take_escape =
+            onboarding().is_some_and(|step| step != myos_app::settings::OnboardingStep::Welcome);
         let body = match onboarding() {
             Some(step) => screens::onboarding::Onboarding::new(step).into_element(),
             None => Main.into_element(),
@@ -134,10 +137,13 @@ impl Component for Root {
             .expanded()
             .key(*language.read())
             .on_global_key_down(move |event: Event<KeyboardEventData>| {
-                if matches!(
-                    event.key,
-                    Key::Named(NamedKey::Escape | NamedKey::BrowserBack | NamedKey::GoBack)
-                ) {
+                let escape_taken = steps_take_escape && event.key == Key::Named(NamedKey::Escape);
+                if !escape_taken
+                    && matches!(
+                        event.key,
+                        Key::Named(NamedKey::Escape | NamedKey::BrowserBack | NamedKey::GoBack)
+                    )
+                {
                     go_back(&key_shell, nav);
                 }
             })

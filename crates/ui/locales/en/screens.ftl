@@ -547,6 +547,7 @@ welcome-have-account = I already have an account
 welcome-offline = Works without an account and offline.
 welcome-not-medical = Myos gives estimates, not medical advice.
 onboarding-step-of = Step { $current } of { $total }
+onboarding-keys-hint = Enter to continue · Esc to go back
 onboarding-goal-title = What are you after?
 onboarding-goal-subtitle = It sets your volume ranges. You can change it anytime.
 onboarding-training-title = What do you train?

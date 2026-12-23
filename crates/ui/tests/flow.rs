@@ -289,3 +289,31 @@ fn days_per_week_are_picked_on_the_round_track() {
     let habits = settings.habits().expect("habits");
     assert_eq!(habits.days_per_week, 5, "the pressed circle is saved");
 }
+
+#[test]
+fn onboarding_steps_continue_with_enter_and_go_back_with_escape() {
+    use myos_app::settings::OnboardingStep;
+
+    let harness = start("flow-keys", Seed::Fresh, Theme::Dark);
+    let settings = harness.core.settings();
+    settings
+        .pass_step(OnboardingStep::Welcome)
+        .expect("welcome");
+    let mut test = support::window(&harness, Nav::default(), support::desktop(), (1440., 900.));
+    assert!(shows(&test, "Enter to continue · Esc to go back"));
+    // Nothing chosen: continue is disabled, Enter does nothing.
+    test.press_key(Key::Named(NamedKey::Enter));
+    settle(&mut test);
+    assert!(settings.view().data().and_then(|view| view.goal).is_none());
+    press(&mut test, "Build muscle");
+    test.press_key(Key::Named(NamedKey::Enter));
+    settle(&mut test);
+    assert!(
+        settings.view().data().and_then(|view| view.goal).is_some(),
+        "Enter saved the goal"
+    );
+    assert!(shows(&test, "Days per week") || shows(&test, "DAYS PER WEEK"));
+    test.press_key(Key::Named(NamedKey::Escape));
+    settle(&mut test);
+    assert!(shows(&test, "Build muscle"), "Escape went back to the goal");
+}

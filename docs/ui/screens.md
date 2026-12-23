@@ -32,7 +32,7 @@ phone at 200 % text (`tests/screens.rs`).
 
 | Screen | Route / sheet | Boards | States |
 | --- | --- | --- | --- |
-| Bienvenida | onboarding `Welcome` | O1, DB8 | ready; sign-in sheet over it ("Ya tengo cuenta"). Expanded (DB8, every onboarding step): the brand panel on the left (logo, the body map, "Mira qué músculos estás trabajando.", works offline) and the step on the right ("PASO 1 DE 6", title, options, Continuar inline) |
+| Bienvenida | onboarding `Welcome` | O1, DB8 | ready; sign-in sheet over it ("Ya tengo cuenta"). Expanded (DB8, every onboarding step): the brand panel on the left (logo, the body map, "Mira qué músculos estás trabajando.", works offline) and the step on the right ("PASO 1 DE 6", title, options, Continuar inline, "Enter para continuar · Esc para volver" under it) |
 | Objetivo | `Goal` | O2 | nothing chosen (continue disabled), chosen; options in Penpot's order with strength and endurance beside their closest goal; Recomposición chosen shows its energy and protein guidance (estimates, `myos_core::guidance`) |
 | Qué entrenas | `Training` | O3 | kinds, days per week (kit `NumberPicker`, Penpot's 56 px track with 48 px circles), level; continue needs a kind and a level; kinds and days saved in the synced preferences (another device's answer shows here) |
 | Punto de partida | `StartingPoint` | O3b | chosen; calibration note (and the injury note) when it calibrates — a restart adds a two-week calibration phase |
@@ -154,6 +154,8 @@ phone at 200 % text (`tests/screens.rs`).
   same answer); back closes the sheet, pops the stack, then hands back to
   the system; the technique sheet opens from the live session, closes,
   logging goes on, and a swap from it adds the variant to the session.
+  Onboarding at desktop width: Enter does nothing until a goal is chosen,
+  then saves it and moves on; Escape goes back a step.
 - `tests/flow.rs` (starter routine): on the first day the "Para empezar"
   card opens the preview, Crear rutina saves it as one of the user's
   routines (asking again returns the same one), and Empezar día 1 starts a
@@ -317,5 +319,8 @@ phone at 200 % text (`tests/screens.rs`).
 - D1's stacked push / pull / legs bars are replaced by the weekly ranges:
   no grouping of muscles into push, pull and legs exists in the core.
   D1's "Sugerido para hoy" session is Hoy's (DB1).
-- DB8's "Enter para continuar · Esc para volver" is not shown: Escape goes
-  back everywhere, but Enter is not wired to each step's continue.
+- DB8's "Enter para continuar · Esc para volver": Enter presses a step's
+  main button while it is enabled, Escape goes to the step before. A control
+  reached with the keyboard (Tab) keeps Enter and Space for itself; one
+  focused by a click does not take them (kit `keys_free_for_screen`), so
+  Enter after choosing an option continues instead of pressing it again.

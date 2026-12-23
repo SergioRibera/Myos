@@ -85,9 +85,11 @@ impl Press {
                     .on_all_press(move |e: Event<PressEventData>| {
                         let primary = match e.data() {
                             PressEventData::Mouse(data) => data.button == Some(MouseButton::Left),
-                            PressEventData::Touch(_)
-                            | PressEventData::Keyboard(_)
-                            | PressEventData::Accessibility(_) => true,
+                            // Enter / Space press a control reached with the
+                            // keyboard; one focused by a click keeps them for
+                            // the screen (a step's "Enter to continue").
+                            PressEventData::Keyboard(_) => keyboard_navigation(),
+                            PressEventData::Touch(_) | PressEventData::Accessibility(_) => true,
                         };
                         if primary && let Some(on_press) = &on_press {
                             a11y_id.request_focus();
@@ -96,4 +98,20 @@ impl Press {
                     })
             })
     }
+}
+
+/// Whether the window is being navigated with the keyboard.
+#[must_use]
+pub fn keyboard_navigation() -> bool {
+    *Platform::get().current_window().navigation_mode.peek() == NavigationMode::Keyboard
+}
+
+/// Whether a key press is free for the screen: no control reached with the
+/// keyboard holds the focus (it takes Enter and Space itself). Freya keeps
+/// id 0 for the window root, focused when nothing else is.
+#[must_use]
+pub fn keys_free_for_screen() -> bool {
+    let window = Platform::get().current_window();
+    !(*window.navigation_mode.peek() == NavigationMode::Keyboard
+        && *window.focused_accessibility_id.peek() != AccessibilityId(0))
 }
