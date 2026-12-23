@@ -3,13 +3,15 @@
 //! another account's data on the device, failure).
 
 use freya::prelude::*;
+use istmo_i18n::t;
 use myos_app::platform::SignInMethod;
-use myos_app::{Action, AuthState, Observable};
+use myos_app::{Action, AuthState, LocalData, Observable};
 use myos_uikit::{self as ui, IconName};
 
 use super::common;
-use crate::context::{use_nav, use_observable, use_shell};
+use crate::context::{use_data, use_nav, use_observable, use_shell};
 use crate::messages::MessageId as _;
+use crate::nav::Section;
 
 /// The sign-in sheet.
 #[derive(Clone, PartialEq)]
@@ -33,7 +35,7 @@ impl Component for SignIn {
         });
         let (action, progress) = use_observable(|| Observable::new(Action::Idle));
         let email = use_state(String::new);
-        let typed_code = use_state(String::new);
+        let mut typed_code = use_state(String::new);
         let methods = shell.core().sign_in_methods();
         let busy = matches!(*progress.read(), Action::Running);
         let state = auth.read().clone();
@@ -58,22 +60,7 @@ impl Component for SignIn {
                 return sheet.into_element();
             }
             AuthState::AccountMismatch { .. } => {
-                let erase_core = core;
-                let erase_action = action;
-                sheet = sheet
-                    .child(ui::Banner::new(
-                        ui::Signal::Excess,
-                        IconName::Alert,
-                        common::t("sign-in-mismatch"),
-                    ))
-                    .footer(
-                        ui::Button::destructive(common::t("sign-in-erase-continue"))
-                            .size(ui::ButtonSize::Large)
-                            .expanded()
-                            .loading(busy)
-                            .on_press(move || erase_core.erase_and_continue(&erase_action)),
-                    );
-                return sheet.into_element();
+                return sheet.child(Mismatch { action }).into_element();
             }
             AuthState::SigningIn(_) => {
                 sheet = sheet.child(
@@ -89,7 +76,7 @@ impl Component for SignIn {
                 );
             }
             AuthState::SignedOut
-            | AuthState::CodeSent
+            | AuthState::CodeSent { .. }
             | AuthState::SignInRequired { .. }
             | AuthState::AccountDeleted => {}
         }
@@ -112,10 +99,19 @@ impl Component for SignIn {
             );
         }
         sheet = sheet.child(ui::SectionHeader::new(common::t("sign-in-email-heading")));
-        if matches!(state, AuthState::CodeSent) {
-            let verify_core = core;
-            let verify_action = action;
+        if let AuthState::CodeSent { email: sent_to } = &state {
+            let verify_core = core.clone();
+            let verify_action = action.clone();
+            let verify_to = sent_to.clone();
+            let resend_core = core.clone();
+            let resend_action = action;
+            let resend_to = sent_to.clone();
+            let other_core = core;
             sheet = sheet
+                .child(
+                    ui::Text::new(t!("sign-in-code-sent-to", email = sent_to.as_str()))
+                        .role(ui::TextRole::Body),
+                )
                 .child(
                     ui::TextField::new(typed_code)
                         .label(common::t("sign-in-code"))
@@ -129,10 +125,29 @@ impl Component for SignIn {
                         .enabled(!typed_code.read().trim().is_empty())
                         .on_press(move || {
                             verify_core.verify_email_code(
-                                email.read().trim().to_owned(),
+                                verify_to.clone(),
                                 typed_code.read().trim().to_owned(),
                                 &verify_action,
                             );
+                        }),
+                )
+                .child(
+                    ui::Button::secondary(common::t("sign-in-resend"))
+                        .size(ui::ButtonSize::Large)
+                        .expanded()
+                        .enabled(!busy)
+                        .on_press(move || {
+                            resend_core.start_email_sign_in(resend_to.clone(), &resend_action);
+                        }),
+                )
+                .child(
+                    ui::Button::ghost(common::t("sign-in-other-email"))
+                        .size(ui::ButtonSize::Large)
+                        .expanded()
+                        .enabled(!busy)
+                        .on_press(move || {
+                            typed_code.set(String::new());
+                            other_core.cancel_email_sign_in();
                         }),
                 );
         } else {
@@ -164,5 +179,115 @@ impl Component for SignIn {
                     .tone(ui::Tone::Subtle),
             )
             .into_element()
+    }
+}
+
+/// Another account's data is on this device: keep it (sign this account
+/// out), export a copy, or erase it after a confirmation that says what
+/// was never synced.
+#[derive(Clone)]
+struct Mismatch {
+    action: Observable<Action>,
+}
+
+// The sheet makes its action once and passes the same one on every render:
+// there is nothing to compare.
+impl PartialEq for Mismatch {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Component for Mismatch {
+    fn render(&self) -> impl IntoElement {
+        let shell = use_shell();
+        let mut nav = use_nav();
+        let core = shell.core().clone();
+        let progress = use_observable({
+            let action = self.action.clone();
+            move || action
+        })
+        .1;
+        let busy = matches!(*progress.read(), Action::Running);
+        let mut confirm = use_state(|| false);
+        let changes = use_data(|core| core.local_changes().unwrap_or_default());
+        let changes = changes();
+        let unsynced = (!changes.is_empty()).then(|| {
+            crate::messages::error_text(
+                &myos_app::UserError::new(myos_app::ErrorId::UnsyncedChanges)
+                    .with(
+                        "pending",
+                        myos_app::Param::Count(i64::from(changes.pending)),
+                    )
+                    .with("failed", myos_app::Param::Count(i64::from(changes.failed))),
+            )
+        });
+        let keep_core = core.clone();
+        let keep_action = self.action.clone();
+        let erase_core = core;
+        let erase_action = self.action.clone();
+        let failed = match &*progress.read() {
+            Action::Failed(error) => Some(crate::messages::error_text(error)),
+            Action::Idle | Action::Running | Action::Done => None,
+        };
+        rect()
+            .width(Size::fill())
+            .spacing(ui::Space::MD)
+            .child(ui::Banner::new(
+                ui::Signal::Excess,
+                IconName::Alert,
+                common::t("sign-in-mismatch"),
+            ))
+            .maybe_child(unsynced.clone().map(|text| {
+                ui::Text::new(text)
+                    .role(ui::TextRole::Body)
+                    .tone(ui::Tone::Subtle)
+            }))
+            .maybe_child(
+                failed.map(|text| ui::Banner::new(ui::Signal::Excess, IconName::Alert, text)),
+            )
+            .child(
+                ui::Button::primary(common::t("sign-in-keep-data"))
+                    .size(ui::ButtonSize::Large)
+                    .expanded()
+                    .height(Size::auto())
+                    .enabled(!busy)
+                    .on_press(move || keep_core.sign_out(false, LocalData::Keep, &keep_action)),
+            )
+            .child(
+                ui::Button::secondary(common::t("sign-in-export-first"))
+                    .size(ui::ButtonSize::Large)
+                    .icon(IconName::Download)
+                    .expanded()
+                    .height(Size::auto())
+                    .enabled(!busy)
+                    .on_press(move || nav.write().open_settings(Some(Section::Export))),
+            )
+            .child(
+                ui::Button::destructive(common::t("sign-in-erase-continue"))
+                    .size(ui::ButtonSize::Large)
+                    .expanded()
+                    .height(Size::auto())
+                    .loading(busy)
+                    .on_press(move || confirm.set(true)),
+            )
+            .maybe_child(confirm().then(|| {
+                let body = match &unsynced {
+                    Some(text) => format!("{} {text}", common::t("sign-in-erase-body")),
+                    None => common::t("sign-in-erase-body"),
+                };
+                ui::Dialog::new(
+                    common::t("sign-in-erase-title"),
+                    body,
+                    common::t("sign-in-erase-continue"),
+                )
+                .kind(ui::DialogKind::Destructive)
+                .icon(IconName::Trash)
+                .on_confirm(move || {
+                    confirm.set(false);
+                    erase_core.erase_and_continue(&erase_action);
+                })
+                .cancel(common::t("action-cancel"), move || confirm.set(false))
+            }))
     }
 }

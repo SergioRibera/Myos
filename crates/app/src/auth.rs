@@ -41,8 +41,12 @@ pub enum AuthState {
     SignedOut,
     /// A sign-in is running.
     SigningIn(SignInStep),
-    /// A code was mailed; waiting for the user to type it.
-    CodeSent,
+    /// A code was mailed to `email`; waiting for the user to type it.
+    CodeSent {
+        /// Where the code went (typed by the user, kept so the code screen
+        /// survives the sheet closing).
+        email: String,
+    },
     /// Signed in.
     SignedIn(AccountView),
     /// The account signed in, but this device holds another account's
@@ -161,6 +165,10 @@ pub struct Session<B> {
     device: DeviceInfo,
     state: Observable<AuthState>,
     on_deleted: OnceLock<DeletedHook>,
+    /// The address last mailed a code and the attempt the code belongs to
+    /// (sign-in or adding the address): the server takes the code only
+    /// with it.
+    mailed: Mutex<Option<(String, Secret)>>,
 }
 
 impl<B> std::fmt::Debug for Session<B> {
@@ -228,6 +236,7 @@ impl<B: Backend> Session<B> {
             device,
             state: Observable::new(state),
             on_deleted: OnceLock::new(),
+            mailed: Mutex::new(None),
         }
     }
 
@@ -327,19 +336,44 @@ impl<B: Backend> Session<B> {
             return Err(AppError::Invalid { field: "email" });
         }
         self.state.set(AuthState::SigningIn(SignInStep::Starting));
-        let result = lock(&self.api).email_start(&EmailStart {
+        let result = lock(&self.api).email_start_attempt(&EmailStart {
             email: Secret(email.to_owned()),
             locale,
         });
         match result {
-            Ok(()) => {
-                self.state.set(AuthState::CodeSent);
+            Ok(started) => {
+                self.remember_attempt(email, started.attempt);
+                self.state.set(AuthState::CodeSent {
+                    email: email.to_owned(),
+                });
                 Ok(())
             }
             Err(err) => {
                 self.restore_state();
                 Err(AppError::api("mail sign-in code", err))
             }
+        }
+    }
+
+    /// Keep the attempt a code mailed to `email` belongs to.
+    pub(crate) fn remember_attempt(&self, email: &str, attempt: Secret) {
+        *lock(&self.mailed) = Some((email.trim().to_lowercase(), attempt));
+    }
+
+    /// The attempt of the last code mailed to `email`, if that address was
+    /// the last one mailed.
+    pub(crate) fn attempt_for(&self, email: &str) -> Option<Secret> {
+        lock(&self.mailed)
+            .as_ref()
+            .filter(|(mailed, _)| *mailed == email.trim().to_lowercase())
+            .map(|(_, attempt)| attempt.clone())
+    }
+
+    /// Leave the code screen (another address, or no code came): back to
+    /// where sign-in started.
+    pub fn cancel_email(&self) {
+        if matches!(self.state.get(), AuthState::CodeSent { .. }) {
+            self.restore_state();
         }
     }
 
@@ -355,13 +389,15 @@ impl<B: Backend> Session<B> {
                 email: Secret(email.trim().to_owned()),
                 code: Secret(code.to_owned()),
                 device: self.device.clone(),
-                attempt: None,
+                attempt: self.attempt_for(email),
             })
             .map_err(|err| AppError::api("verify sign-in code", err));
         match result {
             Err(error) if is_invalid_code(&error) => {
                 // A wrong code keeps the code screen.
-                self.state.set(AuthState::CodeSent);
+                self.state.set(AuthState::CodeSent {
+                    email: email.trim().to_owned(),
+                });
                 Err(error)
             }
             other => self.after_sign_in(other),

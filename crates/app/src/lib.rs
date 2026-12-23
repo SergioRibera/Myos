@@ -256,6 +256,8 @@ impl<B: Backend> Core<B> {
     ) -> Result<(), AppError> {
         let previous = self.session.user();
         self.stop_sync();
+        // Clients' data read under the previous account stays with it.
+        self.mirrors.clear();
         match sign_in(&self.session) {
             Ok(_) => self.connect(),
             Err(error) => {
@@ -308,9 +310,56 @@ impl<B: Backend> Core<B> {
         }
     }
 
-    /// Erase local data and the account's device settings.
+    /// One sync round now, on this thread, for the signed-in account (the
+    /// last chance for local changes before an erase). Failures are logged:
+    /// what did not go is counted by [`Core::local_changes`].
+    fn final_round(&self) {
+        let Some(account) = self.session.user() else {
+            return;
+        };
+        let attached = self.db.read(
+            "read the attached account",
+            myos_store::Store::attached_account,
+        );
+        if !matches!(attached, Ok(Some(user)) if user == account) {
+            return;
+        }
+        let mut store = match self.db.open_secondary() {
+            Ok(store) => store,
+            Err(error) => {
+                log::warn!("final sync not run: {error}");
+                return;
+            }
+        };
+        let mut api = match self.session.fork() {
+            Ok(api) => api,
+            Err(error) => {
+                log::warn!("final sync not run: {error}");
+                return;
+            }
+        };
+        let round = sync::run_round(&self.session, &mut api, &mut store, account);
+        log::info!("final sync: {round:?}");
+        if matches!(round, sync::Round::Synced { applied, .. } if applied > 0) {
+            self.db.touched();
+        }
+    }
+
+    /// Local changes not on the server.
+    pub(crate) fn local_changes(&self) -> Result<LocalChanges, AppError> {
+        let (pending, failed) = self.db.read("count local changes", |store| {
+            Ok(sync::outbox_counts(store))
+        })?;
+        Ok(LocalChanges { pending, failed })
+    }
+
+    /// Erase local data and the account's device settings; scheduled
+    /// notifications (they name the erased data: cycle, reminders) and the
+    /// copies of clients' data go with it.
     pub(crate) fn erase_local(&self) -> Result<(), AppError> {
         self.stop_sync();
+        self.mirrors.clear();
+        reminders::cancel_all(self.platform.notifier.as_ref())?;
         for key in ACCOUNT_SETTINGS {
             self.platform.settings.remove(key)?;
         }
@@ -320,6 +369,35 @@ impl<B: Backend> Core<B> {
         );
         self.db.reset()
     }
+}
+
+/// Local changes not on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LocalChanges {
+    /// Waiting to be sent (capped at 1000).
+    pub pending: u32,
+    /// Refused by the server or waiting for an app update (capped at
+    /// 1000).
+    pub failed: u32,
+}
+
+impl LocalChanges {
+    /// Whether everything local is on the server.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.pending == 0 && self.failed == 0
+    }
+}
+
+/// What signing out does with this device's data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalData {
+    /// Keep it for the next sign-in of the same account.
+    Keep,
+    /// Erase it once a last sync round leaves nothing off the server.
+    EraseIfSynced,
+    /// Erase it, whatever was not synced (the user confirmed the loss).
+    Erase,
 }
 
 /// The app: every use case, sharing one database, session and sync thread.
@@ -546,6 +624,11 @@ impl<B: Backend> App<B> {
             .act(action, move |core| core.session.start_email(&email, locale));
     }
 
+    /// Leave the code screen: type another address.
+    pub fn cancel_email_sign_in(&self) {
+        self.core.session.cancel_email();
+    }
+
     /// Sign in with the mailed code.
     pub fn verify_email_code(&self, email: String, code: String, action: &Observable<Action>) {
         self.core.act(action, move |core| {
@@ -570,18 +653,43 @@ impl<B: Backend> App<B> {
         });
     }
 
-    /// Sign out. `erase_local` also erases this device's data (what was
-    /// not synced or exported is lost); otherwise the data stays for the
-    /// next sign-in of the same account.
-    pub fn sign_out(&self, everywhere: bool, erase_local: bool, action: &Observable<Action>) {
+    /// Local changes not on the server yet (pending and failed): what an
+    /// erase would lose.
+    pub fn local_changes(&self) -> Result<LocalChanges, AppError> {
+        self.core.local_changes()
+    }
+
+    /// Sign out, doing with this device's data what `local` says. With
+    /// [`LocalData::EraseIfSynced`] a last sync round runs first; when
+    /// changes are still not on the server nothing is signed out or erased
+    /// and the action fails with [`ErrorId::UnsyncedChanges`] (their
+    /// counts as parameters) so the user can confirm with
+    /// [`LocalData::Erase`]. Kept data stays for the next sign-in of the
+    /// same account.
+    pub fn sign_out(&self, everywhere: bool, local: LocalData, action: &Observable<Action>) {
         self.core.act(action, move |core| {
             core.stop_sync();
+            if local == LocalData::EraseIfSynced {
+                core.final_round();
+                let changes = core.local_changes()?;
+                if !changes.is_empty() {
+                    if let Err(error) = core.connect() {
+                        log::warn!("sync not restarted: {error}");
+                    }
+                    return Err(AppError::Unsynced {
+                        pending: changes.pending,
+                        failed: changes.failed,
+                    });
+                }
+            }
             // The server drops the session's push target with the session.
             core.platform.settings.remove(push::SENT_KEY)?;
             core.session.sign_out(everywhere)?;
             core.push_state.set(push::PushState::SignedOut);
-            if erase_local {
-                core.erase_local()?;
+            core.mirrors.clear();
+            match local {
+                LocalData::Keep => {}
+                LocalData::EraseIfSynced | LocalData::Erase => core.erase_local()?,
             }
             Ok(())
         });

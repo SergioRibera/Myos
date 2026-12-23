@@ -64,6 +64,9 @@ pub enum ErrorId {
     DatabaseUnavailable,
     /// The device holds another account's data.
     AccountMismatch,
+    /// Local changes are not on the server (parameters `pending` and
+    /// `failed`): erasing now would lose them.
+    UnsyncedChanges,
     /// The file was imported before.
     AlreadyImported,
     /// The file is not a CSV this build reads.
@@ -113,6 +116,7 @@ impl ErrorId {
             Self::UpdateRequired => "error-update-required",
             Self::DatabaseUnavailable => "error-database-unavailable",
             Self::AccountMismatch => "error-account-mismatch",
+            Self::UnsyncedChanges => "error-unsynced-changes",
             Self::AlreadyImported => "error-already-imported",
             Self::ImportUnreadable => "error-import-unreadable",
             Self::ImportUnknownFormat => "error-import-unknown-format",
@@ -253,6 +257,15 @@ pub enum AppError {
     /// The database could not be opened at start.
     #[error("database unavailable")]
     DatabaseUnavailable,
+    /// Local changes did not reach the server: the erase that asked for
+    /// it was not done.
+    #[error("{pending} pending and {failed} failed local changes")]
+    Unsynced {
+        /// Changes still waiting to be sent.
+        pending: u32,
+        /// Changes the server refused or that wait for an app update.
+        failed: u32,
+    },
     /// A received payload (delivery, share, client row) is unreadable.
     #[error("unreadable {what}")]
     Unreadable {
@@ -326,6 +339,9 @@ impl AppError {
                 UserError::new(ErrorId::InvalidInput).with("field", Param::Key(field))
             }
             Self::DatabaseUnavailable => ErrorId::DatabaseUnavailable.into(),
+            Self::Unsynced { pending, failed } => UserError::new(ErrorId::UnsyncedChanges)
+                .with("pending", Param::Count(i64::from(*pending)))
+                .with("failed", Param::Count(i64::from(*failed))),
             Self::Unreadable { what } => {
                 UserError::new(ErrorId::Unexpected).with("what", Param::Key(what))
             }
@@ -487,6 +503,7 @@ mod tests {
             E::UpdateRequired,
             E::DatabaseUnavailable,
             E::AccountMismatch,
+            E::UnsyncedChanges,
             E::AlreadyImported,
             E::StorageFailed,
             E::PermissionDenied,

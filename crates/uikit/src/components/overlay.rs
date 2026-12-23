@@ -1088,19 +1088,27 @@ impl Component for Dialog {
             .line_height(TextRole::Body.style().line_height)
             .color(palette.ink_muted)
             .into_element();
-        FloatingPanel {
-            header: None,
-            body: icon
-                .into_iter()
-                .chain([heading, body])
-                .chain(self.extra.iter().cloned())
-                .collect(),
-            footer: Some(actions.into_element()),
-            max_width: if compact { f32::INFINITY } else { 440. },
-            role: AccessibilityRole::AlertDialog,
-            presentation: self.presentation,
-            on_dismiss: self.cancel.as_ref().map(|(_, action)| action.clone()),
-        }
+        // Keyed by the title: callbacks always compare equal, so another
+        // dialog drawn where this one was would otherwise keep this one's
+        // button handlers.
+        rect()
+            .key(self.title.as_ref())
+            .position(Position::new_absolute().top(0.).left(0.))
+            .width(Size::percent(100.))
+            .height(Size::percent(100.))
+            .child(FloatingPanel {
+                header: None,
+                body: icon
+                    .into_iter()
+                    .chain([heading, body])
+                    .chain(self.extra.iter().cloned())
+                    .collect(),
+                footer: Some(actions.into_element()),
+                max_width: if compact { f32::INFINITY } else { 440. },
+                role: AccessibilityRole::AlertDialog,
+                presentation: self.presentation,
+                on_dismiss: self.cancel.as_ref().map(|(_, action)| action.clone()),
+            })
     }
 }
 

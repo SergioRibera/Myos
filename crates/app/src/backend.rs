@@ -8,8 +8,8 @@ use myos_api::CycleLevel;
 use myos_api::Secret;
 use myos_api::account::{AccountExport, AccountInfo, DeletionScheduled};
 use myos_api::auth::{
-    CodeSignIn, EmailStart, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail, LinkIdToken,
-    NonceResponse, SessionInfo, SignedIn, TokenPair,
+    CodeSignIn, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, IdentityInfo, LinkEmail,
+    LinkIdToken, NonceResponse, SessionInfo, SignedIn, TokenPair,
 };
 use myos_api::deliveries::{CreateDelivery, DeliveryInfo};
 use myos_api::links::{
@@ -121,8 +121,8 @@ backend! {
     fn sign_in_id_token(request: &IdTokenSignIn) -> SignedIn;
     /// Sign in with a browser flow's code.
     fn sign_in_code(request: &CodeSignIn) -> SignedIn;
-    /// Mail a one-time code.
-    fn email_start(request: &EmailStart) -> ();
+    /// Mail a one-time code; the attempt it belongs to comes back.
+    fn email_start_attempt(request: &EmailStart) -> EmailStarted;
     /// Sign in with a mailed code.
     fn email_verify(request: &EmailVerify) -> SignedIn;
     /// Rotate the refresh token.

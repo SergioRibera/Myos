@@ -30,6 +30,7 @@ error-database-unavailable = No se pueden abrir tus datos en este dispositivo.
 database-locked-body = Ahora no se puede leer la clave que protege tus datos. Desbloquea el dispositivo o el llavero y vuelve a intentarlo. No se borró nada.
 database-locked-still = Sigue bloqueado. Desbloquea el dispositivo o el llavero y vuelve a intentarlo en un momento. No se borró nada.
 error-account-mismatch = Este dispositivo tiene datos de otra cuenta.
+error-unsynced-changes = Cambios que aún no están en el servidor: { $pending } por enviar, { $failed } rechazados. Si borras ahora, se pierden.
 error-already-imported = Ese archivo ya se importó.
 error-import-unreadable = Ese archivo no se puede leer como una exportación CSV.
 error-import-unknown-format = Ese archivo no tiene columna de fecha ni de ejercicio: expórtalo desde Strong o Hevy, o nombra las columnas de tu planilla.

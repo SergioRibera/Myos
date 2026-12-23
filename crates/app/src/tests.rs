@@ -126,12 +126,22 @@ fn a_wrong_mailed_code_keeps_the_code_screen() {
     harness
         .app
         .start_email_sign_in("ana@example.com".into(), &action);
-    assert_eq!(harness.app.auth_state().get(), AuthState::CodeSent);
+    assert_eq!(
+        harness.app.auth_state().get(),
+        AuthState::CodeSent {
+            email: "ana@example.com".into()
+        }
+    );
     harness
         .app
         .verify_email_code("ana@example.com".into(), "000000".into(), &action);
     assert!(matches!(action.get(), Action::Failed(error) if error.id == ErrorId::InvalidCode));
-    assert_eq!(harness.app.auth_state().get(), AuthState::CodeSent);
+    assert_eq!(
+        harness.app.auth_state().get(),
+        AuthState::CodeSent {
+            email: "ana@example.com".into()
+        }
+    );
     harness
         .app
         .verify_email_code("ana@example.com".into(), "123456".into(), &action);
@@ -221,7 +231,7 @@ fn another_accounts_data_is_erased_only_when_the_user_says_so() {
     let today = first.app.core.clock().today();
     first.app.body().record(&weigh_in(70_000, today)).unwrap();
     let action = Observable::new(Action::Idle);
-    first.app.sign_out(false, false, &action);
+    first.app.sign_out(false, crate::LocalData::Keep, &action);
     assert_eq!(action.get(), Action::Done);
     assert!(
         first.app.body().weight().data().is_some(),
@@ -1620,7 +1630,9 @@ fn server_reads_go_offline_with_the_last_answer() {
     ));
     let signed_out = parts.start();
     let action = Observable::new(Action::Idle);
-    signed_out.app.sign_out(false, true, &action);
+    signed_out
+        .app
+        .sign_out(false, crate::LocalData::Erase, &action);
     let fresh = Observable::new(Remote::<Vec<myos_api::links::LinkInfo>>::Idle);
     signed_out.app.consent().load_links(&fresh);
     assert_eq!(fresh.get(), Remote::SignInRequired);
@@ -2754,7 +2766,7 @@ fn push_registers_on_sign_in_and_follows_switches_language_and_endpoint() {
     );
     // Signing out forgets what was sent; the server drops the target.
     let action = Observable::new(Action::Idle);
-    harness.app.sign_out(false, false, &action);
+    harness.app.sign_out(false, crate::LocalData::Keep, &action);
     assert_eq!(action.get(), Action::Done);
     assert_eq!(harness.app.push().state().get(), PushState::SignedOut);
     assert_eq!(
@@ -2871,4 +2883,91 @@ fn weekly_notices_and_the_summary_follow_the_weeks_first_day() {
 
 fn day_number(day: jiff::civil::Date) -> i32 {
     (day - jiff::civil::date(1970, 1, 1)).get_days()
+}
+
+#[test]
+fn erasing_on_sign_out_waits_for_unsynced_changes_and_takes_notifications_along() {
+    let parts = Parts::new();
+    let harness = signed_in(&parts);
+    let today = harness.app.core.clock().today();
+    harness.app.body().record(&weigh_in(70_000, today)).unwrap();
+    harness
+        .notifier
+        .scheduled
+        .lock()
+        .unwrap()
+        .push(crate::platform::Notification {
+            id: "reminder:cycle".into(),
+            topic: crate::platform::Topic::WeeklySummary,
+            at: harness.app.core.clock().now(),
+        });
+    assert_eq!(harness.app.local_changes().unwrap().pending, 1);
+
+    // Offline: the last round cannot send the weigh-in, so nothing is
+    // erased and the user is told what would be lost.
+    harness.server.lock().unwrap().sync_script = vec![SyncScript::Offline];
+    let action = Observable::new(Action::Idle);
+    harness
+        .app
+        .sign_out(false, crate::LocalData::EraseIfSynced, &action);
+    assert!(matches!(
+        action.get(),
+        Action::Failed(error) if error.id == ErrorId::UnsyncedChanges
+            && error.params.contains(&("pending", crate::Param::Count(1)))
+    ));
+    assert!(matches!(
+        harness.app.auth_state().get(),
+        AuthState::SignedIn(_)
+    ));
+    assert!(harness.app.body().weight().data().is_some(), "kept");
+
+    // Online: the last round sends it and the erase goes ahead.
+    harness
+        .app
+        .sign_out(false, crate::LocalData::EraseIfSynced, &action);
+    assert_eq!(action.get(), Action::Done);
+    assert_eq!(harness.server.lock().unwrap().rows.len(), 1, "pushed first");
+    assert!(harness.app.body().weight().data().is_none(), "erased");
+    assert!(
+        harness.notifier.scheduled.lock().unwrap().is_empty(),
+        "no reminder about erased data keeps firing"
+    );
+    assert_eq!(harness.app.core.mirrors.len(), 0);
+}
+
+#[test]
+fn the_code_screen_remembers_the_address_and_can_be_left() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let action = Observable::new(Action::Idle);
+    harness
+        .app
+        .start_email_sign_in(" ana@example.com ".into(), &action);
+    assert_eq!(
+        harness.app.auth_state().get(),
+        AuthState::CodeSent {
+            email: "ana@example.com".into()
+        }
+    );
+    harness.app.cancel_email_sign_in();
+    assert_eq!(harness.app.auth_state().get(), AuthState::SignedOut);
+}
+
+#[test]
+fn a_mailed_code_goes_back_with_the_attempt_it_belongs_to() {
+    let parts = Parts::new();
+    let harness = parts.start();
+    let action = Observable::new(Action::Idle);
+    // Without asking for a code first there is no attempt: refused.
+    harness
+        .app
+        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+    assert!(matches!(action.get(), Action::Failed(error) if error.id == ErrorId::InvalidCode));
+    harness
+        .app
+        .start_email_sign_in("Ana@Example.com".into(), &action);
+    harness
+        .app
+        .verify_email_code("ana@example.com".into(), "123456".into(), &action);
+    assert_eq!(action.get(), Action::Done);
 }

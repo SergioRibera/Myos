@@ -489,8 +489,15 @@ sign-in-send-code = Send me a code
 sign-in-code = Code
 sign-in-code-hint = The digits we sent you
 sign-in-verify = Sign in
-sign-in-mismatch = This device holds another account's data. Erase it to continue with this account.
+sign-in-mismatch = This device holds another account's data. Sign this account out to keep it, export a copy, or erase it to continue.
 sign-in-erase-continue = Erase and continue
+sign-in-keep-data = Sign out and keep the data
+sign-in-export-first = Export a copy first
+sign-in-erase-title = Erase the other account's data?
+sign-in-erase-body = Everything on this device from the other account is deleted. What it never synced can't be recovered.
+sign-in-code-sent-to = We sent a code to { $email }.
+sign-in-resend = Send the code again
+sign-in-other-email = Use another email
 
 ## Links
 

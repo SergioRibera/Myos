@@ -104,7 +104,7 @@ impl MessageId for AuthState {
         match self {
             Self::SignedOut => "auth-signed-out",
             Self::SigningIn(step) => step.message_id(),
-            Self::CodeSent => "auth-code-sent",
+            Self::CodeSent { .. } => "auth-code-sent",
             Self::SignedIn(_) => "auth-signed-in",
             Self::AccountMismatch { .. } => "auth-account-mismatch",
             Self::SignInRequired { .. } => "auth-sign-in-required",
@@ -294,6 +294,7 @@ mod tests {
             E::UpdateRequired,
             E::DatabaseUnavailable,
             E::AccountMismatch,
+            E::UnsyncedChanges,
             E::AlreadyImported,
             E::ImportUnreadable,
             E::ImportUnknownFormat,
@@ -316,7 +317,9 @@ mod tests {
         let user = uuid::Uuid::nil();
         let auth = [
             AuthState::SignedOut,
-            AuthState::CodeSent,
+            AuthState::CodeSent {
+                email: "ana@example.com".into(),
+            },
             AuthState::SignedIn(myos_app::AccountView {
                 user_id: user,
                 created: false,

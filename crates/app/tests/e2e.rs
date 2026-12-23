@@ -556,7 +556,7 @@ fn a_client_signs_in_syncs_and_shares_and_the_professional_reads_and_sends() {
     assert_eq!(data.weight.map(|points| points.len()), Some(1));
 
     let action = Observable::new(Action::Idle);
-    client.sign_out(false, true, &action);
+    client.sign_out(false, myos_app::LocalData::Erase, &action);
     assert_eq!(action.get(), Action::Done);
     assert_eq!(client.auth_state().get(), AuthState::SignedOut);
     drop(server.runtime);

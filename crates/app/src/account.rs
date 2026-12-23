@@ -111,9 +111,12 @@ impl<B: Backend> Account<B> {
             email: Secret(email.trim().to_owned()),
             locale: Some(self.core.language()),
         };
-        self.core
+        let started = self
+            .core
             .session
-            .call_public("mail code", |api| api.email_start(&request))
+            .call_public("mail code", |api| api.email_start_attempt(&request))?;
+        self.core.session.remember_attempt(email, started.attempt);
+        Ok(())
     }
 
     /// Add `email` with the mailed code.
@@ -121,7 +124,7 @@ impl<B: Backend> Account<B> {
         let request = LinkEmail {
             email: Secret(email.trim().to_owned()),
             code: Secret(code.trim().to_owned()),
-            attempt: None,
+            attempt: self.core.session.attempt_for(email),
         };
         self.core
             .session

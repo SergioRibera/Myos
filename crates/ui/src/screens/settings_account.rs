@@ -73,6 +73,9 @@ impl Component for AccountSection {
         let mut confirm = use_state(|| None::<bool>);
         let mut erase_too = use_state(|| false);
         let mut confirm_erase = use_state(|| false);
+        // Whether the sign-out waiting on unsynced changes was for every
+        // device.
+        let mut leaving_everywhere = use_state(|| false);
         let state = auth.read().clone();
         let mut children: Vec<Element> = Vec::new();
         match &state {
@@ -93,6 +96,11 @@ impl Component for AccountSection {
                     | SyncPhase::SignInRequired => ui::Signal::Excess,
                 };
                 let sync_core = core.clone();
+                let failed_row = (status.failed_changes > 0).then(|| {
+                    ui::ListRow::new(common::t("settings-sync-failed"))
+                        .subtitle(common::t("settings-sync-failed-detail"))
+                        .value(crate::format::integer(i64::from(status.failed_changes)))
+                });
                 children.extend(group(
                     "settings-sync",
                     vec![
@@ -107,7 +115,10 @@ impl Component for AccountSection {
                                 crate::format::integer(i64::from(status.pending_changes))
                             },
                         ),
-                    ],
+                    ]
+                    .into_iter()
+                    .chain(failed_row)
+                    .collect(),
                 ));
                 match status.phase {
                     SyncPhase::UpdateRequired => children.push(
@@ -217,7 +228,49 @@ impl Component for AccountSection {
                 ));
             }
         }
-        if let Some(error) = action_error(&progress.read()) {
+        let unsynced = match &*progress.read() {
+            Action::Failed(error) if error.id == myos_app::ErrorId::UnsyncedChanges => {
+                Some(error.clone())
+            }
+            _ => None,
+        };
+        if let Some(error) = unsynced {
+            let out = core.clone();
+            let erase_action = action.clone();
+            let export_action = action.clone();
+            let cancel_action = action.clone();
+            children.push(
+                ui::Dialog::new(
+                    common::t("settings-unsynced-title"),
+                    crate::messages::error_text(&error),
+                    common::t("settings-unsynced-erase"),
+                )
+                .kind(ui::DialogKind::Destructive)
+                .icon(IconName::Trash)
+                .content(
+                    ui::Button::secondary(common::t("settings-unsynced-export"))
+                        .size(ui::ButtonSize::Medium)
+                        .icon(IconName::Download)
+                        .expanded()
+                        .height(Size::auto())
+                        .on_press(move || {
+                            export_action.set(Action::Idle);
+                            nav.write().push(Route::Settings(Some(Section::Export)));
+                        }),
+                )
+                .on_confirm(move || {
+                    out.sign_out(
+                        leaving_everywhere(),
+                        myos_app::LocalData::Erase,
+                        &erase_action,
+                    );
+                })
+                .cancel(common::t("action-cancel"), move || {
+                    cancel_action.set(Action::Idle);
+                })
+                .into_element(),
+            );
+        } else if let Some(error) = action_error(&progress.read()) {
             children.push(error);
         }
         if let Some(everywhere) = confirm() {
@@ -247,7 +300,18 @@ impl Component for AccountSection {
                 )
                 .on_confirm(move || {
                     confirm.set(None);
-                    out.sign_out(everywhere, erase, &action);
+                    leaving_everywhere.set(everywhere);
+                    // Read at press time: the dialog may keep the closure
+                    // of the render before the switch moved.
+                    out.sign_out(
+                        everywhere,
+                        if erase_too() {
+                            myos_app::LocalData::EraseIfSynced
+                        } else {
+                            myos_app::LocalData::Keep
+                        },
+                        &action,
+                    );
                 })
                 .cancel(common::t("action-cancel"), move || confirm.set(None))
                 .into_element(),
@@ -265,7 +329,7 @@ impl Component for AccountSection {
                 .icon(IconName::Trash)
                 .on_confirm(move || {
                     confirm_erase.set(false);
-                    out.sign_out(false, true, &action);
+                    out.sign_out(false, myos_app::LocalData::Erase, &action);
                 })
                 .cancel(common::t("action-cancel"), move || confirm_erase.set(false))
                 .into_element(),

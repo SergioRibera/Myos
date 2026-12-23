@@ -15,8 +15,8 @@ use jiff::Timestamp;
 use myos_api::Secret;
 use myos_api::account::{AccountInfo, DeletionScheduled};
 use myos_api::auth::{
-    DeviceInfo, EmailStart, EmailVerify, IdTokenSignIn, NonceResponse, Platform as Os, SignedIn,
-    TokenPair,
+    DeviceInfo, EmailStart, EmailStarted, EmailVerify, IdTokenSignIn, NonceResponse,
+    Platform as Os, SignedIn, TokenPair,
 };
 use myos_api::deliveries::DeliveryInfo;
 use myos_api::links::{AcceptLink, ClientEntry, GrantInfo, LinkInfo};
@@ -607,10 +607,16 @@ impl Backend for FakeBackend {
         }
         Ok(state.signed())
     }
-    fn email_start(&mut self, _request: &EmailStart) -> Result<(), ApiError> {
-        Ok(())
+    fn email_start_attempt(&mut self, _request: &EmailStart) -> Result<EmailStarted, ApiError> {
+        Ok(EmailStarted {
+            attempt: Secret("attempt-1".into()),
+            expires_in_s: 600,
+        })
     }
     fn email_verify(&mut self, request: &EmailVerify) -> Result<SignedIn, ApiError> {
+        if request.attempt.as_ref().map(Secret::expose) != Some("attempt-1") {
+            return Err(server_error(401, Some(ErrorCode::InvalidCode)));
+        }
         if request.code.expose() != "123456" {
             return Err(server_error(401, Some(ErrorCode::InvalidCode)));
         }

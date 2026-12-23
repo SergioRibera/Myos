@@ -166,6 +166,25 @@ pub(crate) struct Mirrors {
     stores: Mutex<HashMap<Uuid, Mirror>>,
 }
 
+impl Mirrors {
+    /// Drop every client copy (sign-out, another account, erase).
+    pub(crate) fn clear(&self) {
+        self.stores
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    /// How many client copies are held.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.stores
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+}
+
 /// A client's copy and the grants it was read under: when the grants
 /// change (a category revoked, an earlier `data_from`), the copy is read
 /// again from scratch so nothing outside the live grants stays.
@@ -415,12 +434,7 @@ impl<B: Backend> Pro<B> {
 
     /// Forget the in-memory copies of clients' data (sign-out).
     pub fn forget_clients(&self) {
-        self.core
-            .mirrors
-            .stores
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        self.core.mirrors.clear();
     }
 
     /// Send one of the professional's routines.

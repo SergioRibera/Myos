@@ -42,6 +42,8 @@ struct Server {
     mode: Mode,
     /// Answers wait this long.
     delay: Duration,
+    /// The account a mailed code signs in to (8 when unset).
+    user: Option<u128>,
 }
 
 /// How the server answers.
@@ -85,7 +87,7 @@ fn answer(state: &mut Server, method: &str, path: &str, body: &[u8]) -> (u16, St
                 session_id: uuid::Uuid::from_u128(7),
             },
             account: AccountInfo {
-                user_id: uuid::Uuid::from_u128(8),
+                user_id: uuid::Uuid::from_u128(state.user.unwrap_or(8)),
                 account_key: Bytes(vec![3; 32]),
                 id_epoch: 1,
                 created_at_ms: 0,
@@ -188,7 +190,12 @@ fn answer(state: &mut Server, method: &str, path: &str, body: &[u8]) -> (u16, St
         ("POST", "/v1/account/deletion") => json(serde_json::to_string(&DeletionScheduled {
             due_at_ms: 1_797_588_000_000,
         })),
-        ("DELETE", "/v1/account/deletion") => (204, String::new()),
+        ("POST", "/v1/auth/email/start") => (
+            202,
+            r#"{"attempt":"attempt-1","expires_in_s":600}"#.to_owned(),
+        ),
+        ("POST", "/v1/auth/sign-out" | "/v1/auth/sign-out-all")
+        | ("DELETE", "/v1/account/deletion") => (204, String::new()),
         ("GET", "/v1/account/export") => json(serde_json::to_string(&AccountExport {
             user_id: uuid::Uuid::from_u128(8),
             created_at_ms: 1_790_000_000_000,
@@ -861,4 +868,113 @@ fn a_cycle_request_says_what_each_level_shows_and_shares_the_least_by_default() 
         )],
         "the least detailed level unless the client picks more"
     );
+}
+
+#[test]
+fn erasing_on_sign_out_asks_again_while_changes_are_not_on_the_server() {
+    // The test server takes no sync pushes: the last round leaves the
+    // seeded data unsent.
+    let (harness, _server) = signed_in("settings-sign-out-erase");
+    assert!(harness.core.local_changes().expect("count").pending > 0);
+    let mut test = phone(&harness, settings(Some(Section::Account)));
+    press(&mut test, "Sign out on this device");
+    press(&mut test, "Also delete this device's data");
+    press(&mut test, "Sign out");
+    expect(
+        &test,
+        "Delete changes that aren't synced?",
+        "the loss is confirmed again",
+    );
+    snap(&mut test, "settings-sign-out-unsynced");
+    assert!(
+        matches!(
+            harness.core.auth_state().get(),
+            myos_app::AuthState::SignedIn(_)
+        ),
+        "still signed in"
+    );
+    assert!(harness.core.local_changes().expect("count").pending > 0);
+    press(&mut test, "Cancel");
+    assert!(
+        !shows(&test, "Delete changes that aren't synced?"),
+        "{:?}",
+        texts(&test)
+    );
+    assert!(
+        harness.core.body().weight().data().is_some(),
+        "nothing erased"
+    );
+}
+
+#[test]
+fn another_accounts_data_is_kept_exported_or_erased_after_a_confirmation() {
+    let (harness, server) = signed_in("settings-mismatch");
+    let action = Observable::new(Action::Idle);
+    harness
+        .core
+        .sign_out(false, myos_app::LocalData::Keep, &action);
+    server.lock().expect("lock").user = Some(9);
+    harness
+        .core
+        .verify_email_code("bea@example.com".into(), "123456".into(), &action);
+    assert!(matches!(
+        harness.core.auth_state().get(),
+        myos_app::AuthState::AccountMismatch { .. }
+    ));
+    let mut nav = Nav::default();
+    nav.open(myos_ui::nav::Sheet::SignIn);
+    let mut test = phone(&harness, nav);
+    expect(&test, "Sign out and keep the data", "keeping is offered");
+    expect(&test, "Export a copy first", "exporting is offered");
+    snap(&mut test, "sign-in-mismatch");
+    press(&mut test, "Erase and continue");
+    expect(
+        &test,
+        "Erase the other account's data?",
+        "erasing asks first",
+    );
+    assert!(
+        harness.core.body().weight().data().is_some(),
+        "not erased yet"
+    );
+    press(&mut test, "Cancel");
+    press(&mut test, "Sign out and keep the data");
+    assert_eq!(
+        harness.core.auth_state().get(),
+        myos_app::AuthState::SignedOut
+    );
+    assert!(harness.core.body().weight().data().is_some(), "kept");
+}
+
+#[test]
+fn the_code_screen_offers_another_address_and_a_new_code() {
+    let (base, server) = serve();
+    let harness = start_with_server("sign-in-code", Seed::Trained, Theme::Dark, &base);
+    let action = Observable::new(Action::Idle);
+    harness
+        .core
+        .start_email_sign_in("ana@example.com".into(), &action);
+    let mut nav = Nav::default();
+    nav.open(myos_ui::nav::Sheet::SignIn);
+    let mut test = phone(&harness, nav);
+    expect(
+        &test,
+        "We sent a code to ana@example.com.",
+        "where the code went",
+    );
+    snap(&mut test, "sign-in-code-sent");
+    press(&mut test, "Send the code again");
+    assert_eq!(
+        server
+            .lock()
+            .expect("lock")
+            .calls
+            .iter()
+            .filter(|(_, path)| path == "/v1/auth/email/start")
+            .count(),
+        2,
+        "mailed again"
+    );
+    press(&mut test, "Use another email");
+    expect(&test, "Send me a code", "back to the address");
 }

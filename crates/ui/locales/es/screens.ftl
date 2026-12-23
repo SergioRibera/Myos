@@ -489,8 +489,15 @@ sign-in-send-code = Enviarme un código
 sign-in-code = Código
 sign-in-code-hint = Los dígitos que te enviamos
 sign-in-verify = Entrar
-sign-in-mismatch = Este dispositivo tiene datos de otra cuenta. Bórralos para seguir con esta cuenta.
+sign-in-mismatch = Este dispositivo tiene datos de otra cuenta. Cierra la sesión de esta cuenta para conservarlos, exporta una copia o bórralos para continuar.
 sign-in-erase-continue = Borrar y continuar
+sign-in-keep-data = Cerrar sesión y conservar los datos
+sign-in-export-first = Exportar una copia antes
+sign-in-erase-title = ¿Borrar los datos de la otra cuenta?
+sign-in-erase-body = Se borra todo lo de la otra cuenta en este dispositivo. Lo que nunca se sincronizó no se puede recuperar.
+sign-in-code-sent-to = Enviamos un código a { $email }.
+sign-in-resend = Enviar el código de nuevo
+sign-in-other-email = Usar otro correo
 
 ## Enlaces
 

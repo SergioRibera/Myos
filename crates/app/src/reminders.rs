@@ -35,6 +35,14 @@ pub const SUGGESTIONS_HOUR: i8 = 8;
 /// week (A3's "Domingo 20:00" for weeks from Monday).
 pub const SUMMARY_HOUR: i8 = 20;
 
+/// Cancel every notification the app schedules (the data they name is
+/// being erased).
+pub(crate) fn cancel_all(notifier: &dyn crate::platform::Notifier) -> Result<(), AppError> {
+    notifier.cancel_prefixed(PREFIX)?;
+    notifier.cancel_prefixed(WEEKLY)?;
+    Ok(())
+}
+
 /// When the weekly notices go out for weeks starting on `start`: the
 /// suggestions the first morning of the week, the summary the last
 /// evening.

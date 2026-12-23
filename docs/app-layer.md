@@ -149,7 +149,16 @@ App<B: Backend>
   the session or the database (`Store::attached_account`) belongs to
   another account.
 - Sign-out ends this session (or every one) on the server; offline it
-  simply expires. `erase_local` also erases the device's data.
+  simply expires. `LocalData` says what happens to the device's data:
+  `Keep`, `EraseIfSynced` (a last sync round runs on the caller's worker;
+  changes still off the server fail the action with
+  `ErrorId::UnsyncedChanges`, `pending` / `failed` counts, nothing signed
+  out or erased) or `Erase` (confirmed loss). `App::local_changes` counts
+  them for the UI. Erasing also cancels every scheduled notification
+  (`reminder:`, `weekly:`) and drops the professional panel's client
+  copies; signing out or switching accounts drops those copies too.
+- `AuthState::CodeSent { email }` keeps the address the code went to;
+  `cancel_email_sign_in` leaves the code screen.
 
 ## Sync scheduling (`sync`)
 
@@ -160,7 +169,9 @@ the foreground, and after a failure with backoff from 30 s doubling to 30
 minutes. Offline it waits for the network. `SyncPhase`: `NotSignedIn`,
 `Idle`, `Syncing`, `Offline`, `Failing { error, retry_at_ms }`,
 `UpdateRequired` (the server needs a newer app; writes are refused),
-`SignInRequired`. `pending_changes` counts the outbox (capped at 1000).
+`SignInRequired`. `pending_changes` counts the outbox (capped at 1000),
+`failed_changes` the entries the server refused for good or that wait for
+an app update.
 
 ## Services and view models
 

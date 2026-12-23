@@ -4,7 +4,12 @@
 
 /// Literals shaped like ids that are not messages: navigation codes and
 /// thread names.
-const NOT_MESSAGES: [&str; 3] = ["library-muscle", "myos-health-import", "myos-ui-language"];
+const NOT_MESSAGES: [&str; 4] = [
+    "library-muscle",
+    "myos-health-import",
+    "myos-reopen",
+    "myos-ui-language",
+];
 
 /// Every Rust source of the crate.
 fn sources() -> Vec<String> {
