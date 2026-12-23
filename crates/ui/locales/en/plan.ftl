@@ -204,27 +204,6 @@ today-day-heading = Day { $letter } · { $name }
 today-reduced-was = { $target } (was { $sets })
 today-routine-tag = Your routine · { $routine }
 
-## How are you arriving?
-
-check-in-title = How are you today?
-check-in-subtitle = Today's energy and muscle soreness go into your daily log.
-check-in-body = Note today's energy and muscle soreness.
-check-in-answered = Energy { $energy } of 5 · soreness { $soreness } of 5
-check-in-tell = Tell us
-check-in-change = Change
-check-in-energy = Energy
-check-in-energy-1 = Drained
-check-in-energy-2 = Low
-check-in-energy-3 = Normal
-check-in-energy-4 = Good
-check-in-energy-5 = Full
-check-in-soreness = Muscle soreness
-check-in-soreness-1 = None
-check-in-soreness-2 = A little
-check-in-soreness-3 = Some
-check-in-soreness-4 = Quite a lot
-check-in-soreness-5 = A lot
-
 ## Calibration test (P4)
 
 library-calibrate-title = Choose what to test

@@ -7,7 +7,7 @@ use istmo_i18n::t;
 use myos_app::state::Remote;
 use myos_app::{AuthState, Observable};
 use myos_core::code::CodeSet;
-use myos_core::cycle::{CycleSettings, FertileOutlook, Outlook, Toggle};
+use myos_core::cycle::{CycleSettings, Toggle};
 use myos_core::equipment::{Equipment, EquipmentItem, EquipmentProfile, EquipmentProfileId};
 use myos_core::exercise::Modality;
 use myos_core::muscle::Muscle;
@@ -16,10 +16,9 @@ use myos_core::ranges::{OverrideAuthor, RangeNote, RangeSource, VolumeRange};
 use myos_core::units::Length;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, nav_bar, page};
+use super::common;
 use super::settings::{Frame, framed, group, note};
 use crate::context::{use_data, use_nav, use_observable, use_shell};
-use crate::messages::MessageId as _;
 use crate::nav::{Route, Section, Sheet};
 use crate::platform::Haptic;
 
@@ -1458,116 +1457,6 @@ impl Component for CycleSection {
             );
         }
         framed(self.0, Section::Cycle, children)
-    }
-}
-
-/// The cycle screen: where today falls, the next period's window and the
-/// estimated fertile window (always as an estimate); off, what turns it
-/// on.
-#[derive(Clone, PartialEq)]
-pub struct CycleScreen;
-
-impl Component for CycleScreen {
-    fn render(&self) -> impl IntoElement {
-        let mut nav = use_nav();
-        let cycle = use_data(|core| core.wellbeing().cycle());
-        let mut children = vec![nav_bar(common::t("settings-cycle")).into_element()];
-        match &*cycle.read() {
-            myos_app::Screen::Ready(view) => {
-                let today = view.today;
-                let mut card = ui::Card::new().width(Size::fill()).child(
-                    ui::Text::new(common::t(today.state.message_id())).role(ui::TextRole::Title2),
-                );
-                if let Some(day) = today.cycle_day {
-                    card = card.child(
-                        ui::Text::new(t!("settings-cycle-day", day = i64::from(day)))
-                            .role(ui::TextRole::Body)
-                            .tone(ui::Tone::Muted),
-                    );
-                }
-                children.push(card.into_element());
-                match view.outlook {
-                    Outlook::Forecast(forecast) => children.push(
-                        ui::Card::new()
-                            .width(Size::fill())
-                            .child(
-                                ui::Text::new(common::t("settings-cycle-next"))
-                                    .role(ui::TextRole::Tag)
-                                    .tone(ui::Tone::Muted),
-                            )
-                            .child(
-                                ui::Text::new(crate::format::day_span(
-                                    forecast.next_from,
-                                    forecast.next_to,
-                                ))
-                                .role(ui::TextRole::Title2),
-                            )
-                            .child(
-                                ui::Text::new(if forecast.cycles == 0 {
-                                    t!(
-                                        "settings-cycle-forecast-basis-zero",
-                                        days = i64::from(forecast.median_days)
-                                    )
-                                } else {
-                                    t!(
-                                        "settings-cycle-forecast-basis",
-                                        cycles = i64::from(forecast.cycles),
-                                        days = i64::from(forecast.median_days)
-                                    )
-                                })
-                                .role(ui::TextRole::Detail)
-                                .tone(ui::Tone::Muted),
-                            )
-                            .into_element(),
-                    ),
-                    Outlook::None(reason) => children.push(note(common::t(reason.message_id()))),
-                }
-                match view.fertile {
-                    FertileOutlook::Estimate(window) => children.push(
-                        ui::Card::new()
-                            .outlined()
-                            .width(Size::fill())
-                            .child(
-                                ui::Text::new(common::t(crate::messages::FERTILE_LABELS[0]))
-                                    .role(ui::TextRole::Tag)
-                                    .tone(ui::Tone::Muted),
-                            )
-                            .child(
-                                ui::Text::new(crate::format::day_span(window.from, window.to))
-                                    .role(ui::TextRole::BodyStrong),
-                            )
-                            .child(
-                                ui::Text::new(common::t(window.explanation.message_id()))
-                                    .role(ui::TextRole::Detail)
-                                    .tone(ui::Tone::Muted),
-                            )
-                            .into_element(),
-                    ),
-                    FertileOutlook::Unavailable(reason) => {
-                        children.push(note(common::t(reason.message_id())));
-                    }
-                }
-            }
-            myos_app::Screen::Empty(_) => children.push(
-                ui::Card::new()
-                    .width(Size::fill())
-                    .child(
-                        ui::EmptyState::new(
-                            common::t("settings-cycle-off-title"),
-                            common::t("settings-cycle-off-body"),
-                        )
-                        .art(ui::EmptyArt::Icon(IconName::Calendar))
-                        .action(
-                            common::t("settings-cycle"),
-                            Some(IconName::Settings),
-                            move || nav.write().open_settings(Some(Section::Cycle)),
-                        ),
-                    )
-                    .into_element(),
-            ),
-            myos_app::Screen::Failed(error) => children.push(common::failed(error, None)),
-        }
-        page(children)
     }
 }
 

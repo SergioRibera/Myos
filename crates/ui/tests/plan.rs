@@ -220,7 +220,10 @@ fn a_calibration_test_runs_from_hoy() {
 #[test]
 fn hoy_follows_the_plan_and_the_check_in_is_saved() {
     let harness = start("plan-flow-today", Seed::Routines, Theme::Dark);
-    let mut test = support::window(&harness, Nav::default(), support::phone(1.), (390., 844.));
+    // Sheets at rest at once: the check-in sheet is answered right away.
+    let mut calm = support::phone(1.);
+    calm.reduced_motion = true;
+    let mut test = support::window(&harness, Nav::default(), calm, (390., 844.));
     assert!(shows(&test, "Start B · Tirón"), "the own routine leads");
     let plan = harness.core.plan();
     let deload = plan
@@ -230,6 +233,7 @@ fn hoy_follows_the_plan_and_the_check_in_is_saved() {
     assert!(shows(&test, "DELOAD WEEK") && shows(&test, "Tirón · deload version"));
     assert!(shows(&test, "2 × 6–8 (was 4)"));
     press(&mut test, "Tell us");
+    // Energy "Good", then stress "A little" (the first scale offering it).
     press(&mut test, "Good");
     press(&mut test, "A little");
     press(&mut test, "Save");
@@ -241,11 +245,11 @@ fn hoy_follows_the_plan_and_the_check_in_is_saved() {
     assert_eq!(
         (
             check_in.energy.map(myos_core::wellbeing::Score::get),
-            check_in.soreness.map(myos_core::wellbeing::Score::get)
+            check_in.stress.map(myos_core::wellbeing::Score::get)
         ),
         (Some(4), Some(2))
     );
-    assert!(shows(&test, "Energy 4 of 5 · soreness 2 of 5"));
+    assert!(shows(&test, "Energy 4/5 · Stress 2/5"));
 
     plan.add_phase(days(0, 13, PhaseKind::Calibration))
         .expect("calibration");

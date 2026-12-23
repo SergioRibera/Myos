@@ -204,27 +204,6 @@ today-day-heading = Día { $letter } · { $name }
 today-reduced-was = { $target } (antes { $sets })
 today-routine-tag = Tu rutina · { $routine }
 
-## ¿Cómo llegas?
-
-check-in-title = ¿Cómo llegas?
-check-in-subtitle = Tu energía y tu dolor muscular de hoy quedan en tu registro diario.
-check-in-body = Anota tu energía y tu dolor muscular de hoy.
-check-in-answered = Energía { $energy } de 5 · dolor { $soreness } de 5
-check-in-tell = Contar
-check-in-change = Cambiar
-check-in-energy = Energía
-check-in-energy-1 = Agotado
-check-in-energy-2 = Bajo
-check-in-energy-3 = Normal
-check-in-energy-4 = Bien
-check-in-energy-5 = A tope
-check-in-soreness = Dolor muscular
-check-in-soreness-1 = Nada
-check-in-soreness-2 = Poco
-check-in-soreness-3 = Algo
-check-in-soreness-4 = Bastante
-check-in-soreness-5 = Mucho
-
 ## Test de calibración (P4)
 
 library-calibrate-title = Elige qué medir

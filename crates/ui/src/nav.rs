@@ -201,6 +201,8 @@ pub enum Route {
     Settings(Option<Section>),
     /// The cycle: today, the forecast and the logged periods.
     Cycle,
+    /// Earlier check-ins and today's.
+    CheckIns,
 }
 
 impl Route {
@@ -241,6 +243,7 @@ impl Route {
             Self::Settings(None) => "settings".to_owned(),
             Self::Settings(Some(section)) => format!("settings:{}", section.key()),
             Self::Cycle => "cycle".to_owned(),
+            Self::CheckIns => "checkins".to_owned(),
 
             Self::Routines => "routines".to_owned(),
             Self::RoutineEditor(None) => "routine:new".to_owned(),
@@ -289,6 +292,7 @@ impl Route {
             "settings" if rest.is_empty() => Self::Settings(None),
             "settings" => Self::Settings(Some(Section::from_key(rest)?)),
             "cycle" => Self::Cycle,
+            "checkins" => Self::CheckIns,
             "routines" => Self::Routines,
             "routine" if rest == "new" => Self::RoutineEditor(None),
             "routine" => {
@@ -340,8 +344,8 @@ pub enum Sheet {
     Phase(Option<PhaseId>),
     /// P2, DB6: why a taper before an event.
     TaperWhy,
-    /// P5: how the user arrives today (energy, soreness).
-    CheckIn,
+    /// How the user arrives on a day: the check-in of that day.
+    CheckIn(Date),
     /// N1: pick the day to show.
     DietDay(Date),
     /// N2: scan or type a product barcode for the meal being logged.
@@ -363,6 +367,12 @@ pub enum Sheet {
     Code,
     /// Account: add an email address as a way to sign in.
     LinkEmail,
+    /// The cycle log of a day: bleeding, pain, symptoms, a note.
+    CycleDay(Date),
+    /// A period (its first day when saved), a new one when `None`.
+    Period(Option<Date>),
+    /// Contraception, regularity and life stage behind the forecast.
+    CycleContext,
 }
 
 /// The routine to show beside the list once unsaved changes are discarded
@@ -1114,6 +1124,7 @@ mod tests {
         diet.push(Route::NutritionPlan);
         diet.push(Route::NutritionPlanEditor);
         diet.push(Route::Projection);
+        diet.push(Route::CheckIns);
         assert_eq!(Nav::decode(&diet.encode()), diet);
         for section in Section::ALL {
             let mut settings = Nav::default();

@@ -410,7 +410,7 @@ fn plan_in_spanish() {
     let shown = draw(&deload, "today-deload", &Nav::default());
     assert!(shown.iter().any(|text| text == "Tirón · versión descarga"));
     let mut check_in = Nav::default();
-    check_in.open(Sheet::CheckIn);
+    check_in.open(Sheet::CheckIn(support::today()));
     draw(&deload, "check-in-sheet", &check_in);
 
     let professional = start_in(
@@ -606,4 +606,101 @@ fn settings_in_spanish() {
         shown.iter().any(|text| text == "Tengo un código"),
         "the code sheet"
     );
+}
+
+#[test]
+fn wellbeing_in_spanish() {
+    use myos_core::cycle::{CycleSettings, Period, Toggle};
+    use myos_core::profile::{Profile, Sex};
+    use myos_core::wellbeing::{DailyCheckIn, Score};
+    support::interface_language("es");
+    let harness = start_in(
+        "wellbeing-es",
+        Seed::Trained,
+        Theme::Dark,
+        "es",
+        CatalogFile::Current,
+    );
+    let today = support::today();
+    let mut sheet = Nav::default();
+    sheet.open(Sheet::CheckIn(today));
+    let shown = draw(&harness, "check-in-sheet", &sheet);
+    for text in [
+        "¿Cómo llegas?",
+        "Energía",
+        "Cómo dormiste",
+        "Ánimo",
+        "Estrés",
+        "Dolor muscular",
+    ] {
+        assert!(
+            shown.iter().any(|shown| shown == text),
+            "{text} on the check-in"
+        );
+    }
+    harness
+        .core
+        .wellbeing()
+        .save_check_in(&DailyCheckIn {
+            energy: Score::new(2),
+            stress: Score::new(4),
+            ..DailyCheckIn::new(today)
+        })
+        .expect("check-in");
+    let shown = draw(&harness, "today-check-in", &Nav::default());
+    assert!(shown.iter().any(|text| text == "Día más liviano"));
+    let mut history = Nav::default();
+    history.push(Route::CheckIns);
+    draw(&harness, "check-in-history", &history);
+
+    harness
+        .core
+        .settings()
+        .set_profile(&Profile {
+            birth_year: Some(1994),
+            sex: Some(Sex::Female),
+            ..Profile::default()
+        })
+        .expect("profile");
+    let wellbeing = harness.core.wellbeing();
+    wellbeing
+        .set_cycle_settings(&CycleSettings {
+            tracking: Some(Toggle::On),
+            ..CycleSettings::default()
+        })
+        .expect("tracking");
+    for start in [100_i64, 72, 43, 15] {
+        let first = today
+            .checked_sub(jiff::Span::new().days(start))
+            .expect("start");
+        wellbeing
+            .record_period(&Period {
+                end: first.checked_add(jiff::Span::new().days(4)).ok(),
+                ..Period::starting(first)
+            })
+            .expect("period");
+    }
+    let mut cycle = Nav::default();
+    cycle.select(Tab::Me);
+    cycle.push(Route::Cycle);
+    let shown = draw(&harness, "cycle", &cycle);
+    for text in [
+        "VENTANA FÉRTIL ESTIMADA",
+        "Estimación",
+        "Es una estimación, no un método anticonceptivo: no la uses para evitar ni para buscar un embarazo.",
+    ] {
+        assert!(
+            shown.iter().any(|shown| shown == text),
+            "{text} on the cycle"
+        );
+    }
+    let mut day = cycle.clone();
+    day.open(Sheet::CycleDay(today));
+    draw(&harness, "cycle-day", &day);
+    let mut period = cycle.clone();
+    period.open(Sheet::Period(None));
+    draw(&harness, "cycle-period", &period);
+    let mut context = cycle;
+    context.open(Sheet::CycleContext);
+    draw(&harness, "cycle-context", &context);
 }

@@ -555,6 +555,9 @@ impl Component for Today {
                     TodayFocus::Professional(_) | TodayFocus::Normal => suggestion,
                 };
                 let map_card = focus_element.unwrap_or(map_card);
+                // The day's check-in (P5 carries its own in the focus).
+                let check_in = (!first_day && !matches!(focus, TodayFocus::Reduced(_)))
+                    .then(|| super::check_in::CheckInCard(true).into_element());
                 if wide {
                     // DB1: title and the main action on one row, the map on
                     // the left, the week and the suggestion on the right.
@@ -596,6 +599,7 @@ impl Component for Today {
                                             .child(strip),
                                     )
                                     .maybe_child(suggestion)
+                                    .maybe_child(check_in)
                                     .maybe_child(home.last_session.as_ref().map(last_session))
                                     .maybe_child(skip_calibration)
                                     .child(log_past),
@@ -609,6 +613,7 @@ impl Component for Today {
                 children.push(map_card);
                 children.extend(starter_card);
                 children.extend(suggestion);
+                children.extend(check_in);
                 children.push(cta.expanded().into_element());
                 match skip_calibration {
                     Some(skip) => children.push(skip),

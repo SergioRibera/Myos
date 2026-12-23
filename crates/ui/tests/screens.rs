@@ -841,7 +841,7 @@ fn today_follows_the_plan() {
     draw_settled(
         &deload,
         "check-in-sheet",
-        &with_sheet(Tab::Today, Sheet::CheckIn),
+        &with_sheet(Tab::Today, Sheet::CheckIn(support::today())),
     );
     deload
         .core
@@ -1439,4 +1439,200 @@ fn settings_connections_and_data_signed_out() {
         "settings-code-sheet-desktop",
         &settings_sheet(Section::Professionals, Sheet::Code),
     );
+}
+
+fn check_in(energy: u8, sleep_hours: u64) -> myos_core::wellbeing::DailyCheckIn {
+    use myos_core::wellbeing::{DailyCheckIn, Score};
+    DailyCheckIn {
+        energy: Score::new(energy),
+        mood: Score::new(4),
+        stress: Score::new(2),
+        soreness: Score::new(3),
+        sleep_quality: Score::new(3),
+        sleep: Some(std::time::Duration::from_secs(sleep_hours * 3600)),
+        note: Some("Mucho trabajo".to_owned()),
+        ..DailyCheckIn::new(today())
+    }
+}
+
+#[test]
+fn check_in_every_state() {
+    use myos_core::wellbeing::{CheckInSource, DailyCheckIn};
+    let trained = start("check-in", Seed::Trained, Theme::Dark);
+    draw(&trained, "today-check-in-not-yet", &Nav::default());
+    draw_settled(
+        &trained,
+        "check-in-sheet-not-yet",
+        &with_sheet(Tab::Today, Sheet::CheckIn(today())),
+    );
+    draw(
+        &trained,
+        "check-in-history-empty",
+        &at(Tab::Today, &[Route::CheckIns]),
+    );
+    let wellbeing = trained.core.wellbeing();
+    // Imported sleep alone: the night from the health store.
+    wellbeing
+        .save_check_in(&DailyCheckIn {
+            sleep: Some(std::time::Duration::from_secs(6 * 3600 + 1800)),
+            source: CheckInSource::Wearable,
+            ..DailyCheckIn::new(today())
+        })
+        .expect("imported sleep");
+    draw(&trained, "today-check-in-imported", &Nav::default());
+    draw_settled(
+        &trained,
+        "check-in-sheet-imported",
+        &with_sheet(Tab::Today, Sheet::CheckIn(today())),
+    );
+    wellbeing.save_check_in(&check_in(4, 7)).expect("today");
+    for (days_ago, energy, hours) in [(1_i64, 1_u8, 5_u64), (2, 3, 8), (4, 5, 9)] {
+        let day = today()
+            .checked_sub(jiff::Span::new().days(days_ago))
+            .expect("day");
+        wellbeing
+            .save_check_in(&DailyCheckIn {
+                day,
+                ..check_in(energy, hours)
+            })
+            .expect("earlier day");
+    }
+    draw(&trained, "today-check-in-done", &Nav::default());
+    draw_settled(
+        &trained,
+        "check-in-sheet-done",
+        &with_sheet(Tab::Today, Sheet::CheckIn(today())),
+    );
+    draw(
+        &trained,
+        "check-in-history",
+        &at(Tab::Today, &[Route::CheckIns]),
+    );
+    let yesterday = today().yesterday().expect("yesterday");
+    let mut nav = at(Tab::Today, &[Route::CheckIns]);
+    nav.open(Sheet::CheckIn(yesterday));
+    draw_settled(&trained, "check-in-sheet-earlier", &nav);
+    let broken = start("check-in-broken", Seed::Broken, Theme::Dark);
+    draw(
+        &broken,
+        "check-in-history-failed",
+        &at(Tab::Today, &[Route::CheckIns]),
+    );
+    draw_settled(
+        &broken,
+        "check-in-sheet-failed",
+        &with_sheet(Tab::Today, Sheet::CheckIn(today())),
+    );
+}
+
+/// A female profile with cycle tracking on.
+fn tracking(name: &str) -> Harness {
+    use myos_core::cycle::{CycleSettings, Toggle};
+    use myos_core::profile::{Profile, Sex};
+    let harness = start(name, Seed::Trained, Theme::Dark);
+    harness
+        .core
+        .settings()
+        .set_profile(&Profile {
+            birth_year: Some(1994),
+            sex: Some(Sex::Female),
+            ..Profile::default()
+        })
+        .expect("profile");
+    harness
+        .core
+        .wellbeing()
+        .set_cycle_settings(&CycleSettings {
+            tracking: Some(Toggle::On),
+            typical_cycle_days: Some(29),
+            ..CycleSettings::default()
+        })
+        .expect("tracking");
+    harness
+}
+
+fn days_ago(days: i64) -> jiff::civil::Date {
+    today()
+        .checked_sub(jiff::Span::new().days(days))
+        .expect("day")
+}
+
+#[test]
+fn cycle_every_state() {
+    use myos_core::cycle::{Contraception, CycleContext, CycleDayLog, Flow, Period, Symptom};
+    let cycle = |nav_sheet: Option<Sheet>| {
+        let mut nav = at(Tab::Me, &[Route::Cycle]);
+        if let Some(sheet) = nav_sheet {
+            nav.open(sheet);
+        }
+        nav
+    };
+    // First cycle: nothing logged, no usual length.
+    let first = tracking("cycle-first");
+    draw(&first, "cycle-first", &cycle(None));
+    draw_settled(
+        &first,
+        "cycle-period-new",
+        &cycle(Some(Sheet::Period(None))),
+    );
+    draw_settled(
+        &first,
+        "cycle-day-sheet-empty",
+        &cycle(Some(Sheet::CycleDay(today()))),
+    );
+
+    // One period: a forecast with low confidence, ongoing today.
+    let low = tracking("cycle-low");
+    let wellbeing = low.core.wellbeing();
+    wellbeing
+        .record_period(&Period::starting(days_ago(2)))
+        .expect("period");
+    let mut log = CycleDayLog::new(today());
+    log.flow = Some(Flow::Medium);
+    log.pain = myos_core::wellbeing::Score::new(3);
+    log.symptoms = vec![Symptom::Cramps, Symptom::Fatigue];
+    wellbeing.log_day(&log).expect("day log");
+    draw(&low, "cycle-low-confidence", &cycle(None));
+    draw_settled(
+        &low,
+        "cycle-day-sheet",
+        &cycle(Some(Sheet::CycleDay(today()))),
+    );
+    draw_settled(
+        &low,
+        "cycle-period-saved",
+        &cycle(Some(Sheet::Period(Some(days_ago(2))))),
+    );
+    draw_settled(
+        &low,
+        "cycle-context-sheet",
+        &cycle(Some(Sheet::CycleContext)),
+    );
+
+    // Four cycles: the forecast and the estimated fertile window.
+    let forecast = tracking("cycle-forecast");
+    let wellbeing = forecast.core.wellbeing();
+    for start in [100, 72, 43, 15] {
+        wellbeing
+            .record_period(&Period {
+                end: Some(days_ago(start - 4)),
+                ..Period::starting(days_ago(start))
+            })
+            .expect("period");
+    }
+    draw(&forecast, "cycle-forecast", &cycle(None));
+
+    // Hormonal contraception: no forecast and no fertile window.
+    wellbeing
+        .set_cycle_context(&CycleContext {
+            from: today(),
+            contraception: Some(Contraception::CombinedPill),
+            regularity: None,
+            life_stage: None,
+        })
+        .expect("context");
+    draw(&forecast, "cycle-no-forecast", &cycle(None));
+
+    let broken = start("cycle-broken", Seed::Broken, Theme::Dark);
+    draw(&broken, "cycle-failed", &cycle(None));
 }

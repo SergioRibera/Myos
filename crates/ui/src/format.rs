@@ -115,6 +115,17 @@ pub fn relative_day(day: Date, today: Date) -> String {
     }
 }
 
+/// [`relative_day`] starting with a capital, for a row's title
+/// (`Yesterday`, `Ayer`).
+#[must_use]
+pub fn relative_day_title(day: Date, today: Date) -> String {
+    let text = relative_day(day, today);
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 /// A span of days (`11 – 17 nov`).
 #[must_use]
 pub fn day_span(first: Date, last: Date) -> String {

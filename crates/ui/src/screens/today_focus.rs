@@ -8,14 +8,12 @@ use freya::prelude::*;
 use istmo_i18n::t;
 use myos_app::plan::{CalibrationWeek, DayItem, DayPlan, ReducedWeek};
 use myos_core::plan::{CalibrationProtocol, PhaseKind};
-use myos_core::wellbeing::{CheckInSource, DailyCheckIn, Score};
 use myos_uikit::{self as ui, IconName};
 
 use super::common;
 use super::plan::volume_percent;
-use crate::context::{use_data, use_nav, use_shell};
-use crate::nav::{LibraryPurpose, Route, Sheet};
-use crate::platform::Haptic;
+use crate::context::use_nav;
+use crate::nav::{LibraryPurpose, Route};
 
 /// `4 × 6–8`, `2 × 8 (antes 3)`.
 #[must_use]
@@ -390,7 +388,7 @@ pub fn reduced(week: &ReducedWeek) -> Vec<Element> {
                 .into_element(),
         );
     }
-    children.push(CheckInCard.into_element());
+    children.push(super::check_in::CheckInCard(true).into_element());
     children
 }
 
@@ -420,69 +418,6 @@ pub fn day_title(day: &DayPlan) -> String {
     } else {
         day.name.clone()
     }
-}
-
-/// "¿Cómo llegas?": the day's check-in.
-#[derive(Clone, PartialEq)]
-struct CheckInCard;
-
-impl Component for CheckInCard {
-    fn render(&self) -> impl IntoElement {
-        check_in_card()
-    }
-}
-
-fn check_in_card() -> Element {
-    let mut nav = use_nav();
-    let check_in = use_data(|core| {
-        let today = core.today();
-        core.wellbeing()
-            .check_in(today)
-            .data()
-            .and_then(|view| view.check_in.clone())
-    });
-    let answered = check_in.read().clone().map(|check_in| {
-        t!(
-            "check-in-answered",
-            energy = check_in.energy.map_or(0, |score| i64::from(score.get())),
-            soreness = check_in.soreness.map_or(0, |score| i64::from(score.get()))
-        )
-    });
-    ui::Card::new()
-        .outlined()
-        .width(Size::fill())
-        .child(
-            rect()
-                .width(Size::fill())
-                .horizontal()
-                .content(Content::flex())
-                .cross_align(Alignment::Center)
-                .spacing(ui::Space::MD)
-                .child(
-                    rect()
-                        .width(Size::flex(1.))
-                        .spacing(ui::Space::XS)
-                        .child(
-                            ui::Text::new(common::t("check-in-title"))
-                                .role(ui::TextRole::BodyStrong),
-                        )
-                        .child(
-                            ui::Text::new(answered.unwrap_or_else(|| common::t("check-in-body")))
-                                .role(ui::TextRole::Detail)
-                                .tone(ui::Tone::Muted),
-                        ),
-                )
-                .child(
-                    ui::Button::secondary(common::t(if check_in.read().is_some() {
-                        "check-in-change"
-                    } else {
-                        "check-in-tell"
-                    }))
-                    .size(ui::ButtonSize::Small)
-                    .on_press(move || nav.write().open(Sheet::CheckIn)),
-                ),
-        )
-        .into_element()
 }
 
 /// P6: the professional's routine day up front.
@@ -527,126 +462,6 @@ pub fn professional(day: &DayPlan) -> Vec<Element> {
             .children(day_rows(day, true))
             .into_element(),
     ]
-}
-
-/// "¿Cómo llegas?": energy and soreness on the 1–5 scale, saved as the
-/// day's check-in.
-#[derive(Clone, PartialEq)]
-pub struct CheckInSheet;
-
-impl Component for CheckInSheet {
-    fn render(&self) -> impl IntoElement {
-        let shell = use_shell();
-        let mut nav = use_nav();
-        let stored = use_data(|core| {
-            let today = core.today();
-            core.wellbeing()
-                .check_in(today)
-                .data()
-                .and_then(|view| view.check_in.clone())
-        });
-        let first = stored.read().clone();
-        let mut energy = use_state(move || {
-            first
-                .as_ref()
-                .and_then(|check_in| check_in.energy)
-                .map(|score| usize::from(score.get() - 1))
-        });
-        let first = stored.read().clone();
-        let mut soreness = use_state(move || {
-            first
-                .as_ref()
-                .and_then(|check_in| check_in.soreness)
-                .map(|score| usize::from(score.get() - 1))
-        });
-        let scale = |ids: [&str; 5]| -> Vec<std::borrow::Cow<'static, str>> {
-            ids.iter().map(|id| common::t(id).into()).collect()
-        };
-        let save = move || {
-            let today = shell.core().today();
-            let score = |index: Option<usize>| {
-                index
-                    .and_then(|index| u8::try_from(index + 1).ok())
-                    .and_then(Score::new)
-            };
-            let mut check_in = stored.read().clone().unwrap_or(DailyCheckIn {
-                day: today,
-                energy: None,
-                mood: None,
-                stress: None,
-                soreness: None,
-                sleep_quality: None,
-                sleep: None,
-                source: CheckInSource::Manual,
-                note: None,
-            });
-            check_in.energy = score(energy());
-            check_in.soreness = score(soreness());
-            match shell.core().wellbeing().save_check_in(&check_in) {
-                Ok(()) => {
-                    shell.haptic(Haptic::Success);
-                    nav.write().close();
-                }
-                Err(err) => {
-                    log::warn!("cannot save the check-in: {err}");
-                    shell.haptic(Haptic::Warning);
-                    common::toast(crate::messages::error_text(&err.user_error()));
-                }
-            }
-        };
-        ui::Sheet::new()
-            .title(common::t("check-in-title"))
-            .subtitle(common::t("check-in-subtitle"))
-            .on_dismiss(move || nav.write().close())
-            .child(
-                rect()
-                    .width(Size::fill())
-                    .spacing(ui::Space::LG)
-                    .child(
-                        ui::Text::new(common::t("check-in-energy")).role(ui::TextRole::BodyStrong),
-                    )
-                    .child(
-                        ui::ScaleSelector::new(
-                            common::t("check-in-energy"),
-                            scale([
-                                "check-in-energy-1",
-                                "check-in-energy-2",
-                                "check-in-energy-3",
-                                "check-in-energy-4",
-                                "check-in-energy-5",
-                            ]),
-                        )
-                        .selected(energy())
-                        .on_select(move |index: usize| energy.set(Some(index))),
-                    )
-                    .child(
-                        ui::Text::new(common::t("check-in-soreness"))
-                            .role(ui::TextRole::BodyStrong),
-                    )
-                    .child(
-                        ui::ScaleSelector::new(
-                            common::t("check-in-soreness"),
-                            scale([
-                                "check-in-soreness-1",
-                                "check-in-soreness-2",
-                                "check-in-soreness-3",
-                                "check-in-soreness-4",
-                                "check-in-soreness-5",
-                            ]),
-                        )
-                        .selected(soreness())
-                        .on_select(move |index: usize| soreness.set(Some(index))),
-                    ),
-            )
-            .footer(
-                ui::Button::primary(common::t("action-save"))
-                    .size(ui::ButtonSize::Large)
-                    .enabled(energy().is_some() || soreness().is_some())
-                    .expanded()
-                    .on_press(save),
-            )
-            .into_element()
-    }
 }
 
 /// P3 as a component (its hooks stay in their own scope).

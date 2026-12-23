@@ -1,7 +1,9 @@
 //! Every screen and sheet, and which one a route shows.
 
 pub mod calibration;
+pub mod check_in;
 pub mod common;
+pub mod cycle;
 pub mod diet;
 mod diet_desk;
 pub mod exercise;
@@ -87,7 +89,8 @@ pub fn route(route: &Route) -> Element {
         Route::NutritionPlanEditor => nutrition_plan::PlanEditor.into_element(),
         Route::Projection => projection::ProjectionScreen.into_element(),
         Route::Settings(section) => settings::SettingsScreen(*section).into_element(),
-        Route::Cycle => settings_training::CycleScreen.into_element(),
+        Route::Cycle => cycle::CycleScreen.into_element(),
+        Route::CheckIns => check_in::CheckInsScreen.into_element(),
         Route::Calibration(id) => rect()
             .width(Size::fill())
             .height(Size::fill())
@@ -114,7 +117,13 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::PlanActions => plan::PlanActions.into_element(),
         Sheet::Phase(id) => plan::PhaseSheet(*id).into_element(),
         Sheet::TaperWhy => plan::TaperWhy.into_element(),
-        Sheet::CheckIn => today_focus::CheckInSheet.into_element(),
+        // Keyed: another day starts from its own answers.
+        Sheet::CheckIn(day) => rect()
+            .width(Size::fill())
+            .height(Size::fill())
+            .key(day.to_string())
+            .child(check_in::CheckInSheet(*day))
+            .into_element(),
         Sheet::DietDay(day) => diet::DayPicker(*day).into_element(),
         Sheet::Barcode => meal::BarcodeSheet.into_element(),
         Sheet::CustomFood(barcode) => meal::CustomFoodSheet(barcode.clone()).into_element(),
@@ -125,5 +134,19 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::NewEquipment => settings_training::NewEquipmentSheet.into_element(),
         Sheet::Code => professionals::CodeSheet.into_element(),
         Sheet::LinkEmail => settings_account::LinkEmailSheet.into_element(),
+        // Keyed: another day or period starts from its own record.
+        Sheet::CycleDay(day) => rect()
+            .width(Size::fill())
+            .height(Size::fill())
+            .key(day.to_string())
+            .child(cycle::CycleDaySheet(*day))
+            .into_element(),
+        Sheet::Period(start) => rect()
+            .width(Size::fill())
+            .height(Size::fill())
+            .key(start.map_or_else(String::new, |day| day.to_string()))
+            .child(cycle::PeriodSheet(*start))
+            .into_element(),
+        Sheet::CycleContext => cycle::CycleContextSheet.into_element(),
     }
 }
