@@ -140,16 +140,18 @@ impl<B: Backend> Orgs<B> {
         });
     }
 
-    /// Fetch DP5's dashboard of `org` (one site when given) into `slot`.
+    /// Fetch DP5's dashboard of `org` (one site when given) over the last
+    /// `days` (one of `myos_api::orgs::DASHBOARD_RANGES`) into `slot`.
     pub fn load_dashboard(
         &self,
         org: Uuid,
         site: Option<Uuid>,
+        days: u32,
         slot: &Observable<Remote<myos_api::orgs::OrgDashboard>>,
     ) {
         self.core.fetch(slot, move |core| {
             core.session
-                .call("read dashboard", |api| api.org_dashboard(org, site))
+                .call("read dashboard", |api| api.org_dashboard(org, site, days))
         });
     }
 

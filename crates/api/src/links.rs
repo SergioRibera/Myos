@@ -58,6 +58,10 @@ pub struct LinkPreview {
     pub cycle_level: Option<CycleLevel>,
     /// Invitation expiry.
     pub expires_at_ms: i64,
+    /// The name the professional gave the client when inviting by mail,
+    /// offered as the client's name on the link (the client may change it).
+    #[serde(default)]
+    pub suggested_name: Option<String>,
 }
 
 impl LinkPreview {
@@ -384,6 +388,151 @@ pub struct ClientEntry {
     pub resolved: Vec<crate::summary::AlertKind>,
 }
 
+/// The short code of a client invitation.
+///
+/// Eight characters of Crockford's base 32 (no I, L, O or U), shown as
+/// `K7QM-2XPA`. A client types it in
+/// place of opening the link; [`InviteCode::parse`] reads what was typed
+/// (case, blanks and dashes do not matter, O reads as 0, I and L as 1), so
+/// the server and the app agree on one form.
+#[derive(Clone, PartialEq, Eq)]
+pub struct InviteCode(String);
+
+/// Characters of an invitation code.
+pub const INVITE_CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/// Characters in an invitation code.
+pub const INVITE_CODE_LEN: usize = 8;
+
+impl InviteCode {
+    /// The code from eight random values (each taken modulo 32).
+    #[must_use]
+    pub fn from_random(bytes: [u8; INVITE_CODE_LEN]) -> Self {
+        Self(
+            bytes
+                .iter()
+                .map(|byte| char::from(INVITE_CODE_ALPHABET[usize::from(byte % 32)]))
+                .collect(),
+        )
+    }
+
+    /// What a client typed, as a code; `None` when it cannot be one.
+    #[must_use]
+    pub fn parse(typed: &str) -> Option<Self> {
+        let mut code = String::with_capacity(INVITE_CODE_LEN);
+        for c in typed.chars() {
+            let c = match c.to_ascii_uppercase() {
+                '-' | ' ' | '\u{2010}'..='\u{2015}' => continue,
+                'O' => '0',
+                'I' | 'L' => '1',
+                other => other,
+            };
+            let known = u8::try_from(c).is_ok_and(|byte| INVITE_CODE_ALPHABET.contains(&byte));
+            if !known {
+                return None;
+            }
+            code.push(c);
+        }
+        (code.len() == INVITE_CODE_LEN).then_some(Self(code))
+    }
+
+    /// The normalised code (what the server hashes).
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// As shown to people: two groups of four.
+    #[must_use]
+    pub fn display(&self) -> String {
+        let (head, tail) = self.0.split_at(INVITE_CODE_LEN / 2);
+        format!("{head}-{tail}")
+    }
+}
+
+// Manual: a code is a secret and never printed.
+impl std::fmt::Debug for InviteCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("InviteCode(..)")
+    }
+}
+
+/// Most recipients of one `POST /v1/pro/client-invites/email`.
+pub const EMAIL_INVITES_MAX: usize = 50;
+/// Longest e-mail address.
+pub const EMAIL_MAX: usize = 254;
+
+/// One person invited by mail (a row of an imported CSV).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmailRecipient {
+    /// How the professional names them; offered to the client as their
+    /// name on the link.
+    pub name: Option<String>,
+    /// Address the invitation goes to; never stored or logged by the
+    /// server.
+    pub email: crate::common::Secret,
+}
+
+// Manual: the address is personal data and never printed.
+impl std::fmt::Debug for EmailRecipient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EmailRecipient").finish_non_exhaustive()
+    }
+}
+
+/// `POST /v1/pro/client-invites/email`: one single-use invitation per
+/// recipient, mailed with its link and code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmailInvites {
+    /// What every invitation asks for.
+    pub invite: CreateClientInvite,
+    /// Language of the mail (BCP 47 tag).
+    pub language: Option<String>,
+    /// Who to invite.
+    pub recipients: Vec<EmailRecipient>,
+}
+
+impl EmailInvites {
+    /// Check the limits (the addresses are checked by the server one by
+    /// one: a bad one is reported, the others still go).
+    pub fn validate(&self) -> Result<(), ErrorCode> {
+        self.invite.validate()?;
+        check(
+            !self.recipients.is_empty()
+                && self.recipients.len() <= EMAIL_INVITES_MAX
+                && self
+                    .language
+                    .as_deref()
+                    .is_none_or(|tag| !tag.is_empty() && tag.len() <= 35)
+                && self.recipients.iter().all(|recipient| {
+                    recipient.email.expose().len() <= EMAIL_MAX
+                        && recipient
+                            .name
+                            .as_deref()
+                            .is_none_or(|name| crate::common::valid_text(name, CLIENT_NAME_MAX))
+                }),
+        )
+    }
+}
+
+/// Why one recipient got no mail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmailInviteFailure {
+    /// The address is not one.
+    InvalidAddress,
+    /// The mail server refused it or did not answer.
+    NotSent,
+    /// The daily number of mailed invitations is used up.
+    DailyLimit,
+}
+
+/// What happened to each recipient, in the order sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmailInvitesSent {
+    /// Per recipient: the invitation made and mailed, or why not.
+    pub results: Vec<Result<Uuid, EmailInviteFailure>>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,6 +582,7 @@ mod offer_tests {
             categories,
             cycle_level,
             expires_at_ms: 0,
+            suggested_name: None,
         }
     }
 
@@ -460,5 +610,28 @@ mod offer_tests {
         let full = preview(vec![GrantCategory::Cycle], Some(CycleLevel::Full));
         assert!(full.offers(&grant(GrantCategory::Cycle, Some(CycleLevel::Limited))));
         assert!(full.offers(&grant(GrantCategory::Cycle, Some(CycleLevel::Full))));
+    }
+
+    #[test]
+    fn invitation_codes_read_what_people_type() {
+        let code = InviteCode::from_random([0, 31, 32, 7, 200, 13, 21, 99]);
+        assert_eq!(code.as_str().len(), INVITE_CODE_LEN);
+        let shown = code.display();
+        assert_eq!(InviteCode::parse(&shown), Some(code.clone()));
+        assert_eq!(
+            InviteCode::parse(&shown.to_lowercase().replace('-', " ")),
+            Some(code)
+        );
+        assert_eq!(
+            InviteCode::parse("oil0-1234").map(|code| code.as_str().to_owned()),
+            Some("01101234".to_owned())
+        );
+        assert!(InviteCode::parse("ABCD-EFG").is_none());
+        assert!(InviteCode::parse("ABCD-EFGU").is_none());
+        assert!(InviteCode::parse("ABCD-EFGHJ").is_none());
+        assert_eq!(
+            format!("{:?}", InviteCode::parse("ABCDEFGH")),
+            "Some(InviteCode(..))"
+        );
     }
 }

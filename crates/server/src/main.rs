@@ -87,6 +87,18 @@ fn mailer(config: &Config) -> Result<Arc<dyn Mailer>, StartError> {
     Ok(Arc::new(NoMailer))
 }
 
+/// What the HTTP layer needs of the settings.
+fn http_config(config: &Config) -> HttpConfig {
+    HttpConfig {
+        min_proto: config.min_proto,
+        org_defaults: config.org_defaults,
+        trusted_proxies: config.trusted_proxies.clone(),
+        rates: myos_server::limit::Rates::default(),
+        site: config.site.clone(),
+        public_url: config.public_url.clone(),
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
@@ -148,13 +160,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db.clone(),
         Arc::new(auth),
         Arc::new(identity),
-        HttpConfig {
-            min_proto: config.min_proto,
-            org_defaults: config.org_defaults,
-            trusted_proxies: config.trusted_proxies.clone(),
-            rates: myos_server::limit::Rates::default(),
-            site: config.site.clone(),
-        },
+        http_config(&config),
     );
 
     let state = match config.strava.clone() {

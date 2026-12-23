@@ -1654,7 +1654,22 @@ Where `crates/store` refines or departs from the sections above.
     1001 marks a resync in `sync_cursor`, seen rows in a temp table, rows
     at or below the horizon that did not come back are erased as a pulled
     tombstone would).
-  Tests: `crates/server/tests/{e2e,identity,account,professional,shares}.rs`
+  - *Panel tools (`0008_pro_tools.sql`).* `client_invite.code_hash`
+    (HMAC-SHA256 of the normalised short code under the auth key, unique),
+    `suggested_name` (the name a mailed invitation offers) and `emailed`
+    (counted for the 100-a-day limit; the address is never stored);
+    `client_invite_preview` / `client_invite_accept` find an invitation by
+    token or code hash. `client_summary.alert_details` (the analysis rule
+    behind an imbalance) and `alert_since` (when the server first saw each
+    alert, kept while it stays in later summaries), eight weeks of
+    adherence. `alert_response(professional, client, kind, raised_at,
+    resolved_at)` appended by a trigger on `alert_resolution` (own reads
+    only). `delivery.report_categories` (kind 5 only): the insert policy
+    needs a live grant of every one of them besides training.
+    `org_dashboard(org, site, days)` takes the period (30, 90, 180, 365),
+    reports `clients_seen`, imbalances by rule and each member's mean
+    response time.
+  Tests: `crates/server/tests/{e2e,identity,account,professional,pro_tools,shares}.rs`
   against a throwaway cluster, with an attacker case per rule.
 - **Windows build.** `openssl-src` builds MSVC targets with `nmake`, so
   Windows uses `bundled-sqlcipher` against a static libcrypto from

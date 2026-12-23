@@ -1,6 +1,6 @@
-//! Sending one-time sign-in codes.
+//! Sending one-time sign-in codes and client invitations.
 //!
-//! The code and the address are never logged: failures are reported by
+//! Codes, links and addresses are never logged: failures are reported by
 //! kind only.
 
 use std::future::Future;
@@ -74,9 +74,35 @@ impl MailLanguage {
             ),
         }
     }
+
+    /// Subject and body of a client invitation from `professional`, with
+    /// its link and the code to type instead, valid `hours`.
+    #[must_use]
+    pub fn compose_invitation(
+        self,
+        professional: &str,
+        link: &str,
+        code: &str,
+        hours: u32,
+    ) -> (String, String) {
+        match self {
+            Self::English => (
+                format!("{professional} invites you to Myos"),
+                format!(
+                    "{professional} invites you to share your training in Myos.\n\nOpen this link on your phone: {link}\n\nOr, in the Myos app, go to You · Professionals · I have a code and type {code}.\n\nYou choose what to share and can stop at any time. The invitation works once and expires in {hours} hours. If you were not expecting it, ignore this message.\n"
+                ),
+            ),
+            Self::Spanish => (
+                format!("{professional} te invita a Myos"),
+                format!(
+                    "{professional} te invita a compartir tu entrenamiento en Myos.\n\nAbre este enlace en tu teléfono: {link}\n\nO, en la app de Myos, ve a Yo · Profesionales · Tengo un código y escribe {code}.\n\nTú eliges qué compartir y puedes dejar de hacerlo cuando quieras. La invitación sirve una vez y vence en {hours} horas. Si no la esperabas, ignora este mensaje.\n"
+                ),
+            ),
+        }
+    }
 }
 
-/// Sends sign-in codes.
+/// Sends sign-in codes and invitations.
 pub trait Mailer: Send + Sync + 'static {
     /// Mail `code` to `to`.
     fn send_code<'a>(
@@ -86,6 +112,9 @@ pub trait Mailer: Send + Sync + 'static {
         language: MailLanguage,
         minutes: u32,
     ) -> MailFuture<'a>;
+
+    /// Mail a plain text message (a client invitation) to `to`.
+    fn send_text<'a>(&'a self, to: &'a str, subject: &'a str, body: &'a str) -> MailFuture<'a>;
 }
 
 /// SMTP over TLS, configured by `MYOS_SMTP_URL`
@@ -137,6 +166,23 @@ impl Mailer for SmtpMailer {
                 .map_err(|_| MailError::Smtp)
         })
     }
+
+    fn send_text<'a>(&'a self, to: &'a str, subject: &'a str, body: &'a str) -> MailFuture<'a> {
+        Box::pin(async move {
+            let message = Message::builder()
+                .from(self.from.clone())
+                .to(to.parse().map_err(|_| MailError::Recipient)?)
+                .subject(subject)
+                .header(ContentType::TEXT_PLAIN)
+                .body(body.to_owned())
+                .map_err(|_| MailError::Build)?;
+            self.transport
+                .send(message)
+                .await
+                .map(|_| ())
+                .map_err(|_| MailError::Smtp)
+        })
+    }
 }
 
 /// No mail transport configured: sending fails, so sign-in by mail is
@@ -152,6 +198,10 @@ impl Mailer for NoMailer {
         _language: MailLanguage,
         _minutes: u32,
     ) -> MailFuture<'a> {
+        Box::pin(async { Err(MailError::Config) })
+    }
+
+    fn send_text<'a>(&'a self, _to: &'a str, _subject: &'a str, _body: &'a str) -> MailFuture<'a> {
         Box::pin(async { Err(MailError::Config) })
     }
 }
@@ -176,6 +226,8 @@ impl std::fmt::Debug for SentCode {
 #[derive(Debug, Clone, Default)]
 pub struct MemoryMailer {
     sent: Arc<Mutex<Vec<SentCode>>>,
+    /// Other messages: recipient and body.
+    texts: Arc<Mutex<Vec<SentCode>>>,
 }
 
 impl MemoryMailer {
@@ -189,6 +241,27 @@ impl MemoryMailer {
             .rev()
             .find(|sent| sent.to == to)
             .map(|sent| sent.code.clone())
+    }
+
+    /// The body of the last message (not a code) sent to `to`.
+    #[must_use]
+    pub fn last_text(&self, to: &str) -> Option<String> {
+        self.texts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .rev()
+            .find(|sent| sent.to == to)
+            .map(|sent| sent.code.clone())
+    }
+
+    /// Messages (not codes) sent so far.
+    #[must_use]
+    pub fn text_count(&self) -> usize {
+        self.texts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
     }
 
     /// Codes sent so far.
@@ -218,6 +291,17 @@ impl Mailer for MemoryMailer {
             });
         Box::pin(async { Ok(()) })
     }
+
+    fn send_text<'a>(&'a self, to: &'a str, _subject: &'a str, body: &'a str) -> MailFuture<'a> {
+        self.texts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(SentCode {
+                to: to.to_owned(),
+                code: body.to_owned(),
+            });
+        Box::pin(async { Ok(()) })
+    }
 }
 
 #[cfg(test)]
@@ -232,6 +316,14 @@ mod tests {
         let (subject, body) = MailLanguage::Spanish.compose("123456", 10);
         assert!(subject.starts_with("123456"));
         assert!(body.contains("10 minutos"));
+        let (subject, body) = MailLanguage::Spanish.compose_invitation(
+            "Ana",
+            "https://myos.example/i/t",
+            "K7QM-2XPA",
+            72,
+        );
+        assert!(subject.contains("Ana"));
+        assert!(body.contains("K7QM-2XPA") && body.contains("https://myos.example/i/t"));
         assert!(SmtpMailer::new("not a url", "a@b.c").is_err());
         assert!(
             SmtpMailer::new(

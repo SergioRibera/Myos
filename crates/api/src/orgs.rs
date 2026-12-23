@@ -190,14 +190,24 @@ pub struct Colleague {
     pub kind: ProfessionalKind,
 }
 
-/// `GET /v1/orgs/{org}/dashboard?site=<id>`: DP5, counts and rates only
-/// (owners and admins).
+/// Periods DP5 can look back over (`?days=`), in days.
+pub const DASHBOARD_RANGES: [u32; 4] = [30, 90, 180, 365];
+
+/// `GET /v1/orgs/{org}/dashboard?site=<id>&days=<n>`: DP5, counts and
+/// rates only (owners and admins).
+///
+/// `days` (one of [`DASHBOARD_RANGES`],
+/// 90 by default) sets what "before" means for active clients and the
+/// window of response times.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct OrgDashboard {
     /// Clients with a live link now.
     pub active_clients: u32,
-    /// Clients with a live link 30 days ago.
+    /// Clients with a live link `range_days` ago.
     pub active_clients_before: u32,
+    /// The period looked back over, in days.
+    #[serde(default)]
+    pub range_days: u32,
     /// Links made 90 to 180 days ago still live after 90 days (bp).
     pub retention_bp: Option<u32>,
     /// The same for links made 120 to 210 days ago (the month before).
@@ -216,6 +226,23 @@ pub struct OrgDashboard {
     pub trainers: Vec<TrainerRow>,
     /// Clients per site.
     pub sites: Vec<SiteCount>,
+    /// Clients whose training a member may read (what shares are out of).
+    #[serde(default)]
+    pub clients_seen: u32,
+    /// Clients with an imbalance alert, by the rule behind it, most
+    /// common first (each only where its member holds a live training
+    /// grant).
+    #[serde(default)]
+    pub imbalances: Vec<RuleShare>,
+}
+
+/// Clients whose imbalance comes from one rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleShare {
+    /// `myos_core::analysis::Rule` code.
+    pub rule: u16,
+    /// Clients.
+    pub clients: u32,
 }
 
 /// New links of one month and how many stayed.
@@ -257,6 +284,10 @@ pub struct TrainerRow {
     pub alerts: u32,
     /// Deliveries sent in the last 30 days.
     pub deliveries_30d: u32,
+    /// Mean time from an alert first showing to the member marking it
+    /// resolved, over the period (ms); `None` without resolutions.
+    #[serde(default)]
+    pub response_ms: Option<i64>,
 }
 
 /// Clients of one site (their professional's site).
@@ -323,6 +354,10 @@ pub struct InviteCreated {
     pub token: Secret,
     /// Expires at.
     pub expires_at_ms: i64,
+    /// The short code a client types instead of opening the link
+    /// (client invitations only, [`crate::links::InviteCode`]).
+    #[serde(default)]
+    pub code: Option<Secret>,
 }
 
 /// An invitation as its organization sees it.

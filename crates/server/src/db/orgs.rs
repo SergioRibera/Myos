@@ -371,6 +371,7 @@ impl Db {
             id,
             token: myos_api::Secret(token.text),
             expires_at_ms: row.get(0),
+            code: None,
         })
     }
 
@@ -482,6 +483,7 @@ impl Db {
         user: Uuid,
         org: Uuid,
         site: Option<Uuid>,
+        days: u32,
     ) -> Result<OrgDashboard, DbError> {
         #[derive(serde::Deserialize)]
         struct Row {
@@ -493,6 +495,7 @@ impl Db {
             adherence_bp: Option<u32>,
             alerts: u32,
             deliveries_30d: u32,
+            response_ms: Option<i64>,
         }
         #[derive(serde::Deserialize)]
         struct Raw {
@@ -507,12 +510,18 @@ impl Db {
             kinds: Vec<KindShare>,
             trainers: Vec<Row>,
             sites: Vec<SiteCount>,
+            range_days: u32,
+            clients_seen: u32,
+            imbalances: Vec<myos_api::orgs::RuleShare>,
         }
         let mut client = self.client().await?;
         let tx = client.transaction().await?;
         act_as(&tx, user).await?;
         let text: String = tx
-            .query_one("SELECT org_dashboard($1, $2)::text", &[&org, &site])
+            .query_one(
+                "SELECT org_dashboard($1, $2, $3)::text",
+                &[&org, &site, &i32::try_from(days).unwrap_or(i32::MAX)],
+            )
             .await?
             .get(0);
         tx.commit().await?;
@@ -539,9 +548,13 @@ impl Db {
                     adherence_bp: row.adherence_bp,
                     alerts: row.alerts,
                     deliveries_30d: row.deliveries_30d,
+                    response_ms: row.response_ms,
                 })
                 .collect(),
             sites: raw.sites,
+            range_days: raw.range_days,
+            clients_seen: raw.clients_seen,
+            imbalances: raw.imbalances,
         })
     }
 }

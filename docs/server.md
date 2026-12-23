@@ -39,7 +39,7 @@ migration run and the runtime check.
 | `MYOS_APPLE_CLIENT_IDS` | no | comma-separated Apple ids accepted as `aud` (bundle id, services id) |
 | `MYOS_GOOGLE_WEB_CLIENT_ID`, `MYOS_GOOGLE_CLIENT_SECRET` | no (both or none) | code exchange for Google browser flows |
 | `MYOS_APPLE_SERVICES_ID`, `MYOS_APPLE_TEAM_ID`, `MYOS_APPLE_KEY_ID`, `MYOS_APPLE_KEY_FILE` | no (all when the key file is set) | code exchange for Sign in with Apple browser flows (the `.p8` key signs the client secret) |
-| `MYOS_SMTP_URL`, `MYOS_MAIL_FROM` | no (both or none) | mail for sign-in codes: `smtps://user:password@host:465` or `smtp://user:password@host:587?tls=required`, sender `Myos <no-reply@example.com>`; without them sign-in by mail answers `provider_unavailable` |
+| `MYOS_SMTP_URL`, `MYOS_MAIL_FROM` | no (both or none) | mail for sign-in codes: `smtps://user:password@host:465` or `smtp://user:password@host:587?tls=required`, sender `Myos <no-reply@example.com>`; without them sign-in by mail answers `provider_unavailable` and mailed client invitations are reported `not_sent` |
 | `MYOS_TRUSTED_PROXIES` | no | comma-separated proxy addresses whose `X-Forwarded-For` is believed for rate limits |
 | `MYOS_ORG_SEATS`, `MYOS_ORG_CLIENTS` | no | members and client links of new organizations, default 10 and 200 |
 | `MYOS_TOMBSTONE_DAYS` | no | days tombstones are kept before they are purged, default 400 |
@@ -47,7 +47,7 @@ migration run and the runtime check.
 | `MYOS_APP_ID` | no | bundle id and Android package named by the `.well-known` files, default `rs.sergioribera.myos` |
 | `MYOS_APPLE_TEAM_ID` | no | also enables `/.well-known/apple-app-site-association` (universal links for `/r/`, `/i/`, `/o/`, `/auth/apple/callback`) |
 | `MYOS_ANDROID_CERT_SHA256` | no | comma-separated SHA-256 fingerprints of the Android signing certificates (`:` optional); enables `/.well-known/assetlinks.json` (App Links) |
-| `MYOS_PUBLIC_URL` | no | public base `https://<host>`; the Strava webhook's callback is `<base>/strava/webhook` |
+| `MYOS_PUBLIC_URL` | no | public base `https://<host>`; the Strava webhook's callback is `<base>/strava/webhook`; mailed client invitations link to `<base>/i/<token>` (without it they are not mailed) |
 | `MYOS_STRAVA_CLIENT_ID`, `MYOS_STRAVA_CLIENT_SECRET`, `MYOS_STRAVA_VERIFY_TOKEN`, `MYOS_STRAVA_TOKEN_KEY` | no (all or none) | the Strava application (`developers.strava.com`): its client id and secret, the token echoed by the webhook handshake (16 characters or more), and base64 of 32 random bytes that seals stored tokens (keep it: without it stored links are unusable and must be made again) |
 | `MYOS_STRAVA_WEBHOOK_SECRET` | with Strava | the webhook's last path segment (`/strava/webhook/<secret>`), 24 or more of `A-Z a-z 0-9 - _`: events carry no signature, so only who knows the URL can post them |
 | `MYOS_STRAVA_SUBSCRIPTION_ID` | no | the webhook subscription's id (shown by `strava-subscription create` / `show`); once set, events of any other subscription are refused |

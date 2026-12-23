@@ -787,6 +787,7 @@ fn an_invitation_is_accepted_for_no_more_than_it_asked() {
         categories: myos_api::GrantCategory::ALL.to_vec(),
         cycle_level: Some(CycleLevel::Limited),
         expires_at_ms: 0,
+        suggested_name: None,
     };
     let training_only = myos_api::links::LinkPreview {
         categories: vec![myos_api::GrantCategory::Training],
@@ -830,6 +831,7 @@ fn accepting_an_invitation_and_deliveries_adds_them_here() {
         categories: myos_api::GrantCategory::ALL.to_vec(),
         cycle_level: Some(CycleLevel::Limited),
         expires_at_ms: 0,
+        suggested_name: None,
     };
     assert!(
         consent
@@ -1485,8 +1487,8 @@ fn scheduling_deletion_shows_the_date_and_summaries_publish() {
     assert_eq!(summary.last_session_day, None);
     assert_eq!(
         summary.adherence_weeks,
-        vec![None; 4],
-        "four weeks, none followed"
+        vec![None; 8],
+        "eight weeks, none followed"
     );
     assert!(
         summary.map.iter().all(|cell| cell.level == 0),
@@ -2447,6 +2449,7 @@ fn followed_routines_update_on_their_own_only_while_shared() {
         categories: vec![myos_api::GrantCategory::Training],
         cycle_level: None,
         expires_at_ms: 0,
+        suggested_name: None,
     };
     consent
         .accept(

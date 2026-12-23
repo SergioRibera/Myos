@@ -492,6 +492,7 @@ mod tests {
                 .then_some(myos_api::CycleLevel::Limited),
             categories,
             expires_at_ms: 0,
+            suggested_name: None,
         }
     }
 

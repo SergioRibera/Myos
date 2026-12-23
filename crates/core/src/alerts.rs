@@ -60,6 +60,9 @@ pub struct Alert {
     /// Days without training, imbalance band, days off plan; 0 when the
     /// kind has no number.
     pub value: i64,
+    /// The rule behind an imbalance (the strongest finding); `None` for
+    /// other kinds.
+    pub rule: Option<Rule>,
 }
 
 /// What the alerts read.
@@ -98,20 +101,22 @@ impl AlertModel {
                 out.push(Alert {
                     kind: AlertKind::NoTraining,
                     value: i64::from(days),
+                    rule: None,
                 });
             }
         }
         if let Some(analysis) = input.analysis {
-            let band = analysis
+            let strongest = analysis
                 .findings
                 .iter()
                 .filter(|finding| finding.kind == SuggestionKind::Imbalance)
-                .map(|finding| finding.band)
-                .max();
-            if let Some(band) = band.filter(|band| *band >= Self::IMBALANCE_BAND) {
+                .max_by_key(|finding| finding.band);
+            if let Some(finding) = strongest.filter(|finding| finding.band >= Self::IMBALANCE_BAND)
+            {
                 out.push(Alert {
                     kind: AlertKind::Imbalance,
-                    value: i64::from(band),
+                    value: i64::from(finding.band),
+                    rule: Some(finding.rule),
                 });
             }
         }
@@ -125,6 +130,7 @@ impl AlertModel {
                 out.push(Alert {
                     kind: AlertKind::WeightOffTrack,
                     value: 0,
+                    rule: None,
                 });
             }
         }
@@ -137,6 +143,7 @@ impl AlertModel {
             out.push(Alert {
                 kind: AlertKind::EffortRising,
                 value: 0,
+                rule: None,
             });
         }
         let missed = input
@@ -152,6 +159,7 @@ impl AlertModel {
             out.push(Alert {
                 kind: AlertKind::DietOffPlan,
                 value: i64::try_from(missed).unwrap_or(i64::MAX),
+                rule: None,
             });
         }
         out

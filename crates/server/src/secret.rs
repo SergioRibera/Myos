@@ -132,6 +132,13 @@ impl Keyed {
         self.tag(b"myos.code.v1", &[email, code.as_bytes()])
     }
 
+    /// Stored form of a client invitation's short code (normalised by
+    /// `myos_api::links::InviteCode`): 40 bits would fall to a plain hash.
+    #[must_use]
+    pub fn invite_code(&self, code: &str) -> [u8; 32] {
+        self.tag(b"myos.invite-code.v1", &[code.as_bytes()])
+    }
+
     /// Whether `code` matches a stored `mac`, in constant time.
     #[must_use]
     pub fn code_matches(&self, email: &[u8; 32], code: &str, mac: &[u8]) -> bool {

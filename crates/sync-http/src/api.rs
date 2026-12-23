@@ -523,6 +523,19 @@ impl ApiClient {
         self.json(&Method::Post, "/v1/pro/client-invites", Some(request), true)
     }
 
+    /// Mail one client invitation per recipient (link and code).
+    pub fn email_client_invites(
+        &self,
+        request: &myos_api::links::EmailInvites,
+    ) -> Result<myos_api::links::EmailInvitesSent, ApiError> {
+        self.json(
+            &Method::Post,
+            "/v1/pro/client-invites/email",
+            Some(request),
+            true,
+        )
+    }
+
     /// Withdraw an unused client invitation.
     pub fn revoke_client_invite(&self, invite: Uuid) -> Result<(), ApiError> {
         self.empty(
@@ -900,10 +913,11 @@ impl ApiClient {
         &self,
         org: Uuid,
         site: Option<Uuid>,
+        days: u32,
     ) -> Result<myos_api::orgs::OrgDashboard, ApiError> {
         let path = site.map_or_else(
-            || format!("/v1/orgs/{org}/dashboard"),
-            |site| format!("/v1/orgs/{org}/dashboard?site={site}"),
+            || format!("/v1/orgs/{org}/dashboard?days={days}"),
+            |site| format!("/v1/orgs/{org}/dashboard?site={site}&days={days}"),
         );
         self.json(&Method::Get, &path, None::<&()>, true)
     }

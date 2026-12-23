@@ -285,6 +285,7 @@ pub(crate) const fn generous() -> Rates {
         address: rate,
         sensitive: rate,
         account: rate,
+        codes: rate,
     }
 }
 
@@ -343,6 +344,7 @@ impl Server {
             Arc::new(identity),
             HttpConfig {
                 rates,
+                public_url: Some("https://myos.example".to_owned()),
                 ..HttpConfig::default()
             },
         );

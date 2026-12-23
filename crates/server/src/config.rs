@@ -72,7 +72,8 @@ pub struct Config {
     /// `MYOS_APPLE_TEAM_ID`, `MYOS_ANDROID_CERT_SHA256`).
     pub site: SiteAssociation,
     /// The public base `https://<host>` (`MYOS_PUBLIC_URL`): the Strava
-    /// webhook's callback is `<base>/strava/webhook`.
+    /// webhook's callback is `<base>/strava/webhook`, mailed client
+    /// invitations link to `<base>/i/<token>`.
     pub public_url: Option<String>,
     /// The Strava client (`MYOS_STRAVA_CLIENT_ID`,
     /// `MYOS_STRAVA_CLIENT_SECRET`, `MYOS_STRAVA_VERIFY_TOKEN`,

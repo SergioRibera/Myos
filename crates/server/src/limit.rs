@@ -99,6 +99,9 @@ pub struct Rates {
     pub sensitive: Rate,
     /// Authenticated requests, per account.
     pub account: Rate,
+    /// Invitation codes typed, per account (a short code must not be
+    /// guessed by trying many).
+    pub codes: Rate,
 }
 
 impl Default for Rates {
@@ -116,6 +119,10 @@ impl Default for Rates {
                 burst: 300,
                 per_minute: 600,
             },
+            codes: Rate {
+                burst: 10,
+                per_minute: 5,
+            },
         }
     }
 }
@@ -129,6 +136,8 @@ pub struct Limits {
     pub sensitive: Limiter<IpAddr>,
     /// Authenticated requests, per account.
     pub account: Limiter<uuid::Uuid>,
+    /// Invitation codes typed, per account.
+    pub codes: Limiter<uuid::Uuid>,
 }
 
 impl From<Rates> for Limits {
@@ -137,6 +146,7 @@ impl From<Rates> for Limits {
             address: Limiter::new(rates.address),
             sensitive: Limiter::new(rates.sensitive),
             account: Limiter::new(rates.account),
+            codes: Limiter::new(rates.codes),
         }
     }
 }

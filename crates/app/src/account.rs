@@ -209,7 +209,7 @@ impl<B: Backend> Account<B> {
 }
 
 /// The summary professionals see, computed from `store` on `today`: last
-/// session day, routine adherence of this week and the three before, the
+/// session day, routine adherence of this week and the seven before, the
 /// week's body map, alerts, goal and kinds trained.
 pub(crate) fn compute_summary(
     store: &mut myos_store::Store,
@@ -244,13 +244,17 @@ pub(crate) fn compute_summary(
             alerts.push(Alert {
                 kind,
                 value: alert.value,
+                detail: alert.rule.map(myos_core::code::Code::code),
+                since_ms: None,
             });
         }
     }
     alerts.truncate(myos_api::summary::ALERTS_MAX);
-    // Four ISO weeks, oldest first: the best routine's adherence.
-    let mut adherence_weeks = Vec::with_capacity(4);
-    for back in (0..4_i64).rev() {
+    // Eight ISO weeks, oldest first: the best routine's adherence (the
+    // panel shows four and compares them with the four before).
+    let weeks = i64::try_from(myos_api::summary::WEEKS_MAX).unwrap_or(8);
+    let mut adherence_weeks = Vec::with_capacity(myos_api::summary::WEEKS_MAX);
+    for back in (0..weeks).rev() {
         let day = today
             .checked_sub(jiff::Span::new().weeks(back))
             .unwrap_or(today);

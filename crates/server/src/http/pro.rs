@@ -8,7 +8,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use myos_api::ErrorCode;
 use myos_api::deliveries::{CreateDelivery, DeliveryInfo};
-use myos_api::links::{ClientEntry, CreateClientInvite};
+use myos_api::links::{
+    ClientEntry, CreateClientInvite, EmailInviteFailure, EmailInvites, EmailInvitesSent,
+    INVITE_CODE_LEN, InviteCode,
+};
 use myos_api::orgs::{
     CreateInvite, CreateOrganization, CreateSite, InviteCreated, InviteInfo, Member, OrgMetrics,
     Organization, ProfessionalProfile, Site, TokenRequest, UpdateMember,
@@ -21,11 +24,13 @@ use super::account::invite_hash;
 use super::sync::binary;
 use super::{ApiError, ApiResult, AppState, Body, Params, QueryOf, json};
 use crate::auth::Principal;
+use crate::mail::MailLanguage;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/v1/pro/profile", get(profile).put(set_profile))
         .route("/v1/pro/client-invites", post(create_client_invite))
+        .route("/v1/pro/client-invites/email", post(email_client_invites))
         .route("/v1/pro/client-invites/{id}", delete(revoke_client_invite))
         .route("/v1/pro/clients", get(clients))
         .route("/v1/pro/clients/{client}/rows", get(client_rows))
@@ -71,18 +76,101 @@ async fn set_profile(
     json(profile)
 }
 
+/// A fresh short code for a client invitation.
+fn fresh_code() -> Result<InviteCode, ApiError> {
+    crate::secret::random::<INVITE_CODE_LEN>()
+        .map(InviteCode::from_random)
+        .map_err(|_| ApiError(ErrorCode::Internal))
+}
+
 async fn create_client_invite(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
     Body(request): Body<CreateClientInvite>,
 ) -> ApiResult<InviteCreated> {
     request.validate()?;
-    json(
-        state
+    let code = fresh_code()?;
+    let mut created = state
+        .db
+        .create_client_invite(
+            principal.user,
+            &request,
+            &state.identity.invite_code_hash(&code),
+            None,
+            false,
+        )
+        .await?;
+    created.code = Some(myos_api::Secret(code.display()));
+    json(created)
+}
+
+/// Mailed invitations a professional may send in 24 hours.
+const MAILED_PER_DAY: u32 = 100;
+
+/// One invitation per recipient, each mailed with its link and code. The
+/// addresses are only handed to the mail server: never stored or logged.
+async fn email_client_invites(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Body(request): Body<EmailInvites>,
+) -> ApiResult<EmailInvitesSent> {
+    request.validate()?;
+    let base = state
+        .config
+        .public_url
+        .clone()
+        .ok_or(ApiError(ErrorCode::ProviderNotConfigured))?;
+    let professional = state.db.professional(principal.user).await?;
+    let language = MailLanguage::from_tag(request.language.as_deref());
+    let mut left =
+        MAILED_PER_DAY.saturating_sub(state.db.mailed_invites_today(principal.user).await?);
+    let mut results = Vec::with_capacity(request.recipients.len());
+    for recipient in &request.recipients {
+        if crate::secret::normalise_email(recipient.email.expose()).is_none() {
+            results.push(Err(EmailInviteFailure::InvalidAddress));
+            continue;
+        }
+        if left == 0 {
+            results.push(Err(EmailInviteFailure::DailyLimit));
+            continue;
+        }
+        let code = fresh_code()?;
+        let created = state
             .db
-            .create_client_invite(principal.user, &request)
-            .await?,
-    )
+            .create_client_invite(
+                principal.user,
+                &request.invite,
+                &state.identity.invite_code_hash(&code),
+                recipient.name.as_deref(),
+                true,
+            )
+            .await?;
+        left -= 1;
+        let link = format!("{base}/i/{}", created.token.expose());
+        let sent = state
+            .identity
+            .mail_invitation(
+                recipient.email.expose(),
+                language,
+                &professional.display_name,
+                &link,
+                &code.display(),
+                request.invite.expires_in_hours,
+            )
+            .await;
+        match sent {
+            Ok(()) => results.push(Ok(created.id)),
+            Err(failure) => {
+                // Not sent: the invitation nobody received goes.
+                state
+                    .db
+                    .revoke_client_invite(principal.user, created.id)
+                    .await?;
+                results.push(Err(failure));
+            }
+        }
+    }
+    json(EmailInvitesSent { results })
 }
 
 async fn revoke_client_invite(
@@ -336,6 +424,7 @@ async fn metrics(
 #[derive(Debug, Deserialize)]
 struct SiteFilter {
     site: Option<Uuid>,
+    days: Option<u32>,
 }
 
 async fn dashboard(
@@ -347,7 +436,7 @@ async fn dashboard(
     json(
         state
             .db
-            .org_dashboard(principal.user, org, filter.site)
+            .org_dashboard(principal.user, org, filter.site, filter.days.unwrap_or(90))
             .await?,
     )
 }

@@ -225,6 +225,8 @@ fn summary(row: &tokio_postgres::Row) -> ClientSummary {
     let levels: Vec<i16> = row.get(9);
     let trained: Vec<i16> = row.get(10);
     let goal: Option<i16> = row.get(6);
+    let details: Vec<Option<i16>> = row.get(11);
+    let since: Vec<Option<i64>> = row.get(12);
     ClientSummary {
         goal: goal.and_then(|code| u16::try_from(code).ok()),
         adherence_weeks: weeks
@@ -251,10 +253,17 @@ fn summary(row: &tokio_postgres::Row) -> ClientSummary {
         alerts: kinds
             .iter()
             .zip(&values)
-            .filter_map(|(&kind, &value)| {
+            .enumerate()
+            .filter_map(|(at, (&kind, &value))| {
                 Some(Alert {
                     kind: AlertKind::from_code(kind)?,
                     value,
+                    detail: details
+                        .get(at)
+                        .copied()
+                        .flatten()
+                        .and_then(|code| u16::try_from(code).ok()),
+                    since_ms: since.get(at).copied().flatten(),
                 })
             })
             .collect(),
@@ -288,11 +297,33 @@ async fn add_grant(
 }
 
 impl Db {
-    /// A professional invites a client (single use).
+    /// Client invitations the professional mailed in the last 24 hours.
+    pub(crate) async fn mailed_invites_today(&self, professional: Uuid) -> Result<u32, DbError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        act_as(&tx, professional).await?;
+        let count: i64 = tx
+            .query_one(
+                "SELECT count(*) FROM client_invite
+                 WHERE professional_id = $1 AND emailed AND created_at > now() - interval '1 day'",
+                &[&professional],
+            )
+            .await?
+            .get(0);
+        tx.commit().await?;
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+
+    /// A professional invites a client (single use), openable with the
+    /// token or the short code whose keyed hash is `code_hash`;
+    /// `suggested_name` and `emailed` for invitations sent by mail.
     pub(crate) async fn create_client_invite(
         &self,
         professional: Uuid,
         request: &CreateClientInvite,
+        code_hash: &[u8; 32],
+        suggested_name: Option<&str>,
+        emailed: bool,
     ) -> Result<InviteCreated, DbError> {
         let token = Token::generate()?;
         let codes: Vec<i16> = request
@@ -318,8 +349,9 @@ impl Db {
         let row = tx
             .query_one(
                 "INSERT INTO client_invite
-                   (id, professional_id, org_id, token_hash, categories, cycle_access, expires_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(hours => $7))
+                   (id, professional_id, org_id, token_hash, categories, cycle_access, expires_at,
+                    code_hash, suggested_name, emailed)
+                 VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(hours => $7), $8, $9, $10)
                  RETURNING epoch_ms(expires_at)",
                 &[
                     &id,
@@ -329,6 +361,9 @@ impl Db {
                     &codes,
                     &level_code(request.cycle_level),
                     &i32::try_from(request.expires_in_hours).unwrap_or(i32::MAX),
+                    &code_hash.as_slice(),
+                    &suggested_name,
+                    &emailed,
                 ],
             )
             .await
@@ -344,6 +379,7 @@ impl Db {
             id,
             token: myos_api::Secret(token.text),
             expires_at_ms: row.get(0),
+            code: None,
         })
     }
 
@@ -382,7 +418,7 @@ impl Db {
         let row = tx
             .query_one(
                 "SELECT professional_id, display_name, kind, org_name, categories, cycle_access,
-                        epoch_ms(expires_at)
+                        epoch_ms(expires_at), suggested_name
                  FROM client_invite_preview($1)",
                 &[&hash.as_slice()],
             )
@@ -397,6 +433,7 @@ impl Db {
             categories: categories(&codes),
             cycle_level: cycle_level(row.get(5)),
             expires_at_ms: row.get(6),
+            suggested_name: row.get(7),
         })
     }
 
@@ -443,6 +480,7 @@ impl Db {
             categories: categories(&codes),
             cycle_level: cycle_level(asked.get(1)),
             expires_at_ms: 0,
+            suggested_name: None,
         };
         // Granting more than was asked for is refused; nothing is kept.
         if !request.grants.iter().all(|grant| offer.offers(grant)) {
@@ -596,7 +634,8 @@ impl Db {
         let summaries: Vec<ClientSummary> = tx
             .query(
                 "SELECT client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
-                        epoch_ms(updated_at), goal, adherence_weeks, map_muscles, map_levels, kinds
+                        epoch_ms(updated_at), goal, adherence_weeks, map_muscles, map_levels, kinds,
+                        alert_details, alert_since
                  FROM pro_client_summaries(NULL)",
                 &[],
             )
@@ -642,7 +681,8 @@ impl Db {
         let found: Option<ClientSummary> = tx
             .query_opt(
                 "SELECT client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
-                        epoch_ms(updated_at), goal, adherence_weeks, map_muscles, map_levels, kinds
+                        epoch_ms(updated_at), goal, adherence_weeks, map_muscles, map_levels, kinds,
+                        alert_details, alert_since
                  FROM pro_client_summaries($1)",
                 &[&client_id],
             )
@@ -713,6 +753,11 @@ impl Db {
             .map(|alert| alert.kind.code())
             .collect();
         let values: Vec<i64> = summary.alerts.iter().map(|alert| alert.value).collect();
+        let details: Vec<Option<i16>> = summary
+            .alerts
+            .iter()
+            .map(|alert| alert.detail.and_then(|code| i16::try_from(code).ok()))
+            .collect();
         let bp = summary
             .week_adherence_bp
             .map(|bp| i32::try_from(bp).unwrap_or(i32::MAX));
@@ -741,14 +786,26 @@ impl Db {
         let tx = client.transaction().await?;
         act_as(&tx, user).await?;
         tx.execute(
+            // An alert already in the last summary keeps the time it was
+            // first seen; a new one starts now.
             "INSERT INTO client_summary
                (client_id, last_session_day, week_adherence_bp, alert_kinds, alert_values,
-                goal, adherence_weeks, map_muscles, map_levels, kinds)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                goal, adherence_weeks, map_muscles, map_levels, kinds, alert_details, alert_since)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                     array_fill(now(), ARRAY[cardinality($4::smallint[])]))
              ON CONFLICT (client_id) DO UPDATE SET
                last_session_day = excluded.last_session_day,
                week_adherence_bp = excluded.week_adherence_bp,
+               alert_since = ARRAY(
+                 SELECT coalesce(
+                          (SELECT old.t FROM unnest(client_summary.alert_kinds,
+                                                    client_summary.alert_since) AS old (k, t)
+                           WHERE old.k = fresh.k LIMIT 1),
+                          now())
+                 FROM unnest(excluded.alert_kinds) WITH ORDINALITY AS fresh (k, n)
+                 ORDER BY fresh.n),
                alert_kinds = excluded.alert_kinds, alert_values = excluded.alert_values,
+               alert_details = excluded.alert_details,
                goal = excluded.goal, adherence_weeks = excluded.adherence_weeks,
                map_muscles = excluded.map_muscles, map_levels = excluded.map_levels,
                kinds = excluded.kinds, updated_at = now()",
@@ -763,6 +820,7 @@ impl Db {
                 &muscles,
                 &levels,
                 &trained,
+                &details,
             ],
         )
         .await?;
@@ -787,12 +845,27 @@ impl Db {
             .query_one("SELECT professional_categories($1)", &[&client_id])
             .await?
             .get(0);
-        if !granted
-            .unwrap_or_default()
-            .contains(&category_code(request.kind.category()))
-        {
+        let granted = granted.unwrap_or_default();
+        if !granted.contains(&category_code(request.kind.category())) {
             return Err(DbError::Refused(ErrorCode::NoGrant));
         }
+        // A report needs a live grant of every section's category (the
+        // insert policy checks it again).
+        let report_categories: Option<Vec<i16>> = match request.kind {
+            DeliveryKind::Report => {
+                let report = myos_api::report::Report::from_bytes(&request.content.0)
+                    .map_err(DbError::Refused)?;
+                let needed: Vec<i16> = report.categories().into_iter().map(category_code).collect();
+                if !needed.iter().all(|code| granted.contains(code)) {
+                    return Err(DbError::Refused(ErrorCode::NoGrant));
+                }
+                Some(needed)
+            }
+            DeliveryKind::Routine
+            | DeliveryKind::NutritionPlan
+            | DeliveryKind::Periodization
+            | DeliveryKind::Comment => None,
+        };
         let id = Uuid::now_v7();
         let about = request
             .about_entity
@@ -800,8 +873,8 @@ impl Db {
         tx.execute(
             "INSERT INTO delivery
                (id, professional_id, client_id, kind, title, content, about_entity, about_id,
-                follow, deliver_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10::bigint / 1000.0))",
+                follow, deliver_at, report_categories)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10::bigint / 1000.0), $11)",
             &[
                 &id,
                 &professional,
@@ -813,6 +886,7 @@ impl Db {
                 &request.about_id,
                 &request.follow,
                 &request.deliver_at_ms,
+                &report_categories,
             ],
         )
         .await?;

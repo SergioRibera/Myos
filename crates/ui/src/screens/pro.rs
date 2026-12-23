@@ -731,7 +731,7 @@ fn client_row(card: &ClientCard, today: jiff::civil::Date, wide: bool) -> ui::Li
                 .horizontal()
                 .cross_align(Alignment::Center)
                 .spacing(ui::Space::MD)
-                .child(adherence_bars(&summary.adherence_weeks))
+                .child(adherence_bars(last_weeks(&summary.adherence_weeks, 4)))
                 .child(
                     ui::MuscleMap::new(ui::BodyView::Front)
                         .state(summary_map(summary))
@@ -744,6 +744,11 @@ fn client_row(card: &ClientCard, today: jiff::civil::Date, wide: bool) -> ui::Li
         row = row.trailing(ui::Trailing::Chevron);
     }
     row
+}
+
+/// The last `count` weeks of a summary's adherence (it may carry eight).
+fn last_weeks(weeks: &[Option<u32>], count: usize) -> &[Option<u32>] {
+    weeks.get(weeks.len().saturating_sub(count)..).unwrap_or(weeks)
 }
 
 /// D2's four adherence bars and the last week's percentage.

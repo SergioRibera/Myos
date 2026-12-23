@@ -140,8 +140,8 @@ erasing synced rows that do not come back (`myos_store` does this).
 | Route | Auth | Body | Answer |
 |---|---|---|---|
 | `GET /v1/links` | bearer | — | `[LinkInfo]` live links with their grants |
-| `POST /v1/links/preview` | bearer | `TokenRequest` | `LinkPreview`: who invites, what they ask for |
-| `POST /v1/links/accept` | bearer | `AcceptLink` | `LinkInfo`: link and grants, all or nothing |
+| `POST /v1/links/preview` | bearer | `TokenRequest` | `LinkPreview`: who invites, what they ask for, the name a mailed invitation offers (`suggested_name`). The token may be the link's or the invitation's short code as typed (`K7QM-2XPA`, `myos_api::links::InviteCode`: case, blanks and dashes ignored, O as 0, I and L as 1); codes are limited to 10 in a burst, 5 a minute per account |
+| `POST /v1/links/accept` | bearer | `AcceptLink` | `LinkInfo`: link and grants, all or nothing (token or short code, as for the preview) |
 | `DELETE /v1/links/{id}` | bearer (client or professional) | — | `204`: the link and its grants end |
 | `POST /v1/links/{id}/grants` | bearer (client) | `AddGrant` | `GrantInfo` |
 | `PATCH /v1/grants/{id}` | bearer (client) | `SetCycleLevel` | `204` |
@@ -167,7 +167,8 @@ are the present and stay visible); `expires_at_ms` ends the grant.
 |---|---|---|---|
 | `GET /v1/pro/profile` | bearer | — | `ProfessionalProfile` |
 | `PUT /v1/pro/profile` | bearer | `ProfessionalProfile` | `ProfessionalProfile` |
-| `POST /v1/pro/client-invites` | professional | `CreateClientInvite` | `InviteCreated` (single use) |
+| `POST /v1/pro/client-invites` | professional | `CreateClientInvite` | `InviteCreated` (single use): the token for the link and `code`, the short code to type instead (stored as a keyed hash) |
+| `POST /v1/pro/client-invites/email` | professional | `EmailInvites` (at most 50 recipients: name and address) | `EmailInvitesSent`: per recipient the invitation mailed (link `<MYOS_PUBLIC_URL>/i/<token>` and code, in the asked language) or why not (`invalid_address`, `not_sent`, `daily_limit`: 100 mailed invitations a day per professional). Addresses are handed to the mail server only, never stored or logged; an invitation whose mail failed is withdrawn. `provider_not_configured` without `MYOS_PUBLIC_URL` |
 | `DELETE /v1/pro/client-invites/{id}` | professional | — | `204` |
 | `GET /v1/pro/clients` | professional | — | `[ClientEntry]`: live links and summaries (audited) |
 | `GET /v1/pro/clients/{client}/rows?after=<rev>&limit=<n>` | professional | — | `PullPage` (TLV) of the client's rows the live grants cover; page until empty (audited) |
@@ -177,6 +178,15 @@ are the present and stay visible); `expires_at_ms` ends the grant.
 | `POST /v1/pro/clients/{client}/requests` | professional | `RequestAccess` | the request's id; `conflict` when the category is shared or was asked before on this link (a declined one is not asked again) |
 | `POST /v1/pro/clients/{client}/archive` | professional | — | `204`: the client's ended links leave the list |
 | `POST` / `DELETE /v1/pro/clients/{client}/alerts/{kind}` | professional (live link) | — | `204`: the alert is marked resolved (listed in `ClientEntry.resolved`) or open again; a resolution goes when the client's device publishes a summary without that alert |
+
+Summaries carry eight ISO weeks of adherence (the panel compares four
+with the four before), and each alert carries `since_ms` (when the server
+first saw it; kept while it stays in later summaries) and `detail` (for an
+imbalance, the analysis rule behind it). A report (kind 5) is
+`myos_api::report::Report`: its sections (body map, strength, adherence:
+training; body: body; diet: diet) each need a live grant of their category,
+checked by the server and again by the insert policy; the professional's
+comments need none.
 
 `GET /v1/pro/clients` also lists links that ended in the last 180 days
 until the professional archives them (no summary: D5's "dejó de
@@ -216,7 +226,7 @@ category (routine, periodization, comment: training; nutrition plan: diet).
 | `DELETE /v1/orgs/{org}/invites/{invite}` | owner, admin | — | `204` |
 | `POST /v1/orgs/invites/accept` | professional | `TokenRequest` | `Organization` |
 | `GET /v1/orgs/{org}/metrics` | owner, admin | — | `OrgMetrics` (counts only) |
-| `GET /v1/orgs/{org}/dashboard?site=<id>` | owner, admin | — | `OrgDashboard` (DP5): active clients now and 30 days ago, 90-day retention now and a month before, adherence this week and last, clients without a session in 7 days, five monthly cohorts, kinds trained, each member's clients, adherence, open alerts and deliveries of 30 days, clients per site; counts and rates only: adherence, last sessions and kinds only where a member holds a live training grant for the client, each alert only where the member holds a live grant of its own category |
+| `GET /v1/orgs/{org}/dashboard?site=<id>&days=<n>` | owner, admin | — | `OrgDashboard` (DP5) over `days` (30, 90 by default, 180 or 365; others `invalid_request`): active clients now and `days` ago, clients whose training a member may read, imbalances by the rule behind them, each member's mean time from an alert showing to marking it resolved within the period, 90-day retention now and a month before, adherence this week and last, clients without a session in 7 days, five monthly cohorts, kinds trained, each member's clients, adherence, open alerts and deliveries of 30 days, clients per site; counts and rates only: adherence, last sessions and kinds only where a member holds a live training grant for the client, each alert only where the member holds a live grant of its own category |
 
 Rules: only the owner manages admins; nobody becomes or stops being the
 owner through the API; admins remove trainers; the owner never leaves. An

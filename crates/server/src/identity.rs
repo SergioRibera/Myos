@@ -88,6 +88,43 @@ impl Identity {
         }
     }
 
+    /// Stored form of a client invitation's short code.
+    #[must_use]
+    pub fn invite_code_hash(&self, code: &myos_api::links::InviteCode) -> [u8; 32] {
+        self.keyed.invite_code(code.as_str())
+    }
+
+    /// Mail a client invitation (link and code) to `to`; the address is
+    /// checked and never kept or logged.
+    pub async fn mail_invitation(
+        &self,
+        to: &str,
+        language: MailLanguage,
+        professional: &str,
+        link: &str,
+        code: &str,
+        hours: u32,
+    ) -> Result<(), myos_api::links::EmailInviteFailure> {
+        let to = normalise_email(to).ok_or(myos_api::links::EmailInviteFailure::InvalidAddress)?;
+        let (subject, body) = language.compose_invitation(professional, link, code, hours);
+        self.mailer
+            .send_text(&to, &subject, &body)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "invitation mail not sent");
+                match error {
+                    crate::mail::MailError::Recipient => {
+                        myos_api::links::EmailInviteFailure::InvalidAddress
+                    }
+                    crate::mail::MailError::Build
+                    | crate::mail::MailError::Smtp
+                    | crate::mail::MailError::Config => {
+                        myos_api::links::EmailInviteFailure::NotSent
+                    }
+                }
+            })
+    }
+
     /// A single-use nonce for the next ID token.
     pub async fn nonce(&self) -> Result<NonceResponse, DbError> {
         let token = Token::generate()?;

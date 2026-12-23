@@ -28,7 +28,7 @@ pub enum DeliveryKind {
     Periodization,
     /// A comment (UTF-8 text), optionally about one of the client's rows.
     Comment,
-    /// A progress report (`crate::report::Report`, JSON).
+    /// A progress report ([`crate::report::Report`], JSON).
     Report,
 }
 
@@ -101,11 +101,13 @@ impl CreateDelivery {
             DeliveryKind::Comment => {
                 std::str::from_utf8(&self.content.0).is_ok_and(|text| valid_text(text, COMMENT_MAX))
             }
-            DeliveryKind::Routine
-            | DeliveryKind::NutritionPlan
-            | DeliveryKind::Periodization
-            | DeliveryKind::Report => {
+            DeliveryKind::Routine | DeliveryKind::NutritionPlan | DeliveryKind::Periodization => {
                 !self.content.0.is_empty() && self.content.0.len() <= CONTENT_MAX
+            }
+            DeliveryKind::Report => {
+                self.content.0.len() <= CONTENT_MAX
+                    && crate::report::Report::from_bytes(&self.content.0)
+                        .is_ok_and(|report| report.validate().is_ok())
             }
         };
         check(

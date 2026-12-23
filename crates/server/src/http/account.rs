@@ -104,12 +104,31 @@ pub(super) fn invite_hash(token: &str) -> Result<[u8; 32], ApiError> {
     Ok(Token::hash_of(token))
 }
 
+/// Hash of what a client presents for a client invitation: the link's
+/// token, or the short code typed (`K7QM-2XPA`). Codes are counted per
+/// account so 40 bits cannot be searched by trying.
+fn client_invite_hash(
+    state: &AppState,
+    principal: &Principal,
+    presented: &str,
+) -> Result<[u8; 32], ApiError> {
+    match myos_api::links::InviteCode::parse(presented) {
+        Some(code) => {
+            if !state.limits.codes.allow(principal.user) {
+                return Err(ApiError(myos_api::ErrorCode::RateLimited));
+            }
+            Ok(state.identity.invite_code_hash(&code))
+        }
+        None => invite_hash(presented),
+    }
+}
+
 async fn preview_link(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
     Body(request): Body<TokenRequest>,
 ) -> ApiResult<LinkPreview> {
-    let hash = invite_hash(request.token.expose())?;
+    let hash = client_invite_hash(&state, &principal, request.token.expose())?;
     json(state.db.preview_link(principal.user, &hash).await?)
 }
 
@@ -119,7 +138,7 @@ async fn accept_link(
     Body(request): Body<AcceptLink>,
 ) -> ApiResult<LinkInfo> {
     request.validate()?;
-    let hash = invite_hash(request.token.expose())?;
+    let hash = client_invite_hash(&state, &principal, request.token.expose())?;
     json(
         state
             .db

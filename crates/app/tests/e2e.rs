@@ -232,6 +232,7 @@ impl Server {
                     address: rate,
                     sensitive: rate,
                     account: rate,
+                    codes: rate,
                 },
                 ..HttpConfig::default()
             },

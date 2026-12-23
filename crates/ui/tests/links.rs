@@ -74,6 +74,7 @@ fn answer(path: &str, token: &str) -> (u16, String) {
             },
             cycle_level: (token != FIRST).then_some(CycleLevel::Full),
             expires_at_ms: i64::MAX,
+            suggested_name: None,
         }),
         // Accepting is only recorded: the answer does not matter here.
         _ => return (500, String::new()),

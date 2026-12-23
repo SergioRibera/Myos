@@ -72,6 +72,15 @@ pub struct Alert {
     pub kind: AlertKind,
     /// The number behind it (days, band); 0 when the kind has none.
     pub value: i64,
+    /// What it is about, when the kind says more: for an imbalance, the
+    /// `myos_core::analysis::Rule` code of the finding (push over pull,
+    /// quadriceps over hamstrings…).
+    #[serde(default)]
+    pub detail: Option<u16>,
+    /// When the server first saw it in a summary (set by the server on
+    /// reads, ignored when published).
+    #[serde(default)]
+    pub since_ms: Option<i64>,
 }
 
 /// One muscle of the week's body map in a summary.
@@ -83,6 +92,9 @@ pub struct MapCell {
     /// 3 within the range, 4 above it.
     pub level: u8,
 }
+
+/// Most weeks of adherence in a summary.
+pub const WEEKS_MAX: usize = 8;
 
 /// Most map cells in a summary.
 pub const MAP_MAX: usize = 32;
@@ -99,9 +111,10 @@ pub struct PublishSummary {
     /// `myos_core::profile::Goal` code in force (training grant).
     #[serde(default)]
     pub goal: Option<u16>,
-    /// Routine adherence of the last four ISO weeks, oldest first (the
-    /// current one last), basis points; `None` for a week without a
-    /// followed routine.
+    /// Routine adherence of the last [`WEEKS_MAX`] ISO weeks, oldest first
+    /// (the current one last), basis points; `None` for a week without a
+    /// followed routine. Four or more weeks before allow comparing a
+    /// period with the one before it.
     #[serde(default)]
     pub adherence_weeks: Vec<Option<u32>>,
     /// This week's body map.
@@ -125,7 +138,7 @@ impl PublishSummary {
                     .last_session_day
                     .is_none_or(|day| (0..=73_000).contains(&day))
                 && self.week_adherence_bp.is_none_or(|bp| bp <= 10_000)
-                && self.adherence_weeks.len() <= 4
+                && self.adherence_weeks.len() <= WEEKS_MAX
                 && self
                     .adherence_weeks
                     .iter()
@@ -155,7 +168,7 @@ pub struct ClientSummary {
     /// Goal (training grant).
     #[serde(default)]
     pub goal: Option<u16>,
-    /// Four weeks of adherence (training grant).
+    /// Weeks of adherence, oldest first (training grant).
     #[serde(default)]
     pub adherence_weeks: Vec<Option<u32>>,
     /// This week's body map (training grant).
@@ -178,6 +191,8 @@ mod tests {
         let alert = Alert {
             kind: AlertKind::Imbalance,
             value: 2,
+            detail: Some(6),
+            since_ms: None,
         };
         let summary = |alerts, bp| PublishSummary {
             goal: None,

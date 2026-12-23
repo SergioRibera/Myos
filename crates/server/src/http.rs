@@ -61,6 +61,9 @@ pub struct HttpConfig {
     pub rates: Rates,
     /// The `.well-known` files of the public host.
     pub site: SiteAssociation,
+    /// The public base `https://<host>`: mailed client invitations link to
+    /// `<base>/i/<token>`. Without it invitations are not mailed.
+    pub public_url: Option<String>,
 }
 
 impl Default for HttpConfig {
@@ -71,6 +74,7 @@ impl Default for HttpConfig {
             trusted_proxies: Vec::new(),
             rates: Rates::default(),
             site: SiteAssociation::default(),
+            public_url: None,
         }
     }
 }

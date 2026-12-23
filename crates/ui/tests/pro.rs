@@ -99,6 +99,8 @@ fn sofia_summary() -> ClientSummary {
         alerts: vec![Alert {
             kind: AlertKind::Imbalance,
             value: 2,
+            detail: Some(9),
+            since_ms: Some(1_794_990_000_000),
         }],
         updated_at_ms: 1_794_990_000_000,
         goal: Some(2),
@@ -219,6 +221,7 @@ fn reply(state: &mut State, request: &Request) -> Reply {
             id: uuid::Uuid::from_u128(0x77),
             token: Secret("invite-token".into()),
             expires_at_ms: 1_795_300_000_000,
+            code: Some(Secret("K7QM-2XPA".into())),
         }),
         ("POST", "/v1/links/preview") => error(401, "invalid_token"),
         ("GET", path) if path == org_path => json(&org),

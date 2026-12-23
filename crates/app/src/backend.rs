@@ -183,6 +183,10 @@ backend! {
     fn set_professional_profile(profile: &ProfessionalProfile) -> ProfessionalProfile;
     /// Invite a client.
     fn create_client_invite(request: &CreateClientInvite) -> InviteCreated;
+    /// Mail client invitations (D4's import).
+    fn email_client_invites(
+        request: &myos_api::links::EmailInvites
+    ) -> myos_api::links::EmailInvitesSent;
     /// Withdraw a client invitation.
     fn revoke_client_invite(invite: Uuid) -> ();
     /// Live clients with summaries.
@@ -244,7 +248,7 @@ backend! {
     /// Name the client on a link.
     fn set_client_name(link: Uuid, name: &myos_api::links::SetClientName) -> ();
     /// DP5's dashboard.
-    fn org_dashboard(org: Uuid, site: Option<Uuid>) -> myos_api::orgs::OrgDashboard;
+    fn org_dashboard(org: Uuid, site: Option<Uuid>, days: u32) -> myos_api::orgs::OrgDashboard;
     /// Whether the server can link Strava (no account needed).
     fn strava_available() -> myos_api::strava::StravaAvailability;
     /// Whether Strava can be linked and the account's link.

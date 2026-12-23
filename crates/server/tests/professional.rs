@@ -355,14 +355,20 @@ fn summaries_show_only_granted_parts_and_expired_grants_stop() {
                 Alert {
                     kind: AlertKind::NoTraining,
                     value: 9,
+                    detail: None,
+                    since_ms: None,
                 },
                 Alert {
                     kind: AlertKind::WeightOffTrack,
                     value: 0,
+                    detail: None,
+                    since_ms: None,
                 },
                 Alert {
                     kind: AlertKind::DietOffPlan,
                     value: 4,
+                    detail: None,
+                    since_ms: None,
                 },
             ],
         })
@@ -984,10 +990,14 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
                 Alert {
                     kind: AlertKind::Imbalance,
                     value: 2,
+                    detail: Some(9),
+                    since_ms: None,
                 },
                 Alert {
                     kind: AlertKind::DietOffPlan,
                     value: 4,
+                    detail: None,
+                    since_ms: None,
                 },
             ],
             goal: Some(2),
@@ -1122,7 +1132,23 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
             &CreateDelivery {
                 kind: DeliveryKind::Report,
                 title: "Informe de progreso".into(),
-                content: Bytes(b"{}".to_vec()),
+                content: Bytes(
+                    myos_api::report::Report {
+                        version: myos_api::report::REPORT_VERSION,
+                        first_day: 20_380,
+                        last_day: 20_400,
+                        professional_name: "Coach Ana".into(),
+                        org_name: None,
+                        client_name: None,
+                        sections: Vec::new(),
+                        comments: vec![myos_api::report::ReportComment {
+                            heading: "Lo que vimos".into(),
+                            body: "Buen mes.".into(),
+                        }],
+                    }
+                    .to_bytes()
+                    .unwrap(),
+                ),
                 about_entity: None,
                 about_id: None,
                 follow: false,
@@ -1134,7 +1160,7 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
 
     // The dashboard counts the organization's clients; trainers cannot see
     // it.
-    let dashboard = coach.org_dashboard(org.id, None).unwrap();
+    let dashboard = coach.org_dashboard(org.id, None, 90).unwrap();
     assert_eq!(dashboard.active_clients, 1);
     let row = dashboard
         .trainers
@@ -1152,7 +1178,7 @@ fn the_panel_names_clients_asks_once_and_follows_routines() {
         "nobody works at the site yet"
     );
     assert_eq!(
-        code(stranger.org_dashboard(org.id, None)),
+        code(stranger.org_dashboard(org.id, None, 90)),
         ErrorCode::Forbidden
     );
     let _ = coach_id;
