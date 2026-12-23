@@ -64,6 +64,21 @@ crate::codes!(MeasurementKind {
 });
 
 impl MeasurementKind {
+    /// Every kind, weight first.
+    pub const ALL: [Self; 11] = [
+        Self::Weight,
+        Self::BodyFat,
+        Self::Waist,
+        Self::Hips,
+        Self::Chest,
+        Self::Neck,
+        Self::Arm,
+        Self::Forearm,
+        Self::Thigh,
+        Self::Calf,
+        Self::Skinfold,
+    ];
+
     /// Unit of the stored value.
     #[must_use]
     pub const fn unit(self) -> MeasurementUnit {

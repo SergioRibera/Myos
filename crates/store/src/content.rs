@@ -434,7 +434,7 @@ fn decode_food(record: &Tlv, kind_tag: u16) -> Result<FoodRef, TlvError> {
 ///
 /// Layout: `1 days[], 2 swaps[]`; day `1 kind, 2 energy_kcal, 3 protein_g,
 /// 4 carbohydrate_g, 5 fat_g, 6 meals[]`; meal `1 id, 2 slot, 3 name,
-/// 4 foods[]`; food `1 source (1 catalog, 2 barcode, 3 custom, 4 recipe),
+/// 4 foods[], 5 time (minutes after midnight)`; food `1 source (1 catalog, 2 barcode, 3 custom, 4 recipe),
 /// 2 id, 3 barcode, 4 grams_mg, 5 name`; swap group `1 name, 2 foods[]`
 /// (food layout without amount and name).
 pub(crate) fn encode_plan(content: &PlanContent) -> Result<Vec<u8>, Error> {
@@ -462,6 +462,7 @@ pub(crate) fn encode_plan(content: &PlanContent) -> Result<Vec<u8>, Error> {
                 record
             });
             put_list(&mut item, 4, foods)?;
+            item.put_opt_uint(5, meal.time.map(u64::from));
             meals.push(item);
         }
         put_list(&mut record, 6, meals)?;
@@ -496,7 +497,7 @@ pub(crate) fn decode_plan(bytes: &[u8]) -> Result<PlanContent, TlvError> {
         let kind = code_at::<DayKind>(&day, 1)?.ok_or(TlvError::Malformed { tag: 1 })?;
         let mut meals = Vec::new();
         for meal in list(&day, 6)? {
-            known_tags(&meal, &[1, 2, 3, 4])?;
+            known_tags(&meal, &[1, 2, 3, 4, 5])?;
             let mut foods = Vec::new();
             for food in list(&meal, 4)? {
                 known_tags(&food, &[1, 2, 3, 4, 5])?;
@@ -516,6 +517,7 @@ pub(crate) fn decode_plan(bytes: &[u8]) -> Result<PlanContent, TlvError> {
                     .text(3)?
                     .ok_or(TlvError::Malformed { tag: 3 })?
                     .to_owned(),
+                time: narrow(&meal, 5)?,
                 foods,
             });
         }
@@ -571,6 +573,7 @@ mod plan_tests {
                     id: Id::generate(),
                     slot: Some(MealSlot::Breakfast),
                     name: "Desayuno".to_owned(),
+                    time: Some(8 * 60 + 10),
                     foods: vec![PlannedFood {
                         food: FoodRef::OpenFoodFacts("7790001".to_owned()),
                         grams_mg: 40_000,

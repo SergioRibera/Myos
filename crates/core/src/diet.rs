@@ -171,6 +171,9 @@ pub struct MealItem {
     pub name: String,
     /// Brand at logging time.
     pub brand: Option<String>,
+    /// Household portion the amount was entered with ("1 unidad"), if any:
+    /// the amount is a whole or fractional number of that portion.
+    pub portion: Option<String>,
     /// Per-100 g density at logging time.
     pub density: Nutrients,
 }
@@ -336,5 +339,102 @@ impl RecipeContent {
     pub fn density(&self) -> Nutrients {
         let totals: Vec<Nutrients> = self.items.iter().map(MealItem::totals).collect();
         Nutrients::sum_known(&totals).density_over(self.yield_mg)
+    }
+}
+
+/// Energy a quickly logged meal stands for (an estimate, shown as one).
+///
+/// From the user's own detailed meals of the same slot
+/// (`docs/science/nutrition-adherence.md`, "Quick logs"): the lower quartile
+/// for a small plate, the median for a normal one, the upper quartile for a
+/// large one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuickEstimate {
+    /// Small plate, kcal.
+    pub small_kcal: u32,
+    /// Normal plate, kcal.
+    pub medium_kcal: u32,
+    /// Large plate, kcal.
+    pub large_kcal: u32,
+    /// Detailed meals it comes from.
+    pub meals: u16,
+}
+
+impl QuickEstimate {
+    /// Detailed meals needed before an estimate is shown.
+    pub const MIN_MEALS: usize = 3;
+
+    /// Quartiles of `kcal` (one value per detailed meal, nearest rank);
+    /// `None` with fewer than [`Self::MIN_MEALS`].
+    #[must_use]
+    pub fn from_meals(kcal: &[u32]) -> Option<Self> {
+        if kcal.len() < Self::MIN_MEALS {
+            return None;
+        }
+        let mut sorted = kcal.to_vec();
+        sorted.sort_unstable();
+        let rank = |quarter: usize| {
+            // Nearest rank: ceil(p × n), one-based.
+            let index = (quarter * sorted.len()).div_ceil(4).saturating_sub(1);
+            sorted.get(index).copied().unwrap_or_default()
+        };
+        Some(Self {
+            small_kcal: rank(1),
+            medium_kcal: rank(2),
+            large_kcal: rank(3),
+            meals: u16::try_from(sorted.len()).unwrap_or(u16::MAX),
+        })
+    }
+
+    /// The estimate for `size`.
+    #[must_use]
+    pub const fn for_size(self, size: PortionSize) -> u32 {
+        match size {
+            PortionSize::Small => self.small_kcal,
+            PortionSize::Medium => self.medium_kcal,
+            PortionSize::Large => self.large_kcal,
+        }
+    }
+}
+
+/// Kilocalories in `joules`, rounded to the nearest one.
+#[must_use]
+pub fn kcal(joules: u64) -> u32 {
+    u32::try_from(joules.saturating_add(JOULES_PER_KCAL / 2) / JOULES_PER_KCAL).unwrap_or(u32::MAX)
+}
+
+/// Grams in `milligrams`, rounded to the nearest one.
+#[must_use]
+pub fn grams(milligrams: u64) -> u32 {
+    u32::try_from(milligrams.saturating_add(500) / 1_000).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod quick_tests {
+    use super::*;
+
+    #[test]
+    fn quick_plates_follow_the_quartiles_of_own_meals() {
+        assert_eq!(QuickEstimate::from_meals(&[400, 500]), None);
+        let estimate = QuickEstimate::from_meals(&[600, 300, 450, 500, 900, 350, 520, 410])
+            .expect("eight meals");
+        assert_eq!(estimate.small_kcal, 350);
+        assert_eq!(estimate.medium_kcal, 450);
+        assert_eq!(estimate.large_kcal, 520);
+        assert_eq!(estimate.meals, 8);
+        assert_eq!(estimate.for_size(PortionSize::Large), 520);
+        let three = QuickEstimate::from_meals(&[300, 500, 700]).expect("three meals");
+        assert_eq!(
+            (three.small_kcal, three.medium_kcal, three.large_kcal),
+            (300, 500, 700)
+        );
+    }
+
+    #[test]
+    fn energy_and_mass_round_to_whole_units() {
+        assert_eq!(kcal(4_184 * 72 + 2_000), 72);
+        assert_eq!(kcal(4_184 * 72 + 2_100), 73);
+        assert_eq!(grams(12_499), 12);
+        assert_eq!(grams(12_500), 13);
     }
 }

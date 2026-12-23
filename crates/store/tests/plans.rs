@@ -36,6 +36,7 @@ fn item(name: &str, grams_mg: u32, protein_mg: u64) -> MealItem {
         grams_mg,
         name: name.into(),
         brand: None,
+        portion: None,
         density: Nutrients::default()
             .with(Nutrient::Energy, 150 * JOULES_PER_KCAL)
             .with(Nutrient::Protein, protein_mg),

@@ -448,7 +448,9 @@ CREATE INDEX meal_item_meal ON meal_item(meal_id, position) WHERE deleted_at IS 
 ```
 
 Totals are always `grams × density`, so editing grams never leaves stale
-nutrients. Custom foods (+ portions) and recipes (+ items) are aggregate
+nutrients. `meal_item.portion_label` (0002) replaces the `portion_id` /
+`portion_qty_milli` pair sketched above and `nutrition_plan.owner_name`
+(0011) keeps the professional's name (§10). Custom foods (+ portions) and recipes (+ items) are aggregate
 roots with members, like custom exercises. Nutrition plans follow the routine
 shape (head + immutable versions; per-day-type targets inside the version).
 
@@ -1697,3 +1699,25 @@ Where `crates/store` refines or departs from the sections above.
   `tests/sync.rs` carries both between two devices. Calibration attempts
   (`calibration_result` with `set_id`, the attempt's load or reps and the
   declared reserve) are described in `docs/science/calibration.md`.
+- **Nutrition plan owner names, planned times, portions, foods to log
+  (migration 0011, `0011_plan_owner_name.sql`).** `nutrition_plan.owner_name`
+  (nullable, 1–120 characters, payload tag 16 of entity 16, per-field merge)
+  keeps the professional's name the links knew when the plan delivery was
+  accepted, like `routine.owner_name`: `create_nutrition_plan(header,
+  owner: Option<(professional, Option<name>)>, content)` stores it trimmed,
+  a blank name as `NULL`; `StoredPlan::owner_name` reads it. Plan content
+  gained meal tag `5 time` (minutes after midnight, below 1 440;
+  `PlanError::Time`): older builds refuse content that carries it, which is
+  acceptable before the first release. `meal_item.portion_label` (already
+  in 0002 and in the payload spec) is now written and read as
+  `MealItem::portion`: the household portion an amount was entered with
+  ("unidad"), so the editor shows "2 u." again; a change of portion alone is
+  a change of the items (new generation). Reads for logging:
+  `search_custom_foods(query, limit)` (every word in the name or brand,
+  case-insensitive), `custom_food_by_barcode(barcode)` (newest),
+  `recipes()` (live, by name; saved meals are recipes whose yield is the sum
+  of their amounts), `food_facts_info()` (`off.meta` country, license and
+  attribution; `None` without a products file, which is how the app knows
+  the region has none). The app wires `App::set_food_facts_country` to the
+  system region (istmo `SystemInfo::current_locale`). The server keeps the
+  rows as opaque payloads, so there is no server column to mirror.

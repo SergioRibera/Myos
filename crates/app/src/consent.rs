@@ -257,6 +257,21 @@ impl<B: Backend> Consent<B> {
             .call("dismiss delivery", |api| api.dismiss_delivery(delivery))
     }
 
+    /// The professional's name as the links know it now; a delivery is kept
+    /// without one when they cannot be read.
+    fn professional_name(&self, professional: uuid::Uuid) -> Option<String> {
+        self.core
+            .session
+            .call("read links", Backend::links)
+            .ok()
+            .and_then(|links| {
+                links
+                    .into_iter()
+                    .find(|link| link.professional_id == professional)
+                    .and_then(|link| link.professional_name)
+            })
+    }
+
     fn apply(&self, delivery: &DeliveryInfo) -> Result<Applied, AppError> {
         let bytes = &delivery.content.0;
         match delivery.kind {
@@ -266,19 +281,7 @@ impl<B: Backend> Consent<B> {
                         what: "routine delivery",
                     }
                 })?;
-                // The professional's name as the links know it now; the
-                // routine is kept without one when they cannot be read.
-                let professional_name = self
-                    .core
-                    .session
-                    .call("read links", Backend::links)
-                    .ok()
-                    .and_then(|links| {
-                        links
-                            .into_iter()
-                            .find(|link| link.professional_id == delivery.professional_id)
-                            .and_then(|link| link.professional_name)
-                    });
+                let professional_name = self.professional_name(delivery.professional_id);
                 let routine = self.core.db.write("receive routine", |store| {
                     store.receive_delivered_routine(
                         &delivery.title,
@@ -296,6 +299,7 @@ impl<B: Backend> Consent<B> {
                         what: "plan delivery",
                     }
                 })?;
+                let professional_name = self.professional_name(delivery.professional_id);
                 let header = PlanHeader {
                     name: delivery.title.clone(),
                     starts_on: None,
@@ -303,7 +307,11 @@ impl<B: Backend> Consent<B> {
                     default_mode: None,
                 };
                 let plan = self.core.db.write("receive nutrition plan", |store| {
-                    store.create_nutrition_plan(&header, Some(delivery.professional_id), &content)
+                    store.create_nutrition_plan(
+                        &header,
+                        Some((delivery.professional_id, professional_name.as_deref())),
+                        &content,
+                    )
                 })?;
                 Ok(Applied::NutritionPlan(plan))
             }

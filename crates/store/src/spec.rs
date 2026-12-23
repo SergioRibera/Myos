@@ -297,6 +297,7 @@ pub(crate) const TABLES: &[TableSpec] = &[
             "starts_on",
             "ends_on",
             "default_mode",
+            "owner_name",
         ],
         members: None,
         per_field: true,

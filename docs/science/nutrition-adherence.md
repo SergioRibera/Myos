@@ -26,3 +26,28 @@ in `volume-ranges.md`. Code: `crates/core/src/nutrition.rs`
   happened, never judgements.
 - Changing the band or the rules is a new version of this document and of
   the type; nothing derived is stored (computed on demand).
+
+## Quick logs
+
+A quick log records a plate size (small, normal, large) and a protein
+level, never amounts. The day still shows an energy figure for it, always
+marked "≈" as an estimate. Code: `crates/core/src/diet.rs`
+(`QuickEstimate`), `Diet::quick_guess`, `Diet::day_view`.
+
+- **From the user's own meals.** The estimate comes from the user's own
+  detailed meals of the same slot in the last 28 days: the lower quartile
+  for a small plate, the median for a normal one, the upper quartile for a
+  large one (nearest-rank quartiles), once at least three such meals exist
+  **[convention]**. No published factor converts a plate size into energy
+  for a given person; the user's own logged meals are the closest evidence
+  of what "normal" means for them, and quartiles describe their spread
+  without assuming a distribution.
+- **From the plan.** With fewer than three meals, a nutrition plan that
+  has a meal in that slot gives its energy (from its foods as the catalog
+  knows them now) for any plate size **[convention]**.
+- **Otherwise** the quick log adds no energy and the day's total is still
+  marked as an estimate.
+- Quick logs never count toward targets (`DayAdherence` above): they carry
+  no amounts, and a planned meal logged quickly is *changed*.
+- The estimate is computed on demand and never stored; a quick log keeps
+  only its size and protein level.

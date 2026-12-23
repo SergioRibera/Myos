@@ -14,6 +14,7 @@ fn rice() -> MealItem {
         grams_mg: 150_000,
         name: "Arroz blanco cocido".into(),
         brand: None,
+        portion: None,
         density: Nutrients::default()
             .with(Nutrient::Energy, 130 * JOULES_PER_KCAL)
             .with(Nutrient::Protein, 2_700)

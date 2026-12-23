@@ -25,6 +25,8 @@ pub struct StoredPlan {
     pub id: NutritionPlanId,
     /// Professional who owns it; `None` for the user's own plan.
     pub owner: Option<Uuid>,
+    /// The professional's name when the plan was accepted, if known.
+    pub owner_name: Option<String>,
     /// Header.
     pub header: PlanHeader,
     /// Current version.
@@ -81,14 +83,20 @@ fn insert_version(
 
 impl Store {
     /// Create a nutrition plan. `owner` is the professional who wrote it
-    /// (`None`: the user's own).
+    /// with their name when known (`None`: the user's own).
     pub fn create_nutrition_plan(
         &mut self,
         header: &PlanHeader,
-        owner: Option<Uuid>,
+        owner: Option<(Uuid, Option<&str>)>,
         content: &PlanContent,
     ) -> Result<NutritionPlanId, Error> {
         check_header(header)?;
+        let owner_name = owner
+            .and_then(|(_, name)| name)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(|name| name.chars().take(MAX_NAME).collect::<String>());
+        let owner = owner.map(|(owner, _)| owner);
         content.validate()?;
         let bytes = encode_plan(content)?;
         let starts = header.starts_on.map(day_number).transpose()?;
@@ -99,8 +107,8 @@ impl Store {
             tx.execute(
                 "INSERT INTO nutrition_plan
                    (id, owner_user_id, name, current_version_id, starts_on, ends_on,
-                    default_mode, hlc, node, local_seq)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    default_mode, hlc, node, local_seq, owner_name)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     id.as_bytes().as_slice(),
                     owner.map(|owner| *owner.as_bytes()),
@@ -112,6 +120,7 @@ impl Store {
                     sync::sql_hlc(stamp.hlc)?,
                     stamp.node,
                     stamp.local_seq,
+                    owner_name,
                 ],
             )?;
             // After its version: receivers never see a head without content.
@@ -228,12 +237,13 @@ impl Store {
             Option<i64>,
             Option<i64>,
             Option<i64>,
+            Option<String>,
         );
         let heads: Vec<Head> = self
             .conn()
             .prepare_cached(
                 "SELECT id, owner_user_id, name, current_version_id, starts_on, ends_on,
-                        default_mode
+                        default_mode, owner_name
                  FROM nutrition_plan WHERE deleted_at IS NULL
                  ORDER BY starts_on DESC, id",
             )?
@@ -246,11 +256,12 @@ impl Store {
                     row.get(4)?,
                     row.get(5)?,
                     row.get(6)?,
+                    row.get(7)?,
                 ))
             })?
             .collect::<Result<_, _>>()?;
         let mut out = Vec::new();
-        for (id, owner, name, current, starts, ends, mode) in heads {
+        for (id, owner, name, current, starts, ends, mode, owner_name) in heads {
             let version: Option<([u8; 16], u32, Vec<u8>)> = self
                 .conn()
                 .query_row(
@@ -270,6 +281,7 @@ impl Store {
             out.push(StoredPlan {
                 id: Id::from(Uuid::from_bytes(id)),
                 owner: owner.map(Uuid::from_bytes),
+                owner_name,
                 header: PlanHeader {
                     name,
                     starts_on: starts.map(day_from_number).transpose()?,
@@ -401,6 +413,7 @@ impl Store {
                 grams_mg: row.get(3)?,
                 name: row.get(4)?,
                 brand: None,
+                portion: None,
                 density: decode_nutrients(&row.get::<_, Vec<u8>>(5)?)?,
             });
         }
@@ -409,6 +422,21 @@ impl Store {
             yield_mg,
             items,
         })
+    }
+
+    /// Live recipes, by name.
+    pub fn recipes(&self) -> Result<Vec<(RecipeId, RecipeContent)>, Error> {
+        let ids: Vec<[u8; 16]> = self
+            .conn()
+            .prepare_cached("SELECT id FROM recipe WHERE deleted_at IS NULL ORDER BY name, id")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        ids.into_iter()
+            .map(|id| {
+                let id = Id::from(Uuid::from_bytes(id));
+                Ok((id, self.recipe(id)?))
+            })
+            .collect()
     }
 
     /// Tombstone a recipe (meals keep their snapshots).

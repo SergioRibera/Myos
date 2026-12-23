@@ -751,6 +751,7 @@ fn a_note_edit_does_not_undo_a_concurrent_item_replacement() {
         grams_mg: 100_000,
         name: name.into(),
         brand: None,
+        portion: None,
         density: Nutrients::default(),
     };
     let meal = Meal {

@@ -195,7 +195,8 @@ fn build_food_facts(path: &Path) {
     let conn = Connection::open(path).unwrap();
     conn.execute_batch(FOOD_FACTS_SCHEMA).unwrap();
     conn.execute(
-        "INSERT INTO meta (key, value) VALUES ('schema_version', ?1), ('version', '7')",
+        "INSERT INTO meta (key, value) VALUES ('schema_version', ?1), ('version', '7'),
+           ('country', 'ar'), ('license', 'ODbL 1.0'), ('attribution', '')",
         [FOOD_FACTS_SCHEMA_VERSION.to_string()],
     )
     .unwrap();
@@ -408,7 +409,12 @@ fn products_are_found_by_barcode_and_name() {
     build_food_facts(&path);
     let mut store = store();
     assert!(store.product("7790001").unwrap().is_none());
+    assert_eq!(store.food_facts_info().unwrap(), None);
     store.attach_reference(Reference::FoodFacts, &path).unwrap();
+    let info = store.food_facts_info().unwrap().unwrap();
+    assert_eq!(info.country.as_deref(), Some("ar"));
+    assert_eq!(info.license.as_deref(), Some("ODbL 1.0"));
+    assert_eq!(info.attribution, None, "an empty value reads as none");
     let yogurt = store.product("7790001").unwrap().unwrap();
     assert_eq!(yogurt.brand.as_deref(), Some("Tambo"));
     assert_eq!(yogurt.density.get(Nutrient::Protein), Some(25_000));

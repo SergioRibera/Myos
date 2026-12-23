@@ -86,6 +86,8 @@ pub struct PlannedMeal {
     pub slot: Option<MealSlot>,
     /// Name ("Desayuno").
     pub name: String,
+    /// Planned time of day, minutes after midnight.
+    pub time: Option<u16>,
     /// Foods.
     pub foods: Vec<PlannedFood>,
 }
@@ -131,6 +133,8 @@ pub enum PlanError {
     Name,
     /// A food amount is zero or above 100 kg.
     Amount,
+    /// A planned time past the end of the day.
+    Time,
 }
 
 impl std::fmt::Display for PlanError {
@@ -140,11 +144,15 @@ impl std::fmt::Display for PlanError {
             Self::DuplicateMeal => "two planned meals with the same id",
             Self::Name => "plan name is empty or too long",
             Self::Amount => "planned amount is not plausible",
+            Self::Time => "planned time is past the end of the day",
         })
     }
 }
 
 impl std::error::Error for PlanError {}
+
+/// Minutes in a day.
+pub const MINUTES_PER_DAY: u16 = 24 * 60;
 
 fn name_ok(name: &str) -> bool {
     !name.is_empty() && name.chars().count() <= 120
@@ -165,6 +173,9 @@ impl PlanContent {
                 }
                 if !name_ok(&meal.name) {
                     return Err(PlanError::Name);
+                }
+                if meal.time.is_some_and(|time| time >= MINUTES_PER_DAY) {
+                    return Err(PlanError::Time);
                 }
                 for food in &meal.foods {
                     if !(1..=100_000_000).contains(&food.grams_mg) {

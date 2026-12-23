@@ -3681,6 +3681,7 @@ dependencies = [
  "myos-sync-http",
  "myos-sync-wire",
  "ring",
+ "rusqlite",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

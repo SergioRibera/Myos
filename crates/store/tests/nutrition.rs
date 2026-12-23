@@ -33,6 +33,7 @@ fn item(food: FoodRef, grams: u32, density: Nutrients) -> MealItem {
         grams_mg: grams * 1_000,
         name: "x".to_owned(),
         brand: None,
+        portion: None,
         density,
     }
 }
@@ -75,6 +76,7 @@ fn plans_version_and_measure_the_day() {
         id: Id::generate(),
         slot: Some(MealSlot::Breakfast),
         name: "Desayuno".to_owned(),
+        time: None,
         foods: vec![PlannedFood {
             food: oats.clone(),
             grams_mg: 50_000,
@@ -85,6 +87,7 @@ fn plans_version_and_measure_the_day() {
         id: Id::generate(),
         slot: Some(MealSlot::Lunch),
         name: "Almuerzo".to_owned(),
+        time: None,
         foods: vec![PlannedFood {
             food: rice.clone(),
             grams_mg: 150_000,
@@ -95,6 +98,7 @@ fn plans_version_and_measure_the_day() {
         id: Id::generate(),
         slot: Some(MealSlot::Dinner),
         name: "Cena".to_owned(),
+        time: None,
         foods: Vec::new(),
     };
     let content = PlanContent {
@@ -222,4 +226,107 @@ fn plans_version_and_measure_the_day() {
     ));
     store.delete_nutrition_plan(plan).unwrap();
     assert_eq!(store.diet_adherence(DAY).unwrap(), None);
+}
+
+#[test]
+fn plans_keep_planned_times_and_the_professionals_name() {
+    let mut store = store();
+    let content = PlanContent {
+        days: vec![DayPlan {
+            kind: DayKind::Any,
+            targets: DayTargets::default(),
+            meals: vec![PlannedMeal {
+                id: Id::generate(),
+                slot: Some(MealSlot::Snack),
+                name: "Merienda".to_owned(),
+                time: Some(17 * 60),
+                foods: Vec::new(),
+            }],
+        }],
+        swaps: Vec::new(),
+    };
+    let header = PlanHeader {
+        name: "Recomposición".to_owned(),
+        starts_on: None,
+        ends_on: None,
+        default_mode: None,
+    };
+    let professional = uuid::Uuid::from_u128(9);
+    store
+        .create_nutrition_plan(
+            &header,
+            Some((professional, Some("  Ana López "))),
+            &content,
+        )
+        .unwrap();
+    let stored = store.nutrition_plan_on(DAY).unwrap().unwrap();
+    assert_eq!(stored.owner, Some(professional));
+    assert_eq!(stored.owner_name.as_deref(), Some("Ana López"));
+    assert_eq!(stored.content, content);
+    let mut late = content.clone();
+    late.days[0].meals[0].time = Some(24 * 60);
+    assert!(store.save_nutrition_plan_version(stored.id, &late).is_err());
+}
+
+#[test]
+fn saved_meals_and_own_foods_are_listed_and_found() {
+    let mut store = store();
+    let food = myos_core::diet::CustomFood {
+        name: "Barra de proteína".to_owned(),
+        brand: Some("Casera".to_owned()),
+        barcode: Some("7790001000024".to_owned()),
+        density: density(380, 30),
+        portions: vec![myos_core::diet::Portion {
+            label: "1 barra".to_owned(),
+            grams_mg: 45_000,
+        }],
+    };
+    let id = store.create_custom_food(&food).unwrap();
+    assert_eq!(
+        store.search_custom_foods("BARRA cas", 5).unwrap(),
+        [(id, food.clone())]
+    );
+    assert_eq!(store.search_custom_foods("yogur", 5).unwrap().len(), 0);
+    assert_eq!(
+        store.custom_food_by_barcode("7790001000024").unwrap(),
+        Some((id, food))
+    );
+    assert_eq!(store.custom_food_by_barcode("0").unwrap(), None);
+    let recipe = RecipeContent {
+        name: "Avena con yogur".to_owned(),
+        yield_mg: 260_000,
+        items: vec![item(FoodRef::Custom(id), 260, density(150, 8))],
+    };
+    let saved = store.create_recipe(&recipe).unwrap();
+    assert_eq!(store.recipes().unwrap(), [(saved, recipe)]);
+    store.delete_recipe(saved).unwrap();
+    assert_eq!(store.recipes().unwrap().len(), 0);
+    assert_eq!(store.food_facts_info().unwrap(), None);
+}
+
+#[test]
+fn meal_items_keep_the_portion_they_were_entered_with() {
+    let mut store = store();
+    let mut eggs = item(FoodRef::Catalog(Id::generate()), 100, density(143, 13));
+    eggs.portion = Some("unidad".to_owned());
+    let meal = Meal {
+        eaten_at: Timestamp::from_second(1_796_000_000).unwrap(),
+        day: DAY,
+        slot: Some(MealSlot::Breakfast),
+        plan_meal: None,
+        content: MealContent::Detailed(vec![eggs.clone()]),
+        note: None,
+    };
+    let id = store.log_meal(&meal, 0).unwrap();
+    let span = myos_core::volume::DaySpan::new(DAY, DAY).unwrap();
+    assert_eq!(store.meals_in(span).unwrap().meals, [(id, meal.clone())]);
+    // A new portion alone is a change of the items.
+    let mut grams = eggs;
+    grams.portion = None;
+    let edited = Meal {
+        content: MealContent::Detailed(vec![grams]),
+        ..meal
+    };
+    store.replace_meal(id, &edited, 0).unwrap();
+    assert_eq!(store.meals_in(span).unwrap().meals, [(id, edited)]);
 }

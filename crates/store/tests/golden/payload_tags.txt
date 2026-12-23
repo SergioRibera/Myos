@@ -139,6 +139,7 @@
 16 nutrition_plan starts_on 13
 16 nutrition_plan ends_on 14
 16 nutrition_plan default_mode 15
+16 nutrition_plan owner_name 16
 17 nutrition_plan_version plan_id 10
 17 nutrition_plan_version n 11
 17 nutrition_plan_version created_at 12

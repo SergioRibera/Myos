@@ -790,6 +790,7 @@ fn an_invitation_is_accepted_for_no_more_than_it_asked() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one consent story end to end")]
 fn accepting_an_invitation_and_deliveries_adds_them_here() {
     let parts = Parts::new();
     let harness = signed_in(&parts);
@@ -881,7 +882,25 @@ fn accepting_an_invitation_and_deliveries_adds_them_here() {
         consent.accept_delivery(&phases_delivery).unwrap(),
         Applied::Periodization(1)
     );
-    assert_eq!(harness.server.lock().unwrap().accepted.len(), 2);
+    let plan_delivery = delivery(
+        DeliveryKind::NutritionPlan,
+        myos_store::transfer::plan_to_bytes(&myos_core::nutrition::PlanContent::default()).unwrap(),
+    );
+    assert!(matches!(
+        consent.accept_delivery(&plan_delivery).unwrap(),
+        Applied::NutritionPlan(_)
+    ));
+    let Screen::Ready(plan) = harness.app.diet().plan_view() else {
+        panic!("the accepted plan is in force");
+    };
+    assert_eq!(
+        plan.plan.owner,
+        crate::diet::PlanOwner::Professional {
+            name: Some("Coach".into())
+        },
+        "the professional's name from the link is kept with the plan"
+    );
+    assert_eq!(harness.server.lock().unwrap().accepted.len(), 3);
     let garbage = delivery(DeliveryKind::Routine, vec![0xff, 0xff]);
     assert!(matches!(
         consent.accept_delivery(&garbage),
@@ -1475,4 +1494,354 @@ fn a_professional_routine_leads_hoy_and_deload_weeks_halve_its_sets() {
     };
     let planned = &view.plan.unwrap().items[0];
     assert_eq!((planned.item.sets, planned.full_sets), (2, Some(3)));
+}
+
+mod diet {
+    use myos_core::diet::{
+        CustomFood, FoodRef, Meal, MealContent, MealSlot, Nutrient, Nutrients, Portion,
+        PortionSize, ProteinLevel,
+    };
+    use myos_core::nutrition::{
+        DayKind, DayPlan, DayTargets, MealOutcome, PlanContent, PlanHeader, PlannedFood,
+        PlannedMeal,
+    };
+    use myos_store::catalog::{FOOD_FACTS_SCHEMA, FOOD_FACTS_SCHEMA_VERSION, Reference};
+
+    use super::*;
+    use crate::diet::{BarcodeLookup, FoodSource, FrequentSource, MealRow, MealTitle, PlanOwner};
+
+    const KJ: u64 = 4_184;
+
+    fn egg() -> CustomFood {
+        CustomFood {
+            name: "Huevo entero".into(),
+            brand: None,
+            barcode: Some("77900011".into()),
+            density: Nutrients::default()
+                .with(Nutrient::Energy, 143 * KJ)
+                .with(Nutrient::Protein, 12_600)
+                .with(Nutrient::Carbohydrate, 700)
+                .with(Nutrient::Fat, 9_500),
+            portions: vec![Portion {
+                label: "unidad".into(),
+                grams_mg: 50_000,
+            }],
+        }
+    }
+
+    fn at(harness: &crate::fakes::Harness, hour: i8) -> (jiff::civil::Date, jiff::Timestamp) {
+        let day = harness.app.today();
+        let instant = jiff::tz::Offset::UTC
+            .to_timestamp(day.at(hour, 0, 0, 0))
+            .unwrap();
+        (day, instant)
+    }
+
+    #[test]
+    #[expect(clippy::too_many_lines, reason = "one logging story end to end")]
+    fn a_quick_log_counts_as_an_estimate_and_detailed_meals_add_up() {
+        let parts = Parts::new();
+        let harness = parts.start();
+        let diet = harness.app.diet();
+        assert_eq!(
+            diet.day_view(harness.app.today()),
+            Screen::Empty(Empty::NothingYet)
+        );
+        let food = diet.create_food(&egg()).unwrap();
+        let choice = diet
+            .search_foods("huevo")
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(choice.source, FoodSource::Custom);
+        assert_eq!(choice.food, FoodRef::Custom(food));
+        let (portion, grams) = choice.default_amount();
+        assert_eq!(
+            portion.map(|portion| portion.label.as_str()),
+            Some("unidad")
+        );
+        let item = choice.item(grams * 2, Some("unidad"));
+        // Three breakfasts of two eggs (≈ 143 kcal) before today.
+        for back in 1..=3 {
+            let (today, instant) = at(&harness, 8);
+            let day = today.checked_sub(jiff::Span::new().days(back)).unwrap();
+            let eaten_at = instant
+                .checked_sub(jiff::SignedDuration::from_hours(24 * back))
+                .unwrap();
+            diet.log_meal(&Meal {
+                eaten_at,
+                day,
+                slot: Some(MealSlot::Breakfast),
+                plan_meal: None,
+                content: MealContent::Detailed(vec![item.clone()]),
+                note: None,
+            })
+            .unwrap();
+        }
+        let (day, breakfast) = at(&harness, 8);
+        diet.log_meal(&Meal {
+            eaten_at: breakfast,
+            day,
+            slot: Some(MealSlot::Breakfast),
+            plan_meal: None,
+            content: MealContent::Quick {
+                size: PortionSize::Medium,
+                protein: ProteinLevel::High,
+            },
+            note: None,
+        })
+        .unwrap();
+        let (_, lunch) = at(&harness, 13);
+        let id = diet
+            .log_meal(&Meal {
+                eaten_at: lunch,
+                day,
+                slot: Some(MealSlot::Lunch),
+                plan_meal: None,
+                content: MealContent::Detailed(vec![item.clone()]),
+                note: None,
+            })
+            .unwrap();
+        let Screen::Ready(view) = diet.day_view(day) else {
+            panic!("a day with meals");
+        };
+        assert_eq!(view.rows.len(), 2);
+        let MealRow::Logged(quick) = &view.rows[0] else {
+            panic!("logged first");
+        };
+        assert!(quick.estimated);
+        assert_eq!(quick.kcal, Some(143), "the median of the own breakfasts");
+        assert_eq!(quick.title, MealTitle::Slot(MealSlot::Breakfast));
+        let MealRow::Logged(detailed) = &view.rows[1] else {
+            panic!("logged second");
+        };
+        assert_eq!(detailed.minute, 13 * 60);
+        assert_eq!(detailed.foods, ["Huevo entero"]);
+        assert_eq!(detailed.protein_g, Some(13));
+        assert_eq!(view.totals.kcal, 286);
+        assert!(view.totals.estimated);
+        let edited = Meal {
+            eaten_at: lunch,
+            day,
+            slot: Some(MealSlot::Lunch),
+            plan_meal: None,
+            content: MealContent::Detailed(vec![choice.item(150_000, Some("unidad"))]),
+            note: None,
+        };
+        diet.edit_meal(id, &edited).unwrap();
+        let read = diet.meal(id, day).unwrap().unwrap();
+        let MealContent::Detailed(items) = &read.content else {
+            panic!("detailed");
+        };
+        assert_eq!(items[0].portion.as_deref(), Some("unidad"));
+        assert_eq!(items[0].grams_mg, 150_000);
+        let guess = diet.quick_guess(day, Some(MealSlot::Breakfast)).unwrap();
+        assert_eq!(guess.estimate.map(|estimate| estimate.meals), Some(3));
+        assert_eq!(guess.plan_kcal, None);
+
+        let recent = diet.recent_foods().unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].uses, 4);
+        assert_eq!(recent[0].portion.as_deref(), Some("unidad"));
+        let frequent = diet.frequent_meals(Some(MealSlot::Breakfast)).unwrap();
+        assert!(matches!(frequent[0].source, FrequentSource::Repeated(3)));
+        assert_eq!(frequent[0].name, "Huevo entero");
+        diet.save_meal("Dos huevos", &[item]).unwrap();
+        let frequent = diet.frequent_meals(None).unwrap();
+        assert_eq!(frequent[0].name, "Dos huevos");
+        assert!(matches!(frequent[0].source, FrequentSource::Saved(_)));
+        assert_eq!(frequent[0].kcal, Some(143));
+        assert!(
+            diet.search_foods("huevos")
+                .unwrap()
+                .iter()
+                .any(|choice| choice.source == FoodSource::Saved)
+        );
+        diet.delete_meal(id).unwrap();
+        assert!(diet.meal(id, day).unwrap().is_none());
+    }
+
+    fn food_facts(dir: &std::path::Path) -> std::path::PathBuf {
+        let path = dir.join("off-ar.db");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(FOOD_FACTS_SCHEMA).unwrap();
+        conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('schema_version', ?1), ('version', '1'),
+               ('country', 'ar'), ('license', 'ODbL'), ('attribution', 'Open Food Facts')",
+            [FOOD_FACTS_SCHEMA_VERSION.to_string()],
+        )
+        .unwrap();
+        let mut nutrients = myos_store::tlv::Tlv::default();
+        nutrients
+            .put_uint(1, 97 * KJ)
+            .put_uint(2, 9_000)
+            .put_uint(3, 4_000)
+            .put_uint(4, 5_000);
+        conn.execute(
+            "INSERT INTO product (barcode, name, brand, nutrients) VALUES ('7790001000017', 'Yogur griego', 'Marca', ?1)",
+            [nutrients.encode()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO product_search (product_search) VALUES ('rebuild')",
+            [],
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn barcodes_find_own_foods_then_the_regions_products() {
+        let parts = Parts::new();
+        let harness = parts.start();
+        let diet = harness.app.diet();
+        assert_eq!(diet.barcode("12").unwrap(), BarcodeLookup::Invalid);
+        assert_eq!(
+            diet.barcode("7790001000017").unwrap(),
+            BarcodeLookup::NoProducts
+        );
+        assert_eq!(diet.food_facts().unwrap(), None);
+        diet.create_food(&egg()).unwrap();
+        let BarcodeLookup::Own(own) = diet.barcode("77900011").unwrap() else {
+            panic!("the own food");
+        };
+        assert_eq!(own.name, "Huevo entero");
+        let path = food_facts(&parts.stores.dir);
+        harness
+            .app
+            .catalog()
+            .update(|store| store.attach_reference(Reference::FoodFacts, &path))
+            .unwrap()
+            .unwrap();
+        let info = diet.food_facts().unwrap().unwrap();
+        assert_eq!(info.country.as_deref(), Some("ar"));
+        assert_eq!(info.attribution.as_deref(), Some("Open Food Facts"));
+        let BarcodeLookup::Product(product) = diet.barcode(" 7790001000017 ").unwrap() else {
+            panic!("the product");
+        };
+        assert_eq!(product.brand.as_deref(), Some("Marca"));
+        assert_eq!(product.default_amount(), (None, 100_000));
+        assert_eq!(
+            diet.barcode("7790001000024").unwrap(),
+            BarcodeLookup::NotFound
+        );
+        assert!(
+            diet.search_foods("griego")
+                .unwrap()
+                .iter()
+                .any(|choice| choice.source == FoodSource::OpenFoodFacts)
+        );
+    }
+
+    #[test]
+    fn a_planned_meal_eaten_as_planned_is_followed_and_the_plan_shows_its_energy() {
+        let parts = Parts::new();
+        let harness = parts.start();
+        let diet = harness.app.diet();
+        let food = diet.create_food(&egg()).unwrap();
+        let meal = |name: &str, slot, time| PlannedMeal {
+            id: Id::generate(),
+            slot: Some(slot),
+            name: name.into(),
+            time: Some(time),
+            foods: vec![PlannedFood {
+                food: FoodRef::Custom(food),
+                grams_mg: 100_000,
+                name: "Huevo entero".into(),
+            }],
+        };
+        let breakfast = meal("Desayuno", MealSlot::Breakfast, 8 * 60);
+        let dinner = meal("Cena", MealSlot::Dinner, 21 * 60);
+        let content = PlanContent {
+            days: vec![DayPlan {
+                kind: DayKind::Any,
+                targets: DayTargets {
+                    energy_kcal: Some(2_400),
+                    protein_g: Some(160),
+                    carbohydrate_g: None,
+                    fat_g: None,
+                },
+                meals: vec![breakfast.clone(), dinner],
+            }],
+            swaps: Vec::new(),
+        };
+        diet.create_plan(
+            &PlanHeader {
+                name: "Mi plan".into(),
+                starts_on: None,
+                ends_on: None,
+                default_mode: None,
+            },
+            &content,
+        )
+        .unwrap();
+        let (day, instant) = at(&harness, 8);
+        let Screen::Ready(view) = diet.day_view(day) else {
+            panic!("a day with a plan");
+        };
+        assert_eq!(
+            view.plan.as_ref().map(|plan| &plan.owner),
+            Some(&PlanOwner::Own)
+        );
+        assert_eq!(view.kind, Some(DayKind::Any));
+        assert!(matches!(&view.rows[0], MealRow::Planned(row) if row.kcal == Some(143)));
+        diet.eat_planned(day, breakfast.id, instant).unwrap();
+        let Screen::Ready(view) = diet.day_view(day) else {
+            panic!("a day with a meal");
+        };
+        let MealRow::Logged(logged) = &view.rows[0] else {
+            panic!("breakfast logged");
+        };
+        assert_eq!(logged.title, MealTitle::Planned("Desayuno".into()));
+        assert_eq!(logged.outcome, Some(MealOutcome::Followed));
+        assert!(matches!(&view.rows[1], MealRow::Planned(row) if row.name == "Cena"));
+        assert_eq!(view.totals.kcal, 143);
+        assert!(!view.totals.estimated);
+        let guess = diet.quick_guess(day, Some(MealSlot::Dinner)).unwrap();
+        assert_eq!(guess.plan_kcal, Some(143));
+
+        let Screen::Ready(plan) = diet.plan_view() else {
+            panic!("a plan");
+        };
+        assert_eq!(plan.days[0].meals[0].kcal, Some(143));
+        assert_eq!(plan.days[0].meals[0].time, Some(8 * 60));
+        assert_eq!(plan.today, Some(DayKind::Any));
+        assert_eq!(plan.guidance, None, "no goal set");
+    }
+
+    #[test]
+    fn tape_measurements_are_saved_with_the_weigh_in_and_summed_up() {
+        let parts = Parts::new();
+        let harness = parts.start();
+        let body = harness.app.body();
+        assert_eq!(body.summary(), Screen::Empty(Empty::NothingYet));
+        let today = harness.app.today();
+        let mut waist = weigh_in(820, today);
+        waist.kind = MeasurementKind::Waist;
+        waist.method = MeasurementMethod::Tape;
+        let mut wrong = waist.clone();
+        wrong.kind = MeasurementKind::Arm;
+        assert!(body.record_all(&[weigh_in(78_400, today), wrong]).is_err());
+        assert_eq!(
+            body.summary(),
+            Screen::Empty(Empty::NothingYet),
+            "none saved"
+        );
+        let earlier = today.checked_sub(jiff::Span::new().days(20)).unwrap();
+        body.record(&weigh_in(79_600, earlier)).unwrap();
+        body.record_all(&[weigh_in(78_400, today), waist]).unwrap();
+        let Screen::Ready(summary) = body.summary() else {
+            panic!("measurements");
+        };
+        assert_eq!(
+            summary.latest(MeasurementKind::Waist).map(|m| m.value),
+            Some(820)
+        );
+        assert_eq!(
+            summary.latest(MeasurementKind::Weight).map(|m| m.value),
+            Some(78_400)
+        );
+        assert!(summary.weight_change_kg.is_some_and(|change| change < 0.0));
+    }
 }

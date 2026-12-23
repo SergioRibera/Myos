@@ -226,6 +226,17 @@ pub struct Product {
     pub density: Nutrients,
 }
 
+/// What an attached `off-<cc>.db` says about itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoodFactsInfo {
+    /// Country of the products (ISO 3166-1 alpha-2, lowercase).
+    pub country: Option<String>,
+    /// License of the data.
+    pub license: Option<String>,
+    /// Attribution to show with the data.
+    pub attribution: Option<String>,
+}
+
 /// `file:` URI of `path`, percent-encoded (`?`, `#`, `%` and spaces must
 /// not reach the URI parser raw).
 fn file_uri(path: &Path) -> Result<String, Error> {
@@ -752,6 +763,28 @@ impl Store {
                 quantity,
                 density: decode_nutrients(&nutrients).ok()?,
             })
+        }))
+    }
+
+    /// Country, license and attribution of the attached products file;
+    /// `None` when none is attached.
+    pub fn food_facts_info(&self) -> Result<Option<FoodFactsInfo>, Error> {
+        let conn = self.conn();
+        if !attached(conn, Reference::FoodFacts)? {
+            return Ok(None);
+        }
+        let value = |key: &str| -> Result<Option<String>, Error> {
+            Ok(conn
+                .query_row("SELECT value FROM off.meta WHERE key = ?1", [key], |row| {
+                    row.get::<_, String>(0)
+                })
+                .optional()?
+                .filter(|value| !value.is_empty()))
+        };
+        Ok(Some(FoodFactsInfo {
+            country: value("country")?,
+            license: value("license")?,
+            attribution: value("attribution")?,
         }))
     }
 

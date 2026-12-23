@@ -116,6 +116,7 @@ fn validate_meal(meal: &Meal, tz_offset_min: i16) -> Result<(), Error> {
             check_grams(item.grams_mg)?;
             check_text(&item.name, MAX_NAME, "food name")?;
             check_opt_text(item.brand.as_deref(), MAX_BRAND, "brand")?;
+            check_opt_text(item.portion.as_deref(), MAX_LABEL, "portion label")?;
             if let FoodRef::OpenFoodFacts(barcode) = &item.food {
                 check_text(barcode, MAX_BARCODE, "barcode")?;
             }
@@ -135,6 +136,7 @@ fn same_items(tx: &Transaction<'_>, meal: Uuid, items: &[MealItem]) -> Result<Op
         String,
         Option<String>,
         Vec<u8>,
+        Option<String>,
     );
     let Some(generation) = tx
         .query_row(
@@ -149,7 +151,8 @@ fn same_items(tx: &Transaction<'_>, meal: Uuid, items: &[MealItem]) -> Result<Op
     };
     let stored: Vec<ItemRow> = tx
         .prepare_cached(
-            "SELECT food_src, food_id, barcode, grams_mg, name_snapshot, brand_snapshot, nutrients
+            "SELECT food_src, food_id, barcode, grams_mg, name_snapshot, brand_snapshot, nutrients,
+                    portion_label
              FROM meal_item WHERE meal_id = ?1 AND generation = ?2 AND deleted_at IS NULL
              ORDER BY position, id",
         )?
@@ -164,6 +167,7 @@ fn same_items(tx: &Transaction<'_>, meal: Uuid, items: &[MealItem]) -> Result<Op
                     row.get(4)?,
                     row.get(5)?,
                     row.get(6)?,
+                    row.get(7)?,
                 ))
             },
         )?
@@ -178,6 +182,7 @@ fn same_items(tx: &Transaction<'_>, meal: Uuid, items: &[MealItem]) -> Result<Op
             item.name.clone(),
             item.brand.clone(),
             encode_nutrients(&item.density),
+            item.portion.clone(),
         )
     });
     let same = stored.len() == items.len() && stored.into_iter().eq(wanted);
@@ -197,8 +202,8 @@ fn insert_items(
         tx.execute(
             "INSERT INTO meal_item
                (id, meal_id, generation, position, food_src, food_id, barcode, grams_mg,
-                name_snapshot, brand_snapshot, nutrients, hlc, node, local_seq)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                name_snapshot, brand_snapshot, nutrients, hlc, node, local_seq, portion_label)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 id.as_bytes().as_slice(),
                 meal.as_bytes().as_slice(),
@@ -214,6 +219,7 @@ fn insert_items(
                 sync::sql_hlc(stamp.hlc)?,
                 stamp.node,
                 stamp.local_seq,
+                item.portion,
             ],
         )?;
         sync::enqueue(tx, Entity::MealItem, id, Op::Upsert, stamp)?;
@@ -246,6 +252,7 @@ fn decode_item(row: &Row<'_>) -> Result<Option<MealItem>, Error> {
         grams_mg,
         name: row.get(5)?,
         brand: row.get(6)?,
+        portion: row.get(8)?,
         density,
     }))
 }
@@ -404,7 +411,7 @@ impl Store {
         let mut items: HashMap<[u8; 16], Option<Vec<MealItem>>> = HashMap::new();
         let mut statement = tx.prepare_cached(
             "SELECT i.meal_id, i.food_src, i.food_id, i.barcode, i.grams_mg, i.name_snapshot,
-                    i.brand_snapshot, i.nutrients
+                    i.brand_snapshot, i.nutrients, i.portion_label
              FROM meal_item i JOIN meal m ON m.id = i.meal_id
              WHERE i.deleted_at IS NULL AND m.deleted_at IS NULL AND m.day BETWEEN ?1 AND ?2
                AND i.generation = m.items_gen
@@ -563,6 +570,65 @@ impl Store {
         })
     }
 
+    /// Live custom foods whose name or brand contain every word of
+    /// `query` (case-insensitive), by name; every one for an empty query.
+    pub fn search_custom_foods(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<(FoodId, CustomFood)>, Error> {
+        let words: Vec<String> = query
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .take(8)
+            .collect();
+        let ids: Vec<([u8; 16], String, Option<String>)> = self
+            .conn()
+            .prepare_cached(
+                "SELECT id, name, brand FROM custom_food WHERE deleted_at IS NULL
+                 ORDER BY name, id",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut found = Vec::new();
+        for (id, name, brand) in ids {
+            let haystack = format!("{name} {}", brand.unwrap_or_default()).to_lowercase();
+            if !words.iter().all(|word| haystack.contains(word.as_str())) {
+                continue;
+            }
+            let id = Id::from(Uuid::from_bytes(id));
+            // A row with nutrients this build cannot read is left out.
+            if let Ok(food) = self.custom_food(id) {
+                found.push((id, food));
+            }
+            if found.len() >= usize::try_from(limit).unwrap_or(usize::MAX) {
+                break;
+            }
+        }
+        Ok(found)
+    }
+
+    /// The newest live custom food carrying `barcode`.
+    pub fn custom_food_by_barcode(
+        &self,
+        barcode: &str,
+    ) -> Result<Option<(FoodId, CustomFood)>, Error> {
+        let id: Option<[u8; 16]> = self
+            .conn()
+            .query_row(
+                "SELECT id FROM custom_food WHERE barcode = ?1 AND deleted_at IS NULL
+                 ORDER BY id DESC LIMIT 1",
+                [barcode],
+                |row| row.get(0),
+            )
+            .optional()?;
+        id.map(|id| {
+            let id = Id::from(Uuid::from_bytes(id));
+            Ok((id, self.custom_food(id)?))
+        })
+        .transpose()
+    }
+
     /// Tombstone a custom food. Meals that used it keep their snapshot.
     pub fn delete_custom_food(&mut self, food: FoodId) -> Result<(), Error> {
         let id = food.uuid();
@@ -600,6 +666,7 @@ mod tests {
             grams_mg: 100_000,
             name: name.into(),
             brand: None,
+            portion: None,
             density: Nutrients::default().with(Nutrient::Protein, 10_000),
         }
     }

@@ -36,6 +36,13 @@ tokio-postgres = { version = "0.7", features = ["with-uuid-1"] }
 # Builds the connection error the client reports when offline.
 ureq = { version = "3.5", default-features = false }
 
+# A small Open Food Facts file for the barcode tests (plaintext SQLite, the
+# store's build of the library).
+[target.'cfg(not(any(target_vendor = "apple", windows)))'.dev-dependencies]
+rusqlite = { version = "0.43", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
+[target.'cfg(any(target_vendor = "apple", windows))'.dev-dependencies]
+rusqlite = { version = "0.43", default-features = false, features = ["bundled-sqlcipher"] }
+
 [lints.rust]
 missing_docs = "warn"
 missing_debug_implementations = "warn"

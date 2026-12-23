@@ -15,6 +15,19 @@ const METERS_PER_MILE: f64 = 1_609.344;
 /// Kilojoules in a kilocalorie (thermochemical calorie, exact).
 const KJ_PER_KCAL: f64 = 4.184;
 
+/// Millimeters in an inch (exact by definition).
+const MM_PER_INCH: f64 = 25.4;
+
+/// Unit of body circumferences: centimeters where distances are metric,
+/// inches where they are in miles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LengthUnit {
+    /// Centimeters.
+    Centimeter,
+    /// Inches.
+    Inch,
+}
+
 /// The user's display units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Units {
@@ -104,6 +117,44 @@ impl Units {
         Some(Distance::from_meters(meters))
     }
 
+    /// Unit of body circumferences.
+    #[must_use]
+    pub const fn length_unit(self) -> LengthUnit {
+        match self.distance {
+            DistanceUnit::Kilometer => LengthUnit::Centimeter,
+            DistanceUnit::Mile => LengthUnit::Inch,
+        }
+    }
+
+    /// A body circumference stored in millimeters, in the user's unit.
+    #[must_use]
+    pub fn body_length(self, millimeters: i64) -> Amount<LengthUnit> {
+        #[expect(clippy::cast_precision_loss, reason = "body lengths are small")]
+        let millimeters = millimeters as f64;
+        let unit = self.length_unit();
+        let value = match unit {
+            LengthUnit::Centimeter => millimeters / 10.0,
+            LengthUnit::Inch => millimeters / MM_PER_INCH,
+        };
+        Amount { value, unit }
+    }
+
+    /// A body circumference typed in the user's unit, in millimeters;
+    /// `None` when not a finite positive number.
+    #[must_use]
+    pub fn parse_body_length(self, value: f64) -> Option<i64> {
+        let millimeters = match self.length_unit() {
+            LengthUnit::Centimeter => value * 10.0,
+            LengthUnit::Inch => value * MM_PER_INCH,
+        };
+        if !millimeters.is_finite() || !(0.0..=1.0e6).contains(&millimeters) {
+            return None;
+        }
+        #[expect(clippy::cast_possible_truncation, reason = "range checked above")]
+        let millimeters = millimeters.round() as i64;
+        Some(millimeters)
+    }
+
     /// Food energy given in kilocalories, in the user's unit.
     #[must_use]
     pub fn energy(self, kcal: f64) -> Amount<EnergyUnit> {
@@ -132,6 +183,9 @@ mod tests {
         let mass = units.parse_mass(225.0).expect("in range");
         assert_eq!(mass.grams(), 102_058);
         assert!((units.mass(mass).value - 225.0).abs() < 0.01);
+        assert_eq!(units.parse_body_length(32.0), Some(813));
+        assert!((units.body_length(813).value - 32.0).abs() < 0.01);
+        assert_eq!(Units::default().parse_body_length(82.5), Some(825));
         let distance = units.parse_distance(3.1).expect("in range");
         assert_eq!(distance.meters(), 4_989);
         assert!(units.parse_distance(-1.0).is_none());
