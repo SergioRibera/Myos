@@ -173,8 +173,30 @@ pub(crate) struct Stamp {
     pub(crate) now_millis: i64,
 }
 
+/// Reads of one row that stay prepared, for the queries screens repeat.
+pub(crate) trait CachedRow {
+    /// `Connection::query_row`, keeping `sql` prepared.
+    fn cached_row<T>(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+        read: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T>;
+}
+
+impl CachedRow for Connection {
+    fn cached_row<T>(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+        read: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        self.prepare_cached(sql)?.query_row(params, read)
+    }
+}
+
 /// Prepared statements a connection keeps (the store has about a hundred).
-const PREPARED_STATEMENTS: usize = 128;
+const PREPARED_STATEMENTS: usize = 160;
 
 /// The user's database.
 #[derive(Debug)]

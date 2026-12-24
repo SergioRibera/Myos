@@ -24,7 +24,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use crate::content::decode_nutrients;
-use crate::{Error, FoodId, Store};
+use crate::{CachedRow as _, Error, FoodId, Store};
 
 /// `catalog.exercise.status` of rows still offered (2 = retired).
 const STATUS_ACTIVE: i64 = 1;
@@ -294,7 +294,7 @@ fn uuid(bytes: &[u8]) -> Option<Uuid> {
 
 fn attached(conn: &Connection, reference: Reference) -> Result<bool, Error> {
     Ok(conn
-        .query_row(
+        .cached_row(
             "SELECT 1 FROM pragma_database_list WHERE name = ?1",
             [reference.schema()],
             |_| Ok(()),
@@ -354,7 +354,7 @@ impl Store {
 
 fn meta_number(conn: &Connection, reference: Reference, key: &str) -> Result<Option<u32>, Error> {
     let value: Option<String> = conn
-        .query_row(
+        .cached_row(
             &format!(
                 "SELECT value FROM {}.{} WHERE key = ?1",
                 reference.schema(),

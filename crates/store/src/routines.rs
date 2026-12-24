@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 use crate::content::{decode_routine, encode_routine};
 use crate::sync::{self, Entity, Op};
-use crate::{Error, Stamp, Store};
+use crate::{CachedRow as _, Error, Stamp, Store};
 
 /// A routine with its current content.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,7 +213,7 @@ pub enum StarterRoutine {
 impl Store {
     /// Where the starter routine stands.
     pub fn starter_routine(&self) -> Result<StarterRoutine, Error> {
-        let key: Zeroizing<[u8; 32]> = Zeroizing::new(self.conn().query_row(
+        let key: Zeroizing<[u8; 32]> = Zeroizing::new(self.conn().cached_row(
             "SELECT user_key FROM sync_state WHERE k = 1",
             [],
             |row| row.get(0),
@@ -221,7 +221,7 @@ impl Store {
         let id = starter_id(&key);
         let deleted: Option<Option<i64>> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT deleted_at FROM routine WHERE id = ?1",
                 [id.as_bytes().as_slice()],
                 |row| row.get(0),
@@ -420,7 +420,7 @@ impl Store {
     ) -> Result<RoutineId, Error> {
         let existing: Option<[u8; 16]> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT id FROM routine
                  WHERE upstream_id = ?1 AND owner_user_id = ?2 AND follow_mode = ?3
                    AND deleted_at IS NULL",
@@ -459,7 +459,7 @@ impl Store {
     ) -> Result<Option<RoutineId>, Error> {
         Ok(self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT id FROM routine
                  WHERE upstream_id = ?1 AND owner_user_id = ?2 AND follow_mode = ?3
                    AND deleted_at IS NULL",
@@ -629,7 +629,7 @@ impl Store {
     pub fn routine_version(&self, version: RoutineVersionId) -> Result<RoutineContent, Error> {
         let content: Vec<u8> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT content FROM routine_version WHERE id = ?1",
                 [version.uuid().as_bytes().as_slice()],
                 |row| row.get(0),
@@ -690,7 +690,7 @@ impl Store {
         let mut out = Vec::with_capacity(heads.len());
         for (routine, first_day, sessions, latest) in heads {
             let (last_day, started_at, version, day): (i64, i64, [u8; 16], Option<[u8; 16]>) =
-                self.conn().query_row(
+                self.conn().cached_row(
                     "SELECT day, started_at, routine_version_id, routine_day_id
                      FROM workout_session WHERE id = ?1",
                     [latest.as_slice()],

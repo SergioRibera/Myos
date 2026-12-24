@@ -30,7 +30,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use uuid::Uuid;
 
 use crate::convert::{day_from_number, day_number};
-use crate::{Error, KeySource, Store};
+use crate::{CachedRow as _, Error, KeySource, Store};
 
 /// Bump when the cache layout changes: the cache is then rebuilt.
 const SCHEMA: i64 = 4;
@@ -357,7 +357,7 @@ struct SideCaches {
 
 fn meta(conn: &Connection, key: &str) -> Result<Option<i64>, Error> {
     Ok(conn
-        .query_row(
+        .cached_row(
             "SELECT value FROM derived.derived_meta WHERE key = ?1",
             [key],
             |row| row.get(0),
@@ -390,7 +390,7 @@ impl Store {
             return Err(Error::NotFound("catalog"));
         }
         let current: i64 =
-            conn.query_row("SELECT local_seq FROM sync_state WHERE k = 1", [], |row| {
+            conn.cached_row("SELECT local_seq FROM sync_state WHERE k = 1", [], |row| {
                 row.get(0)
             })?;
         let watermark = meta(conn, "watermark")?;
@@ -554,7 +554,7 @@ impl Store {
         model: LoadModel,
         heart: HeartRateReference,
     ) -> Result<Vec<(DaySpan, VolumeReport)>, Error> {
-        let last: Option<i64> = self.conn().query_row(
+        let last: Option<i64> = self.conn().cached_row(
             "SELECT max(day) FROM workout_session WHERE deleted_at IS NULL",
             [],
             |row| row.get(0),
@@ -772,7 +772,7 @@ impl Store {
         let week_day = day_number(span.first())?;
         let summary = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT counted, estimated, effort_assumed, intensity_unknown, pace_assumed,
                         stroke_assumed, hr_max_assumed, skipped_warmup, skipped_cardio,
                         skipped_swimming, skipped_no_volume, unknown_exercise
@@ -864,7 +864,7 @@ impl Store {
     pub fn best_one_rep_max(&self, exercise: ExerciseId) -> Result<Option<OneRepMax>, Error> {
         let row: Option<(i64, i64, i64)> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT formula, value_g, flags FROM derived.e1rm WHERE exercise_id = ?1
                  ORDER BY value_g DESC LIMIT 1",
                 [exercise.uuid().as_bytes().as_slice()],
@@ -941,7 +941,7 @@ impl Store {
 
     /// Availability of every day with a check-in or cycle log.
     fn compute_availability(&self) -> Result<Vec<DayAvailability>, Error> {
-        let bounds: (Option<i64>, Option<i64>) = self.conn().query_row(
+        let bounds: (Option<i64>, Option<i64>) = self.conn().cached_row(
             "SELECT min(day), max(day) FROM (
                SELECT day FROM daily_checkin WHERE deleted_at IS NULL
                UNION ALL SELECT day FROM cycle_day WHERE deleted_at IS NULL)",

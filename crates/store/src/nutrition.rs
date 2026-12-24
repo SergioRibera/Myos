@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::content::{decode_nutrients, decode_plan, encode_nutrients, encode_plan};
 use crate::convert::{day_from_number, day_number};
 use crate::sync::{self, Entity, Op};
-use crate::{Error, Stamp, Store};
+use crate::{CachedRow as _, Error, Stamp, Store};
 
 /// A plan with its current content.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,7 +264,7 @@ impl Store {
         for (id, owner, name, current, starts, ends, mode, owner_name) in heads {
             let version: Option<([u8; 16], u32, Vec<u8>)> = self
                 .conn()
-                .query_row(
+                .cached_row(
                     "SELECT id, n, content FROM nutrition_plan_version
                      WHERE plan_id = ?1 AND deleted_at IS NULL
                      ORDER BY id = ?2 DESC, n DESC, hlc DESC, node DESC LIMIT 1",
@@ -393,7 +393,7 @@ impl Store {
         let id = recipe.uuid();
         let (name, yield_mg): (String, u32) = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT name, yield_mg FROM recipe WHERE id = ?1 AND deleted_at IS NULL",
                 [id.as_bytes().as_slice()],
                 |row| Ok((row.get(0)?, row.get(1)?)),

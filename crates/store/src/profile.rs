@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 
 use crate::convert::{day_from_number, day_number};
 use crate::sync::{self, Entity, Op};
-use crate::{Error, Store, ids};
+use crate::{CachedRow as _, Error, Store, ids};
 
 /// Body measurements read for a span of days.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -136,7 +136,7 @@ impl Store {
         );
         let read: Option<Columns> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT birth_year, sex, height_mm, hr_max_bpm, hr_rest_bpm, somatotype
                  FROM profile WHERE id = ?1 AND deleted_at IS NULL",
                 [ids::PROFILE.as_bytes().as_slice()],
@@ -229,7 +229,7 @@ impl Store {
         );
         let read: Option<Columns> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT theme, unit_mass, unit_distance, unit_energy, effort_scale, diet_mode,
                         unit_length, unit_swim,
                         locale, notifications, gym_mode, train_modalities, train_days,

@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::convert::{day_from_number, day_number, duration, millis};
 use crate::sync::{self, Entity, Op};
 use crate::tlv::Tlv;
-use crate::{Error, Store};
+use crate::{CachedRow as _, Error, Store};
 
 /// A session about to be started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -697,7 +697,7 @@ impl Store {
     pub fn live_session(&self, since: Timestamp) -> Result<Option<LiveSession>, Error> {
         let row = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT id, day, started_at, routine_version_id, routine_day_id FROM workout_session
                  WHERE deleted_at IS NULL AND ended_at IS NULL AND import_batch_id IS NULL
                    AND started_at >= ?1
@@ -742,7 +742,7 @@ impl Store {
         type Routine = (Option<[u8; 16]>, Option<[u8; 16]>);
         let row: Option<Routine> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT routine_version_id, routine_day_id FROM workout_session
                  WHERE id = ?1 AND deleted_at IS NULL",
                 [blob(session.uuid())],
@@ -762,7 +762,7 @@ impl Store {
     pub fn session_times(&self, session: SessionId) -> Result<SessionTimes, Error> {
         let (started_at, ended_at) = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT started_at, ended_at FROM workout_session
                  WHERE id = ?1 AND deleted_at IS NULL",
                 [blob(session.uuid())],

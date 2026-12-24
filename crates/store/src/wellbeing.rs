@@ -27,7 +27,7 @@ use crate::convert::{day_from_number, day_number};
 use crate::profile::{upsert_op, user_key};
 use crate::sync::{self, Entity, Op};
 use crate::tlv::Tlv;
-use crate::{Error, Stamp, Store, ids};
+use crate::{CachedRow as _, Error, Stamp, Store, ids};
 
 /// Why a cycle write is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -336,7 +336,7 @@ impl Store {
         type Columns = (Option<i64>, Option<u8>, Option<u8>, Option<u8>, Option<i64>);
         let read: Option<Columns> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT tracking, typical_cycle_days, typical_period_days, notify_lead_days,
                         adjust_training
                  FROM cycle_settings WHERE id = ?1 AND deleted_at IS NULL",

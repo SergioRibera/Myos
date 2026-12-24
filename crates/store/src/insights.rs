@@ -49,7 +49,7 @@ use crate::plan::subject_key;
 use crate::profile::{upsert_op, user_key};
 use crate::sync::{self, Entity, Op};
 use crate::tlv::Tlv;
-use crate::{Error, Store, ids};
+use crate::{CachedRow as _, Error, Store, ids};
 
 /// Days an unanswered suggestion stays open: findings of the next two
 /// weeks are already covered by it.
@@ -671,7 +671,7 @@ impl Store {
         );
         let row: Option<Row> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT s.week_day, s.goal, s.level, s.phase, s.rule_version, s.range_model,
                         s.band, r.response, r.at, r.snooze_until
                  FROM suggestion s
@@ -967,7 +967,7 @@ impl Store {
         today: jiff::civil::Date,
         catalog: &(impl ExerciseLookup + ?Sized),
     ) -> Result<Vec<myos_core::alerts::Alert>, Error> {
-        let last: Option<i64> = self.conn().query_row(
+        let last: Option<i64> = self.conn().cached_row(
             "SELECT max(day) FROM workout_session WHERE deleted_at IS NULL AND day <= ?1",
             [day_number(today)?],
             |row| row.get(0),

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::content::{decode_nutrients, encode_nutrients};
 use crate::convert::{MAX_INSTANT_MS, day_from_number, day_number};
 use crate::sync::{self, Entity, Op};
-use crate::{Error, Stamp, Store};
+use crate::{CachedRow as _, Error, Stamp, Store};
 
 /// Meals read for a span of days.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -538,7 +538,7 @@ impl Store {
         let id = food.uuid();
         let (name, brand, barcode, nutrients): (String, Option<String>, Option<String>, Vec<u8>) =
             self.conn()
-                .query_row(
+                .cached_row(
                     "SELECT name, brand, barcode, nutrients FROM custom_food
                      WHERE id = ?1 AND deleted_at IS NULL",
                     [id.as_bytes().as_slice()],
@@ -615,7 +615,7 @@ impl Store {
     ) -> Result<Option<(FoodId, CustomFood)>, Error> {
         let id: Option<[u8; 16]> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT id FROM custom_food WHERE barcode = ?1 AND deleted_at IS NULL
                  ORDER BY id DESC LIMIT 1",
                 [barcode],

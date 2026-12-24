@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::convert::{day_from_number, day_number};
 use crate::sync::{self, Entity, Op};
-use crate::{Error, Store};
+use crate::{CachedRow as _, Error, Store};
 
 /// Rows read with how many could not be decoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -555,7 +555,7 @@ impl Store {
         let suggestion_id = suggestion.uuid();
         let muscle: Option<Option<i64>> = self
             .conn()
-            .query_row(
+            .cached_row(
                 "SELECT muscle FROM suggestion WHERE id = ?1 AND deleted_at IS NULL",
                 [suggestion_id.as_bytes().as_slice()],
                 |row| row.get(0),
