@@ -1,6 +1,8 @@
 [workspace]
 # The app is the root package; shared libraries live under `crates/`.
 members  = ["crates/*", "tools/*"]
+# Blender and Node sources of the exercise animations, not a crate.
+exclude  = ["tools/motion"]
 resolver = "3"
 
 [package]
