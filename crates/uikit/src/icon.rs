@@ -3,6 +3,7 @@
 
 use freya::prelude::*;
 
+use crate::theme::use_theme;
 use crate::tokens::Dimen;
 
 macro_rules! icons {
@@ -159,18 +160,18 @@ icons! {
 pub struct Icon {
     name: IconName,
     size: f32,
-    color: Color,
+    color: Option<Color>,
     weight: f32,
 }
 
 impl Icon {
-    /// A 24 px icon in black; set [`Self::color`] from the theme.
+    /// A 24 px icon in the theme's ink.
     #[must_use]
     pub const fn new(name: IconName) -> Self {
         Self {
             name,
             size: Dimen::ICON,
-            color: Color::BLACK,
+            color: None,
             weight: 2.,
         }
     }
@@ -185,7 +186,7 @@ impl Icon {
     /// Stroke color.
     #[must_use]
     pub const fn color(mut self, color: Color) -> Self {
-        self.color = color;
+        self.color = Some(color);
         self
     }
 
@@ -202,8 +203,9 @@ impl Component for Icon {
     fn render(&self) -> impl IntoElement {
         // The SVG strokes are in 24-unit viewBox space and scale with the box.
         let stroke_width = self.weight * Dimen::ICON / self.size;
+        let ink = use_theme().palette.ink;
         SvgViewer::new(self.name.svg())
-            .color(self.color)
+            .color(self.color.unwrap_or(ink))
             .stroke_width(stroke_width)
             .width(Size::px(self.size))
             .height(Size::px(self.size))

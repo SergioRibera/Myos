@@ -125,6 +125,33 @@ impl OverlayEntry {
     }
 }
 
+/// Where a component draws among the open overlays: in one of them, or in
+/// the page under them all.
+#[derive(Clone)]
+pub(super) struct OverlayPlace {
+    entry: Option<OverlayEntry>,
+    overlays: Option<Overlays>,
+}
+
+/// The place of the component that calls this hook.
+pub(super) fn use_overlay_place() -> OverlayPlace {
+    use_hook(|| OverlayPlace {
+        entry: try_consume_context::<OverlayEntry>(),
+        overlays: try_consume_context::<Overlays>(),
+    })
+}
+
+impl OverlayPlace {
+    /// Whether an overlay opened over it now: a press at its position is
+    /// for that overlay.
+    pub(super) fn is_covered(&self) -> bool {
+        self.entry.as_ref().map_or_else(
+            || self.overlays.as_ref().is_some_and(Overlays::is_open),
+            |entry| !entry.is_top(),
+        )
+    }
+}
+
 /// Register the overlay rendering this hook while it is mounted (window
 /// overlays only: inline previews are not open over anything).
 fn use_overlay_entry(presentation: Presentation, on_dismiss: Option<&Action>) -> OverlayEntry {
@@ -151,9 +178,9 @@ fn use_overlay_entry(presentation: Presentation, on_dismiss: Option<&Action>) ->
     {
         entry.1 = on_dismiss.cloned();
     }
-    let entry = OverlayEntry {
+    let entry = use_provide_context(|| OverlayEntry {
         tracked: overlays.clone().zip(id),
-    };
+    });
     use_drop(move || {
         if let (Some(mut overlays), Some(id)) = (overlays, id) {
             overlays
@@ -371,6 +398,7 @@ pub enum Detent {
 pub struct Sheet {
     title: Option<Cow<'static, str>>,
     subtitle: Option<Cow<'static, str>>,
+    pinned: Option<Element>,
     children: Vec<Element>,
     footer: Option<Element>,
     presentation: Presentation,
@@ -385,6 +413,7 @@ impl Default for Sheet {
         Self {
             title: None,
             subtitle: None,
+            pinned: None,
             children: Vec::new(),
             footer: None,
             presentation: Presentation::Overlay,
@@ -414,6 +443,14 @@ impl Sheet {
     #[must_use]
     pub fn subtitle(mut self, subtitle: impl Into<Cow<'static, str>>) -> Self {
         self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// Content under the title that stays while the body scrolls: a search
+    /// field over its results.
+    #[must_use]
+    pub fn pinned(mut self, pinned: impl IntoElement) -> Self {
+        self.pinned = Some(pinned.into_element());
         self
     }
 
@@ -512,7 +549,18 @@ impl Sheet {
 impl Component for Sheet {
     fn render(&self) -> impl IntoElement {
         let compact = use_width_class() == WidthClass::Compact;
-        let header = self.header(compact).map(IntoElement::into_element);
+        let title = self.header(compact).map(IntoElement::into_element);
+        let header = match (title, self.pinned.clone()) {
+            (title, Some(pinned)) => Some(
+                rect()
+                    .width(Size::fill())
+                    .spacing(Space::LG)
+                    .maybe_child(title)
+                    .child(pinned)
+                    .into_element(),
+            ),
+            (title, None) => title,
+        };
         if compact {
             BottomSheet {
                 header,

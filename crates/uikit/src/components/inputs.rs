@@ -8,6 +8,7 @@ use freya::prelude::*;
 
 use super::Action;
 use super::fit;
+use super::overlay::{OverlayPlace, use_overlay_place};
 use super::press::use_press;
 use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
@@ -60,13 +61,16 @@ fn editable(
 /// box's padding, the room right of a placeholder and, once focused, any
 /// press beside the text line left the field unfocused. The box records a
 /// press that starts inside it and, once the press ends, focuses the input
-/// again after the input's own handlers have run.
-#[derive(Clone, Copy)]
+/// again after the input's own handlers have run. A press on an overlay that
+/// covers the box is not for it.
+#[derive(Clone)]
 struct BoxFocus {
     id: AccessibilityId,
     enabled: bool,
+    /// The box's window area, from its `on_sized`.
     area: State<Option<Area>>,
     pressed: State<bool>,
+    place: OverlayPlace,
 }
 
 fn use_box_focus(id: AccessibilityId, enabled: bool) -> BoxFocus {
@@ -75,15 +79,11 @@ fn use_box_focus(id: AccessibilityId, enabled: bool) -> BoxFocus {
         enabled,
         area: use_state(|| None),
         pressed: use_state(|| false),
+        place: use_overlay_place(),
     }
 }
 
 impl BoxFocus {
-    /// Records the box's window area from its `on_sized`.
-    fn sized(mut self, area: &Area) {
-        self.area.set_if_modified(Some(*area));
-    }
-
     /// The box's press handlers.
     fn wire(self, element: Rect) -> Rect {
         let Self {
@@ -91,12 +91,13 @@ impl BoxFocus {
             enabled,
             area,
             mut pressed,
+            place,
         } = self;
         element
             .on_global_pointer_down(move |e: Event<PointerEventData>| {
                 let at = e.global_location().to_f32();
                 let inside = area.peek().is_some_and(|area| area.contains(at));
-                pressed.set_if_modified(enabled && inside);
+                pressed.set_if_modified(enabled && inside && !place.is_covered());
             })
             .on_global_pointer_up(move |_: Event<PointerEventData>| {
                 if !*pressed.peek() {
@@ -260,6 +261,7 @@ impl Component for TextField {
         let focused = use_focus(a11y_id)().is_focused();
         let tracker = use_field_tracker(a11y_id);
         let box_focus = use_box_focus(a11y_id, self.enabled);
+        let mut box_area = box_focus.area;
         let mut revealed = use_state(|| false);
         let error = self.error.is_some();
         let outline = match (error, focused) {
@@ -323,7 +325,7 @@ impl Component for TextField {
                     })
                     .on_sized(move |e: Event<SizedEventData>| {
                         tracker.sized(&e.area);
-                        box_focus.sized(&e.area);
+                        box_area.set_if_modified(Some(e.area));
                     })
                     .border(
                         Border::new()
@@ -407,6 +409,7 @@ impl Component for TitleField {
         let focused = use_focus(a11y_id)().is_focused();
         let tracker = use_field_tracker(a11y_id);
         let box_focus = use_box_focus(a11y_id, true);
+        let mut box_area = box_focus.area;
         let mut hovering = use_state(|| false);
         let error = self.error.is_some();
         let outline = if error {
@@ -445,7 +448,7 @@ impl Component for TitleField {
                     .on_pointer_out(move |_| hovering.set_if_modified(false))
                     .on_sized(move |e: Event<SizedEventData>| {
                         tracker.sized(&e.area);
-                        box_focus.sized(&e.area);
+                        box_area.set_if_modified(Some(e.area));
                     })
                     .border(outline.map(|fill| {
                         Border::new()
@@ -584,6 +587,7 @@ impl Component for SearchField {
         let focused = use_focus(a11y_id)().is_focused();
         let tracker = use_field_tracker(a11y_id);
         let box_focus = use_box_focus(a11y_id, true);
+        let mut box_area = box_focus.area;
         let mut value = self.value;
         let empty = value.read().is_empty();
         let input = editable(
@@ -640,7 +644,7 @@ impl Component for SearchField {
             .cursor(CursorIcon::Text)
             .on_sized(move |e: Event<SizedEventData>| {
                 tracker.sized(&e.area);
-                box_focus.sized(&e.area);
+                box_area.set_if_modified(Some(e.area));
             })
             .border(border.map(|(fill, width)| {
                 Border::new()
@@ -1169,6 +1173,7 @@ impl Component for NumberStepper {
         let value = match (&self.on_typed, typing.read().clone()) {
             (Some(on_typed), Some(text)) => TypedValue {
                 text,
+                current: self.value.clone(),
                 typing,
                 on_typed: on_typed.clone(),
                 unit: self.unit.clone(),
@@ -1251,15 +1256,13 @@ impl NumberStepper {
         if self.on_typed.is_none() {
             return shown.a11y_alt(name);
         }
-        let value = self.value.to_string();
-        let start = value.clone();
         let (decrement, increment) = (self.on_decrement.clone(), self.on_increment.clone());
         let (at_min, at_max) = (self.at_min, self.at_max);
         shown
             .a11y_focusable(true)
             .a11y_alt(format!("{name}, {}", self.edit_label))
             .cursor(CursorIcon::Text)
-            .on_press(move |_| typing.set(Some(start.clone())))
+            .on_press(move |_| typing.set(Some(String::new())))
             .on_key_down(move |event: Event<KeyboardEventData>| match &event.key {
                 Key::Named(NamedKey::ArrowUp) if !at_max => {
                     if let Some(increment) = &increment {
@@ -1271,7 +1274,7 @@ impl NumberStepper {
                         decrement.call();
                     }
                 }
-                Key::Named(NamedKey::Enter) => typing.set(Some(value.clone())),
+                Key::Named(NamedKey::Enter) => typing.set(Some(String::new())),
                 Key::Character(digit) if digit.chars().all(|c| c.is_ascii_digit()) => {
                     typing.set(Some(digit.clone()));
                 }
@@ -1280,10 +1283,12 @@ impl NumberStepper {
     }
 }
 
-/// The value of a [`NumberStepper`] being typed.
+/// The value of a [`NumberStepper`] being typed. It starts empty over the
+/// value it had, so what is typed replaces it; left empty, it stays.
 #[derive(Clone, PartialEq)]
 struct TypedValue {
     text: String,
+    current: Cow<'static, str>,
     typing: State<Option<String>>,
     on_typed: EventHandler<String>,
     unit: Cow<'static, str>,
@@ -1311,8 +1316,9 @@ impl Component for TypedValue {
                 if *focused {
                     was_focused.set_if_modified(true);
                 } else if *was_focused.peek() {
-                    if !*cancelled.peek() {
-                        on_typed.call(text.peek().clone());
+                    let typed = text.peek().clone();
+                    if !*cancelled.peek() && !typed.trim().is_empty() {
+                        on_typed.call(typed);
                     }
                     typing.set(None);
                 }
@@ -1322,13 +1328,16 @@ impl Component for TypedValue {
             let on_typed = self.on_typed.clone();
             move |typed: String| {
                 cancelled.set(true);
-                on_typed.call(typed);
+                if !typed.trim().is_empty() {
+                    on_typed.call(typed);
+                }
                 typing.set(None);
             }
         };
         let input = Input::new(text)
             .a11y_id(a11y_id)
             .flat()
+            .placeholder(self.current.clone())
             .auto_focus(true)
             .width(Size::fill())
             .text_align(TextAlign::Center)

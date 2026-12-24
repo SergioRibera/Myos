@@ -65,6 +65,16 @@ impl TextEntry {
         self.0
             .is_some_and(|field| field.0.peek().is_some_and(|area| area.id.is_focused()))
     }
+
+    /// Take the focus from the text field that holds it, so the on-screen
+    /// keyboard goes down. Call it from event handlers.
+    pub fn leave(self) {
+        if let Some(area) = self.0.and_then(|field| *field.0.peek())
+            && area.id.is_focused()
+        {
+            area.id.request_unfocus();
+        }
+    }
 }
 
 /// The handle to ask, from a key handler, whether a text field is being
