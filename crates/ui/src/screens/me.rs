@@ -100,34 +100,17 @@ pub(super) fn body_card(
             1.6,
         ),
     ];
-    let stacked = ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
-    let number = rect()
-        .width(Size::flex(1.))
-        .child(
-            ui::Text::new(common::t("me-weight").to_uppercase())
-                .role(ui::TextRole::Tag)
-                .tone(ui::Tone::Muted),
-        )
-        .child(
-            rect()
-                .horizontal()
-                .cross_align(Alignment::End)
-                .spacing(ui::Space::SM)
-                .child(
-                    ui::Text::new(value.unwrap_or_else(|| "\u{2014}".to_owned()))
-                        .role(ui::TextRole::BigNumber),
-                )
-                .child(
-                    ui::Text::new(crate::format::mass_label(units))
-                        .role(ui::TextRole::Title2)
-                        .tone(ui::Tone::Muted),
-                ),
-        )
-        .child(
-            ui::Text::new(note)
-                .role(ui::TextRole::Detail)
-                .tone(ui::Tone::Muted),
-        );
+    let stacked = super::today::large_text() || common::narrow();
+    let heading = ui::Text::new(common::t("me-weight").to_uppercase())
+        .role(ui::TextRole::Tag)
+        .tone(ui::Tone::Muted);
+    let number = common::figure(
+        value.unwrap_or_else(|| "\u{2014}".to_owned()),
+        crate::format::mass_label(units),
+    );
+    let note = ui::Text::new(note)
+        .role(ui::TextRole::Detail)
+        .tone(ui::Tone::Muted);
     let aside: Element = if few {
         ui::Button::secondary(common::t("me-weigh"))
             .size(ui::ButtonSize::Medium)
@@ -135,32 +118,36 @@ pub(super) fn body_card(
             .into_element()
     } else {
         let values: Vec<f32> = trend.iter().map(|point| point.trend_kg as f32).collect();
-        // Penpot's trend sits beside the number, about half the card.
-        rect()
-            .width(Size::px(150.))
-            .child(ui::Sparkline::new(
-                values,
-                common::t("me-weight-trend-chart"),
-            ))
-            .into_element()
+        ui::Sparkline::new(values, common::t("me-weight-trend-chart")).into_element()
     };
+    let top = rect().width(Size::fill()).spacing(ui::Space::XS);
     let top = if stacked {
-        rect()
-            .width(Size::fill())
-            .spacing(ui::Space::MD)
+        top.child(heading)
             .child(number)
+            .child(note)
+            .child(rect().height(Size::px(ui::Space::XS)))
             .child(aside)
     } else {
-        rect()
-            .width(Size::fill())
-            .horizontal()
-            .cross_align(Alignment::Center)
-            .content(Content::flex())
-            .spacing(ui::Space::LG)
-            .child(number)
-            .child(aside)
+        // The trend takes the room the number leaves beside it.
+        let (number_width, aside_width) = if few {
+            (Size::flex(1.), Size::auto())
+        } else {
+            (Size::auto(), Size::flex(1.))
+        };
+        top.child(heading)
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .horizontal()
+                    .content(Content::flex())
+                    .cross_align(Alignment::Center)
+                    .spacing(ui::Space::XL)
+                    .child(rect().width(number_width).child(number))
+                    .child(rect().width(aside_width).child(aside)),
+            )
+            .child(note)
     };
-    let stats = if stacked {
+    let stats = if super::today::large_text() {
         rect()
             .width(Size::fill())
             .spacing(ui::Space::SM)

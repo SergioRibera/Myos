@@ -21,6 +21,11 @@ pub struct MapScreen;
 /// Weeks each period of the segmented control covers.
 const PERIODS: [u8; 3] = [1, 4, 13];
 
+/// Width of the turned view and its button beside the map on phones.
+const SIDE_WIDTH: f32 = 108.;
+/// Height of the map per unit of its width.
+const MAP_RATIO: f32 = 420. / 220.;
+
 fn range_rows(view: &MapView) -> Vec<ui::RangeRow> {
     let mut rows: Vec<&MuscleLoad> = view
         .muscles
@@ -58,43 +63,53 @@ fn legend() -> Element {
             .corner_radius(4.)
             .background(color)
     };
+    // A swatch and its name never part when the row wraps.
+    let entry = |swatches: Vec<Element>, id: &str| {
+        rect()
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .spacing(ui::Space::SM)
+            .children(swatches)
+            .child(
+                ui::Text::new(common::t(id))
+                    .role(ui::TextRole::Caption)
+                    .tone(ui::Tone::Muted),
+            )
+            .into_element()
+    };
     rect()
         .width(Size::fill())
         .padding((ui::Space::SM, ui::Space::LG))
         .corner_radius(16.)
         .background(palette.surface)
-        .horizontal()
-        .cross_align(Alignment::Center)
-        .spacing(ui::Space::SM)
-        .children(
+        .maybe(!super::today::large_text(), |row| {
+            row.horizontal()
+                .content(Content::wrap_spacing(ui::Space::SM))
+        })
+        .spacing(ui::Space::LG)
+        .child(entry(
             palette
                 .map_levels
                 .iter()
-                .map(|color| swatch(*color).into_element()),
-        )
-        .child(
-            ui::Text::new(common::t("legend-volume"))
-                .role(ui::TextRole::Caption)
-                .tone(ui::Tone::Muted),
-        )
-        .child(swatch(palette.excess))
-        .child(
-            ui::Text::new(common::t("legend-excess"))
-                .role(ui::TextRole::Caption)
-                .tone(ui::Tone::Muted),
-        )
-        .child(
-            rect()
-                .width(Size::px(14.))
-                .height(Size::px(8.))
-                .corner_radius(4.)
-                .border(Border::new().fill(palette.deficit).width(1.5)),
-        )
-        .child(
-            ui::Text::new(common::t("legend-deficit"))
-                .role(ui::TextRole::Caption)
-                .tone(ui::Tone::Muted),
-        )
+                .map(|color| swatch(*color).into_element())
+                .collect(),
+            "legend-volume",
+        ))
+        .child(entry(
+            vec![swatch(palette.excess).into_element()],
+            "legend-excess",
+        ))
+        .child(entry(
+            vec![
+                rect()
+                    .width(Size::px(14.))
+                    .height(Size::px(8.))
+                    .corner_radius(4.)
+                    .border(Border::new().fill(palette.deficit).width(1.5))
+                    .into_element(),
+            ],
+            "legend-deficit",
+        ))
         .into_element()
 }
 
@@ -627,11 +642,21 @@ impl Component for MapScreen {
                 } else {
                     (ui::BodyView::Front, ui::BodyView::Back)
                 };
-                let (main_w, main_h) = if class == ui::WidthClass::Compact {
-                    (220., 420.)
+                // Beside the turned view, or over it when the text is large.
+                let under = super::today::large_text();
+                let main_w = if class == ui::WidthClass::Compact {
+                    let window = Platform::get().current_window().root_size.read().width;
+                    let page = ui::Space::XXL.mul_add(-2., window);
+                    let beside = if under {
+                        0.
+                    } else {
+                        SIDE_WIDTH + ui::Space::LG
+                    };
+                    (page - beside).clamp(120., 220.)
                 } else {
-                    (300., 572.)
+                    300.
                 };
+                let main_h = main_w * MAP_RATIO;
                 let deficits = view
                     .muscles
                     .iter()
@@ -642,17 +667,13 @@ impl Component for MapScreen {
                 children.push(
                     rect()
                         .width(Size::fill())
-                        .horizontal()
-                        .content(Content::flex())
+                        .spacing(ui::Space::XS)
                         .child(
-                            rect().width(Size::flex(1.)).child(
-                                ui::Text::new(crate::format::day_span(
-                                    view.span.first(),
-                                    view.span.last(),
-                                ))
-                                .role(ui::TextRole::Detail)
-                                .tone(ui::Tone::Muted),
-                            ),
+                            ui::Text::new(crate::format::day_span(
+                                view.span.first(),
+                                view.span.last(),
+                            ))
+                            .role(ui::TextRole::BodyStrong),
                         )
                         .child(
                             ui::Text::new(common::t("map-tap-hint"))
@@ -665,8 +686,8 @@ impl Component for MapScreen {
                 children.push(
                     rect()
                         .width(Size::fill())
-                        .horizontal()
-                        .main_align(Alignment::Center)
+                        .maybe(!under, |row| row.horizontal().main_align(Alignment::Center))
+                        .maybe(under, |column| column.cross_align(Alignment::Center))
                         .spacing(ui::Space::LG)
                         .child(
                             rect()
@@ -698,11 +719,21 @@ impl Component for MapScreen {
                         )
                         .child(
                             rect()
+                                .maybe(!under, |side| side.width(Size::px(SIDE_WIDTH)))
                                 .spacing(ui::Space::MD)
                                 .cross_align(Alignment::Center)
                                 .child(
-                                    ui::Card::new()
-                                        .outlined()
+                                    rect()
+                                        .maybe(!under, |side| side.width(Size::fill()))
+                                        .padding((ui::Space::LG, ui::Space::XS))
+                                        .spacing(ui::Space::SM)
+                                        .cross_align(Alignment::Center)
+                                        .corner_radius(28.)
+                                        .border(
+                                            Border::new()
+                                                .fill(ui::use_theme().palette.line)
+                                                .width(1.5),
+                                        )
                                         .child(
                                             ui::MuscleMap::new(other)
                                                 .state(state)

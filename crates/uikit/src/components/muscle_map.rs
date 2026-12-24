@@ -270,9 +270,11 @@ const MODEL: (f32, f32) = (1000., 2000.);
 /// into one body outline.
 const SILHOUETTE_STROKE: f32 = 26.;
 
-/// Uniform scale and offset that fit the model box centered in `size`.
+/// Uniform scale and offset that fit the model box, with the silhouette's
+/// stroke around it, centered in `size`.
 fn fit(size: Size2D) -> (f32, (f32, f32)) {
-    let scale = (size.width / MODEL.0).min(size.height / MODEL.1);
+    let scale = (size.width / (MODEL.0 + SILHOUETTE_STROKE))
+        .min(size.height / (MODEL.1 + SILHOUETTE_STROKE));
     let offset = (
         (MODEL.0.mul_add(-scale, size.width)) / 2.,
         (MODEL.1.mul_add(-scale, size.height)) / 2.,

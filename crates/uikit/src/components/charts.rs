@@ -20,6 +20,8 @@ use freya::engine::prelude::{
 use freya::prelude::*;
 
 use super::badge::Signal;
+use crate::environment::use_environment;
+use crate::responsive::{WidthClass, use_width_class};
 use crate::theme::use_theme;
 use crate::tokens::{Space, Stroke, TextRole, TextRoleExt};
 
@@ -375,11 +377,20 @@ impl Component for LineChart {
             }
         });
         let label_at = |index: usize, text: Cow<'static, str>, top: f32, color: Color| {
-            let x = plot.x(index);
+            // Centered on its point, kept inside the chart at both ends.
+            let left = plot.x(index) - LABEL_WIDTH / 2.;
+            let room = (measured.width - LABEL_WIDTH).max(0.);
+            let align = if left < 0. {
+                Alignment::Start
+            } else if left > room {
+                Alignment::End
+            } else {
+                Alignment::Center
+            };
             rect()
-                .position(Position::new_absolute().top(top).left(x - 40.))
-                .width(Size::px(80.))
-                .center()
+                .position(Position::new_absolute().top(top).left(left.clamp(0., room)))
+                .width(Size::px(LABEL_WIDTH))
+                .cross_align(align)
                 .child(
                     label()
                         .text(text)
@@ -771,6 +782,12 @@ pub struct RangeRow {
     pub status: Cow<'static, str>,
 }
 
+/// Room of a label under or over a point of a line chart.
+const LABEL_WIDTH: f32 = 80.;
+
+/// Text scale from which a muscle's name takes a line of its own.
+const LARGE_TEXT: f32 = 1.3;
+
 /// Volume per muscle against its range (M5): name, a bar with the range
 /// outlined on it, the value and the status.
 #[derive(Clone, PartialEq)]
@@ -795,8 +812,15 @@ impl RangeBars {
     }
 }
 
-/// One muscle line of [`RangeBars`].
-fn range_row(row: &RangeRow, scale: f32, palette: &crate::tokens::Palette) -> Element {
+/// One muscle line of [`RangeBars`]: beside its bar, or over it when
+/// `stacked` (with whether the text is large: the name then takes a line of
+/// its own).
+fn range_row(
+    row: &RangeRow,
+    scale: f32,
+    stacked: Option<bool>,
+    palette: &crate::tokens::Palette,
+) -> Element {
     let share = |value: f32| (value / scale).clamp(0., 1.);
     let fill = match row.signal {
         Signal::Neutral => palette.ink_subtle,
@@ -804,7 +828,11 @@ fn range_row(row: &RangeRow, scale: f32, palette: &crate::tokens::Palette) -> El
     };
     let (low, high) = (share(row.range.0), share(row.range.1));
     let track = rect()
-        .width(Size::flex(1.))
+        .width(if stacked.is_some() {
+            Size::fill()
+        } else {
+            Size::flex(1.)
+        })
         .height(Size::px(14.))
         .main_align(Alignment::Center)
         .child(
@@ -843,46 +871,52 @@ fn range_row(row: &RangeRow, scale: f32, palette: &crate::tokens::Palette) -> El
                 )
                 .child(rect().width(Size::flex((1. - high).max(0.0001)))),
         );
-    rect()
+    let name = |width: Size| {
+        label()
+            .width(width)
+            .text(row.name.clone())
+            .text_role(TextRole::Detail)
+            .font_weight(600)
+            .color(palette.ink)
+    };
+    let value = label()
+        .text(row.value_text.clone())
+        .text_role(TextRole::Detail)
+        .font_weight(800)
+        .font_tabular()
+        .text_align(TextAlign::End)
+        .color(palette.ink);
+    let status = label()
+        .text(row.status.clone())
+        .text_role(TextRole::Detail)
+        .font_weight(800)
+        .text_align(TextAlign::End)
+        .color(fill);
+    let line = rect()
         .width(Size::fill())
-        .height(Size::px(26.))
         .horizontal()
         .content(Content::flex())
         .cross_align(Alignment::Center)
-        .spacing(Space::MD)
-        .a11y_role(AccessibilityRole::Row)
+        .spacing(Space::MD);
+    let body = if let Some(large_text) = stacked {
+        let column = rect().width(Size::fill()).spacing(Space::XS);
+        let column = if large_text {
+            column
+                .child(name(Size::fill()))
+                .child(line.child(value).child(status))
+        } else {
+            column.child(line.child(name(Size::flex(1.))).child(value).child(status))
+        };
+        column.child(track)
+    } else {
+        line.min_height(Size::px(26.))
+            .child(name(Size::px(150.)))
+            .child(track)
+            .child(value.width(Size::px(36.)))
+            .child(status.width(Size::px(80.)))
+    };
+    body.a11y_role(AccessibilityRole::Row)
         .a11y_alt(format!("{} {} {}", row.name, row.value_text, row.status))
-        .child(
-            label()
-                .width(Size::px(80.))
-                .text(row.name.clone())
-                .text_role(TextRole::Detail)
-                .font_weight(600)
-                .color(palette.ink)
-                .max_lines(1)
-                .text_overflow(TextOverflow::Ellipsis),
-        )
-        .child(track)
-        .child(
-            label()
-                .width(Size::px(28.))
-                .text(row.value_text.clone())
-                .text_role(TextRole::Detail)
-                .font_weight(800)
-                .font_tabular()
-                .text_align(TextAlign::End)
-                .color(palette.ink),
-        )
-        .child(
-            label()
-                .width(Size::px(64.))
-                .text(row.status.clone())
-                .text_role(TextRole::Detail)
-                .font_weight(800)
-                .text_align(TextAlign::End)
-                .color(fill)
-                .max_lines(1),
-        )
         .into_element()
 }
 
@@ -897,10 +931,20 @@ impl Component for RangeBars {
                 * 1.2
         });
         let scale = scale.max(f32::EPSILON);
-        let rows = self.rows.iter().map(|row| range_row(row, scale, palette));
+        // A phone has no room for the name, the bar and the status in line.
+        let large_text = use_environment().clamped_text_scale() > LARGE_TEXT;
+        let stacked = (use_width_class() == WidthClass::Compact).then_some(large_text);
+        let rows = self
+            .rows
+            .iter()
+            .map(|row| range_row(row, scale, stacked, palette));
         rect()
             .width(Size::fill())
-            .spacing(Space::XS)
+            .spacing(if stacked.is_some() {
+                Space::MD
+            } else {
+                Space::XS
+            })
             .a11y_role(AccessibilityRole::Table)
             .children(rows)
     }

@@ -9,6 +9,7 @@
 )]
 
 pub mod cut;
+pub mod routes;
 pub mod server;
 
 use std::collections::HashMap;

@@ -615,19 +615,7 @@ pub fn strength_trend(detail: &myos_app::training::ExerciseDetail, units: Units)
         );
         let value = myos_core::units::Mass::from_kg(best.kg)
             .map_or_else(String::new, |mass| crate::format::load_number(units, mass));
-        children.push(
-            rect()
-                .horizontal()
-                .cross_align(Alignment::End)
-                .spacing(ui::Space::SM)
-                .child(ui::Text::new(value).role(ui::TextRole::BigNumber))
-                .child(
-                    ui::Text::new(crate::format::mass_label(units))
-                        .role(ui::TextRole::Title2)
-                        .tone(ui::Tone::Muted),
-                )
-                .into_element(),
-        );
+        children.push(common::figure(value, crate::format::mass_label(units)));
     }
     if points.len() >= 2 {
         let last = points.len() - 1;
