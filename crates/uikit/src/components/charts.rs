@@ -884,13 +884,11 @@ fn range_row(
         .text_role(TextRole::Detail)
         .font_weight(800)
         .font_tabular()
-        .text_align(TextAlign::End)
         .color(palette.ink);
     let status = label()
         .text(row.status.clone())
         .text_role(TextRole::Detail)
         .font_weight(800)
-        .text_align(TextAlign::End)
         .color(fill);
     let line = rect()
         .width(Size::fill())
@@ -912,8 +910,8 @@ fn range_row(
         line.min_height(Size::px(26.))
             .child(name(Size::px(150.)))
             .child(track)
-            .child(value.width(Size::px(36.)))
-            .child(status.width(Size::px(80.)))
+            .child(value.width(Size::px(36.)).text_align(TextAlign::End))
+            .child(status.width(Size::px(80.)).text_align(TextAlign::End))
     };
     body.a11y_role(AccessibilityRole::Row)
         .a11y_alt(format!("{} {} {}", row.name, row.value_text, row.status))

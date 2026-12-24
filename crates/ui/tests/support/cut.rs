@@ -58,6 +58,18 @@ fn visit(node: &TestingNode, holder: Area, cut: &mut Vec<String>) {
             } else if paragraph.longest_line() > area.width() + SLACK {
                 cut.push(format!("wider than its box: {text:?} {area:?}"));
             }
+            // Text aligned to the end of a box as wide as its words is laid
+            // out in the room the box could have had, and drawn past it.
+            let drawn = paragraph
+                .get_line_metrics()
+                .iter()
+                .map(|line| (line.left + line.width) as f32)
+                .fold(0., f32::max);
+            if paragraph.longest_line() <= area.width() + SLACK && drawn > area.width() + SLACK {
+                cut.push(format!(
+                    "drawn past its box, over others: {text:?} {area:?}"
+                ));
+            }
             if let Some(split) = split_word(text, paragraph) {
                 cut.push(format!("word split in two lines: {split:?} {area:?}"));
             }
