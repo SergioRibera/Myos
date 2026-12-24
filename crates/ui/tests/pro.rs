@@ -902,9 +902,14 @@ fn d3_plan_against_done_reads_the_clients_rows() {
     let _gone = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn every_state_of_the_panel() {
-    for (name, state, steps) in [
+/// How many tests share the states of the panel, so they run at the same
+/// time.
+const PARTS: usize = 6;
+
+/// Every state of the panel: its name, the server's data and the labels
+/// pressed to reach it.
+fn panel_states() -> Vec<(&'static str, State, &'static [&'static str])> {
+    vec![
         ("pro-d4-setup", ready(false, false), &[][..]),
         ("pro-d4-empty", ready(true, false), &[][..]),
         ("pro-d2", ready(true, true), &[][..]),
@@ -960,10 +965,49 @@ fn every_state_of_the_panel() {
             },
             &[][..],
         ),
-    ] {
+    ]
+}
+
+/// Draws one of every [`PARTS`] states of the panel.
+fn draw_part(part: usize) {
+    for (name, state, steps) in panel_states().into_iter().skip(part).step_by(PARTS) {
         let (harness, _server, _state, _) = panel(name, state, false);
         draw(&harness, name, steps);
     }
+}
+
+#[test]
+fn every_state_of_the_panel_1() {
+    draw_part(0);
+}
+
+#[test]
+fn every_state_of_the_panel_2() {
+    draw_part(1);
+}
+
+#[test]
+fn every_state_of_the_panel_3() {
+    draw_part(2);
+}
+
+#[test]
+fn every_state_of_the_panel_4() {
+    draw_part(3);
+}
+
+#[test]
+fn every_state_of_the_panel_5() {
+    draw_part(4);
+}
+
+#[test]
+fn every_state_of_the_panel_6() {
+    draw_part(5);
+}
+
+#[test]
+fn the_panel_while_it_loads() {
     // Loading: the profile read held back.
     let (harness, _server, _state, held) = panel("pro-loading", ready(true, true), true);
     let held = held.expect("held");
