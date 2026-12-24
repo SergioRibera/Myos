@@ -35,6 +35,7 @@ mod wellbeing;
 
 use std::path::{Path, PathBuf};
 
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior};
 use uuid::Uuid;
 
@@ -172,6 +173,9 @@ pub(crate) struct Stamp {
     pub(crate) now_millis: i64,
 }
 
+/// Prepared statements a connection keeps (the store has about a hundred).
+const PREPARED_STATEMENTS: usize = 128;
+
 /// The user's database.
 #[derive(Debug)]
 pub struct Store {
@@ -181,6 +185,8 @@ pub struct Store {
     /// The region's first day of the week, for a user who chose none
     /// ([`Store::week_start`]).
     region_week_start: jiff::civil::Weekday,
+    /// The attached catalog's exercises, once read ([`Store::catalog`]).
+    loaded_catalog: std::cell::OnceCell<catalog::Catalog>,
 }
 
 impl Store {
@@ -222,6 +228,11 @@ impl Store {
         durability: Durability,
         derived: &Path,
     ) -> Result<Self, Error> {
+        // Screens repeat the same few dozen reads: keep every one prepared,
+        // and never prepare one again because a value it is given changed
+        // (no table statistics are kept, so the plan would be the same).
+        conn.set_prepared_statement_cache_capacity(PREPARED_STATEMENTS);
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)?;
         key.apply(&conn)?;
         // Pin the format so a future SQLCipher major still opens these files.
         conn.execute_batch("PRAGMA cipher_compatibility = 4;")?;
@@ -260,6 +271,7 @@ impl Store {
             conn,
             path: None,
             region_week_start: jiff::civil::Weekday::Monday,
+            loaded_catalog: std::cell::OnceCell::new(),
         })
     }
 
@@ -371,6 +383,8 @@ impl Store {
         let Some(path) = self.path.clone() else {
             return Err(Error::OutOfRange("in-memory database"));
         };
+        // Cached statements keep the schema in use and block the detach.
+        self.conn.flush_prepared_statement_cache();
         self.conn.execute_batch("DETACH DATABASE derived")?;
         match new {
             KeySource::Raw(key) => self.conn.execute_batch(&key.rekey_pragma())?,

@@ -308,8 +308,13 @@ fn catalog_files_are_never_written_and_can_be_replaced() {
         .unwrap();
     store.search_exercises("bench", "en", 5).unwrap();
     assert_eq!(std::fs::read(&current).unwrap(), before);
+    let first = store.catalog().unwrap();
+    assert_eq!(first.version, 1);
+    assert!(!first.is_empty());
+    assert_eq!(store.catalog().unwrap().len(), first.len(), "read again");
 
-    // Cached statements on the attached file do not block the swap.
+    // Cached statements on the attached file do not block the swap, and
+    // the exercises already read are not the new file's.
     let info = store.replace_catalog(&next, &current).unwrap();
     assert_eq!(info.version, 2);
     assert_eq!(store.catalog().unwrap().version, 2);

@@ -5,9 +5,11 @@
 //! nothing the user does is ever written to them. An update replaces the
 //! whole file ([`Store::replace_catalog`]).
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use myos_core::cardio::CardioActivity;
 use myos_core::code::Code;
@@ -100,13 +102,13 @@ pub struct ReferenceInfo {
     pub version: u32,
 }
 
-/// Catalog exercises in memory, for the load engine.
+/// Catalog exercises in memory, for the load engine. Clones share them.
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     /// Data version of `catalog.db` (0 when none is attached).
     pub version: u32,
-    exercises: HashMap<ExerciseId, Exercise>,
-    retired: HashSet<ExerciseId>,
+    exercises: Arc<HashMap<ExerciseId, Exercise>>,
+    retired: Arc<HashSet<ExerciseId>>,
 }
 
 impl Catalog {
@@ -404,6 +406,9 @@ impl Store {
 
     /// Detach a reference file (no-op when none is attached).
     pub fn detach_reference(&mut self, reference: Reference) -> Result<(), Error> {
+        if reference == Reference::Catalog {
+            self.loaded_catalog = OnceCell::new();
+        }
         let conn = self.conn();
         if !attached(conn, reference)? {
             return Ok(());
@@ -487,12 +492,21 @@ impl Store {
 
     /// Every catalog exercise (retired ones too: history still points at
     /// them); empty when no catalog is attached. Rows with codes this build
-    /// does not know are skipped.
+    /// does not know are skipped. The file never changes while it is
+    /// attached, so it is read once.
     pub fn catalog(&self) -> Result<Catalog, Error> {
-        let conn = self.conn();
-        if !attached(conn, Reference::Catalog)? {
+        if let Some(loaded) = self.loaded_catalog.get() {
+            return Ok(loaded.clone());
+        }
+        if !self.has_catalog()? {
             return Ok(Catalog::default());
         }
+        let read = self.read_catalog()?;
+        Ok(self.loaded_catalog.get_or_init(|| read).clone())
+    }
+
+    fn read_catalog(&self) -> Result<Catalog, Error> {
+        let conn = self.conn();
         let version = meta_number(conn, Reference::Catalog, "version")?.unwrap_or(0);
         let mut targets: HashMap<Vec<u8>, Option<Vec<MuscleTarget>>> = HashMap::new();
         let mut statement = conn.prepare(
@@ -572,8 +586,8 @@ impl Store {
         }
         Ok(Catalog {
             version,
-            exercises,
-            retired,
+            exercises: Arc::new(exercises),
+            retired: Arc::new(retired),
         })
     }
 
