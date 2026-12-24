@@ -3952,6 +3952,7 @@ dependencies = [
  "accesskit",
  "freya",
  "freya-core",
+ "freya-skia-safe",
  "freya-testing",
  "freya-winit",
  "istmo-i18n",

@@ -4,8 +4,13 @@
 
 mod outlines;
 
-use freya::engine::prelude::{Canvas, Paint, PaintStyle, Path, PathBuilder, PathEffect};
+use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
+
+use freya::engine::prelude::{Canvas, Matrix, Paint, PaintStyle, Path, PathBuilder, PathEffect};
 use freya::prelude::*;
+use skia_safe::PathOp;
+use skia_safe::path_utils::fill_path_with_paint;
 
 use crate::motion::use_fade_on_change;
 use crate::theme::use_theme;
@@ -374,9 +379,128 @@ impl LayoutExt for MuscleMap {
 
 impl ContainerExt for MuscleMap {}
 
+/// A muscle ready to paint, in model units.
+struct Muscle {
+    region: BodyRegion,
+    side: Side,
+    fill: Path,
+    /// Outline of the line between muscles.
+    separator: Path,
+    /// Outline of the dashed line of a deficit, made when one is painted.
+    dashes: OnceCell<Path>,
+}
+
+/// One view of the body ready to paint at one scale. Widening lines into
+/// outlines is most of the work of painting the map, and neither the body
+/// nor its size changes from one frame to the next.
+struct Drawing {
+    /// The body's outline: the pieces that could not be merged into one,
+    /// normally a single one.
+    silhouette: Vec<Path>,
+    muscles: Vec<Muscle>,
+}
+
+/// Drawings kept: both views at the sizes a screen shows them.
+const DRAWINGS: usize = 8;
+
+/// A drawing, by its view and the bits of its scale.
+type Kept = ((BodyView, u32), Rc<Drawing>);
+
+thread_local! {
+    static READY: RefCell<Vec<Kept>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Outline of `path` painted with `paint`, precise enough for `scale`.
+fn outline(path: &Path, paint: &Paint, scale: f32) -> Path {
+    // Screens have up to about four pixels per logical one.
+    let pixels = scale * 4.;
+    let mut outline = PathBuilder::new();
+    fill_path_with_paint(
+        path,
+        paint,
+        &mut outline,
+        None,
+        Matrix::scale((pixels, pixels)),
+    );
+    outline.detach()
+}
+
+/// A line of `width` model units.
+fn line(width: f32) -> Paint {
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_style(PaintStyle::Stroke);
+    paint.set_stroke_width(width);
+    paint
+}
+
+impl Drawing {
+    fn new(view: BodyView, scale: f32) -> Self {
+        let mut wide = line(SILHOUETTE_STROKE);
+        wide.set_style(PaintStyle::StrokeAndFill);
+        let separator = line(Stroke::HAIRLINE / scale);
+        let mut silhouette: Vec<Path> = Vec::new();
+        let mut muscles = Vec::new();
+        for shape in view.shapes() {
+            let fill = shape.path();
+            let piece = outline(&fill, &wide, scale);
+            let merged = silhouette
+                .last()
+                .and_then(|body| body.op(&piece, PathOp::Union));
+            match (silhouette.last_mut(), merged) {
+                (Some(body), Some(merged)) => *body = merged,
+                _ => silhouette.push(piece),
+            }
+            if shape.region.is_muscle() {
+                muscles.push(Muscle {
+                    region: shape.region,
+                    side: shape.side(view),
+                    separator: outline(&fill, &separator, scale),
+                    fill,
+                    dashes: OnceCell::new(),
+                });
+            }
+        }
+        Self {
+            silhouette,
+            muscles,
+        }
+    }
+
+    /// The drawing of `view` at `scale`, made the first time.
+    fn ready(view: BodyView, scale: f32) -> Rc<Self> {
+        let key = (view, scale.to_bits());
+        READY.with_borrow_mut(|ready| {
+            if let Some((_, drawing)) = ready.iter().find(|(known, _)| *known == key) {
+                return Rc::clone(drawing);
+            }
+            if ready.len() == DRAWINGS {
+                ready.remove(0);
+            }
+            let drawing = Rc::new(Self::new(view, scale));
+            ready.push((key, Rc::clone(&drawing)));
+            drawing
+        })
+    }
+}
+
+impl Muscle {
+    fn dashes(&self, scale: f32) -> &Path {
+        self.dashes.get_or_init(|| {
+            let mut dashed = line(Stroke::REGULAR / scale);
+            dashed.set_path_effect(PathEffect::dash(&[3. / scale, 3. / scale], 0.));
+            outline(&self.fill, &dashed, scale)
+        })
+    }
+}
+
 /// Paint the body: silhouette, muscle fills, separators, deficit outlines.
 fn draw(canvas: &Canvas, size: Size2D, view: BodyView, state: &MuscleMapState, palette: &Palette) {
     let (scale, (dx, dy)) = fit(size);
+    if scale <= 0. {
+        return;
+    }
+    let drawing = Drawing::ready(view, scale);
     canvas.save();
     // The canvas arrives translated to the element origin, in logical px.
     canvas.translate((dx, dy));
@@ -384,37 +508,19 @@ fn draw(canvas: &Canvas, size: Size2D, view: BodyView, state: &MuscleMapState, p
 
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
-    let shapes: Vec<(&Shape, Path)> = view
-        .shapes()
-        .iter()
-        .map(|shape| (shape, shape.path()))
-        .collect();
-
-    paint.set_color(palette.map_silhouette);
-    paint.set_style(PaintStyle::StrokeAndFill);
-    paint.set_stroke_width(SILHOUETTE_STROKE);
-    for (_, path) in &shapes {
+    let mut fill = |path: &Path, color: Color| {
+        paint.set_color(color);
         canvas.draw_path(path, &paint);
+    };
+    for piece in &drawing.silhouette {
+        fill(piece, palette.map_silhouette);
     }
-
-    let separator = Stroke::HAIRLINE / scale;
-    for (shape, path) in shapes.iter().filter(|(shape, _)| shape.region.is_muscle()) {
-        let region_state = state.get(shape.region, shape.side(view));
-        paint.set_style(PaintStyle::Fill);
-        paint.set_path_effect(None);
-        paint.set_color(region_state.fill(palette));
-        canvas.draw_path(path, &paint);
-
-        paint.set_style(PaintStyle::Stroke);
-        paint.set_stroke_width(separator);
-        paint.set_color(palette.ground);
-        canvas.draw_path(path, &paint);
-
+    for muscle in &drawing.muscles {
+        let region_state = state.get(muscle.region, muscle.side);
+        fill(&muscle.fill, region_state.fill(palette));
+        fill(&muscle.separator, palette.ground);
         if let RegionState::Deficit(_) = region_state {
-            paint.set_stroke_width(Stroke::REGULAR / scale);
-            paint.set_color(palette.deficit);
-            paint.set_path_effect(PathEffect::dash(&[3. / scale, 3. / scale], 0.));
-            canvas.draw_path(path, &paint);
+            fill(muscle.dashes(scale), palette.deficit);
         }
     }
     canvas.restore();

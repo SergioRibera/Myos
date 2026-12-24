@@ -17,6 +17,9 @@ winit = ["freya/winit", "dep:freya-winit", "dep:freya-core"]
 # No default features: the app decides gpu / accessibility / text gamma.
 # `engine`: Skia paths for the muscle map.
 freya = { version = "0.6.0-alpha.5", default-features = false, features = ["engine"] }
+# Outlines of the muscle map's lines, prepared once: Freya's own Skia, whose
+# prelude leaves these functions out. No default features: Freya decides.
+skia-safe = { package = "freya-skia-safe", version = "0.105.0-beta.5", default-features = false }
 # Toggle and busy states on accessibility nodes; the version Freya builds
 # its tree with.
 accesskit = "0.25"
