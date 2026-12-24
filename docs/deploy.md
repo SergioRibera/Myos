@@ -108,7 +108,9 @@ kubectl -n myos create secret generic myos-server \
   --from-literal=MYOS_AUTH_SECRET="$(openssl rand -base64 32)" \
   --from-literal=MYOS_SMTP_URL='smtps://resend:<API_KEY>@smtp.resend.com:465' \
   --from-literal=MYOS_ANDROID_CERT_SHA256='<huella SHA-256, ver abajo>' \
-  --from-literal=MYOS_GOOGLE_CLIENT_IDS='' \
+  --from-literal=MYOS_GOOGLE_CLIENT_IDS='938835147023-r11ahqk64rc9oajo63h220r5ddash7bk.apps.googleusercontent.com,938835147023-0r9tug26ekq7mckqntem8if0ouj3h67t.apps.googleusercontent.com' \
+  --from-literal=MYOS_GOOGLE_WEB_CLIENT_ID='938835147023-0r9tug26ekq7mckqntem8if0ouj3h67t.apps.googleusercontent.com' \
+  --from-literal=MYOS_GOOGLE_CLIENT_SECRET='<secreto del cliente de escritorio>' \
   --from-literal=MYOS_APPLE_TEAM_ID='' \
   --from-literal=MYOS_APPLE_CLIENT_IDS=''
 ```
@@ -120,7 +122,8 @@ Claves del secreto `myos-server` (las vacías se pueden omitir):
 | `MYOS_AUTH_SECRET` | 32 bytes aleatorios en base64. **No cambiarla nunca**: las identidades por correo dependen de ella |
 | `MYOS_SMTP_URL` | URL SMTP del proveedor |
 | `MYOS_ANDROID_CERT_SHA256` | huellas de los certificados de firma Android, separadas por comas |
-| `MYOS_GOOGLE_CLIENT_IDS` | client ids de Google aceptados (cuando existan) |
+| `MYOS_GOOGLE_CLIENT_IDS` | client ids de Google aceptados: el web (Android) y el de escritorio |
+| `MYOS_GOOGLE_WEB_CLIENT_ID`, `MYOS_GOOGLE_CLIENT_SECRET` | cliente de escritorio y su secreto, para el inicio de sesión por navegador (los dos o ninguno) |
 | `MYOS_APPLE_TEAM_ID`, `MYOS_APPLE_CLIENT_IDS` | Team ID y bundle/services ids de Apple (cuando haya cuenta de Apple) |
 
 Copia de seguridad de los secretos: guarda `MYOS_AUTH_SECRET`, el PEM

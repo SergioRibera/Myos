@@ -71,8 +71,8 @@ App<B: Backend>
   `MYOS_GOOGLE_BROWSER_CLIENT_ID` and `MYOS_APPLE_SERVICES_ID` enable the
   sign-in methods. Values are read at build time (`option_env!`, `build.rs`
   rebuilds when one changes); debug builds read the same names at run time
-  first. Only the public base has a default; an unusable one falls back to
-  it with an error log.
+  first. The public base and the Google client ids have defaults; an
+  unusable base falls back to its default with an error log.
 - **Links** (`links`): `PublicLinks` builds `<base>/r|i|o` (routine share,
   client invitation, organization invitation; what `sharing::create`,
   `pro::invite_client` and `orgs::invite` take as `base`) and routes
