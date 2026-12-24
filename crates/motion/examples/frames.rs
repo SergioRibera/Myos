@@ -4,13 +4,19 @@
 //! ```sh
 //! cargo run --release -p myos-motion --example frames -- [directory]
 //! ```
+//!
+//! With `MYOS_PACED` set it draws 30 pictures a second, as the app does: a
+//! phone lowers its clock between them and each one takes longer.
 
 use std::io::Write;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use myos_core::muscle::Muscle;
 use myos_motion::{BodyShape, FormatError, Movement, Paints, Renderer, Scene, Timing, View};
+
+/// Time between the pictures of the app.
+const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
 fn paints(movement: Movement, dark: bool) -> Paints {
     let (primary_muscles, secondary_muscles) = match movement {
@@ -114,13 +120,19 @@ fn measure(
     };
     let mut total = Timing::default();
     let mut frames = 0;
-    for _ in 0..4 {
+    let paced = std::env::var_os("MYOS_PACED").is_some();
+    let rounds = if paced { 1 } else { 4 };
+    for _ in 0..rounds {
         for frame in 0..scene.clip.frames - 1 {
+            let start = Instant::now();
             let (_, timing) = renderer.draw(&scene, frame as f32 / 30., view, &paints);
             total.skin += timing.skin;
             total.raster += timing.raster;
             total.resolve += timing.resolve;
             frames += 1;
+            if paced {
+                std::thread::sleep(PERIOD.saturating_sub(start.elapsed()));
+            }
         }
     }
     let mean = |time: Duration| time.as_secs_f64() * 1000. / f64::from(frames);

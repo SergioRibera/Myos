@@ -98,12 +98,21 @@ fn mobile_main() {
     // One logcat tag for the whole app (`adb logcat -s myos`), each line
     // naming the module it comes from.
     #[cfg(target_os = "android")]
-    android_logger::init_once(
-        android_logger::Config::default()
+    {
+        let config = android_logger::Config::default()
             .with_tag("myos")
-            .with_max_level(log::LevelFilter::Info)
-            .format(|out, record| write!(out, "{}: {}", record.target(), record.args())),
-    );
+            .format(|out, record| write!(out, "{}: {}", record.target(), record.args()));
+        // Debug builds also log what the movements cost to draw.
+        android_logger::init_once(if cfg!(debug_assertions) {
+            config.with_max_level(log::LevelFilter::Debug).with_filter(
+                android_logger::FilterBuilder::new()
+                    .parse("info,myos_ui::screens::movement=debug")
+                    .build(),
+            )
+        } else {
+            config.with_max_level(log::LevelFilter::Info)
+        });
+    }
     log_panics();
 
     let runtime = match istmo::Runtime::global() {

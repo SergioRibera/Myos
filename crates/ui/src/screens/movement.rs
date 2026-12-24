@@ -42,8 +42,10 @@ const TURN_DONE: f32 = 0.4;
 const SHARPNESS: [f32; 4] = [2., 1.5, 1.25, 1.];
 /// Pixels per logical pixel of a still, at most.
 const STILL_SHARPNESS: f32 = 3.;
-/// Drawing time per picture that keeps the interface smooth.
-const FRAME_BUDGET: Duration = Duration::from_millis(8);
+/// Drawing time per picture that still shows it on time. Phones lower
+/// their clock to the work they are given, so a picture takes most of its
+/// turn whatever its size: only one about to miss it is too large.
+const FRAME_BUDGET: Duration = Duration::from_millis(30);
 /// Pictures averaged before the sharpness goes down.
 const TRIAL: u32 = 30;
 /// Time between two log lines with the cost of a picture.
