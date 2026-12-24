@@ -1,0 +1,121 @@
+{
+  "slug": "dumbbell-bench-press",
+  "duration_s": 4.8,
+  "fps": 30,
+  "loop": true,
+  "phases": [
+    {
+      "name": "up",
+      "from_s": 0.0,
+      "to_s": 1.2
+    },
+    {
+      "name": "hold",
+      "from_s": 1.2,
+      "to_s": 2.2
+    },
+    {
+      "name": "down",
+      "from_s": 2.2,
+      "to_s": 4.6
+    },
+    {
+      "name": "reset",
+      "from_s": 4.6,
+      "to_s": 4.8
+    }
+  ],
+  "camera": {
+    "yaw_deg": 39,
+    "pitch_deg": 23,
+    "framing": "full_body"
+  },
+  "mirror": false,
+  "props": [
+    {
+      "prop": "bench",
+      "node": "prop_bench",
+      "held_by": []
+    },
+    {
+      "prop": "dumbbell",
+      "node": "prop_dumbbell_l",
+      "held_by": [
+        "hand_l"
+      ]
+    },
+    {
+      "prop": "dumbbell",
+      "node": "prop_dumbbell_r",
+      "held_by": [
+        "hand_r"
+      ]
+    }
+  ],
+  "contacts": [
+    {
+      "part": "foot_l",
+      "with": "floor",
+      "from_s": 0,
+      "to_s": 4.8
+    },
+    {
+      "part": "foot_r",
+      "with": "floor",
+      "from_s": 0,
+      "to_s": 4.8
+    },
+    {
+      "part": "hand_l",
+      "with": "prop_dumbbell_l",
+      "from_s": 0,
+      "to_s": 4.8
+    },
+    {
+      "part": "hand_r",
+      "with": "prop_dumbbell_r",
+      "from_s": 0,
+      "to_s": 4.8
+    },
+    {
+      "part": "hips",
+      "with": "prop_bench",
+      "from_s": 0,
+      "to_s": 4.8
+    },
+    {
+      "part": "chest",
+      "with": "prop_bench",
+      "from_s": 0,
+      "to_s": 4.8
+    },
+    {
+      "part": "head",
+      "with": "prop_bench",
+      "from_s": 0,
+      "to_s": 4.8
+    }
+  ],
+  "key_angles_deg": {
+    "knee_min": 101.54,
+    "knee_max": 101.54,
+    "elbow_min": 89.65,
+    "elbow_max": 167.31,
+    "hip_min": 153.99,
+    "hip_max": 153.99,
+    "shoulder_min": 55.68,
+    "shoulder_max": 85.15,
+    "ankle_min": 100.18,
+    "ankle_max": 100.18
+  },
+  "reused_from": null,
+  "assumptions": [
+    "La subida inicial de las mancuernas desde los muslos queda fuera de la repetición.",
+    "Banco plano de 42,5 cm. Palmas hacia los pies. Los brazos se acercan a la extensión sin hiperextender los codos.",
+    "Los centros de las mancuernas quedan a 37 cm arriba. La bajada dura el doble de la subida."
+  ],
+  "sources": [
+    "ejercicios.json#dumbbell-bench-press",
+    "https://www.acefitness.org/resources/everyone/exercise-library/19/chest-press/"
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "slug": "bodyweight-squat",
+  "duration_s": 4.2,
+  "fps": 30,
+  "loop": true,
+  "phases": [
+    {
+      "name": "down",
+      "from_s": 0.0,
+      "to_s": 2.2
+    },
+    {
+      "name": "hold",
+      "from_s": 2.2,
+      "to_s": 2.533333333333333
+    },
+    {
+      "name": "up",
+      "from_s": 2.533333333333333,
+      "to_s": 4.0
+    },
+    {
+      "name": "reset",
+      "from_s": 4.0,
+      "to_s": 4.2
+    }
+  ],
+  "camera": {
+    "yaw_deg": 40,
+    "pitch_deg": 10,
+    "framing": "full_body"
+  },
+  "mirror": false,
+  "props": [],
+  "contacts": [
+    {
+      "part": "foot_l",
+      "with": "floor",
+      "from_s": 0,
+      "to_s": 4.2
+    },
+    {
+      "part": "foot_r",
+      "with": "floor",
+      "from_s": 0,
+      "to_s": 4.2
+    }
+  ],
+  "key_angles_deg": {
+    "knee_min": 62.9,
+    "knee_max": 172.24,
+    "elbow_min": 148.84,
+    "elbow_max": 168.63,
+    "hip_min": 55.86,
+    "hip_max": 171.08,
+    "shoulder_min": 58.83,
+    "shoulder_max": 118.25,
+    "ankle_min": 64.83,
+    "ankle_max": 88.83
+  },
+  "reused_from": null,
+  "assumptions": [
+    "Pies a 38,4 cm entre tobillos, con 13° de apertura por lado.",
+    "Brazos al frente para equilibrar. La posición detrás de la cabeza se indica como opcional.",
+    "Profundidad cercana al paralelo. El ritmo sigue el pedido de animación pausada."
+  ],
+  "sources": [
+    "ejercicios.json#bodyweight-squat",
+    "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/"
+  ]
+}

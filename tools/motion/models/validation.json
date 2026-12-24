@@ -1,0 +1,22 @@
+{
+  "female": {
+    "triangles": 18036,
+    "maxWeights": 4,
+    "height": 1.7693397998809814,
+    "bones": 31,
+    "materials": 41,
+    "bytes": 610216,
+    "errors": 0,
+    "warnings": 0
+  },
+  "male": {
+    "triangles": 18036,
+    "maxWeights": 4,
+    "height": 1.7693397998809814,
+    "bones": 31,
+    "materials": 41,
+    "bytes": 610264,
+    "errors": 0,
+    "warnings": 0
+  }
+}

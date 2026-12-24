@@ -1,0 +1,103 @@
+{
+  "slug": "seated-cable-rows",
+  "duration_s": 5.0,
+  "fps": 30,
+  "loop": true,
+  "phases": [
+    {
+      "name": "pull",
+      "from_s": 0.0,
+      "to_s": 1.5
+    },
+    {
+      "name": "hold",
+      "from_s": 1.5,
+      "to_s": 2.5
+    },
+    {
+      "name": "return",
+      "from_s": 2.5,
+      "to_s": 4.8
+    },
+    {
+      "name": "reset",
+      "from_s": 4.8,
+      "to_s": 5.0
+    }
+  ],
+  "camera": {
+    "yaw_deg": 64,
+    "pitch_deg": 10,
+    "framing": "full_body"
+  },
+  "mirror": false,
+  "props": [
+    {
+      "prop": "cable_station",
+      "node": "prop_cable_station",
+      "held_by": []
+    },
+    {
+      "prop": "v_handle",
+      "node": "prop_v_handle",
+      "held_by": [
+        "hand_l",
+        "hand_r"
+      ]
+    }
+  ],
+  "contacts": [
+    {
+      "part": "foot_l",
+      "with": "prop_cable_station",
+      "from_s": 0,
+      "to_s": 5.0
+    },
+    {
+      "part": "foot_r",
+      "with": "prop_cable_station",
+      "from_s": 0,
+      "to_s": 5.0
+    },
+    {
+      "part": "hand_l",
+      "with": "prop_v_handle",
+      "from_s": 0,
+      "to_s": 5.0
+    },
+    {
+      "part": "hand_r",
+      "with": "prop_v_handle",
+      "from_s": 0,
+      "to_s": 5.0
+    },
+    {
+      "part": "hips",
+      "with": "prop_cable_station",
+      "from_s": 0,
+      "to_s": 5.0
+    }
+  ],
+  "key_angles_deg": {
+    "knee_min": 147.67,
+    "knee_max": 147.67,
+    "elbow_min": 54.47,
+    "elbow_max": 165.0,
+    "hip_min": 79.72,
+    "hip_max": 79.72,
+    "shoulder_min": 13.25,
+    "shoulder_max": 60.49,
+    "ankle_min": 68.03,
+    "ankle_max": 68.03
+  },
+  "reused_from": null,
+  "assumptions": [
+    "La toma del agarre queda fuera del bucle. El torso permanece erguido.",
+    "Agarre neutro en V, manos a 23,4 cm entre centros. La polea recoge el cable dentro de la carcasa.",
+    "El tirón termina delante del abdomen, con holgura para los dedos. Rodillas flexionadas unos 32°."
+  ],
+  "sources": [
+    "ejercicios.json#seated-cable-rows",
+    "https://cdn.muscleandstrength.com/exercises/seated-row.html"
+  ]
+}

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Myos · Laboratorio 3D</title>
+<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header>
+  <img src="/logo.svg" width="86" alt="Myos"><span>Laboratorio 3D</span>
+  <div class="spacer"></div>
+  <small class="state">Etapa 2 de 4</small>
+  <button id="making" class="outlined"><i data-i="layers"></i>Proceso</button>
+</header>
+<main>
+  <aside>
+    <div class="catalog">
+      <div class="line"><h2>Ejercicios</h2><small id="total"></small></div>
+      <label class="search"><i data-i="search"></i><input id="query" type="search" placeholder="Buscar ejercicio o músculo" aria-label="Buscar ejercicio o músculo"></label>
+      <div class="segments" id="filters">
+        <button value="all" class="on">Todos</button><button value="start">Inicio</button><button value="done">Animados</button>
+      </div>
+    </div>
+    <nav id="list" aria-label="Ejercicios"></nav>
+  </aside>
+  <section class="studio">
+    <div class="line title"><div><small class="label">Vista del ejercicio</small><h1 id="title"></h1></div>
+      <button id="expand" class="icon" aria-label="Ampliar visor" title="Ampliar visor"><i data-i="expand"></i></button>
+    </div>
+    <div class="viewer" id="view">
+      <canvas id="canvas" aria-label="Modelos tridimensionales de Myos"></canvas>
+      <div id="error" role="status">Cargando modelos…</div>
+      <div class="tools">
+        <button class="icon" id="plus" title="Acercar" aria-label="Acercar"><i data-i="plus"></i></button>
+        <button class="icon" id="minus" title="Alejar" aria-label="Alejar"><i data-i="minus"></i></button>
+        <button class="icon" id="reset" title="Restablecer cámara" aria-label="Restablecer cámara"><i data-i="reset"></i></button>
+        <button class="icon" id="capture" title="Guardar imagen" aria-label="Guardar imagen"><i data-i="camera"></i></button>
+      </div>
+      <div id="hint" hidden></div>
+    </div>
+    <div id="player" hidden>
+      <div class="line">
+        <button id="play" aria-label="Reproducir">▶</button>
+        <button id="prev" aria-label="Cuadro anterior">❮</button>
+        <button id="next" aria-label="Cuadro siguiente">❯</button>
+        <strong id="phase"></strong><span class="spacer"></span>
+        <small id="time"></small>
+        <select id="speed" aria-label="Velocidad">
+          <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option selected value="1">1×</option><option value="1.5">1.5×</option>
+        </select>
+      </div>
+      <input type="range" id="timeline" min="0" value="0" step="1" aria-label="Cuadro">
+    </div>
+    <div id="angles" class="segments">
+      <button value="0" class="on">Frente</button><button value="45">¾</button><button value="90">Perfil</button><button value="180">Espalda</button>
+    </div>
+    <footer><i data-i="orbit"></i> Arrastrá para girar <span>·</span> Rueda para acercar</footer>
+  </section>
+  <article>
+    <div class="block">
+      <div class="line"><h2>Modelos</h2><small class="badge">Pose A</small></div>
+      <div class="segments" id="bodies">
+        <button value="both" class="on">Ambos</button><button value="female">Mujer</button><button value="male">Varón</button>
+      </div>
+      <label class="toggle"><i data-i="layers"></i>Ropa deportiva<input type="checkbox" id="outfit" checked></label>
+      <label class="toggle"><i data-i="skeleton"></i>Esqueleto<input type="checkbox" id="bones"></label>
+      <label class="toggle"><i data-i="mesh"></i>Malla<input type="checkbox" id="wire"></label>
+      <label class="toggle"><i data-i="orbit"></i>Pose A<input type="checkbox" id="rest"></label>
+      <label class="toggle"><i data-i="reset"></i>Versión anterior<input type="checkbox" id="legacy"></label>
+    </div>
+    <div class="block">
+      <div class="tabs" id="tabs"><button value="map" class="on">Músculos</button><button value="info">Pasos</button></div>
+      <div id="map">
+        <div id="groups"></div>
+        <label for="zone" class="label">Explorar por zona</label>
+        <select id="zone"><option value="">Según el ejercicio</option><option value="clear">Cuerpo neutro</option></select>
+        <div id="sides" class="segments"><button value="" class="on">Ambos</button><button value="_l">Izq.</button><button value="_r">Der.</button></div>
+        <small id="material"></small>
+      </div>
+      <div id="info" hidden><strong id="equipment"></strong><ol id="steps"></ol></div>
+    </div>
+    <div class="block pending"><i data-i="clock"></i><div><strong>Animación pendiente</strong><p id="status"></p></div></div>
+  </article>
+</main>
+<dialog id="process">
+  <div class="line"><h2>Proceso de creación</h2><button class="icon" aria-label="Cerrar" id="close"><i data-i="x"></i></button></div>
+  <p>Etapa 2 · Tres ejercicios piloto en revisión</p>
+  <section id="clipInfo"></section>
+  <h3>01 &nbsp; Forma y topología</h3>
+  <p>Esta segunda versión parte de la base CC0 de MakeHuman. Adaptamos la postura y las proporciones en Blender, con cabeza y punteras simplificadas. La ropa es una capa opcional del visor. Las proporciones del torso, los hombros, la cadera y las extremidades cambian entre modelos. La posición de las articulaciones se mantiene.</p>
+  <h3>02 &nbsp; Esqueleto común</h3>
+  <p>La pelvis es la raíz. Cada dedo tiene un hueso. El peso de cada vértice se reparte entre un máximo de cuatro huesos. El origen está entre los pies y el frente apunta a +Z en los GLB.</p>
+  <details><summary>Jerarquía de huesos</summary><pre id="tree"></pre></details>
+  <h3>03 &nbsp; Mapa muscular</h3>
+  <p>Los 20 grupos musculares tienen un material por lado. El visor aplica los colores según la ficha del catálogo. Seleccioná una zona directamente sobre el modelo para identificarla.</p>
+  <h3>04 &nbsp; Validación de los GLB</h3>
+  <table id="stats"></table>
+  <p>La técnica requiere revisión de un entrenador antes de publicar.</p>
+  <div class="links">
+    <a href="models/myos.blend" download>Escena .blend</a><a href="build.py" download>Generador .py</a>
+    <a href="models/character_female.glb" download>Mujer .glb</a><a href="models/character_male.glb" download>Varón .glb</a>
+    <a href="models/validation.json" download>Informe .json</a>
+  </div>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

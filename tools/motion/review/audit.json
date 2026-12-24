@@ -1,0 +1,560 @@
+{
+  "bodyweight-squat": {
+    "female": {
+      "frames": 127,
+      "loop": true,
+      "angle_ranges_deg": {
+        "knee": [
+          62.9,
+          172.24
+        ],
+        "elbow": [
+          148.84,
+          168.63
+        ],
+        "hip": [
+          55.86,
+          171.08
+        ],
+        "shoulder": [
+          58.83,
+          118.25
+        ],
+        "ankle": [
+          64.83,
+          88.83
+        ]
+      },
+      "screening_deg": {
+        "knee": [
+          45,
+          180
+        ],
+        "hip": [
+          40,
+          180
+        ],
+        "elbow": [
+          35,
+          180
+        ],
+        "shoulder": [
+          0,
+          155
+        ],
+        "ankle": [
+          50,
+          125
+        ]
+      },
+      "outside_limits": [],
+      "gaps_mm": {
+        "floor": [
+          -0.001,
+          0.0
+        ],
+        "foot_l": [
+          -0.001,
+          0.0
+        ],
+        "foot_r": [
+          -0.001,
+          0.0
+        ]
+      },
+      "max_drift_mm": {
+        "foot_l": 0.001,
+        "foot_r": 0.001
+      },
+      "intersections": {}
+    },
+    "male": {
+      "frames": 127,
+      "loop": true,
+      "angle_ranges_deg": {
+        "knee": [
+          62.9,
+          172.24
+        ],
+        "elbow": [
+          148.84,
+          168.63
+        ],
+        "hip": [
+          55.86,
+          171.08
+        ],
+        "shoulder": [
+          58.83,
+          118.25
+        ],
+        "ankle": [
+          64.83,
+          88.83
+        ]
+      },
+      "screening_deg": {
+        "knee": [
+          45,
+          180
+        ],
+        "hip": [
+          40,
+          180
+        ],
+        "elbow": [
+          35,
+          180
+        ],
+        "shoulder": [
+          0,
+          155
+        ],
+        "ankle": [
+          50,
+          125
+        ]
+      },
+      "outside_limits": [],
+      "gaps_mm": {
+        "floor": [
+          -0.001,
+          0.0
+        ],
+        "foot_l": [
+          -0.001,
+          0.0
+        ],
+        "foot_r": [
+          -0.001,
+          0.0
+        ]
+      },
+      "max_drift_mm": {
+        "foot_l": 0.001,
+        "foot_r": 0.001
+      },
+      "intersections": {}
+    }
+  },
+  "seated-cable-rows": {
+    "female": {
+      "frames": 151,
+      "loop": true,
+      "angle_ranges_deg": {
+        "knee": [
+          147.67,
+          147.67
+        ],
+        "elbow": [
+          54.47,
+          165.0
+        ],
+        "hip": [
+          79.72,
+          79.72
+        ],
+        "shoulder": [
+          13.25,
+          60.49
+        ],
+        "ankle": [
+          68.03,
+          68.03
+        ]
+      },
+      "screening_deg": {
+        "knee": [
+          45,
+          180
+        ],
+        "hip": [
+          40,
+          180
+        ],
+        "elbow": [
+          35,
+          180
+        ],
+        "shoulder": [
+          0,
+          155
+        ],
+        "ankle": [
+          50,
+          125
+        ]
+      },
+      "outside_limits": [],
+      "gaps_mm": {
+        "floor": [
+          340.709,
+          340.709
+        ],
+        "seat": [
+          0.072,
+          0.072
+        ],
+        "foot_l": [
+          0.08,
+          0.08
+        ],
+        "hand_l": [
+          0.0,
+          0.0
+        ],
+        "foot_r": [
+          0.08,
+          0.08
+        ],
+        "hand_r": [
+          0.0,
+          0.0
+        ]
+      },
+      "max_drift_mm": {
+        "seat": 0.0,
+        "foot_l": 0.0,
+        "hand_l": 0.0,
+        "foot_r": 0.0,
+        "hand_r": 0.0
+      },
+      "intersections": {
+        "prop_cable_station": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        },
+        "prop_v_handle": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        }
+      }
+    },
+    "male": {
+      "frames": 151,
+      "loop": true,
+      "angle_ranges_deg": {
+        "knee": [
+          147.67,
+          147.67
+        ],
+        "elbow": [
+          54.47,
+          165.0
+        ],
+        "hip": [
+          79.72,
+          79.72
+        ],
+        "shoulder": [
+          13.25,
+          60.49
+        ],
+        "ankle": [
+          68.03,
+          68.03
+        ]
+      },
+      "screening_deg": {
+        "knee": [
+          45,
+          180
+        ],
+        "hip": [
+          40,
+          180
+        ],
+        "elbow": [
+          35,
+          180
+        ],
+        "shoulder": [
+          0,
+          155
+        ],
+        "ankle": [
+          50,
+          125
+        ]
+      },
+      "outside_limits": [],
+      "gaps_mm": {
+        "floor": [
+          340.709,
+          340.709
+        ],
+        "seat": [
+          0.371,
+          0.371
+        ],
+        "foot_l": [
+          0.08,
+          0.08
+        ],
+        "hand_l": [
+          0.0,
+          0.0
+        ],
+        "foot_r": [
+          0.08,
+          0.08
+        ],
+        "hand_r": [
+          0.0,
+          0.0
+        ]
+      },
+      "max_drift_mm": {
+        "seat": 0.0,
+        "foot_l": 0.0,
+        "hand_l": 0.0,
+        "foot_r": 0.0,
+        "hand_r": 0.0
+      },
+      "intersections": {
+        "prop_cable_station": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        },
+        "prop_v_handle": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        }
+      }
+    }
+  },
+  "dumbbell-bench-press": {
+    "female": {
+      "frames": 145,
+      "loop": true,
+      "angle_ranges_deg": {
+        "knee": [
+          101.54,
+          101.54
+        ],
+        "elbow": [
+          89.65,
+          167.31
+        ],
+        "hip": [
+          153.99,
+          153.99
+        ],
+        "shoulder": [
+          55.68,
+          85.15
+        ],
+        "ankle": [
+          100.18,
+          100.18
+        ]
+      },
+      "screening_deg": {
+        "knee": [
+          45,
+          180
+        ],
+        "hip": [
+          40,
+          180
+        ],
+        "elbow": [
+          35,
+          180
+        ],
+        "shoulder": [
+          0,
+          155
+        ],
+        "ankle": [
+          50,
+          125
+        ]
+      },
+      "outside_limits": [],
+      "gaps_mm": {
+        "floor": [
+          -0.0,
+          -0.0
+        ],
+        "pelvis": [
+          0.195,
+          0.195
+        ],
+        "back": [
+          0.221,
+          0.221
+        ],
+        "head": [
+          0.314,
+          0.314
+        ],
+        "foot_l": [
+          -0.0,
+          -0.0
+        ],
+        "hand_l": [
+          0.0,
+          0.001
+        ],
+        "foot_r": [
+          -0.0,
+          -0.0
+        ],
+        "hand_r": [
+          0.0,
+          0.001
+        ]
+      },
+      "max_drift_mm": {
+        "pelvis": 0.0,
+        "back": 0.0,
+        "head": 0.0,
+        "foot_l": 0.0,
+        "hand_l": 0.0,
+        "foot_r": 0.0,
+        "hand_r": 0.0
+      },
+      "intersections": {
+        "prop_bench": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        },
+        "prop_dumbbell_l": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        },
+        "prop_dumbbell_r": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        }
+      }
+    },
+    "male": {
+      "frames": 145,
+      "loop": true,
+      "angle_ranges_deg": {
+        "knee": [
+          101.54,
+          101.54
+        ],
+        "elbow": [
+          89.65,
+          167.31
+        ],
+        "hip": [
+          153.99,
+          153.99
+        ],
+        "shoulder": [
+          55.68,
+          85.15
+        ],
+        "ankle": [
+          100.18,
+          100.18
+        ]
+      },
+      "screening_deg": {
+        "knee": [
+          45,
+          180
+        ],
+        "hip": [
+          40,
+          180
+        ],
+        "elbow": [
+          35,
+          180
+        ],
+        "shoulder": [
+          0,
+          155
+        ],
+        "ankle": [
+          50,
+          125
+        ]
+      },
+      "outside_limits": [],
+      "gaps_mm": {
+        "floor": [
+          -0.0,
+          -0.0
+        ],
+        "pelvis": [
+          0.462,
+          0.462
+        ],
+        "back": [
+          0.804,
+          0.804
+        ],
+        "head": [
+          0.314,
+          0.314
+        ],
+        "foot_l": [
+          -0.0,
+          -0.0
+        ],
+        "hand_l": [
+          0.0,
+          0.001
+        ],
+        "foot_r": [
+          -0.0,
+          -0.0
+        ],
+        "hand_r": [
+          0.0,
+          0.001
+        ]
+      },
+      "max_drift_mm": {
+        "pelvis": 0.0,
+        "back": 0.0,
+        "head": 0.0,
+        "foot_l": 0.0,
+        "hand_l": 0.0,
+        "foot_r": 0.0,
+        "hand_r": 0.0
+      },
+      "intersections": {
+        "prop_bench": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        },
+        "prop_dumbbell_l": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        },
+        "prop_dumbbell_r": {
+          "frames": 0,
+          "first": null,
+          "bones": [],
+          "max_pairs": 0
+        }
+      }
+    }
+  }
+}

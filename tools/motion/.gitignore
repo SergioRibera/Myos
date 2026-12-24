@@ -1,0 +1,4 @@
+node_modules/
+*.blend[0-9]*
+.ruff_cache/
+review/*.blend
