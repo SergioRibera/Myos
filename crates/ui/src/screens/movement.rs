@@ -205,8 +205,7 @@ fn draw_orders(
     };
     let mut renderer = Renderer::default();
     for order in orders {
-        let (picture, timing) =
-            renderer.draw(&scene, order.seconds, order.view, &order.paints);
+        let (picture, timing) = renderer.draw(&scene, order.seconds, order.view, &order.paints);
         let info = ImageInfo::new(
             ISize::new(picture.width as i32, picture.height as i32),
             ColorType::RGBA8888,
@@ -279,14 +278,19 @@ struct Controls {
 }
 
 /// Keep the picture of `controls` up to date for as long as the view lives.
+#[expect(
+    clippy::future_not_send,
+    reason = "runs on the interface thread, where the states live"
+)]
 async fn play(
     movement: Movement,
     shape: BodyShape,
     (pitch, start): (f32, f32),
-    mut controls: Controls,
+    controls: Box<Controls>,
     stage: Rc<Stage>,
     woken: flume::Receiver<()>,
 ) {
+    let mut controls = *controls;
     let (orders, inbox) = flume::unbounded();
     let (outbox, pictures) = flume::unbounded();
     let thread = std::thread::Builder::new()
@@ -436,9 +440,7 @@ fn painter(picture: Option<Rc<Drawn>>, stage: Rc<Stage>) -> RenderCallback {
                 &paint,
             );
         }
-        stage
-            .area
-            .set(Some((ctx.size, ctx.scale_factor as f32)));
+        stage.area.set(Some((ctx.size, ctx.scale_factor as f32)));
         stage.seen.set(true);
         stage.wake();
     })
@@ -525,7 +527,7 @@ impl Component for Player {
         let wanted = paints(
             &self.detail,
             theme.appearance == ui::Appearance::Dark,
-            &palette,
+            palette,
         );
         let covered = use_reactive(&self.covered);
         let colours = use_reactive(&wanted);
@@ -554,7 +556,7 @@ impl Component for Player {
                 movement,
                 shape,
                 (pitch, from),
-                controls,
+                Box::new(controls),
                 stage.clone(),
                 woken,
             ));
@@ -576,12 +578,10 @@ impl Component for Player {
         // Where the mouse went down or was last, and whether it turns the
         // body already.
         let mut mouse = use_state(|| None::<(f64, bool)>);
-        let (width, height) = stage
-            .area
-            .get()
-            .map_or((1., f64::from(self.height)), |(area, _)| {
-                (f64::from(area.width), f64::from(area.height))
-            });
+        let (width, height) = stage.area.get().map_or_else(
+            || (1., f64::from(self.height)),
+            |(area, _)| (f64::from(area.width), f64::from(area.height)),
+        );
         let mut drag = move |dx: f64| {
             let turn = *controls.turn.peek();
             controls.turn.set(Turn {

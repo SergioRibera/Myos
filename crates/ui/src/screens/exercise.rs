@@ -259,56 +259,54 @@ fn desktop(
         )
         .child(action)
         .into_element();
-    let body = vec![
-        rect()
-            .width(Size::fill())
-            .horizontal()
-            .content(Content::flex())
-            .spacing(ui::Space::LG)
-            .child(
-                rect()
-                    .width(Size::flex(1.6))
-                    .spacing(ui::Space::LG)
-                    .child(
-                        ui::Card::new()
-                            .width(Size::fill())
-                            .center()
-                            .child(movement::figure(detail, 380., covered, || {
+    let body =
+        vec![
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::flex())
+                .spacing(ui::Space::LG)
+                .child(
+                    rect()
+                        .width(Size::flex(1.6))
+                        .spacing(ui::Space::LG)
+                        .child(ui::Card::new().width(Size::fill()).center().child(
+                            movement::figure(detail, 380., covered, || {
                                 technique::figures(detail, 150., 290.)
-                            })),
-                    )
-                    .child(
-                        ui::Card::new()
-                            .width(Size::fill())
-                            .child(
-                                ui::Text::new(common::t("exercise-tab-how"))
-                                    .role(ui::TextRole::CardTitle),
-                            )
-                            .children(technique::steps(
-                                &detail.technique,
-                                detail.definition.is_some(),
-                                Layout::Numbered,
-                            )),
-                    ),
-            )
-            .child(
-                rect()
-                    .width(Size::flex(1.))
-                    .spacing(ui::Space::LG)
-                    .child(muscles_card(detail))
-                    .child(
-                        ui::Card::new()
-                            .width(Size::fill())
-                            .child(
-                                ui::Text::new(common::t("exercise-tab-history"))
-                                    .role(ui::TextRole::CardTitle),
-                            )
-                            .children(history)
-                            .maybe_child(variants),
-                    ),
-            )
-            .into_element(),
-    ];
+                            }),
+                        ))
+                        .child(
+                            ui::Card::new()
+                                .width(Size::fill())
+                                .child(
+                                    ui::Text::new(common::t("exercise-tab-how"))
+                                        .role(ui::TextRole::CardTitle),
+                                )
+                                .children(technique::steps(
+                                    &detail.technique,
+                                    detail.definition.is_some(),
+                                    Layout::Numbered,
+                                )),
+                        ),
+                )
+                .child(
+                    rect()
+                        .width(Size::flex(1.))
+                        .spacing(ui::Space::LG)
+                        .child(muscles_card(detail))
+                        .child(
+                            ui::Card::new()
+                                .width(Size::fill())
+                                .child(
+                                    ui::Text::new(common::t("exercise-tab-history"))
+                                        .role(ui::TextRole::CardTitle),
+                                )
+                                .children(history)
+                                .maybe_child(variants),
+                        ),
+                )
+                .into_element(),
+        ];
     (header, body)
 }
 

@@ -60,7 +60,7 @@ fn dress(harness: &Harness, theme: Theme, sex: Sex) {
     let mut profile = settings
         .view()
         .data()
-        .map_or_else(Profile::default, |view| view.profile.clone());
+        .map_or_else(Profile::default, |view| view.profile);
     profile.sex = Some(sex);
     settings.set_profile(&profile).unwrap();
 }
