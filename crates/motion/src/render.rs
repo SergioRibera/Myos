@@ -155,6 +155,7 @@ fn lit(colour: Rgb, light: f32, shine: f32) -> [u8; 4] {
 
 /// Light on a surface that faces `n` (as the viewer sees it): the lamps stay
 /// put while the scene turns under them.
+#[inline]
 fn light(n: Vec3) -> f32 {
     const LAMPS: [(Vec3, f32); 4] = [
         ([-0.565_69, FRAC_1_SQRT_2, 0.424_26], 2.15),
@@ -224,6 +225,7 @@ struct Projection {
 }
 
 impl Projection {
+    #[inline]
     fn corner(self, at: Vec3, light: f32) -> Corner {
         Corner {
             x: self.x + at[0] * self.scale,
@@ -233,6 +235,7 @@ impl Projection {
         }
     }
 
+    #[inline]
     fn surface(self, at: Vec3, normal: Vec3) -> Corner {
         let level = light(normalize(normal)) * (255. / BRIGHTEST);
         self.corner(at, level.clamp(1., 254.))
@@ -474,7 +477,7 @@ impl Renderer {
                 .zip(rows[0].as_chunks::<GRID>().0)
                 .zip(rows[1].as_chunks::<GRID>().0)
             {
-                *pixel = mean(colours, *upper, *lower);
+                *pixel = mean(colours, upper, lower);
             }
         }
         Picture {
@@ -488,12 +491,16 @@ impl Renderer {
 }
 
 /// The mean of a pixel's samples. Two channels are added at a time.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "by value the loop over the pixels takes half as long again"
+)]
 #[inline]
-fn mean(colours: &[u32; COLOURS], upper: [i32; GRID], lower: [i32; GRID]) -> [u8; 4] {
+fn mean(colours: &[u32; COLOURS], upper: &[i32; GRID], lower: &[i32; GRID]) -> [u8; 4] {
     const EVEN: u32 = 0x00ff_00ff;
     const HALF: u32 = 0x0002_0002;
     let (mut even, mut odd) = (HALF, HALF);
-    for sample in upper.into_iter().chain(lower) {
+    for &sample in upper.iter().chain(lower) {
         let colour = colours[colour_index(sample)];
         even += colour & EVEN;
         odd += (colour >> 8) & EVEN;
@@ -511,7 +518,7 @@ fn skin(body: &Body, bones: &[Affine], projection: Projection, corners: &mut Vec
             let mixed = if share == u8::MAX {
                 bone(first)
             } else {
-                blend(*influences, bone)
+                blend(*influences, bones)
             };
             projection.surface(point(&mixed, position), direction(&mixed, normal))
         },
@@ -519,11 +526,15 @@ fn skin(body: &Body, bones: &[Affine], projection: Projection, corners: &mut Vec
 }
 
 /// The bones of a corner mixed by their shares.
-fn blend(influences: [(u8, u8); 4], bone: impl Fn(u8) -> Affine) -> Affine {
+#[inline]
+fn blend(influences: [(u8, u8); 4], bones: &[Affine]) -> Affine {
     let mut total = [[0.; 4]; 3];
-    for &(index, share) in influences.iter().take_while(|(_, share)| *share > 0) {
+    for (index, share) in influences {
+        let Some(bone) = bones.get(usize::from(index)).filter(|_| share > 0) else {
+            break;
+        };
         let share = f32::from(share) / 255.;
-        for (row, bone) in total.iter_mut().zip(bone(index)) {
+        for (row, bone) in total.iter_mut().zip(bone) {
             for (sum, part) in row.iter_mut().zip(bone) {
                 *sum += part * share;
             }

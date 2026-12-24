@@ -13,6 +13,7 @@ pub type Affine = [[f32; 4]; 3];
 pub const IDENTITY: Affine = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
 
 /// `a · b`.
+#[inline]
 #[must_use]
 pub fn dot(a: Vec3, b: Vec3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -41,6 +42,7 @@ pub fn lerp(a: Vec3, b: Vec3, t: f32) -> Vec3 {
 }
 
 /// `v` at length one; zero stays zero.
+#[inline]
 #[must_use]
 pub fn normalize(v: Vec3) -> Vec3 {
     let length = dot(v, v).sqrt();
@@ -103,12 +105,14 @@ pub fn compose(a: &Affine, b: &Affine) -> Affine {
 }
 
 /// Where `m` takes the point `p`.
+#[inline]
 #[must_use]
 pub fn point(m: &Affine, p: Vec3) -> Vec3 {
     std::array::from_fn(|i| dot([m[i][0], m[i][1], m[i][2]], p) + m[i][3])
 }
 
 /// Where `m` turns the direction `d`.
+#[inline]
 #[must_use]
 pub fn direction(m: &Affine, d: Vec3) -> Vec3 {
     std::array::from_fn(|i| dot([m[i][0], m[i][1], m[i][2]], d))
