@@ -208,7 +208,7 @@ impl Component for LoadHelp {
 /// buttons would run into the numbers.
 #[must_use]
 pub fn fields(items: Vec<Element>) -> Element {
-    let stack = ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
+    let stack = common::narrow() || super::today::large_text();
     rect()
         .width(Size::fill())
         .spacing(ui::Space::LG)

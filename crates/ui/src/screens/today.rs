@@ -10,7 +10,7 @@ use myos_app::training::{HomeNotice, HomeView, MuscleLoad, RangeStatus, SessionC
 use myos_core::volume::DaySpan;
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, map_state, page, page_of};
+use super::common::{self, failed, map_state, page_of};
 use super::suggestion;
 use super::today_focus;
 use crate::context::{use_data, use_nav, use_shell};
@@ -22,6 +22,12 @@ use myos_core::routine::Weekdays;
 
 /// Text scale above which side-by-side card content stacks.
 pub const LARGE_TEXT: f32 = 1.3;
+
+/// Whether text is shown above [`LARGE_TEXT`].
+#[must_use]
+pub fn large_text() -> bool {
+    ui::use_environment().clamped_text_scale() > LARGE_TEXT
+}
 
 /// What Hoy's main button starts when the plan leads.
 #[derive(Clone)]
@@ -260,8 +266,8 @@ fn week_card(home: &HomeView) -> Element {
     let mut nav = use_nav();
     let class = ui::use_width_class();
     let state = map_state(&home.muscles, home.week_complete);
-    // Large text: the legend goes under the figures.
-    let stack = ui::use_environment().clamped_text_scale() > LARGE_TEXT;
+    // Large text or a narrow phone: the legend goes under the figures.
+    let stack = common::narrow() || large_text();
     let (figure_w, figure_h) = match class {
         ui::WidthClass::Compact => (78., 150.),
         ui::WidthClass::Medium => (110., 210.),
@@ -495,7 +501,8 @@ impl Component for Today {
         };
         let title_element = title.into_element();
         let day_load = super::day_load::day_load_card();
-        let mut children = vec![title_element.clone()];
+        let mut children = Vec::new();
+        let mut action = None;
         match &*home.read() {
             Read::Ready(home) => {
                 let sessions = match &*week.read() {
@@ -813,7 +820,7 @@ impl Component for Today {
                 children.extend(starter_card);
                 children.extend(suggestion);
                 children.extend(check_in);
-                children.push(cta.expanded().into_element());
+                action = Some(cta.expanded());
                 match skip_calibration {
                     Some(skip) => children.push(skip),
                     None => children.push(log_past),
@@ -829,7 +836,10 @@ impl Component for Today {
             ),
             Read::Failed(error) => children.push(failed(error, None)),
         }
-        page(children)
+        // The greeting and what to do next stay; the day scrolls between.
+        common::page_with(common::PAGE_WIDTH, vec![title_element], children)
+            .maybe_bottom(action)
+            .into_element()
     }
 }
 

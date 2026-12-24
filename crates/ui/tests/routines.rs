@@ -214,7 +214,10 @@ fn a_day_started_from_the_list_plans_its_items_and_ties_the_sets() {
     assert_eq!(live.routine_day, Some(day.id), "it follows day B");
     assert!(shows(&test, "Tirón"), "the day names the session");
     assert!(shows(&test, "EXERCISE 1 OF 3"), "the day's three exercises");
-    assert!(shows(&test, "Target: 4 × 6–8 · RPE 8 · 2 min"));
+    assert!(shows(
+        &test,
+        "Do 4 sets of 6 to 8 reps. Stop when you feel you could do 2 more. Rest 2 min between sets."
+    ));
     assert!(
         shows(&test, "Agarre prono, bajada controlada"),
         "the item's note"

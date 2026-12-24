@@ -405,21 +405,24 @@ const fn status_icon(outcome: Option<MealOutcome>) -> Option<(IconName, ui::Tone
 }
 
 fn meal_body(time: String, title: String, detail: String, numbers: String) -> Element {
+    // Large text: the time goes over the meal.
+    let stack = super::today::large_text();
     rect()
-        .width(Size::flex(1.))
-        .horizontal()
-        .content(Content::flex())
-        .spacing(ui::Space::LG)
+        .width(if stack { Size::fill() } else { Size::flex(1.) })
+        .maybe(!stack, |row| row.horizontal().content(Content::flex()))
+        .spacing(if stack { ui::Space::XS } else { ui::Space::LG })
         .child(
-            rect().width(Size::px(48.)).child(
-                ui::Text::new(time)
-                    .role(ui::TextRole::Detail)
-                    .tone(ui::Tone::Subtle),
-            ),
+            rect()
+                .width(if stack { Size::fill() } else { Size::px(48.) })
+                .child(
+                    ui::Text::new(time)
+                        .role(ui::TextRole::Detail)
+                        .tone(ui::Tone::Subtle),
+                ),
         )
         .child(
             rect()
-                .width(Size::flex(1.))
+                .width(if stack { Size::fill() } else { Size::flex(1.) })
                 .spacing(ui::Space::XS)
                 .child(ui::Text::new(title).role(ui::TextRole::CardTitle))
                 .child(
@@ -463,9 +466,11 @@ impl Component for LoggedCard {
             .child(
                 rect()
                     .width(Size::fill())
-                    .horizontal()
-                    .content(Content::flex())
-                    .cross_align(Alignment::Center)
+                    .maybe(!super::today::large_text(), |row| {
+                        row.horizontal()
+                            .content(Content::flex())
+                            .cross_align(Alignment::Center)
+                    })
                     .spacing(ui::Space::SM)
                     .child(meal_body(
                         crate::format::time_of_day(self.meal.minute),
@@ -536,9 +541,11 @@ impl Component for PlannedCard {
             .child(
                 rect()
                     .width(Size::fill())
-                    .horizontal()
-                    .content(Content::flex())
-                    .cross_align(Alignment::Center)
+                    .maybe(!super::today::large_text(), |row| {
+                        row.horizontal()
+                            .content(Content::flex())
+                            .cross_align(Alignment::Center)
+                    })
                     .spacing(ui::Space::SM)
                     .child(meal_body(
                         self.row

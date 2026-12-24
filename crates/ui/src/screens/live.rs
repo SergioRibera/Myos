@@ -432,12 +432,7 @@ impl Component for LiveBody {
         });
         let title = match &plan {
             Some(plan) => super::routines::day_title(plan.day, &plan.name),
-            None => self
-                .view
-                .groups
-                .first()
-                .and_then(|group| group.exercise.name.clone())
-                .unwrap_or_else(|| common::t("live-title")),
+            None => common::t("live-title"),
         };
         let finish_shell = shell;
         let header = rect()
@@ -457,11 +452,12 @@ impl Component for LiveBody {
                 rect()
                     .width(Size::flex(1.))
                     .cross_align(Alignment::Center)
-                    .child(
+                    // Large text leaves room for the clock alone.
+                    .maybe_child((!super::today::large_text()).then(|| {
                         ui::Text::new(title)
                             .role(ui::TextRole::BodyStrong)
-                            .max_lines(1),
-                    )
+                            .max_lines(2)
+                    }))
                     .child(Elapsed(live.started_at)),
             )
             .child(

@@ -294,17 +294,25 @@ fn guidance_card(view: &PlanView) -> Option<Element> {
             .child(
                 rect()
                     .width(Size::fill())
-                    .horizontal()
-                    .content(Content::flex())
-                    .cross_align(Alignment::Center)
+                    .maybe(!super::today::large_text(), |row| {
+                        row.horizontal()
+                            .content(Content::flex())
+                            .cross_align(Alignment::Center)
+                    })
                     .child(
-                        rect().width(Size::flex(1.)).child(
-                            ui::Text::new(t!(
-                                "diet-plan-guidance-title",
-                                goal = super::suggestion::goal_name(guidance.goal)
-                            ))
-                            .role(ui::TextRole::CardTitle),
-                        ),
+                        rect()
+                            .width(if super::today::large_text() {
+                                Size::fill()
+                            } else {
+                                Size::flex(1.)
+                            })
+                            .child(
+                                ui::Text::new(t!(
+                                    "diet-plan-guidance-title",
+                                    goal = super::suggestion::goal_name(guidance.goal)
+                                ))
+                                .role(ui::TextRole::CardTitle),
+                            ),
                     )
                     .child(ui::Tag::new(ui::Signal::Neutral, common::t("estimate-tag"))),
             )
@@ -1236,6 +1244,7 @@ pub(crate) fn meal_form(
             ))
             .into_element()
     });
+    let stack = common::narrow() || super::today::large_text();
     let time_stepper = ui::Stepper::new(time)
         .at_min(meal.time.is_none_or(|time| time < 15))
         .at_max(meal.time.is_some_and(|time| time >= 23 * 60 + 45))
@@ -1278,16 +1287,20 @@ pub(crate) fn meal_form(
         .child(
             rect()
                 .width(Size::fill())
-                .horizontal()
-                .content(Content::flex())
-                .cross_align(Alignment::Center)
+                .maybe(!stack, |row| {
+                    row.horizontal()
+                        .content(Content::flex())
+                        .cross_align(Alignment::Center)
+                })
                 .spacing(ui::Space::MD)
                 .child(
-                    rect().width(Size::flex(1.)).child(
-                        ui::Text::new(common::t("diet-plan-time"))
-                            .role(ui::TextRole::Detail)
-                            .tone(ui::Tone::Subtle),
-                    ),
+                    rect()
+                        .width(if stack { Size::fill() } else { Size::flex(1.) })
+                        .child(
+                            ui::Text::new(common::t("diet-plan-time"))
+                                .role(ui::TextRole::Detail)
+                                .tone(ui::Tone::Subtle),
+                        ),
                 )
                 .child(time_stepper),
         )

@@ -16,7 +16,7 @@ use myos_core::wellbeing::{
 };
 use myos_uikit::{self as ui, IconName};
 
-use super::common::{self, failed, nav_bar, page};
+use super::common::{self, failed, nav_bar};
 use crate::context::{use_data, use_nav, use_observable, use_shell};
 use crate::nav::{Route, Section, Sheet};
 use crate::platform::Haptic;
@@ -248,13 +248,19 @@ impl Component for CheckInCard {
             .child(
                 rect()
                     .width(Size::fill())
-                    .horizontal()
-                    .content(Content::flex())
-                    .cross_align(Alignment::Center)
+                    .maybe(!super::today::large_text(), |row| {
+                        row.horizontal()
+                            .content(Content::flex())
+                            .cross_align(Alignment::Center)
+                    })
                     .spacing(ui::Space::MD)
                     .child(
                         rect()
-                            .width(Size::flex(1.))
+                            .width(if super::today::large_text() {
+                                Size::fill()
+                            } else {
+                                Size::flex(1.)
+                            })
                             .spacing(ui::Space::XS)
                             .child(
                                 ui::Text::new(common::t(if answered {
@@ -637,7 +643,6 @@ impl Component for CheckInsScreen {
         let history = use_data(|core| core.wellbeing().check_in_history(HISTORY_DAYS));
         let today = crate::context::today();
         let mut children = vec![
-            nav_bar(common::t("check-in-history-title")).into_element(),
             ui::Text::new(common::t("check-in-history-subtitle"))
                 .role(ui::TextRole::Detail)
                 .tone(ui::Tone::Muted)
@@ -703,7 +708,8 @@ impl Component for CheckInsScreen {
                 .tone(ui::Tone::Subtle)
                 .into_element(),
         );
-        page(children)
+        let bar = nav_bar(common::t("check-in-history-title")).into_element();
+        common::page_with(common::PAGE_WIDTH, vec![bar], children).into_element()
     }
 }
 

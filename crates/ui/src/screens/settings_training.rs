@@ -1004,15 +1004,23 @@ impl Component for RangesSection {
                     .child(
                         rect()
                             .width(Size::fill())
-                            .horizontal()
-                            .content(Content::flex())
-                            .cross_align(Alignment::Center)
+                            .maybe(!super::today::large_text(), |row| {
+                                row.horizontal()
+                                    .content(Content::flex())
+                                    .cross_align(Alignment::Center)
+                            })
                             .spacing(ui::Space::SM)
                             .child(
-                                rect().width(Size::flex(1.)).child(
-                                    ui::Text::new(crate::format::muscle(muscle))
-                                        .role(ui::TextRole::BodyStrong),
-                                ),
+                                rect()
+                                    .width(if super::today::large_text() {
+                                        Size::fill()
+                                    } else {
+                                        Size::flex(1.)
+                                    })
+                                    .child(
+                                        ui::Text::new(crate::format::muscle(muscle))
+                                            .role(ui::TextRole::BodyStrong),
+                                    ),
                             )
                             .maybe_child(chip.map(|chip| ui::Tag::new(ui::Signal::Neutral, chip)))
                             .child(

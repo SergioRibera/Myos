@@ -279,7 +279,6 @@ fn plan_card(plan: &PlannedDay) -> Element {
     };
     let finished = plan.finished_items();
     let total = plan.items.len();
-    let count = |value: usize| i64::try_from(value).unwrap_or(i64::MAX);
     rect()
         .width(Size::fill())
         .spacing(ui::Space::SM)
@@ -292,9 +291,9 @@ fn plan_card(plan: &PlannedDay) -> Element {
                         day = super::routines::day_chip(plan.day, &plan.name)
                     ),
                     t!(
-                        "summary-routine-exercises",
-                        done = count(finished),
-                        total = count(total)
+                        "summary-routine-sets",
+                        done = i64::from(done),
+                        planned = i64::from(planned)
                     ),
                 ))
                 .maybe_child((finished < total).then(|| {
@@ -404,7 +403,11 @@ impl Component for Summary {
                 );
                 children.push(
                     ui::Text::new(headline(summary))
-                        .role(ui::TextRole::Display)
+                        .role(if super::today::large_text() {
+                            ui::TextRole::Title1
+                        } else {
+                            ui::TextRole::Display
+                        })
                         .into_element(),
                 );
                 // Asked while it is fresh, before anything to read.
@@ -431,14 +434,19 @@ impl Component for Summary {
                     let back = summary.muscles.first().is_some_and(|muscle| {
                         super::muscle::best_view(muscle.load.muscle) == ui::BodyView::Back
                     });
+                    let stack = super::today::large_text();
+                    let (figure_w, figure_h) = if common::narrow() {
+                        (110., 210.)
+                    } else {
+                        (140., 268.)
+                    };
                     children.push(
                         ui::Card::new()
                             .width(Size::fill())
                             .child(
                                 rect()
                                     .width(Size::fill())
-                                    .horizontal()
-                                    .content(Content::flex())
+                                    .maybe(!stack, |row| row.horizontal().content(Content::flex()))
                                     .spacing(ui::Space::LG)
                                     .child(
                                         ui::MuscleMap::new(if back {
@@ -447,12 +455,16 @@ impl Component for Summary {
                                             ui::BodyView::Front
                                         })
                                         .state(map)
-                                        .width(Size::px(140.))
-                                        .height(Size::px(268.)),
+                                        .width(Size::px(figure_w))
+                                        .height(Size::px(figure_h)),
                                     )
                                     .child(
                                         rect()
-                                            .width(Size::flex(1.))
+                                            .width(if stack {
+                                                Size::fill()
+                                            } else {
+                                                Size::flex(1.)
+                                            })
                                             .spacing(ui::Space::MD)
                                             .children(
                                                 summary
@@ -473,18 +485,18 @@ impl Component for Summary {
                         .unsigned_abs()
                         .as_secs()
                 });
+                let stack = ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
                 let stat = |label: &str, value: String| {
                     rect()
-                        .width(Size::flex(1.))
+                        .width(if stack { Size::fill() } else { Size::flex(1.) })
                         .child(ui::StatCard::new(common::t(label), value).size(ui::StatSize::Small))
                         .into_element()
                 };
                 children.push(
                     rect()
                         .width(Size::fill())
-                        .horizontal()
-                        .content(Content::flex())
                         .spacing(ui::Space::SM)
+                        .maybe(!stack, |row| row.horizontal().content(Content::flex()))
                         .child(stat("summary-duration", crate::format::duration(seconds)))
                         .child(stat("summary-sets", summary.session.card.sets.to_string()))
                         .child(stat(

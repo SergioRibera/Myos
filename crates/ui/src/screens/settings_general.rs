@@ -357,19 +357,30 @@ fn unit_row(
     selected: usize,
     pick: impl FnMut(usize) + 'static,
 ) -> Element {
+    let stack = super::today::large_text();
+    // Narrow phones: the names keep their room, the choices give it.
+    let choices = if stack {
+        Size::fill()
+    } else if common::narrow() {
+        Size::px(150.)
+    } else {
+        Size::px(180.)
+    };
     rect()
         .width(Size::fill())
-        .horizontal()
-        .content(Content::flex())
-        .cross_align(Alignment::Center)
         .spacing(ui::Space::MD)
+        .maybe(!stack, |row| {
+            row.horizontal()
+                .content(Content::flex())
+                .cross_align(Alignment::Center)
+        })
         .child(
             rect()
-                .width(Size::flex(1.))
+                .width(if stack { Size::fill() } else { Size::flex(1.) })
                 .child(ui::Text::new(label).role(ui::TextRole::BodyStrong)),
         )
         .child(
-            rect().width(Size::px(180.)).child(
+            rect().width(choices).child(
                 ui::SegmentedControl::new(options.into_iter().map(Into::into).collect(), selected)
                     .on_select(pick),
             ),

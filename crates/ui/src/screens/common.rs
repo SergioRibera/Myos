@@ -278,6 +278,16 @@ pub fn nav_bar(title: impl Into<String>) -> ui::NavBar {
         })
 }
 
+/// Narrowest window with room for two controls, or a figure and its list,
+/// side by side.
+const SIDE_BY_SIDE: f32 = 372.;
+
+/// Whether what goes side by side must be stacked for lack of width.
+#[must_use]
+pub fn narrow() -> bool {
+    Platform::get().current_window().root_size.read().width < SIDE_BY_SIDE
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -109,12 +109,15 @@ fn equipment_label(equipment: Option<EquipmentSet>) -> Option<String> {
 }
 
 fn chips(minutes: u16, exercises: usize, equipment: Option<String>) -> Element {
-    // One row as in Penpot; stacked above 130 % text so none is cut.
+    // One row as in Penpot, flowing into two on narrow phones; stacked above 130 % text so none is cut.
     let large = ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
     rect()
         .width(Size::fill())
-        .maybe(!large, Rect::horizontal)
         .spacing(ui::Space::SM)
+        .maybe(!large, |row| {
+            row.horizontal()
+                .content(Content::wrap_spacing(ui::Space::SM))
+        })
         .child(
             ui::Chip::new(t!("starter-minutes", minutes = i64::from(minutes)))
                 .icon(IconName::Timer),

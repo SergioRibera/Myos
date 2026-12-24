@@ -265,9 +265,23 @@ fn small_thumbnail(muscles: &[myos_core::muscle::Muscle]) -> Element {
 /// The rows of a routine day (name and target, with the thumbnail on a
 /// professional's day).
 fn day_rows(day: &DayPlan, thumbnails: bool) -> Vec<Element> {
+    // Large text: the target goes under the name.
+    let stack = ui::use_environment().clamped_text_scale() > super::today::LARGE_TEXT;
     day.items
         .iter()
         .map(|item| {
+            let target = ui::Text::new(item_target(item))
+                .role(ui::TextRole::Detail)
+                .tone(if item.full_sets.is_some() {
+                    ui::Tone::Primary
+                } else {
+                    ui::Tone::Muted
+                });
+            let (under, beside) = if stack {
+                (Some(target), None)
+            } else {
+                (None, Some(target))
+            };
             rect()
                 .width(Size::fill())
                 .horizontal()
@@ -276,26 +290,21 @@ fn day_rows(day: &DayPlan, thumbnails: bool) -> Vec<Element> {
                 .spacing(ui::Space::MD)
                 .maybe_child(thumbnails.then(|| small_thumbnail(&item.muscles)))
                 .child(
-                    rect().width(Size::flex(1.)).child(
-                        ui::Text::new(
-                            item.exercise
-                                .name
-                                .clone()
-                                .unwrap_or_else(|| common::t("exercise-unnamed")),
+                    rect()
+                        .width(Size::flex(1.))
+                        .child(
+                            ui::Text::new(
+                                item.exercise
+                                    .name
+                                    .clone()
+                                    .unwrap_or_else(|| common::t("exercise-unnamed")),
+                            )
+                            .role(ui::TextRole::BodyStrong)
+                            .max_lines(3),
                         )
-                        .role(ui::TextRole::BodyStrong)
-                        .max_lines(2),
-                    ),
+                        .maybe_child(under),
                 )
-                .child(
-                    ui::Text::new(item_target(item))
-                        .role(ui::TextRole::Detail)
-                        .tone(if item.full_sets.is_some() {
-                            ui::Tone::Primary
-                        } else {
-                            ui::Tone::Muted
-                        }),
-                )
+                .maybe_child(beside)
                 .into_element()
         })
         .collect()
@@ -448,7 +457,7 @@ fn day_card(day: &DayPlan, owner: Option<String>) -> Vec<Element> {
                 )
                 .role(ui::TextRole::Tag)
                 .tone(ui::Tone::Accent)
-                .max_lines(1),
+                .max_lines(3),
             )
             .child(
                 rect()
