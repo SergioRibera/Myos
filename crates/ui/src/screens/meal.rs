@@ -14,6 +14,7 @@ use myos_uikit::{self as ui, IconName};
 
 use super::common::{self, nav_bar, page_with};
 use super::diet::{SLOTS, energy_text, protein_name, size_name, slot_name};
+use super::food_amount;
 use crate::context::{Shell, use_data, use_nav, use_shell};
 use crate::nav::{DraftItem, MealDraft, MealMode, Nav, Sheet};
 use crate::platform::{Haptic, ScanKind, ScanOutcome};
@@ -26,16 +27,11 @@ pub struct MealEditor {
     pub inline: bool,
 }
 
-/// Grams a food without portions steps by.
-const GRAM_STEP_MG: u32 = 10_000;
-/// Largest amount, milligrams (the store's limit).
-const MAX_MG: u32 = 100_000_000;
-
-fn kcal_of(nutrients: &Nutrients) -> Option<u32> {
+pub(super) fn kcal_of(nutrients: &Nutrients) -> Option<u32> {
     nutrients.get(Nutrient::Energy).map(myos_core::diet::kcal)
 }
 
-fn grams_of(nutrients: &Nutrients, nutrient: Nutrient) -> Option<u32> {
+pub(super) fn grams_of(nutrients: &Nutrients, nutrient: Nutrient) -> Option<u32> {
     nutrients.get(nutrient).map(myos_core::diet::grams)
 }
 
@@ -69,43 +65,6 @@ pub fn amount_text(item: &DraftItem) -> String {
         }
         _ => crate::format::grams(item.grams_mg / 1_000),
     }
-}
-
-/// Step an item's amount: whole portions, half a portion up to one, 10 g
-/// for foods counted in grams.
-fn step(item: &mut DraftItem, up: bool) {
-    match item.portion_grams().filter(|grams| *grams > 1) {
-        Some(portion) => {
-            let half = portion / 2;
-            let below = if up {
-                item.grams_mg < portion
-            } else {
-                item.grams_mg <= portion
-            };
-            let step = if below { half } else { portion };
-            item.grams_mg = if up {
-                item.grams_mg.saturating_add(step).min(MAX_MG)
-            } else {
-                item.grams_mg.saturating_sub(step).max(half)
-            };
-        }
-        None => {
-            item.grams_mg = if up {
-                item.grams_mg.saturating_add(GRAM_STEP_MG).min(MAX_MG)
-            } else {
-                item.grams_mg.saturating_sub(GRAM_STEP_MG).max(GRAM_STEP_MG)
-            };
-        }
-    }
-}
-
-/// Whether an item's amount is at its smallest step.
-fn at_min(item: &DraftItem) -> bool {
-    item.portion_grams()
-        .filter(|grams| *grams > 1)
-        .map_or(item.grams_mg <= GRAM_STEP_MG, |portion| {
-            item.grams_mg <= portion / 2
-        })
 }
 
 /// When a meal of `draft` was eaten, as an instant.
@@ -419,119 +378,6 @@ impl Component for QuickSection {
     }
 }
 
-/// The amount panel of the item being changed (N2's "Porción" card).
-fn portion_panel(item: &DraftItem, index: usize, units: Units, nav: State<Nav>) -> Element {
-    let totals = item.item().totals();
-    let energy = kcal_of(&totals).map_or_else(
-        || common::t("diet-energy-unknown"),
-        |kcal| crate::format::energy(units, kcal),
-    );
-    let macros = t!(
-        "diet-macros",
-        protein = grams_of(&totals, Nutrient::Protein).map_or_else(
-            || "\u{2014}".to_owned(),
-            |g| crate::format::integer(i64::from(g))
-        ),
-        carbs = grams_of(&totals, Nutrient::Carbohydrate).map_or_else(
-            || "\u{2014}".to_owned(),
-            |g| crate::format::integer(i64::from(g))
-        ),
-        fat = grams_of(&totals, Nutrient::Fat).map_or_else(
-            || "\u{2014}".to_owned(),
-            |g| crate::format::integer(i64::from(g))
-        )
-    );
-    let has_portions = !item.choice.portions.is_empty();
-    let in_portions = item.portion.is_some();
-    let units_switch = has_portions.then(|| {
-        let first = item
-            .choice
-            .portions
-            .first()
-            .map(|portion| portion.label.clone());
-        ui::SegmentedControl::new(
-            vec![
-                item.choice
-                    .portions
-                    .first()
-                    .map_or_else(String::new, |portion| portion.label.clone())
-                    .into(),
-                common::t("diet-unit-grams").into(),
-            ],
-            usize::from(!in_portions),
-        )
-        .on_select(move |at: usize| {
-            let first = first.clone();
-            edit(nav, |draft| {
-                if let Some(item) = draft.items.get_mut(index) {
-                    item.portion = if at == 0 { first } else { None };
-                }
-            });
-        })
-    });
-    ui::Card::new()
-        .width(Size::fill())
-        .child(
-            rect()
-                .width(Size::fill())
-                .horizontal()
-                .content(Content::flex())
-                .cross_align(Alignment::Center)
-                .child(
-                    rect().width(Size::flex(1.)).child(
-                        ui::Text::new(item.choice.name.clone()).role(ui::TextRole::CardTitle),
-                    ),
-                )
-                .child(
-                    ui::IconButton::new(IconName::Trash, common::t("diet-remove-food"))
-                        .on_press(move || edit(nav, |draft| draft.remove(index))),
-                ),
-        )
-        .child(
-            ui::Text::new(common::t("diet-portion"))
-                .role(ui::TextRole::Detail)
-                .tone(ui::Tone::Subtle),
-        )
-        .maybe_child(units_switch)
-        .child(
-            rect()
-                .width(Size::fill())
-                .horizontal()
-                .content(Content::flex())
-                .cross_align(Alignment::Center)
-                .spacing(ui::Space::LG)
-                .child(
-                    ui::Stepper::new(amount_text(item))
-                        .at_min(at_min(item))
-                        .on_decrement(move || {
-                            edit(nav, |draft| {
-                                if let Some(item) = draft.items.get_mut(index) {
-                                    step(item, false);
-                                }
-                            });
-                        })
-                        .on_increment(move || {
-                            edit(nav, |draft| {
-                                if let Some(item) = draft.items.get_mut(index) {
-                                    step(item, true);
-                                }
-                            });
-                        }),
-                )
-                .child(
-                    rect()
-                        .width(Size::flex(1.))
-                        .child(ui::Text::new(energy).role(ui::TextRole::Title2))
-                        .child(
-                            ui::Text::new(macros)
-                                .role(ui::TextRole::Detail)
-                                .tone(ui::Tone::Subtle),
-                        ),
-                ),
-        )
-        .into_element()
-}
-
 /// An amount a food is offered with (the last one it was logged with).
 #[derive(Clone)]
 struct Amount {
@@ -539,53 +385,78 @@ struct Amount {
     grams_mg: u32,
 }
 
-/// One food row of the search or recent foods.
+/// One food row of the search or recent foods: pressing it asks how much.
 fn food_row(
     choice: &FoodChoice,
-    in_meal: Option<usize>,
+    in_meal: bool,
     units: Units,
-    nav: State<Nav>,
+    mut nav: State<Nav>,
+    keyboard: ui::TextEntry,
     amount: Option<Amount>,
 ) -> Element {
-    let added = choice.clone();
-    let subtitle = match &amount {
+    let mut item = DraftItem::new(choice.clone());
+    let subtitle = match amount {
         Some(amount) => {
-            let item = DraftItem {
-                choice: choice.clone(),
-                portion: amount.portion.clone(),
-                grams_mg: amount.grams_mg,
-            };
-            let energy = kcal_of(&item.item().totals()).map_or_else(
-                || common::t("diet-energy-unknown"),
-                |kcal| crate::format::energy(units, kcal),
-            );
-            t!(
-                "diet-food-detail",
-                amount = amount_text(&item),
-                energy = energy
-            )
+            item.portion = amount.portion;
+            item.grams_mg = amount.grams_mg;
+            item_detail(units, &item)
         }
         None => choice_detail(units, choice),
     };
+    let trailing = if in_meal {
+        ui::Trailing::Check(true)
+    } else {
+        ui::Trailing::Element(ui::Icon::new(IconName::Plus).size(22.).into_element())
+    };
     ui::ListRow::new(choice.name.clone())
         .subtitle(subtitle)
-        .selected(in_meal.is_some())
-        .trailing(ui::Trailing::Check(in_meal.is_some()))
+        .selected(in_meal)
+        .trailing(trailing)
         .on_press(move || {
-            let added = added.clone();
-            let amount = amount.clone();
-            edit(nav, |draft| match in_meal {
-                Some(at) if draft.selected == Some(at) => draft.remove(at),
-                Some(at) => draft.selected = Some(at),
-                None => {
-                    draft.add(added);
-                    if let (Some(amount), Some(item)) = (amount, draft.items.last_mut()) {
-                        item.portion = amount.portion;
-                        item.grams_mg = amount.grams_mg;
-                    }
-                }
-            });
+            keyboard.leave();
+            food_amount::open(&mut nav.write(), item.clone());
         })
+        .into_element()
+}
+
+/// "2 u. · 143 kcal" of a food with its amount.
+fn item_detail(units: Units, item: &DraftItem) -> String {
+    let energy = kcal_of(&item.item().totals()).map_or_else(
+        || common::t("diet-energy-unknown"),
+        |kcal| crate::format::energy(units, kcal),
+    );
+    t!(
+        "diet-food-detail",
+        amount = amount_text(item),
+        energy = energy
+    )
+}
+
+/// The food search of a detailed meal and the way to scan a product.
+fn food_search(shell: &Shell, query: State<String>, mut nav: State<Nav>) -> Element {
+    let scan = shell.platform().can_scan();
+    rect()
+        .width(Size::fill())
+        .horizontal()
+        .content(Content::flex())
+        .cross_align(Alignment::Center)
+        .spacing(ui::Space::SM)
+        .child(
+            rect()
+                .width(Size::flex(1.))
+                .child(ui::SearchField::new(query, common::t("diet-search"))),
+        )
+        .child(
+            ui::IconButton::new(
+                if scan { IconName::Qr } else { IconName::Search },
+                common::t(if scan {
+                    "diet-scan"
+                } else {
+                    "diet-barcode-type"
+                }),
+            )
+            .on_press(move || nav.write().open(Sheet::Barcode)),
+        )
         .into_element()
 }
 
@@ -593,6 +464,8 @@ fn food_row(
 #[derive(Clone, PartialEq)]
 struct DetailedSection {
     draft: MealDraft,
+    /// What the food search holds.
+    query: State<String>,
     /// Beside the day (DB4): "Guardar" follows the meal's total.
     inline: bool,
 }
@@ -601,7 +474,8 @@ impl Component for DetailedSection {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
         let mut nav = use_nav();
-        let query = use_state(String::new);
+        let query = self.query;
+        let keyboard = ui::use_text_entry();
         let results = {
             let shell = shell.clone();
             use_memo(move || {
@@ -632,36 +506,8 @@ impl Component for DetailedSection {
         };
         let units = use_data(|core| core.settings().units().unwrap_or_default())();
         let draft = &self.draft;
-        let in_meal = |choice: &FoodChoice| {
-            draft
-                .items
-                .iter()
-                .position(|item| item.choice.food == choice.food)
-        };
-        let scan = shell.platform().can_scan();
-        let search = rect()
-            .width(Size::fill())
-            .horizontal()
-            .content(Content::flex())
-            .cross_align(Alignment::Center)
-            .spacing(ui::Space::SM)
-            .child(
-                rect()
-                    .width(Size::flex(1.))
-                    .child(ui::SearchField::new(query, common::t("diet-search"))),
-            )
-            .child(
-                ui::IconButton::new(
-                    if scan { IconName::Qr } else { IconName::Search },
-                    common::t(if scan {
-                        "diet-scan"
-                    } else {
-                        "diet-barcode-type"
-                    }),
-                )
-                .on_press(move || nav.write().open(Sheet::Barcode)),
-            );
-        let mut children = vec![search.into_element()];
+        let in_meal = |choice: &FoodChoice| draft.position(&choice.food).is_some();
+        let mut children = Vec::new();
         // Recent foods go after the meal's own foods and amounts.
         let mut later: Vec<Element> = Vec::new();
         let typed = !query.read().trim().is_empty();
@@ -692,7 +538,14 @@ impl Component for DetailedSection {
                         .any(|choice| choice.source == FoodSource::OpenFoodFacts);
                     let mut list = ui::ListGroup::new();
                     for choice in found.iter().take(30) {
-                        list = list.row(food_row(choice, in_meal(choice), units, nav, None));
+                        list = list.row(food_row(
+                            choice,
+                            in_meal(choice),
+                            units,
+                            nav,
+                            keyboard,
+                            None,
+                        ));
                     }
                     children.push(list.into_element());
                 }
@@ -702,14 +555,15 @@ impl Component for DetailedSection {
             if !draft.items.is_empty() {
                 children.push(ui::SectionHeader::new(common::t("diet-in-meal")).into_element());
                 let mut list = ui::ListGroup::new();
-                for (at, item) in draft.items.iter().enumerate() {
-                    let detail = amount_text(item);
+                for item in &draft.items {
+                    let opened = item.clone();
                     list = list.row(
                         ui::ListRow::new(item.choice.name.clone())
-                            .subtitle(detail)
-                            .selected(draft.selected == Some(at))
-                            .trailing(ui::Trailing::Check(true))
-                            .on_press(move || edit(nav, |draft| draft.selected = Some(at))),
+                            .subtitle(item_detail(units, item))
+                            .trailing(ui::Trailing::Chevron)
+                            .on_press(move || {
+                                food_amount::open(&mut nav.write(), opened.clone());
+                            }),
                     );
                 }
                 children.push(list.into_element());
@@ -717,7 +571,7 @@ impl Component for DetailedSection {
             let recent = recent.read().clone();
             let fresh: Vec<_> = recent
                 .iter()
-                .filter(|recent| in_meal(&recent.choice).is_none())
+                .filter(|recent| !in_meal(&recent.choice))
                 .take(8)
                 .collect();
             if fresh.is_empty() && draft.items.is_empty() {
@@ -736,15 +590,17 @@ impl Component for DetailedSection {
                         portion: recent.portion.clone(),
                         grams_mg: recent.grams_mg,
                     };
-                    list = list.row(food_row(&recent.choice, None, units, nav, Some(amount)));
+                    list = list.row(food_row(
+                        &recent.choice,
+                        false,
+                        units,
+                        nav,
+                        keyboard,
+                        Some(amount),
+                    ));
                 }
                 later.push(list.into_element());
             }
-        }
-        if let Some(index) = draft.selected
-            && let Some(item) = draft.items.get(index)
-        {
-            children.push(portion_panel(item, index, units, nav));
         }
         if draft.show_problems && draft.items.is_empty() {
             children.push(
@@ -886,7 +742,17 @@ impl Component for MealEditor {
         let shell = use_shell();
         let mut nav = use_nav();
         let mut confirm_delete = use_state(|| false);
+        let mut query = use_state(String::new);
         let draft = nav.read().meal().cloned();
+        // A food just added ends its search: the meal shows with it.
+        let foods = draft.as_ref().map_or(0, |draft| draft.items.len());
+        let mut seen = use_state(|| foods);
+        use_side_effect_with_deps(&foods, move |foods| {
+            if *foods > *seen.peek() {
+                query.set(String::new());
+            }
+            seen.set_if_modified(*foods);
+        });
         let Some(draft) = draft else {
             let gone = ui::EmptyState::new(
                 common::t("diet-meal-gone-title"),
@@ -948,6 +814,7 @@ impl Component for MealEditor {
                 .into_element(),
             MealMode::Detailed => DetailedSection {
                 draft: draft.clone(),
+                query,
                 inline: self.inline,
             }
             .into_element(),
@@ -983,6 +850,7 @@ impl Component for MealEditor {
                 .on_press(move || confirm_delete.set(true))
                 .into_element()
         });
+        let search = (draft.mode == MealMode::Detailed).then(|| food_search(&shell, query, nav));
         let dialog = confirm_delete().then_some(delete).flatten();
         if self.inline {
             // With foods in a detailed meal, "Guardar" already follows the
@@ -1007,6 +875,7 @@ impl Component for MealEditor {
                 .child(header)
                 .child(when_row(&draft, nav))
                 .child(mode)
+                .maybe_child(search)
                 .child(body)
                 .maybe_child((!saved_after_total).then(|| {
                     ui::Button::primary(t!("diet-save-slot", meal = title.to_lowercase()))
@@ -1045,12 +914,15 @@ impl Component for MealEditor {
                 nav.write().keep_meal();
             })
         });
+        // The search stays in reach however long the list is.
+        let mut top = vec![bar, mode.into_element()];
+        top.extend(search);
         rect()
             .expanded()
             .child(page_with(
                 common::PAGE_WIDTH,
-                vec![bar, when_row(&draft, nav), mode.into_element()],
-                vec![body],
+                top,
+                vec![when_row(&draft, nav), body],
             ))
             .maybe_child(dialog)
             .maybe_child(discard)
@@ -1137,6 +1009,7 @@ impl Component for BarcodeSheet {
         let shell = use_shell();
         let mut nav = use_nav();
         let mut state = use_state(|| Scan::Idle);
+        let keyboard = ui::use_text_entry();
         let typed = use_state(String::new);
         let mut invalid = use_state(|| false);
         let units = use_data(|core| core.settings().units().unwrap_or_default())();
@@ -1268,17 +1141,15 @@ impl Component for BarcodeSheet {
                                     .tone(ui::Tone::Subtle),
                             )
                             .child(
-                                ui::Button::primary(common::t("diet-barcode-add"))
+                                ui::Button::primary(common::t("diet-barcode-choose"))
                                     .size(ui::ButtonSize::Medium)
                                     .expanded()
                                     .on_press(move || {
-                                        let added = added.clone();
-                                        let mut nav = nav.write();
-                                        if let Some(draft) = nav.meal_mut() {
-                                            draft.mode = MealMode::Detailed;
-                                            draft.add(added);
-                                        }
-                                        nav.close();
+                                        keyboard.leave();
+                                        food_amount::open(
+                                            &mut nav.write(),
+                                            DraftItem::new(added.clone()),
+                                        );
                                     }),
                             )
                             .maybe_child(product.then(|| attribution(facts.read().as_ref())))
@@ -1334,7 +1205,7 @@ impl Component for BarcodeSheet {
 
 /// A decimal number typed with a comma or a point; `None` when empty or
 /// not a number.
-fn number(text: &str) -> Option<f64> {
+pub(super) fn number(text: &str) -> Option<f64> {
     let text = text.trim().replace(',', ".");
     if text.is_empty() {
         return None;
@@ -1353,6 +1224,7 @@ impl Component for CustomFoodSheet {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
         let mut nav = use_nav();
+        let keyboard = ui::use_text_entry();
         let name = use_state(String::new);
         let brand = use_state(String::new);
         let initial = self.0.clone().unwrap_or_default();
@@ -1447,12 +1319,8 @@ impl Component for CustomFoodSheet {
                         portions: food.portions,
                         source: FoodSource::Custom,
                     };
-                    let mut nav = nav.write();
-                    if let Some(draft) = nav.meal_mut() {
-                        draft.mode = MealMode::Detailed;
-                        draft.add(choice);
-                    }
-                    nav.close();
+                    keyboard.leave();
+                    food_amount::open(&mut nav.write(), DraftItem::new(choice));
                 }
                 Err(err) => {
                     log::warn!("cannot create the food: {err}");

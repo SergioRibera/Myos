@@ -193,6 +193,25 @@ pub fn page_with(max: f32, top: Vec<Element>, children: Vec<Element>) -> ui::Pag
         .children(children)
 }
 
+/// A big number with its unit ("78,4 kg"), under it at large text so
+/// neither is ever split.
+#[must_use]
+pub fn figure(value: String, unit: String) -> Element {
+    rect()
+        .maybe(!super::today::large_text(), |row| {
+            row.horizontal()
+                .cross_align(Alignment::End)
+                .spacing(ui::Space::SM)
+        })
+        .child(ui::Text::new(value).role(ui::TextRole::BigNumber))
+        .child(
+            ui::Text::new(unit)
+                .role(ui::TextRole::Title2)
+                .tone(ui::Tone::Muted),
+        )
+        .into_element()
+}
+
 /// A failed read: the error and, when it can pass, retry.
 #[must_use]
 pub fn failed(error: &UserError, retry: Option<ui::Action>) -> Element {

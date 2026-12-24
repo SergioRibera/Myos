@@ -10,6 +10,7 @@ pub mod diet;
 mod diet_desk;
 pub mod exercise;
 pub mod first_use;
+pub mod food_amount;
 pub mod health;
 pub mod import;
 pub mod library;
@@ -141,6 +142,9 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::DietDay(day) => diet::DayPicker(*day).into_element(),
         Sheet::Barcode => meal::BarcodeSheet.into_element(),
         Sheet::CustomFood(barcode) => meal::CustomFoodSheet(barcode.clone()).into_element(),
+        Sheet::FoodAmount(item) => {
+            food_amount::FoodAmountSheet(item.as_ref().clone()).into_element()
+        }
         Sheet::MealTime => meal::MealTimeSheet.into_element(),
         Sheet::WeightGoal => projection::WeightGoalSheet.into_element(),
         Sheet::Reminder(id) => settings_general::ReminderSheet(*id).into_element(),

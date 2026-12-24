@@ -898,15 +898,6 @@ impl Component for PlanEditor {
         };
         let mut form = use_state(move || initial.unwrap_or_else(PlanForm::new));
         let mut confirm_delete = use_state(|| false);
-        let units = use_data(|core| core.settings().units().unwrap_or_default())();
-        let query = use_state(String::new);
-        let results = {
-            let shell = shell.clone();
-            use_memo(move || {
-                let text = query.read().clone();
-                shell.core().diet().search_foods(&text).unwrap_or_default()
-            })
-        };
         let current = form.read().clone();
         let save = {
             let shell = shell.clone();
@@ -1007,16 +998,17 @@ impl Component for PlanEditor {
             children.push(targets_form(day, day_index, current.tried, form));
             children.push(ui::SectionHeader::new(common::t("diet-plan-meals")).into_element());
             for (meal_index, meal) in day.meals.iter().enumerate() {
-                children.push(meal_form(
-                    meal,
-                    day_index,
-                    meal_index,
-                    current.adding == Some(meal_index),
-                    form,
-                    query,
-                    &results.read(),
-                    units,
-                ));
+                children.push(meal_form(meal, day_index, meal_index, form));
+            }
+            if let Some(meal) = current.adding {
+                children.push(
+                    FoodPicker {
+                        form,
+                        day: day_index,
+                        meal,
+                    }
+                    .into_element(),
+                );
             }
             children.push(
                 ui::Button::secondary(common::t("diet-plan-add-meal"))
@@ -1164,19 +1156,110 @@ impl Component for TargetField {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one meal of the form with its search"
-)]
+/// The foods to add to a planned meal: a search that stays in view over
+/// its results. It stays open to add several.
+#[derive(Clone, PartialEq)]
+pub(crate) struct FoodPicker {
+    pub(crate) form: State<PlanForm>,
+    /// Day of the form.
+    pub(crate) day: usize,
+    /// Meal of that day.
+    pub(crate) meal: usize,
+}
+
+impl Component for FoodPicker {
+    fn render(&self) -> impl IntoElement {
+        let Self {
+            mut form,
+            day,
+            meal: index,
+        } = *self;
+        let shell = use_shell();
+        let query = use_state(String::new);
+        let units = use_data(|core| core.settings().units().unwrap_or_default())();
+        let results = use_memo(move || {
+            let text = query.read().clone();
+            shell.core().diet().search_foods(&text).unwrap_or_default()
+        });
+        let current = form.read();
+        let chosen = current
+            .days
+            .get(day)
+            .and_then(|day| day.meals.get(index))
+            .map(|meal| meal.foods.as_slice())
+            .unwrap_or_default();
+        let found = results.read();
+        let body = if found.is_empty() {
+            let (title, body) = if query.read().trim().is_empty() {
+                ("diet-search", "diet-plan-search-hint")
+            } else {
+                ("diet-search-none-title", "diet-plan-search-none")
+            };
+            ui::EmptyState::new(common::t(title), common::t(body))
+                .art(ui::EmptyArt::Icon(IconName::Search))
+                .into_element()
+        } else {
+            let mut list = ui::ListGroup::new();
+            for choice in found.iter().take(30) {
+                let at = chosen.iter().position(|food| food.food == choice.food);
+                let (_, grams_mg) = choice.default_amount();
+                let food = PlannedFood {
+                    food: choice.food.clone(),
+                    grams_mg,
+                    name: choice.name.clone(),
+                };
+                list = list.row(
+                    ui::ListRow::new(choice.name.clone())
+                        .subtitle(super::meal::choice_detail(units, choice))
+                        .selected(at.is_some())
+                        .trailing(if at.is_some() {
+                            ui::Trailing::Check(true)
+                        } else {
+                            ui::Trailing::Element(
+                                ui::Icon::new(IconName::Plus).size(22.).into_element(),
+                            )
+                        })
+                        .on_press(move || {
+                            let mut form = form.write();
+                            let Some(meal) = form
+                                .days
+                                .get_mut(day)
+                                .and_then(|day| day.meals.get_mut(index))
+                            else {
+                                return;
+                            };
+                            match at {
+                                Some(at) if at < meal.foods.len() => {
+                                    meal.foods.remove(at);
+                                }
+                                _ => meal.foods.push(food.clone()),
+                            }
+                        }),
+                );
+            }
+            list.into_element()
+        };
+        ui::Sheet::new()
+            .title(common::t("diet-plan-add-food"))
+            .pinned(ui::SearchField::new(query, common::t("diet-search")))
+            // Results come and go under the search: the sheet stays tall.
+            .detents(vec![ui::Detent::Expanded], 0)
+            .on_dismiss(move || form.write().adding = None)
+            .child(body)
+            .footer(
+                ui::Button::primary(common::t("action-done"))
+                    .size(ui::ButtonSize::Large)
+                    .expanded()
+                    .on_press(move || form.write().adding = None),
+            )
+    }
+}
+
 pub(crate) fn meal_form(
     meal: &PlannedMeal,
     day: usize,
     index: usize,
-    adding: bool,
     mut form: State<PlanForm>,
-    query: State<String>,
-    results: &[myos_app::diet::FoodChoice],
-    units: Units,
 ) -> Element {
     let time = meal.time.map_or_else(
         || common::t("diet-plan-no-time"),
@@ -1258,7 +1341,7 @@ pub(crate) fn meal_form(
                 meal.time = Some((meal.time.unwrap_or(12 * 60) + 15).min(23 * 60 + 45));
             });
         });
-    let mut card = ui::Card::new()
+    ui::Card::new()
         .width(Size::fill())
         .child(
             rect()
@@ -1312,48 +1395,11 @@ pub(crate) fn meal_form(
                 .spacing(ui::Space::SM)
                 .children(slots),
         )
-        .children(foods);
-    if adding {
-        let mut list = ui::ListGroup::new();
-        for choice in results.iter().take(8) {
-            let chosen = choice.clone();
-            list = list.row(
-                ui::ListRow::new(choice.name.clone())
-                    .subtitle(super::meal::choice_detail(units, choice))
-                    .trailing(ui::Trailing::Element(
-                        ui::Icon::new(IconName::Plus).size(22.).into_element(),
-                    ))
-                    .on_press(move || {
-                        let (_, grams_mg) = chosen.default_amount();
-                        let food = PlannedFood {
-                            food: chosen.food.clone(),
-                            grams_mg,
-                            name: chosen.name.clone(),
-                        };
-                        let mut form = form.write();
-                        if let Some(meal) = form
-                            .days
-                            .get_mut(day)
-                            .and_then(|day| day.meals.get_mut(index))
-                        {
-                            meal.foods.push(food);
-                        }
-                    }),
-            );
-        }
-        card = card
-            .child(ui::SearchField::new(query, common::t("diet-search")))
-            .child(list)
-            .child(
-                ui::Button::ghost(common::t("action-done"))
-                    .on_press(move || form.write().adding = None),
-            );
-    } else {
-        card = card.child(
+        .children(foods)
+        .child(
             ui::Button::ghost(common::t("diet-plan-add-food"))
                 .icon(IconName::Plus)
                 .on_press(move || form.write().adding = Some(index)),
-        );
-    }
-    card.into_element()
+        )
+        .into_element()
 }

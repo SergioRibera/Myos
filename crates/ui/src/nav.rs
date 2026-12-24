@@ -10,7 +10,7 @@ use jiff::civil::Date;
 use myos_app::diet::FoodChoice;
 use myos_app::links::LinkKind;
 use myos_core::code::Code as _;
-use myos_core::diet::{MealId, MealItem, MealSlot, PortionSize, ProteinLevel};
+use myos_core::diet::{FoodRef, MealId, MealItem, MealSlot, PortionSize, ProteinLevel};
 use myos_core::exercise::{ExerciseId, Modality};
 use myos_core::muscle::Muscle;
 use myos_core::nutrition::PlannedMealId;
@@ -367,6 +367,8 @@ pub enum Sheet {
     Barcode,
     /// N2: create a food (from a barcode nobody knows, when given).
     CustomFood(Option<String>),
+    /// How much of a food goes in the meal being logged.
+    FoodAmount(Box<DraftItem>),
     /// N2: when the meal was eaten.
     MealTime,
     /// N5: the weight goal.
@@ -599,14 +601,10 @@ pub struct MealDraft {
     pub mode: MealMode,
     /// Foods (detailed).
     pub items: Vec<DraftItem>,
-    /// Item whose amount is being changed.
-    pub selected: Option<usize>,
     /// Plate size (quick).
     pub size: PortionSize,
     /// Protein level (quick).
     pub protein: Option<ProteinLevel>,
-    /// What was typed in the food search.
-    pub query: String,
     /// Saving was tried with nothing to save.
     pub show_problems: bool,
 }
@@ -624,36 +622,37 @@ impl MealDraft {
             minute,
             mode,
             items: Vec::new(),
-            selected: None,
             size: PortionSize::Medium,
             protein: None,
-            query: String::new(),
             show_problems: false,
         }
     }
 
-    /// Add `choice` (once: adding it again selects it).
+    /// Add `choice` with its default amount, unless the meal has it.
     pub fn add(&mut self, choice: FoodChoice) {
-        match self
-            .items
-            .iter()
-            .position(|item| item.choice.food == choice.food)
-        {
-            Some(at) => self.selected = Some(at),
-            None => {
-                self.items.push(DraftItem::new(choice));
-                self.selected = Some(self.items.len() - 1);
-            }
+        if self.position(&choice.food).is_none() {
+            self.put(DraftItem::new(choice));
+        }
+    }
+
+    /// Where `food` is in the meal.
+    #[must_use]
+    pub fn position(&self, food: &FoodRef) -> Option<usize> {
+        self.items.iter().position(|item| item.choice.food == *food)
+    }
+
+    /// Put `item` in the meal: a food already in it takes the new amount.
+    pub fn put(&mut self, item: DraftItem) {
+        match self.position(&item.choice.food) {
+            Some(at) => self.items[at] = item,
+            None => self.items.push(item),
         }
         self.show_problems = false;
     }
 
-    /// Drop the food at `at`.
-    pub fn remove(&mut self, at: usize) {
-        if at < self.items.len() {
-            self.items.remove(at);
-        }
-        self.selected = None;
+    /// Drop `food`.
+    pub fn remove(&mut self, food: &FoodRef) {
+        self.items.retain(|item| item.choice.food != *food);
     }
 
     /// The meal items.
@@ -664,7 +663,7 @@ impl MealDraft {
 
     /// Whether both would log the same meal: the same foods and amounts (a
     /// detailed log) or plate and protein (a quick one), at the same time
-    /// and slot. The search text and the mode shown do not count.
+    /// and slot. The mode shown does not count.
     #[must_use]
     pub fn same_meal(&self, other: &Self) -> bool {
         self.minute == other.minute

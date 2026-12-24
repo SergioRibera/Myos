@@ -480,7 +480,6 @@ fn diet_in_spanish() {
             .expect("food");
         draft.add(choice);
     }
-    draft.selected = Some(0);
     detailed.log_meal(draft);
     let shown = draw(&harness, "meal-detailed", &detailed);
     assert!(

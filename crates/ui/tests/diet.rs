@@ -139,22 +139,24 @@ fn a_detailed_meal_is_logged_by_searching_with_its_portion() {
     test.write_text("huevo");
     settle(&mut test);
     press(&mut test, "Huevo entero");
-    expect(&test, "1 u.", "one egg, its portion");
-    // Logging from a photo shows as coming and does nothing when pressed.
-    expect(&test, "Photo · soon", "the third way, not offered yet");
-    press(&mut test, "Photo · soon");
-    expect(&test, "1 u.", "still the detailed meal");
-    // + on the portion's stepper.
-    let value = test
-        .query(&find::text("1 u."))
-        .all()
-        .first()
-        .map(freya_testing::TestingNode::layout)
-        .expect("the amount");
-    let area = value.area;
-    test.click_at((f64::from(area.max_x()) + 24., f64::from(area.center().y)));
+    // Pressing a food asks how much; cancelling adds nothing.
+    expect(&test, "Add to the meal", "the amount sheet");
+    snap(&mut test, "flow-food-amount");
+    press(&mut test, "Cancel");
+    expect(&test, "Huevo entero", "back on the results");
+    assert!(!shows(&test, "This meal"), "nothing was added");
+    press(&mut test, "Huevo entero");
+    press(&mut test, "1");
+    test.write_text("2");
+    test.press_key(freya::prelude::Key::Named(freya::prelude::NamedKey::Enter));
     settle(&mut test);
-    expect(&test, "2 u.", "two eggs");
+    press(&mut test, "Add to the meal");
+    expect(&test, "IN THIS MEAL", "the search ended and the meal shows");
+    expect(&test, "2 u. \u{b7} 143 kcal", "two eggs");
+    // Logging from a photo shows as coming and does nothing when pressed.
+    expect(&test, "Photo \u{b7} soon", "the third way, not offered yet");
+    press(&mut test, "Photo \u{b7} soon");
+    expect(&test, "2 u. \u{b7} 143 kcal", "still the detailed meal");
     snap(&mut test, "flow-meal-detailed");
     press(&mut test, "Done");
     let meals = logged(&harness);
@@ -166,6 +168,58 @@ fn a_detailed_meal_is_logged_by_searching_with_its_portion() {
     assert_eq!(items[0].portion.as_deref(), Some("unidad"));
     assert_eq!(items[0].grams_mg, 100_000);
     assert_eq!(meals[0].kcal, Some(143));
+}
+
+#[test]
+fn a_food_in_the_meal_changes_or_leaves_from_its_sheet() {
+    let harness = start("diet-change", Seed::FirstDay, Theme::Dark);
+    let mut draft = MealDraft::new(today(), 17 * 60, MealMode::Detailed);
+    draft.add(
+        harness
+            .core
+            .diet()
+            .choice(&support::food(support::EGG))
+            .expect("read")
+            .expect("food"),
+    );
+    let mut nav = diet_nav();
+    nav.log_meal(draft);
+    let mut test = phone(&harness, nav);
+    press(&mut test, "Huevo entero");
+    press(&mut test, "Grams");
+    press(&mut test, "150 g");
+    press(&mut test, "Cancel");
+    assert!(!shows(&test, "150 g \u{b7} 215 kcal"), "cancelled");
+    press(&mut test, "Huevo entero");
+    press(&mut test, "Grams");
+    press(&mut test, "150 g");
+    press(&mut test, "Save changes");
+    expect(&test, "150 g \u{b7} 215 kcal", "the new amount");
+    press(&mut test, "Huevo entero");
+    press(&mut test, "Remove food");
+    assert!(!shows(&test, "IN THIS MEAL"), "the meal is empty again");
+}
+
+#[test]
+fn the_food_search_stays_while_its_results_scroll() {
+    let harness = start("diet-search-fixed", Seed::Diet, Theme::Dark);
+    let mut nav = diet_nav();
+    nav.log_meal(MealDraft::new(today(), 17 * 60, MealMode::Detailed));
+    let mut test = support::window(&harness, nav, support::phone(1.), (360., 480.));
+    settle(&mut test);
+    let place = |test: &TestingRunner| {
+        test.query(&find::text("Search foods"))
+            .all()
+            .first()
+            .map(|node| node.layout().area)
+    };
+    let before = place(&test).expect("the search is on screen");
+    for _ in 0..4 {
+        test.scroll_at((180., 400.), (0., -300.));
+        settle(&mut test);
+    }
+    snap(&mut test, "scrolled-meal-search");
+    assert_eq!(place(&test), Some(before));
 }
 
 fn meal_with_sheet(sheet: Sheet) -> Nav {
@@ -195,8 +249,10 @@ fn a_scanned_product_is_found_and_added() {
     test.wait_until(Duration::from_secs(2), |test| shows(test, "Found"));
     expect(&test, "Yogur griego natural", "expected");
     snap(&mut test, "flow-barcode-found");
+    press(&mut test, "Choose the amount");
+    expect(&test, "Yogur griego natural", "how much of it");
     press(&mut test, "Add to the meal");
-    expect(&test, "Yogur griego natural", "in the meal");
+    expect(&test, "IN THIS MEAL", "in the meal");
     press(&mut test, "Done");
     let meals = logged(&harness);
     let MealContent::Detailed(items) = &meals.first().expect("the meal").meal.content else {
@@ -238,7 +294,9 @@ fn an_unknown_barcode_becomes_a_food_of_the_user() {
         "Barra de cereal",
         "the food was created with its barcode"
     );
-    expect(&test, "Barra de cereal", "added to the meal");
+    press(&mut test, "Add to the meal");
+    expect(&test, "IN THIS MEAL", "added to the meal");
+    expect(&test, "Barra de cereal", "with its name");
 }
 
 /// The name of the user's food with `barcode`.
@@ -342,6 +400,7 @@ fn back_asks_before_a_meal_with_unsaved_foods_is_lost() {
     let mut test = phone(&harness, meal_with_sheet(Sheet::Barcode));
     press(&mut test, "Scan barcode");
     test.wait_until(Duration::from_secs(2), |test| shows(test, "Found"));
+    press(&mut test, "Choose the amount");
     press(&mut test, "Add to the meal");
     expect(&test, "Yogur griego natural", "in the meal");
     test.press_key(Key::Named(NamedKey::Escape));
@@ -377,6 +436,7 @@ fn the_desktop_meal_card_saves_right_after_its_total() {
     test.write_text("huevo");
     settle(&mut test);
     press(&mut test, "Huevo entero");
+    press(&mut test, "Add to the meal");
     let save = test
         .find_many(|node, _| node.text())
         .into_iter()

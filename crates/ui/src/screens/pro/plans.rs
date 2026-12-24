@@ -27,7 +27,7 @@ use super::client_name;
 use crate::context::{use_data, use_observable, use_shell};
 use crate::screens::common;
 use crate::screens::diet::{day_kind_name, slot_name};
-use crate::screens::nutrition_plan::{PlanForm, meal_form, targets_form, week_form};
+use crate::screens::nutrition_plan::{FoodPicker, PlanForm, meal_form, targets_form, week_form};
 use crate::screens::settings::{action_error, remote_status};
 
 /// Plans sent to `client`, newest first, with their content.
@@ -580,12 +580,18 @@ impl Component for PlansPage {
                     meal,
                     day_index,
                     selected_meal().min(day.meals.len().saturating_sub(1)),
-                    current.adding == Some(selected_meal()),
                     form,
-                    query,
-                    &results.read(),
-                    units,
                 ));
+                if let Some(meal) = current.adding {
+                    side.push(
+                        FoodPicker {
+                            form,
+                            day: day_index,
+                            meal,
+                        }
+                        .into_element(),
+                    );
+                }
             }
         }
         side.push(
