@@ -12,6 +12,7 @@ use myos_store::catalog::StepOrigin;
 use myos_uikit::{self as ui, IconName, MuscleMapState, RegionState};
 
 use super::common::{self, region};
+use super::movement;
 use crate::context::{use_data, use_nav};
 use crate::nav::Route;
 
@@ -257,7 +258,9 @@ impl Component for TechniqueSheet {
                             .padding(ui::Space::MD)
                             .corner_radius(20.)
                             .background(ui::use_theme().palette.ground)
-                            .child(figures(detail, 64., 124.))
+                            .child(movement::figure(detail, 230., false, || {
+                                figures(detail, 64., 124.)
+                            }))
                             .into_element(),
                     );
                 }

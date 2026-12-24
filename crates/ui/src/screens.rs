@@ -20,6 +20,7 @@ pub mod load_entry;
 pub mod map;
 pub mod me;
 pub mod meal;
+pub mod movement;
 pub mod muscle;
 pub mod nutrition_plan;
 pub mod onboarding;

@@ -604,7 +604,8 @@ fn rubber_band(excess: f32) -> f32 {
 /// One pointer gesture on a [`BottomSheet`].
 #[derive(Debug, Clone)]
 struct Drag {
-    /// Pointer y and sheet height when it went down.
+    /// Pointer position and sheet height when it went down.
+    start_x: f64,
     start_y: f64,
     start_height: f32,
     /// Went down on the handle or the header, which always move the sheet.
@@ -857,6 +858,7 @@ impl Component for BottomSheet {
             .on_pointer_down(move |e: Event<PointerEventData>| {
                 let y = e.global_location().y;
                 drag.set(Some(Drag {
+                    start_x: e.global_location().x,
                     start_y: y,
                     start_height: *height.peek(),
                     on_chrome: y < f64::from(panel_top + *chrome_height.peek()),
@@ -871,6 +873,12 @@ impl Component for BottomSheet {
                 let y = e.global_location().y;
                 let travel = y - gesture.start_y;
                 if !gesture.owned {
+                    let sideways = (e.global_location().x - gesture.start_x).abs();
+                    if sideways >= DRAG_SLOP && sideways > travel.abs() {
+                        // Something in the body is dragged sideways.
+                        drag.set(None);
+                        return;
+                    }
                     if travel.abs() < DRAG_SLOP {
                         return;
                     }

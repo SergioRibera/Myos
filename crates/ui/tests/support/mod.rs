@@ -224,6 +224,51 @@ pub enum CatalogFile {
     Current,
     /// A schema 3 catalog, from before step-by-step instructions.
     WithoutSteps,
+    /// The current one plus the exercises that have a movement
+    /// ([`with_movements`]).
+    WithMovements,
+}
+
+/// The catalog exercises with a movement: a squat, a cable row and a
+/// dumbbell bench press, under their real ids.
+fn with_movements() -> [Fixture; 3] {
+    let id = |slug| {
+        myos_core::starter::catalog_exercise_id(slug)
+            .uuid()
+            .as_u128()
+    };
+    [
+        Fixture {
+            id: id("bodyweight-squat"),
+            slug: "bodyweight-squat",
+            modality: Modality::Calisthenics,
+            en: "Bodyweight squat",
+            es: "Sentadilla sin peso",
+            primary: &[Muscle::Quadriceps],
+            secondary: &[Muscle::Glutes, Muscle::Hamstrings],
+            equipment: &[],
+        },
+        Fixture {
+            id: id("seated-cable-rows"),
+            slug: "seated-cable-rows",
+            modality: Modality::Strength,
+            en: "Seated cable row",
+            es: "Remo sentado en polea",
+            primary: &[Muscle::UpperBack],
+            secondary: &[Muscle::Biceps, Muscle::Trapezius],
+            equipment: &[Equipment::Cable],
+        },
+        Fixture {
+            id: id("dumbbell-bench-press"),
+            slug: "dumbbell-bench-press",
+            modality: Modality::Strength,
+            en: "Dumbbell bench press",
+            es: "Press de banca con mancuernas",
+            primary: &[Muscle::Chest],
+            secondary: &[Muscle::Triceps, Muscle::FrontDeltoids],
+            equipment: &[Equipment::Dumbbell, Equipment::Bench],
+        },
+    ]
 }
 
 /// Write the test catalog to `path`.
@@ -240,7 +285,8 @@ pub fn build_catalog_as(path: &Path, file: CatalogFile) {
         [CATALOG_SCHEMA_VERSION.to_string()],
     )
     .expect("meta");
-    for fixture in CATALOG {
+    let moving = (file == CatalogFile::WithMovements).then(with_movements);
+    for fixture in CATALOG.into_iter().chain(moving.into_iter().flatten()) {
         let equipment = fixture
             .equipment
             .iter()
@@ -293,7 +339,7 @@ pub fn build_catalog_as(path: &Path, file: CatalogFile) {
         .expect("search index");
     build_foods(&conn);
     match file {
-        CatalogFile::Current => {
+        CatalogFile::Current | CatalogFile::WithMovements => {
             conn.execute(
                 "INSERT INTO source (id, name, license, attribution) VALUES (1, 'test', 'Unlicense', 'test')",
                 [],

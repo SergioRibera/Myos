@@ -12,6 +12,7 @@ use myos_core::muscle::MuscleRole;
 use myos_uikit::{self as ui, IconName};
 
 use super::common::{self, failed, nav_bar, page_with};
+use super::movement;
 use super::technique::{self, Layout};
 use crate::context::{use_data, use_nav, use_revision, use_shell};
 use crate::nav::{Route, Sheet};
@@ -20,10 +21,12 @@ use crate::nav::{Route, Sheet};
 #[derive(Clone, PartialEq)]
 pub struct ExerciseScreen(pub ExerciseId);
 
-fn hero(detail: &ExerciseDetail) -> Element {
+fn hero(detail: &ExerciseDetail, covered: bool) -> Element {
     ui::Card::new()
         .width(Size::fill())
-        .child(technique::figures(detail, 110., 210.))
+        .child(movement::figure(detail, 280., covered, || {
+            technique::figures(detail, 110., 210.)
+        }))
         .into_element()
 }
 
@@ -190,6 +193,7 @@ fn desktop(
     detail: &ExerciseDetail,
     units: myos_app::quantity::Units,
     action: Element,
+    covered: bool,
 ) -> (Element, Vec<Element>) {
     let mut nav = use_nav();
     let trend = super::progress::strength_trend(detail, units);
@@ -269,7 +273,9 @@ fn desktop(
                         ui::Card::new()
                             .width(Size::fill())
                             .center()
-                            .child(technique::figures(detail, 150., 290.)),
+                            .child(movement::figure(detail, 380., covered, || {
+                                technique::figures(detail, 150., 290.)
+                            })),
                     )
                     .child(
                         ui::Card::new()
@@ -322,6 +328,7 @@ impl Component for ExerciseScreen {
         let mut tab = use_state(|| 0_usize);
         let wide = ui::use_width_class() == ui::WidthClass::Expanded;
         let id = self.0;
+        let covered = nav.read().sheet().is_some();
         let mut top = Vec::new();
         let mut children = Vec::new();
         let mut begin = None;
@@ -347,7 +354,7 @@ impl Component for ExerciseScreen {
                             .on_press(move || nav.write().open(Sheet::AddToRoutine(id))),
                     )
                     .into_element();
-                let (header, body) = desktop(detail, units(), action);
+                let (header, body) = desktop(detail, units(), action, covered);
                 return page_with(common::GRID_WIDTH, vec![header], body).into_element();
             }
             Read::Ready(detail) => {
@@ -361,7 +368,7 @@ impl Component for ExerciseScreen {
                     )
                     .into_element(),
                 );
-                children.push(hero(detail));
+                children.push(hero(detail, covered));
                 top.push(
                     ui::SegmentedControl::new(
                         vec![

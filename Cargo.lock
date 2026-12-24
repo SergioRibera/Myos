@@ -3934,6 +3934,7 @@ dependencies = [
  "myos-api",
  "myos-app",
  "myos-core",
+ "myos-motion",
  "myos-store",
  "myos-uikit",
  "rusqlite",
