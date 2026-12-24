@@ -11,6 +11,7 @@ use myos_core::muscle::Muscle;
 use myos_uikit::{self as ui, IconName, MuscleMapState, RegionState};
 
 use super::common::{self, failed, nav_bar, page_with, region};
+use super::technique;
 use crate::context::{use_nav, use_revision, use_shell};
 use crate::nav::{LibraryPurpose, Route};
 use crate::platform::Haptic;
@@ -240,6 +241,12 @@ impl Component for Library {
                     } else {
                         row.trailing(ui::Trailing::Chevron)
                             .on_press(move || nav.write().push(Route::Exercise(id)))
+                    };
+                    // Choosing keeps the list and its marks under the guide.
+                    let row = if matching || calibrating || picking {
+                        row.action(technique::guide_button(id, nav))
+                    } else {
+                        row
                     };
                     // Keyed: a filtered list keeps no row's handler for
                     // another exercise.

@@ -27,6 +27,7 @@ use super::common::{self, nav_bar};
 use super::routines::{
     RoutineList, day_chip, day_letter, day_title, draft_for, new_item, targets, thumbnail,
 };
+use super::technique;
 use crate::context::{Shell, use_data, use_nav, use_revision, use_shell};
 use crate::nav::{EditorDraft, LibraryPurpose, Nav, Route, Sheet};
 use crate::platform::Haptic;
@@ -1484,6 +1485,14 @@ impl Component for ItemSheet {
                 rect()
                     .width(Size::fill())
                     .spacing(ui::Space::LG)
+                    .child(
+                        ui::Button::ghost(common::t("live-how"))
+                            .size(ui::ButtonSize::Medium)
+                            .icon(IconName::Play)
+                            .on_press(move || {
+                                nav.write().open(Sheet::Guide(item.exercise, Some(id)));
+                            }),
+                    )
                     .child(sets)
                     .child(pair(reps_min.into_element(), reps_max.into_element()))
                     .child(rest)
@@ -1684,6 +1693,7 @@ impl Component for ExerciseAside {
                         )
                         .subtitle(crate::format::equipment_set(entry.equipment))
                         .leading(ui::Leading::Element(thumbnail(&entry.primary)))
+                        .action(technique::guide_button(exercise, nav))
                         .trailing(ui::Trailing::Element(
                             ui::Icon::new(IconName::Plus).size(18.).into_element(),
                         ))

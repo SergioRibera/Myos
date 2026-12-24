@@ -454,6 +454,7 @@ technique-none-body = The catalog has no steps for this exercise yet. Its muscle
 technique-in-english = These steps are only in English for now.
 technique-source = Source: free-exercise-db
 technique-source-translated = Source: free-exercise-db, translated by Myos
+technique-guide = How it's done
 technique-steps = Steps
 technique-last-time = Your last time
 technique-swap = Swap

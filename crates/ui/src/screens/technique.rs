@@ -14,7 +14,7 @@ use myos_uikit::{self as ui, IconName, MuscleMapState, RegionState};
 use super::common::{self, region};
 use super::movement;
 use crate::context::{use_data, use_nav};
-use crate::nav::Route;
+use crate::nav::{Nav, Route, Sheet};
 
 /// How the steps are listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,6 +226,96 @@ pub fn last_time(sets: &[SetRecord], units: Units) -> Option<String> {
     })
 }
 
+/// The exercise's name, its movement or muscles, and its steps.
+fn content(detail: &Read<ExerciseDetail>) -> (String, Vec<Element>) {
+    match detail {
+        Read::Ready(detail) => {
+            let mut children = Vec::new();
+            if detail.definition.is_some() {
+                children.push(
+                    rect()
+                        .width(Size::fill())
+                        .padding(ui::Space::MD)
+                        .corner_radius(20.)
+                        .background(ui::use_theme().palette.ground)
+                        .child(movement::figure(detail, 230., false, || {
+                            figures(detail, 64., 124.)
+                        }))
+                        .into_element(),
+                );
+            }
+            if matches!(detail.technique, Technique::Steps { .. }) {
+                children.push(
+                    ui::Text::new(common::t("technique-steps").to_uppercase())
+                        .role(ui::TextRole::Label)
+                        .tone(ui::Tone::Muted)
+                        .into_element(),
+                );
+            }
+            children.extend(steps(
+                &detail.technique,
+                detail.definition.is_some(),
+                Layout::Dotted,
+            ));
+            (
+                detail
+                    .exercise
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| common::t("exercise-unnamed")),
+                children,
+            )
+        }
+        Read::Empty(_) => (
+            common::t("exercise-unnamed"),
+            vec![
+                ui::EmptyState::new(
+                    common::t("exercise-gone-title"),
+                    common::t("exercise-gone-body"),
+                )
+                .into_element(),
+            ],
+        ),
+        Read::Failed(error) => (
+            common::t("exercise-unnamed"),
+            vec![common::failed(error, None)],
+        ),
+    }
+}
+
+/// The small button of a row that chooses an exercise: it shows how the
+/// exercise is done, over the list.
+#[must_use]
+pub fn guide_button(exercise: ExerciseId, mut nav: State<Nav>) -> Element {
+    ui::IconButton::new(IconName::Info, common::t("technique-guide"))
+        .kind(ui::IconButtonKind::Plain)
+        .on_press(move || nav.write().open(Sheet::Guide(exercise, None)))
+        .into_element()
+}
+
+/// How an exercise is done, over the list it is chosen from or the routine
+/// it is in; closing it goes back there.
+#[derive(Clone, PartialEq)]
+pub struct GuideSheet(pub ExerciseId);
+
+impl Component for GuideSheet {
+    fn render(&self) -> impl IntoElement {
+        let mut nav = use_nav();
+        let target = use_reactive(&self.0);
+        let detail = use_data(move |core| core.training().exercise(*target.read()));
+        let (title, children) = content(&detail.read());
+        ui::Sheet::new()
+            .title(title)
+            .on_dismiss(move || nav.write().close())
+            .children(children)
+            .footer(
+                ui::Button::secondary(common::t("action-done"))
+                    .expanded()
+                    .on_press(move || nav.write().close()),
+            )
+    }
+}
+
 /// R7: the technique of the exercise being logged, over the live session.
 #[derive(Clone, PartialEq)]
 pub struct TechniqueSheet(pub ExerciseId);
@@ -248,59 +338,7 @@ impl Component for TechniqueSheet {
         let units = use_data(|core| core.settings().units().unwrap_or_default());
         let mut swapping = use_state(|| false);
         let detail = detail.read().clone();
-        let (title, mut children) = match &detail {
-            Read::Ready(detail) => {
-                let mut children = Vec::new();
-                if detail.definition.is_some() {
-                    children.push(
-                        rect()
-                            .width(Size::fill())
-                            .padding(ui::Space::MD)
-                            .corner_radius(20.)
-                            .background(ui::use_theme().palette.ground)
-                            .child(movement::figure(detail, 230., false, || {
-                                figures(detail, 64., 124.)
-                            }))
-                            .into_element(),
-                    );
-                }
-                if matches!(detail.technique, Technique::Steps { .. }) {
-                    children.push(
-                        ui::Text::new(common::t("technique-steps").to_uppercase())
-                            .role(ui::TextRole::Label)
-                            .tone(ui::Tone::Muted)
-                            .into_element(),
-                    );
-                }
-                children.extend(steps(
-                    &detail.technique,
-                    detail.definition.is_some(),
-                    Layout::Dotted,
-                ));
-                (
-                    detail
-                        .exercise
-                        .name
-                        .clone()
-                        .unwrap_or_else(|| common::t("exercise-unnamed")),
-                    children,
-                )
-            }
-            Read::Empty(_) => (
-                common::t("exercise-unnamed"),
-                vec![
-                    ui::EmptyState::new(
-                        common::t("exercise-gone-title"),
-                        common::t("exercise-gone-body"),
-                    )
-                    .into_element(),
-                ],
-            ),
-            Read::Failed(error) => (
-                common::t("exercise-unnamed"),
-                vec![common::failed(error, None)],
-            ),
-        };
+        let (title, mut children) = content(&detail);
         if let Some(line) = last_time(&previous.read(), units()) {
             children.push(
                 rect()

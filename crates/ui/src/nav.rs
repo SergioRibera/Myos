@@ -342,6 +342,9 @@ pub enum Sheet {
     WeighIn,
     /// R7: how the exercise being logged is done.
     Technique(ExerciseId),
+    /// How an exercise is done, looked up while choosing exercises or, with
+    /// the item it was opened from, while editing a routine.
+    Guide(ExerciseId, Option<RoutineItemId>),
     /// E1: the starter routine's preview.
     Starter,
     /// R1: what to do with a routine (start a day, edit, duplicate,
@@ -1176,15 +1179,20 @@ impl Nav {
         self.sheet = Some(sheet);
     }
 
-    /// Close the sheet.
+    /// Close the sheet; the guide of a routine's exercise goes back to the
+    /// exercise's own sheet.
     pub fn close(&mut self) {
-        self.sheet = None;
+        self.sheet = match self.sheet.take() {
+            Some(Sheet::Guide(_, Some(item))) => Some(Sheet::RoutineItem(item)),
+            _ => None,
+        };
     }
 
     /// Back: close the sheet, else pop the current tab. `false` when there
     /// was nowhere to go.
     pub fn back(&mut self) -> bool {
-        if self.sheet.take().is_some() {
+        if self.sheet.is_some() {
+            self.close();
             return true;
         }
         if self.confirm_discard {

@@ -28,6 +28,10 @@ pub fn trained(harness: &Harness) -> Vec<(&'static str, Route)> {
         ("missing", Route::Missing),
         ("exercise", Route::Exercise(exercise(super::RDL))),
         ("library", Route::Library(LibraryPurpose::Browse)),
+        (
+            "library-picking",
+            Route::Library(LibraryPurpose::AddToSession(None)),
+        ),
         ("history", Route::History),
         ("routines", Route::Routines),
         ("routine-editor", Route::RoutineEditor(None)),
@@ -86,6 +90,13 @@ pub fn tabs() -> Vec<(&'static str, Nav)> {
     .collect()
 }
 
+/// An exercise's guide over the list it is chosen from.
+pub fn guide() -> Nav {
+    let mut nav = at(&Route::Library(LibraryPurpose::AddToSession(None)));
+    nav.open(Sheet::Guide(exercise(super::RDL), None));
+    nav
+}
+
 /// A detailed meal with foods, and the sheet of one of them.
 pub fn meal(harness: &Harness) -> Vec<(&'static str, Nav)> {
     let mut draft = MealDraft::new(super::today(), 17 * 60, MealMode::Detailed);
@@ -129,6 +140,7 @@ pub fn no_text_is_cut(language: &str, size: (f32, f32), scale: f32) {
         .into_iter()
         .map(|(name, route)| (&weeks, name, at(&route)))
         .chain(tabs().into_iter().map(|(name, nav)| (&weeks, name, nav)))
+        .chain([(&weeks, "guide", guide())])
         .chain(
             eating()
                 .into_iter()

@@ -457,6 +457,7 @@ technique-none-body = El catálogo todavía no trae pasos para este ejercicio. S
 technique-in-english = Por ahora estos pasos están solo en inglés.
 technique-source = Fuente: free-exercise-db
 technique-source-translated = Fuente: free-exercise-db, traducido por Myos
+technique-guide = Cómo se hace
 technique-steps = Pasos
 technique-last-time = Tu última vez
 technique-swap = Cambiar

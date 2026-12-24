@@ -125,6 +125,7 @@ pub fn sheet(sheet: &Sheet) -> Element {
         Sheet::SignIn => sign_in::SignIn.into_element(),
         Sheet::WeighIn => me::WeighIn.into_element(),
         Sheet::Technique(id) => technique::TechniqueSheet(*id).into_element(),
+        Sheet::Guide(id, _) => technique::GuideSheet(*id).into_element(),
         Sheet::Starter => starter::StarterSheet.into_element(),
         Sheet::RoutineActions(id) => routines::RoutineActions(*id).into_element(),
         Sheet::RoutineItem(id) => routine_editor::ItemSheet(*id).into_element(),

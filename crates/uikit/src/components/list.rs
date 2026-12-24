@@ -150,6 +150,7 @@ pub struct ListRow {
     subtitle: Option<Cow<'static, str>>,
     /// Colors the subtitle (a reason the row is disabled).
     subtitle_signal: Option<Signal>,
+    action: Option<Element>,
     value: Option<Cow<'static, str>>,
     trailing: Trailing,
     destructive: bool,
@@ -167,6 +168,7 @@ impl ListRow {
             title: title.into(),
             subtitle: None,
             subtitle_signal: None,
+            action: None,
             value: None,
             trailing: Trailing::None,
             destructive: false,
@@ -206,6 +208,14 @@ impl ListRow {
     #[must_use]
     pub fn value(mut self, value: impl Into<Cow<'static, str>>) -> Self {
         self.value = Some(value.into());
+        self
+    }
+
+    /// A small button of its own before the trailing control: pressing it
+    /// does not press the row.
+    #[must_use]
+    pub fn action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_element());
         self
     }
 
@@ -329,6 +339,32 @@ impl ListRow {
         })
     }
 
+    /// The action when it goes under the words, and what the row ends with.
+    fn end_elements(&self, palette: &Palette) -> (Option<Rect>, Option<Rect>) {
+        // The row's own press must not follow the action's.
+        let action = self.action.clone().map(|action| {
+            rect()
+                .on_all_press(|e: Event<PressEventData>| e.stop_propagation())
+                .child(action)
+        });
+        // Large text keeps the row's width for the words.
+        let (action, below) = if use_environment().clamped_text_scale() >= fit::STACKED_FROM {
+            (None, action)
+        } else {
+            (action, None)
+        };
+        let trailing = self.trailing_element(palette);
+        // The action's own margin already sets it apart from the control.
+        let end = (action.is_some() || trailing.is_some()).then(|| {
+            rect()
+                .horizontal()
+                .cross_align(Alignment::Center)
+                .maybe_child(action)
+                .maybe_child(trailing)
+        });
+        (below, end)
+    }
+
     fn trailing_element(&self, palette: &Palette) -> Option<Element> {
         match &self.trailing {
             Trailing::None => None,
@@ -401,7 +437,8 @@ impl Component for ListRow {
                     .max_lines(fit::use_lines(6))
                     .text_overflow(TextOverflow::Ellipsis)
             }));
-        let trailing = self.trailing_element(palette);
+        let (action_below, end) = self.end_elements(palette);
+        let text = text.maybe_child(action_below);
         let outline = self.selected.then(|| {
             Border::new()
                 .fill(palette.ink)
@@ -417,7 +454,7 @@ impl Component for ListRow {
             .maybe_child(leading)
             .child(text)
             .maybe_child(value)
-            .maybe_child(trailing);
+            .maybe_child(end);
         let body = rect()
             .width(Size::fill())
             .padding((vertical, Space::LG, vertical, 14.))

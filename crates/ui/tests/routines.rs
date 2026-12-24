@@ -169,6 +169,63 @@ fn a_routine_with_two_days_and_a_superset_is_built_reordered_and_saved() {
     assert_eq!(content.days[1].items().count(), 1);
 }
 
+/// Let a sheet slide in, or out and the next one in: a press lands where
+/// its controls end up.
+fn slide(test: &mut TestingRunner) {
+    test.poll_n(Duration::from_millis(16), 70);
+    test.sync_and_update();
+}
+
+/// Press the control named `name` for assistive technology.
+fn press_named(test: &mut TestingRunner, name: &str) {
+    let at = test
+        .find_many(|node, element| {
+            (element.accessibility().builder.label() == Some(name)).then(|| node.center())
+        })
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("a control named {name:?}"));
+    test.click_at(at);
+    settle(test);
+}
+
+#[test]
+fn how_an_exercise_is_done_shows_while_building_a_routine_and_loses_nothing() {
+    let harness = start("routine-guide", Seed::Trained, Theme::Dark);
+    let mut test = support::window(&harness, routines_nav(), support::phone(1.), (390., 844.));
+    press(&mut test, "Create");
+    press(&mut test, "Add exercise");
+    press(&mut test, "Dominada");
+    snap(&mut test, "flow-guide-picker");
+    press_named(&mut test, "How it's done");
+    snap(&mut test, "flow-guide-over-picker");
+    assert!(shows(&test, "Done"), "the guide is over the list");
+    press(&mut test, "Done");
+    assert!(!shows(&test, "Done"), "the guide closed");
+    assert!(
+        shows(&test, "Add 1 exercise"),
+        "only the marked exercise is still marked"
+    );
+    press(&mut test, "Add 1 exercise");
+
+    // From the exercise's own sheet, and back to it.
+    press(&mut test, "Dominada");
+    slide(&mut test);
+    snap(&mut test, "flow-guide-item");
+    press(&mut test, "How");
+    snap(&mut test, "flow-guide-over-item");
+    assert!(
+        !shows(&test, "Remove from the day"),
+        "the guide took its place"
+    );
+    test.press_key(Key::Named(NamedKey::Escape));
+    slide(&mut test);
+    snap(&mut test, "flow-guide-back-to-item");
+    assert!(shows(&test, "How"), "back in the exercise's sheet");
+    press(&mut test, "Done");
+    assert!(shows(&test, "Dominada"), "back in the editor");
+}
+
 #[test]
 fn unsaved_changes_are_asked_about_before_leaving_the_editor() {
     let harness = start("routine-discard", Seed::Routines, Theme::Dark);
