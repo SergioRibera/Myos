@@ -16,7 +16,7 @@ use myos_uikit::{self as ui, IconName};
 
 use super::common::{self, failed, nav_bar, page_with};
 use super::live::{Draft, draft_of, record, set_line};
-use crate::context::{use_data, use_nav, use_revision, use_shell};
+use crate::context::{use_data, use_kept, use_nav, use_revision, use_shell};
 use crate::nav::{Route, Sheet};
 use crate::platform::Haptic;
 
@@ -97,12 +97,12 @@ impl Component for Progress {
     fn render(&self) -> impl IntoElement {
         let mut nav = use_nav();
         let today = crate::context::today();
-        let history = use_data(move |core| core.training().history(history_span(today)));
+        let history = use_kept(|core| core.training().history(history_span(core.today())));
         let mut chosen = use_state(|| None::<ExerciseId>);
         let window = use_state(|| Window::Weeks8);
         let wide = ui::use_width_class() == ui::WidthClass::Expanded;
-        let weight = use_data(|core| core.body().weight());
-        let summary = use_data(|core| core.body().summary());
+        let weight = use_kept(|core| core.body().weight());
+        let summary = use_kept(|core| core.body().summary());
         let goal = use_data(|core| {
             core.settings()
                 .view()

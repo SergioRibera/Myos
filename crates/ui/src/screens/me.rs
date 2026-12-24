@@ -10,7 +10,7 @@ use myos_core::body::{BodyMeasurement, MeasurementKind, MeasurementMethod, Measu
 use myos_uikit::{self as ui, IconName};
 
 use super::common::{self, page_with};
-use crate::context::{use_data, use_nav, use_observable, use_shell};
+use crate::context::{use_data, use_kept, use_nav, use_observable, use_shell};
 use crate::messages::MessageId as _;
 use crate::nav::{Route, Sheet};
 use crate::platform::Haptic;
@@ -325,8 +325,8 @@ impl Component for Me {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
         let mut nav = use_nav();
-        let weight = use_data(|core| core.body().weight());
-        let summary = use_data(|core| core.body().summary());
+        let weight = use_kept(|core| core.body().weight());
+        let summary = use_kept(|core| core.body().summary());
         let goal = use_data(|core| {
             core.settings()
                 .view()

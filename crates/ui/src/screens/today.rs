@@ -13,7 +13,7 @@ use myos_uikit::{self as ui, IconName};
 use super::common::{self, failed, map_state, page_of};
 use super::suggestion;
 use super::today_focus;
-use crate::context::{use_data, use_nav, use_shell};
+use crate::context::{use_data, use_kept, use_nav, use_shell};
 use crate::messages::MessageId as _;
 use crate::nav::{Route, Sheet, Tab};
 use crate::platform::Haptic;
@@ -475,18 +475,18 @@ impl Component for Today {
     fn render(&self) -> impl IntoElement {
         let shell = use_shell();
         let mut nav = use_nav();
-        let home = use_data(|core| core.training().home());
+        let home = use_kept(|core| core.training().home());
         let suggestions = use_data(|core| core.insights().suggestions());
         let live = use_data(|core| core.training().live_session().ok().flatten());
-        let starter = use_data(|core| core.training().starter());
-        let routines = use_data(|core| core.training().routine_list());
-        let focus = use_data(|core| core.plan().today_focus());
+        let starter = use_kept(|core| core.training().starter());
+        let routines = use_kept(|core| core.training().routine_list());
+        let focus = use_kept(|core| core.plan().today_focus());
         let diet = use_data(|core| {
             let today = core.today();
             core.diet().day_view(today)
         });
         let units = use_data(|core| core.settings().units().unwrap_or_default());
-        let week = use_data(|core| {
+        let week = use_kept(|core| {
             let today = core.today();
             core.training().history(core.week_of(today))
         });

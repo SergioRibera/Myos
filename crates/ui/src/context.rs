@@ -1,12 +1,15 @@
 //! What every screen reaches: the use cases, the device services, the
 //! navigation and the data revision screens re-read on.
 
+use std::any::{Any, TypeId};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use freya::prelude::*;
 use myos_app::HttpBackend;
 use myos_app::links::{LinkKind, PublicLinks};
+use myos_app::state::Screen;
 use myos_uikit::Environment;
 
 use crate::nav::Nav;
@@ -72,6 +75,14 @@ struct ShellParts {
     environment: Environment,
     feeds: RefCell<Feeds>,
     start: Option<Nav>,
+    kept: RefCell<HashMap<TypeId, Kept>>,
+}
+
+/// A read kept for the next time its screen opens.
+struct Kept {
+    /// The data it was read from ([`Core::changes`]) and the day.
+    from: (u64, jiff::civil::Date),
+    value: Box<dyn Any>,
 }
 
 impl PartialEq for Shell {
@@ -90,6 +101,7 @@ impl From<ShellInit> for Shell {
             environment: init.environment,
             feeds: RefCell::new(init.feeds),
             start: init.start,
+            kept: RefCell::default(),
         }))
     }
 }
@@ -134,6 +146,43 @@ impl Shell {
     #[must_use]
     pub fn take_feeds(&self) -> Feeds {
         std::mem::take(&mut *self.0.feeds.borrow_mut())
+    }
+
+    /// What `read` answers, read again only once local data or the day
+    /// changed. A failure is not kept: opening the screen again retries.
+    fn keep<T, F>(&self, read: F) -> Screen<T>
+    where
+        T: Clone + 'static,
+        F: Fn(&Core) -> Screen<T> + 'static,
+    {
+        const {
+            assert!(
+                size_of::<F>() == 0,
+                "a kept read depends on nothing but the use cases"
+            );
+        }
+        let key = TypeId::of::<F>();
+        // Before reading: a change that lands meanwhile reads again.
+        let from = (self.core().changes().get(), self.core().today());
+        let known = self
+            .0
+            .kept
+            .borrow()
+            .get(&key)
+            .filter(|kept| kept.from == from)
+            .and_then(|kept| kept.value.downcast_ref::<Screen<T>>().cloned());
+        if let Some(known) = known {
+            return known;
+        }
+        let value = read(self.core());
+        let mut kept = self.0.kept.borrow_mut();
+        if matches!(value, Screen::Failed(_)) {
+            kept.remove(&key);
+        } else {
+            let value = Box::new(value.clone());
+            kept.insert(key, Kept { from, value });
+        }
+        value
     }
 
     /// Play `feedback`, unless vibration is off on this device.
@@ -220,6 +269,21 @@ pub fn use_data<T: PartialEq + 'static>(mut read: impl FnMut(&Core) -> T + 'stat
         let _seen = *revision.read();
         read(shell.core())
     })
+}
+
+/// [`use_data`] for what a tab shows, kept while the user goes to another
+/// tab and back.
+///
+/// Nothing is read again until local data or the day changes, so `read`
+/// must depend on nothing else: neither the time of day nor anything
+/// outside the database and the settings.
+pub fn use_kept<T, F>(read: F) -> Memo<Screen<T>>
+where
+    T: Clone + PartialEq + 'static,
+    F: Fn(&Core) -> Screen<T> + Copy + 'static,
+{
+    let shell = use_shell();
+    use_data(move |_| shell.keep(read))
 }
 
 /// Follow a use-case observable: its value now, and again whenever it
