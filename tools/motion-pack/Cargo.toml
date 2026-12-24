@@ -1,0 +1,33 @@
+[package]
+name = "motion-pack"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+description = "Packs the movements of tools/motion into the assets of crates/motion (never shipped)"
+publish = false
+
+[dependencies]
+myos-core = { path = "../../crates/core" }
+myos-motion = { path = "../../crates/motion" }
+serde_json = "1.0"
+
+[lints.rust]
+missing_debug_implementations = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+missing_errors_doc = "allow"
+unwrap_used = "deny"
+allow_attributes_without_reason = "deny"
+redundant_pub_crate = "allow"
+# Mesh sizes and quantised attributes: counts are checked where they matter.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+many_single_char_names = "allow"
+similar_names = "allow"
+suboptimal_flops = "allow"

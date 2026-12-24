@@ -1,0 +1,43 @@
+[package]
+name = "myos-motion"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+description = "Myos exercise movements: packed bodies and clips, posing and a software renderer (pure, no I/O)"
+publish = false
+
+[dependencies]
+myos-core = { path = "../core" }
+
+[dev-dependencies]
+# An id outside the catalog.
+uuid = "1.29"
+
+[lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+unwrap_used = "deny"
+allow_attributes_without_reason = "deny"
+# `unreachable_pub` asks for the opposite in private modules.
+redundant_pub_crate = "allow"
+# Pixel coordinates, colour channels and quantised attributes: every value is
+# clamped to its range before it is narrowed.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+# x, y, z, u, v and the matrix rows are the names geometry uses.
+many_single_char_names = "allow"
+similar_names = "allow"
+# `mul_add` is a library call on targets without FMA in the baseline
+# (x86-64), several times slower than the two operations.
+suboptimal_flops = "allow"
