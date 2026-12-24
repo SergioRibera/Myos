@@ -463,9 +463,13 @@ impl Component for LargeTitle {
         });
         // Large text on a phone: the actions go under the title, which
         // would break inside its words beside them.
+        let scale = use_environment().clamped_text_scale();
+        // Width of the actions, measured while they are beside the title.
+        let mut actions = use_state(|| 0_f32);
+        let word = fit::longest_word(&self.title) * title_role.style().size * scale;
         let stacked = compact
             && !self.trailing.is_empty()
-            && use_environment().clamped_text_scale() >= fit::STACKED_FROM;
+            && (scale >= fit::STACKED_FROM || word + *actions.read() > fit::use_row());
         let heading = rect()
             .width(if stacked {
                 Size::fill()
@@ -507,6 +511,15 @@ impl Component for LargeTitle {
             .cross_align(Alignment::Center)
             .spacing(Space::MD)
             .child(heading)
-            .children(self.trailing.clone())
+            .child(
+                rect()
+                    .horizontal()
+                    .cross_align(Alignment::Center)
+                    .spacing(Space::MD)
+                    .on_sized(move |e: Event<SizedEventData>| {
+                        actions.set_if_modified(e.area.width());
+                    })
+                    .children(self.trailing.clone()),
+            )
     }
 }

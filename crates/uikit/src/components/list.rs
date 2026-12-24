@@ -299,14 +299,21 @@ impl ListRow {
     /// under the title.
     fn stacks(&self) -> bool {
         let scale = use_environment().clamped_text_scale();
-        scale >= fit::STACKED_FROM
-            && self.value.as_ref().is_some_and(|value| {
-                fit::use_overflows_row(
-                    &format!("{} {value}", self.title),
-                    TextRole::BodyStrong.style().size * scale,
-                    VALUE_INSET,
-                )
-            })
+        let size = TextRole::BodyStrong.style().size * scale;
+        // Beside a value the title may wrap, but never inside a word.
+        let word = fit::longest_word(&self.title) * size;
+        let row = fit::use_row() - VALUE_INSET;
+        self.value.as_ref().is_some_and(|value| {
+            let value_width =
+                (fit::ems(value) * TextRole::Detail.style().size * scale).min(row * 0.4);
+            word + value_width > row
+                || (scale >= fit::STACKED_FROM
+                    && fit::use_overflows_row(
+                        &format!("{} {value}", self.title),
+                        size,
+                        VALUE_INSET,
+                    ))
+        })
     }
 
     /// The value, on the trailing side or under the title.

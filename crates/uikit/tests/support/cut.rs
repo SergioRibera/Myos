@@ -8,6 +8,9 @@ use freya_testing::{TestingNode, TestingRunner};
 /// Slack for rounding, px.
 const SLACK: f32 = 1.5;
 
+/// Boxes this wide are there to measure, not to be seen.
+const UNSEEN: f32 = 2_000.;
+
 /// One line per label of `test` that does not show whole.
 pub fn cut_texts(test: &TestingRunner) -> Vec<String> {
     let mut cut = Vec::new();
@@ -17,6 +20,27 @@ pub fn cut_texts(test: &TestingRunner) -> Vec<String> {
         visit(root, area, &mut cut);
     }
     cut
+}
+
+/// The word a line of `paragraph` ends inside of, if any.
+fn split_word(text: &str, paragraph: &SkParagraph) -> Option<String> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let letter = |index: usize| {
+        units
+            .get(index)
+            .and_then(|unit| char::from_u32(u32::from(*unit)))
+            .is_some_and(char::is_alphanumeric)
+    };
+    paragraph
+        .get_line_metrics()
+        .iter()
+        .map(|line| line.end_index)
+        .find(|end| *end > 0 && letter(end - 1) && letter(*end))
+        .map(|end| {
+            let start = (0..end).rev().take_while(|at| letter(*at)).last();
+            let stop = (end..units.len()).take_while(|at| letter(*at)).last();
+            String::from_utf16_lossy(&units[start.unwrap_or(end)..=stop.unwrap_or(end)])
+        })
 }
 
 fn visit(node: &TestingNode, holder: Area, cut: &mut Vec<String>) {
@@ -34,6 +58,9 @@ fn visit(node: &TestingNode, holder: Area, cut: &mut Vec<String>) {
             } else if paragraph.longest_line() > area.width() + SLACK {
                 cut.push(format!("wider than its box: {text:?} {area:?}"));
             }
+            if let Some(split) = split_word(text, paragraph) {
+                cut.push(format!("word split in two lines: {split:?} {area:?}"));
+            }
         }
         if area.max_x() > holder.max_x() + SLACK || area.min_x() < holder.min_x() - SLACK {
             cut.push(format!("past its holder: {text:?} {area:?} in {holder:?}"));
@@ -42,6 +69,10 @@ fn visit(node: &TestingNode, holder: Area, cut: &mut Vec<String>) {
                 "taller than its holder: {text:?} {area:?} in {holder:?}"
             ));
         }
+        return;
+    }
+    // Rows measured unseen (Hoy's legend), in a room no screen has.
+    if area.width() >= UNSEEN {
         return;
     }
     let children = node.children();

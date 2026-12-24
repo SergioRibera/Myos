@@ -15,6 +15,7 @@ use super::fit;
 use super::icon_button::{IconButton, IconButtonKind};
 use super::inputs::SegmentedControl;
 use super::press::use_press;
+use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::theme::use_theme;
@@ -86,6 +87,17 @@ impl Component for PickerField {
         } else {
             rest
         };
+        // Large text: the hint goes under the value.
+        let stack = use_environment().clamped_text_scale() >= fit::STACKED_FROM;
+        let hint = self.hint.clone().map(|hint| {
+            label()
+                .text(hint)
+                .text_role(TextRole::Detail)
+                .font_weight(600)
+                .color(palette.ink_subtle)
+                .max_lines(1)
+        });
+        let (under, beside) = if stack { (hint, None) } else { (None, hint) };
         let content = rect()
             .width(Size::flex(1.))
             .horizontal()
@@ -94,26 +106,23 @@ impl Component for PickerField {
             .spacing(Space::MD)
             .child(Icon::new(self.icon).size(22.).color(palette.ink_muted))
             .child(
-                label()
+                rect()
                     .width(Size::flex(1.))
-                    .text(self.value.clone())
-                    .text_role(TextRole::BodyStrong)
-                    .color(if self.placeholder {
-                        palette.ink_subtle
-                    } else {
-                        palette.ink
-                    })
-                    .max_lines(fit::use_lines(2))
-                    .text_overflow(TextOverflow::Ellipsis),
+                    .child(
+                        label()
+                            .text(self.value.clone())
+                            .text_role(TextRole::BodyStrong)
+                            .color(if self.placeholder {
+                                palette.ink_subtle
+                            } else {
+                                palette.ink
+                            })
+                            .max_lines(fit::use_lines(2))
+                            .text_overflow(TextOverflow::Ellipsis),
+                    )
+                    .maybe_child(under),
             )
-            .maybe_child(self.hint.clone().map(|hint| {
-                label()
-                    .text(hint)
-                    .text_role(TextRole::Detail)
-                    .font_weight(600)
-                    .color(palette.ink_subtle)
-                    .max_lines(1)
-            }));
+            .maybe_child(beside);
         let body = rect()
             .width(Size::fill())
             .padding((Space::XS, Space::LG))

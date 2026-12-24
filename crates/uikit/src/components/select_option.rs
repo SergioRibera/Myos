@@ -5,6 +5,7 @@ use freya::prelude::*;
 use super::Action;
 use super::fit;
 use super::press::use_press;
+use crate::environment::use_environment;
 use crate::icon::{Icon, IconName};
 use crate::motion::use_press_fill;
 use crate::theme::use_theme;
@@ -76,6 +77,22 @@ impl LayoutExt for SelectOption {
 
 impl ContainerExt for SelectOption {}
 
+/// Width of the icon tile, the check and the gaps around the text.
+const TILE_AND_CHECK: f32 = 100.;
+
+/// Size of the title: it wraps, but a word too long for the row gets
+/// smaller instead of breaking in two. Call it while rendering.
+fn use_title_size(title: &str) -> f32 {
+    let size = TextRole::BodyStrong.style().size * use_environment().clamped_text_scale();
+    let word = fit::longest_word(title) * size;
+    let room = fit::use_row() - TILE_AND_CHECK;
+    if word > room {
+        size * room / word
+    } else {
+        size
+    }
+}
+
 impl Component for SelectOption {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
@@ -93,6 +110,7 @@ impl Component for SelectOption {
                 .width(outline_width)
                 .alignment(BorderAlignment::Inner)
         });
+        let title_size = use_title_size(&self.title);
         let icon_tile = rect()
             .width(Size::px(40.))
             .height(Size::px(40.))
@@ -111,6 +129,7 @@ impl Component for SelectOption {
                 label()
                     .text(self.title.clone())
                     .text_role(TextRole::BodyStrong)
+                    .font_size(title_size)
                     .color(palette.ink)
                     .max_lines(fit::use_lines(2))
                     .text_overflow(TextOverflow::Ellipsis),

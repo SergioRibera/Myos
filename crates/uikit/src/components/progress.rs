@@ -249,19 +249,20 @@ impl Component for ProgressBar {
     fn render(&self) -> impl IntoElement {
         let palette = use_theme().palette;
         let value = use_number_transition(self.value, Motion::SLOW);
+        // Large text: the value goes under its label.
+        let stack = use_environment().clamped_text_scale() > 1.3;
         let header = self.label.clone().map(|text| {
             rect()
                 .width(Size::fill())
-                .horizontal()
-                .content(Content::flex())
+                .maybe(!stack, |row| row.horizontal().content(Content::flex()))
                 .child(
                     label()
-                        .width(Size::flex(1.))
+                        .width(if stack { Size::fill() } else { Size::flex(1.) })
                         .text(text)
                         .text_role(TextRole::Detail)
                         .font_weight(700)
                         .color(palette.ink_muted)
-                        .max_lines(1),
+                        .max_lines(if stack { 3 } else { 1 }),
                 )
                 .maybe_child(self.value_text.clone().map(|value| {
                     label()
@@ -455,6 +456,9 @@ impl Component for DayPill {
         let palette = use_theme().palette;
         let press = use_press();
         let (height, radius) = if self.large { (76., 18.) } else { (64., 22.) };
+        // Taller by what its letter grows.
+        let grown = (use_environment().clamped_text_scale() - 1.).max(0.);
+        let height = grown.mul_add(20., height);
         let rest = if self.large {
             palette.ground
         } else {

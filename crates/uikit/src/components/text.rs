@@ -2,6 +2,8 @@ use std::borrow::Cow;
 
 use freya::prelude::*;
 
+use super::fit;
+use crate::environment::use_environment;
 use crate::theme::use_theme;
 use crate::tokens::{Palette, TextRole, TextRoleExt};
 
@@ -125,10 +127,18 @@ impl Component for Text {
         if aligns_in_width(self.align) && layout.layout.width == Size::Inner {
             layout.layout.width = Size::fill();
         }
+        // Large text: a word longer than a whole row gets smaller instead of
+        // breaking in two.
+        let scale = use_environment().clamped_text_scale();
+        let size = self.role.style().size * scale;
+        let word = fit::longest_word(&self.content);
+        let shrunk = (scale > 1. && word * size > fit::use_row())
+            .then(|| (fit::use_row() / word).max(self.role.style().size));
         label()
             .layout(layout)
             .text(self.content.clone())
             .text_role(self.role)
+            .maybe(shrunk.is_some(), |l| l.font_size(shrunk.unwrap_or(size)))
             .line_height(self.role.style().line_height)
             .color(self.tone.color(theme.palette))
             .text_align(self.align)
